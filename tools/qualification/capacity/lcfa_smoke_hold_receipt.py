@@ -105,6 +105,72 @@ def derive(role, rc, lcfa, raw, stderr, setup):
             "failed_issuance": issuance, "native_wire_refusal_counts": wire}
 
 
+FIXTURE_EXACT = {
+    "requires the owning disposable full-stack Compose run": "fixture_scope",
+    "capacity fixtures require the canonical full-stack Compose command": "fixture_compose_command",
+    "unexpected disposable Platform database": "fixture_database",
+    "fixture requires one running container per service": "fixture_services_running",
+    "fixture container ownership mismatch": "fixture_container_owner",
+    "fixture lock ownership mismatch": "fixture_lock_owner",
+    "unsafe fixture file ownership or mode": "fixture_file_mode",
+    "invalid fixture UUID": "fixture_value_invalid",
+    "Platform account seed response mismatch": "platform_account_response",
+    "Platform bootstrap-intent binding mismatch": "platform_intent_binding",
+    "Platform account returned invalid JSON": "platform_account_response",
+    "Platform account returned unexpected data": "platform_account_response",
+    "Platform bootstrap-intent returned invalid JSON": "platform_intent_response",
+    "Platform bootstrap-intent returned unexpected data": "platform_intent_response",
+    "non-unique or unrequested Game character inventory row": "game_inventory_shape",
+    "Game inventory does not contain one unique character per fixture account": "game_inventory_shape",
+}
+FIXTURE_COMMANDS = {
+    "fixture service check": "fixture_service_lookup",
+    "fixture owner check": "fixture_owner_lookup",
+    "fixture lock check": "fixture_lock_lookup",
+    "Platform disposable database check": "platform_database_probe",
+    "Platform account seed": "platform_account_seed",
+    "Platform bootstrap-intent seed": "platform_intent_seed",
+    "Game character bootstrap": "game_character_bootstrap",
+    "Game read-only character inventory": "game_inventory_read",
+}
+
+def private_tail(path, size=32768):
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, 2)
+            offset = max(0, handle.tell() - size)
+            handle.seek(offset)
+            return handle.read(size)
+    except OSError:
+        return b""
+
+
+def fixture_observation(raw):
+    # The fixture already collapses the private subprocess output into a fixed
+    # diagnostic. Only those literal strings (plus a bounded exit status) leave CI.
+    result = None
+    for line in raw.decode("ascii", errors="replace").splitlines():
+        if not line.startswith("capacity_fixtures_failed: ") or len(line) > 160:
+            continue
+        reason = line.removeprefix("capacity_fixtures_failed: ")
+        if reason in FIXTURE_EXACT:
+            result = {"code": FIXTURE_EXACT[reason]}
+            continue
+        m = re.fullmatch(r"(.{1,80}) (?:did not complete|failed \(exit ([0-9]{1,3})\))", reason)
+        if m and m[1] in FIXTURE_COMMANDS:
+            result = {"code": FIXTURE_COMMANDS[m[1]]}
+            if m[2] is None:
+                result["kind"] = "did_not_complete"
+            else:
+                status = int(m[2])
+                result["kind"] = "nonzero_exit"
+                if 1 <= status <= 255:
+                    result["exit_code"] = status
+        else:
+            result = {"code": "unclassified_fixture_failure"}
+    return result or {"code": "fixture_failure_marker_absent"}
+
+
 def main():
     if sys.argv[1:] == ["--self-test"]:
         gate = {"threshold": 10, "held_seconds": 30, "continuously_connected": 10,
@@ -125,17 +191,29 @@ def main():
         assert derive("smoke", 0, True, smoke, b"", b"ready 73")["passed"]
         assert not derive("smoke", 0, False, smoke, b"", b"ready 73")["passed"]
         assert not derive("smoke", 0, True, dict(smoke, accepted_steps_by_player=[0]), b"", b"ready 73")["passed"]
+        assert fixture_observation(b"capacity_fixtures_failed: Game character bootstrap failed (exit 6)\n") == {
+            "code": "game_character_bootstrap", "kind": "nonzero_exit", "exit_code": 6}
+        assert fixture_observation(b"capacity_fixtures_failed: Platform bootstrap-intent seed did not complete") == {
+            "code": "platform_intent_seed", "kind": "did_not_complete"}
+        assert fixture_observation(b"capacity_fixtures_failed: requires the owning disposable full-stack Compose run") == {
+            "code": "fixture_scope"}
+        assert fixture_observation(b"capacity_fixtures_failed: Game character bootstrap failed (exit 6) token private") == {
+            "code": "unclassified_fixture_failure"}
+        assert fixture_observation(b"anything private\n") == {"code": "fixture_failure_marker_absent"}
         print("LCFA successor aggregate receipt self-tests passed")
         return 0
     role, rc, lcfa, private, destination = sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1", Path(sys.argv[4]), Path(sys.argv[5])
     report = derive(role, rc, lcfa, obj(bounded_file(private / "stage.json")),
                     bounded_file(private / "stage.err"), bounded_file(private / "setup.txt", 4096))
+    if (not report["passed"] and report["last_setup"]
+            and report["last_setup"]["phase"] == "fixture_provision"):
+        report["fixture_failure"] = fixture_observation(private_tail(private / "setup.log"))
     report["provenance"] = {key.lower(): os.environ[key] for key in (
         "GITHUB_SHA", "APPROVED_PREDECESSOR", "GAME_SOURCE_SHA", "GAME_PLATFORM_REF",
         "CLIENT_SHA", "ASSETS_SHA", "LCFA_TEST_BINARY_SHA")}
     destination.write_text(json.dumps(report, indent=2) + "\n")
     print("LCFA smoke/hold", role, "PASS" if report["passed"] else "FAIL", report["observed_counts"],
-          report["failure_counts"], report["failed_issuance"])
+          report["failure_counts"], report["failed_issuance"], report.get("fixture_failure"))
     return 0 if report["passed"] else 1
 
 

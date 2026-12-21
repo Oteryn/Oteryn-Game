@@ -19,7 +19,8 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: d0def9a6615cb23a47ae9232f81de568d586f693
+      APPROVED_PREDECESSOR: 644a6779209fde5a423d1ba647d4787d51461fbf
+      APPROVED_PREDECESSOR_TREE: 038937665a2687e3b9a68ce4fe83101c67ea2de0
       GAME_FIX_PARENT: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_SHA: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       SECOND_FIX_PATHS: |
@@ -63,7 +64,8 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/capacity-lcfa-stationary-next-20261221
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "$APPROVED_PREDECESSOR"
+          test "$(git show -s --format=%P HEAD)" = "$APPROVED_PREDECESSOR"
+          test "$(git rev-parse "$APPROVED_PREDECESSOR^{tree}")" = "$APPROVED_PREDECESSOR_TREE"
           test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
           [[ "$GAME_FIX_SHA" =~ ^[0-9a-f]{40}$ && "$GAME_FIX_SHA" != "$GITHUB_SHA" ]]
           test "$(git -C _stationary_client rev-parse HEAD)" = "$CLIENT_SHA"
@@ -81,8 +83,6 @@ jobs:
           import os, re, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
-              b"tools/qualification/capacity/build_lcfa_overlay.sh",
-              b"tools/qualification/capacity/run_lcfa_smoke_then_hold.sh",
               b"tools/qualification/capacity/lcfa_smoke_hold_receipt.py",
           }
           changed = set(subprocess.check_output(
