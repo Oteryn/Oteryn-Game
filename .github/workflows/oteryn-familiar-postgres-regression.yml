@@ -1,4 +1,4 @@
-name: Oteryn isolated session origin and receipt PostgreSQL regression
+name: Oteryn isolated cold chat speaker PostgreSQL regression
 on:
   push:
     branches: [capacity-session-origin-pg-20261221]
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: oteryn-session-origin-postgres-regression
+  group: oteryn-chat-speaker-postgres-regression
   cancel-in-progress: false
 
 jobs:
@@ -17,13 +17,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: 0f7290d8946d879b8b321475e67e6cc8a0362a1c
-      HARNESS_PARENT_TREE: 8fb85af2a581e589b4beca776912ca9a3e1b4336
-      EXACT_PRODUCT: 7fb890c242d2b778289d9aaba616f183c2eab749
-      EXACT_PRODUCT_TREE: 7496d18798cba1a37417dbfc2b6b14bfc47b55f7
-      PRODUCT_PARENT: fed8941c852db3b119e5cdc9e862a58e487ab3e8
+      HARNESS_PARENT: 7f2864cec617166e7ee14277cae8d04787c240b4
+      HARNESS_PARENT_TREE: 301f9cc580be78d6f8bea6510a15a5a12bac00bb
+      EXACT_PRODUCT: 0e92ad23fb29afe41bdb55698872f1157182937c
+      EXACT_PRODUCT_TREE: 8ee84157ed2683054334d4c63fbba0a10932b768
+      PRODUCT_PARENT: 7fb890c242d2b778289d9aaba616f183c2eab749
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
-      PG_CASE: gameplay_transport::monk_save::postgres_tests::staged_boss_admission::staged_boss_lever_rejects_drifted_admission_policy_postgres
+      PG_CASE: gameplay_transport::monk_save::postgres_tests::chat_speaker_projection::chat_speaker_projection_matches_durable_name_level_and_mute_postgres
       CARGO_BUILD_JOBS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 7fb890c242d2b778289d9aaba616f183c2eab749
+          ref: 0e92ad23fb29afe41bdb55698872f1157182937c
           path: _product
           fetch-depth: 3
           persist-credentials: false
@@ -51,13 +51,15 @@ jobs:
           test "$(git -C _product rev-parse 'HEAD^{tree}')" = "$EXACT_PRODUCT_TREE"
           test "$(git -C _product show -s --format=%P HEAD)" = "$PRODUCT_PARENT"
           expected="$(printf '%s\n' \
-            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/staged_boss_admission.rs \
-            crates/gameplay/durability/src/durability/fresh_admission/lifecycle.rs | LC_ALL=C sort)"
+            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/chat_speaker_projection.rs \
+            crates/gameplay/durability/src/durability/character_chat_name.rs \
+            crates/gameplay/durability/src/durability/character_progression.rs \
+            crates/gameplay/durability/src/durability/chat_public.rs | LC_ALL=C sort)"
           actual="$(git -C _product diff --name-only --no-renames "$PRODUCT_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
       - name: Install only the pinned Rust toolchain for one dispatch test
         run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Run one mounted session-origin case on dedicated canonical PostgreSQL
+      - name: Run one mounted chat-speaker case on dedicated canonical PostgreSQL
         working-directory: _product
         run: |
           set +x
@@ -114,7 +116,7 @@ jobs:
               except OSError:
                   pass
           Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
-          print("Session origin PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
+          print("Chat speaker PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
           PY
             local receipt_rc=$?
             if [[ "$private" == "$RUNNER_TEMP/training-pg-private."* && -d "$private" ]]; then
@@ -181,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-session-origin-postgres-regression-redacted
+          name: oteryn-chat-speaker-postgres-regression-redacted
           path: ${{ runner.temp }}/training-pg-redacted/regression.json
           if-no-files-found: warn
           retention-days: 7
