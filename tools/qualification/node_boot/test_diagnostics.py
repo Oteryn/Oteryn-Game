@@ -49,6 +49,8 @@ class RuntimeEvidenceTests(unittest.TestCase):
         )[1]
         script = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0] + """
 emitted = 128
+report('oteryn-game-server event=join_progress phase=spell_repair_returned_false '
+       'entry_stage=spell_repair cause=repair_returned_false first_entry=AwaitingSpellRepair')
 for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_deadline_expired'):
     report('oteryn-game-server event=join_progress phase=' + phase +
            ' entry_stage=resolve_session first_entry=AwaitingSpellRepair cause=private')
@@ -61,6 +63,8 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         self.assertIn("phase=spell_repair_returned_false", result.stdout)
         self.assertIn("phase=spell_repair_deadline_expired", result.stdout)
         self.assertIn("entry_stage=resolve_session", result.stdout)
+        self.assertIn("entry_stage=spell_repair", result.stdout)
+        self.assertIn("cause=repair_returned_false", result.stdout)
         self.assertNotIn("private", result.stdout)
 
     def test_served_content_revision_is_the_characters_interpretation(self):

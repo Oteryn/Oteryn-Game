@@ -469,7 +469,24 @@ fn store_xp_boost_quotes_match_server_save_tiers() -> Result<(), Box<dyn std::er
         assert!(matches!(catalogue.service(&offer.key), Some(StoreService::XpBoost { tier })
             if usize::try_from(tier) == Ok(index + 1)));
     }
-    document["offers"][0]["price"] = serde_json::json!(31);
-    assert!(RuntimeCatalogue::from_json(&serde_json::to_vec(&document)?).is_none());
+    for (index, price) in prices.into_iter().enumerate() {
+        let tier = index + 1;
+        document["offers"][index]["price"] = serde_json::json!(price + 1);
+        assert!(
+            RuntimeCatalogue::from_json(&serde_json::to_vec(&document)?).is_none(),
+            "tier {tier} must reject a price mismatch"
+        );
+        document["offers"][index]["price"] = serde_json::json!(price);
+        let key = format!("store:xp-boost-{tier}");
+        document["offers"][index]["unlock_key"] = serde_json::json!(key);
+        assert!(
+            RuntimeCatalogue::from_json(&serde_json::to_vec(&document)?).is_none(),
+            "tier {tier} must reject an unlock grant in addition to its typed service"
+        );
+        document["offers"][index]
+            .as_object_mut()
+            .ok_or("XP boost offer")?
+            .remove("unlock_key");
+    }
     Ok(())
 }

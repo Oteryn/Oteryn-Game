@@ -75,9 +75,27 @@ impl PlayView {
         if entity.kind != oteryn_session::EntityKind::Corpse {
             return false;
         }
-        link.quick_loot_action(oteryn_client_ui::quick_loot::Action::Corpse(
-            entity.entity.identity,
-        ));
+        use oteryn_client_ui::quick_loot::Action;
+        use oteryn_session::EntityDetail;
+        let handles_selected = crate::play::mailbox::lock(&link.mailbox)
+            .discovery
+            .loot
+            .handles_selected;
+        let action = match (&entity.detail, handles_selected) {
+            (
+                EntityDetail::Object {
+                    item_handle: Some(handle),
+                    ..
+                }
+                | EntityDetail::ObjectWithAppearance {
+                    item_handle: Some(handle),
+                    ..
+                },
+                true,
+            ) => Action::Item(*handle),
+            _ => Action::Corpse(entity.entity.identity),
+        };
+        link.quick_loot_action(action);
         true
     }
     #[cfg(bevy_shell)]

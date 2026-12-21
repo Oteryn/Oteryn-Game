@@ -13,12 +13,33 @@ pub(super) const STOREHOUSE: Position = Position {
     y: 32103,
     floor: -7,
 };
-const CARGO_CRATE: Position = Position { y: 32102, ..STOREHOUSE };
-const BOARDING_APPROACH: Position = Position { x: 32955, ..STOREHOUSE };
-const SHIP_HOLD: Position = Position { x: 34011, y: 32475, floor: -6 };
-const SALGADORA_DOCK: Position = Position { x: 34010, y: 32476, floor: -6 };
-const SALGADORA_PLANK: Position = Position { x: 34009, ..SALGADORA_DOCK };
-pub(super) const WAYLAND: Position = Position { x: 32960, y: 32075, floor: -6 };
+const CARGO_CRATE: Position = Position {
+    y: 32102,
+    ..STOREHOUSE
+};
+const BOARDING_APPROACH: Position = Position {
+    x: 32955,
+    ..STOREHOUSE
+};
+const SHIP_HOLD: Position = Position {
+    x: 34011,
+    y: 32475,
+    floor: -6,
+};
+const SALGADORA_DOCK: Position = Position {
+    x: 34010,
+    y: 32476,
+    floor: -6,
+};
+const SALGADORA_PLANK: Position = Position {
+    x: 34009,
+    ..SALGADORA_DOCK
+};
+pub(super) const WAYLAND: Position = Position {
+    x: 32960,
+    y: 32075,
+    floor: -6,
+};
 // Centre the existing Thalassara map crop between the dock and Pocaro.
 pub(super) const POCARO: Position = Position {
     x: 34042,
@@ -350,7 +371,11 @@ async fn assert_completed_commission_journal(
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
 
-    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     capabilities.push(CAPABILITY_QUEST_LOG_V1);
     capabilities.sort_unstable();
     capabilities.dedup();
@@ -358,9 +383,17 @@ async fn assert_completed_commission_journal(
         SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
             .ok_or("Wayland journal capability")?;
     let journal = super::quest_world_callbacks_fixtures::native_journal_description(
-        owner, *admitted, "Illuminated Warrior Outfits Quest", "Wayland’s commission", true,
-    ).await?;
-    assert!(journal.contains("completed the commission") && journal.contains("halo"), "{journal}");
+        owner,
+        *admitted,
+        "Illuminated Warrior Outfits Quest",
+        "Wayland’s commission",
+        true,
+    )
+    .await?;
+    assert!(
+        journal.contains("completed the commission") && journal.contains("halo"),
+        "{journal}"
+    );
     Ok(())
 }
 
@@ -390,15 +423,32 @@ async fn make_believe_contacts(
         [WAYLAND, MAYOR_POCARO],
     )
     .await?;
-    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    let mut supported = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     supported.push(CAPABILITY_NPC_SERVICE_V1);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
             .ok_or("NPC capability selection")?;
     let actor = admitted.runtime_actor.ok_or("Make Believe player")?;
     let session = admitted.game_session_id;
-    let entry = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
-    assert_eq!((entry.x, entry.y, entry.floor), (i32::from(WAYLAND.x) - 1, i32::from(WAYLAND.y), -i16::from(WAYLAND.floor)));
+    let entry = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!(
+        (entry.x, entry.y, entry.floor),
+        (
+            i32::from(WAYLAND.x) - 1,
+            i32::from(WAYLAND.y),
+            -i16::from(WAYLAND.floor)
+        )
+    );
     let words = [
         (wayland, "hi", 0, None),
         (wayland, "further", 0, Some(110)),
@@ -469,18 +519,35 @@ async fn make_believe_contacts(
                 return Err("Make Believe journal unavailable".into());
             };
             assert_eq!(
-                journal.titles().iter().any(|(_, name)| name == "Make Believe"),
+                journal
+                    .titles()
+                    .iter()
+                    .any(|(_, name)| name == "Make Believe"),
                 !expected.is_empty(),
                 "journal visibility follows mission acceptance",
             );
-            assert!(journal.copy.quest_state(QUEST).is_none_or(|state| !state.completed));
+            assert!(
+                journal
+                    .copy
+                    .quest_state(QUEST)
+                    .is_none_or(|state| !state.completed)
+            );
             assert_eq!(
-                journal.copy.track_value("oteryn:quest-progress/make-believe/story").unwrap_or(0),
+                journal
+                    .copy
+                    .track_value("oteryn:quest-progress/make-believe/story")
+                    .unwrap_or(0),
                 i64::try_from(expected.len())?,
                 "the live track stops at the confirmed briefing",
             );
             assert_eq!(
-                owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
                 recovery_cell.unwrap_or(entry),
                 "the NPC commands do not relocate the player",
             );
@@ -488,18 +555,39 @@ async fn make_believe_contacts(
                 // Also prove Pocaro refuses progression for a character already
                 // near him with a saved briefing, independent of the held passage.
                 for (x, y) in [
-                    (MAYOR_POCARO.x - 1, MAYOR_POCARO.y), (MAYOR_POCARO.x + 1, MAYOR_POCARO.y),
-                    (MAYOR_POCARO.x, MAYOR_POCARO.y - 1), (MAYOR_POCARO.x, MAYOR_POCARO.y + 1),
+                    (MAYOR_POCARO.x - 1, MAYOR_POCARO.y),
+                    (MAYOR_POCARO.x + 1, MAYOR_POCARO.y),
+                    (MAYOR_POCARO.x, MAYOR_POCARO.y - 1),
+                    (MAYOR_POCARO.x, MAYOR_POCARO.y + 1),
                 ] {
                     if super::classic_quests_fixtures::travel(
-                        owner, &entry_session, Position { x, y, floor: MAYOR_POCARO.floor },
-                    ).await.is_ok() {
-                        recovery_cell = Some(owner.runtime.lock().await
-                            .read_actor_position(actor).map_err(debug)?.position());
+                        owner,
+                        &entry_session,
+                        Position {
+                            x,
+                            y,
+                            floor: MAYOR_POCARO.floor,
+                        },
+                    )
+                    .await
+                    .is_ok()
+                    {
+                        recovery_cell = Some(
+                            owner
+                                .runtime
+                                .lock()
+                                .await
+                                .read_actor_position(actor)
+                                .map_err(debug)?
+                                .position(),
+                        );
                         break;
                     }
                 }
-                assert!(recovery_cell.is_some(), "Pocaro needs a published approach cell");
+                assert!(
+                    recovery_cell.is_some(),
+                    "Pocaro needs a published approach cell"
+                );
             }
             if (index + 1).is_multiple_of(MAX_TALK_INTENTS_PER_SECOND as usize) {
                 // Wait for the production admission window to expire.
@@ -524,8 +612,7 @@ async fn exercise_passage(
     use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
     const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
-    const STAGING_HASH: &str =
-        "2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c";
+    const STAGING_HASH: &str = "2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c";
 
     const ACKNOWLEDGEMENT: &str =
         "You have access to the storehouse where the supply ships for Thalassara are loaded.";
@@ -636,6 +723,16 @@ async fn exercise_passage(
     }
     talk(wayland, "further").await?;
     talk(wayland, "yes").await?;
+    if case == PassageCase::CrateDisguise {
+        assert_passage_journal(
+            owner,
+            actor,
+            session,
+            "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+            false,
+        )
+        .await?;
+    }
     if case == PassageCase::StagingAccepted {
         restore_staging_pin(h, QUEST, STAGING_HASH).await?;
         owner.reload_quest_copy(session).await;
@@ -685,6 +782,16 @@ async fn exercise_passage(
             "{lines:?}"
         );
         assert_eq!(confirmed().await?, 1);
+        if case == PassageCase::CrateDisguise {
+            assert_passage_journal(
+                owner,
+                actor,
+                session,
+                "Enter the Venore storehouse and use the cargo crate.",
+                false,
+            )
+            .await?;
+        }
         talk(wayland, "yes").await?;
         assert_eq!(
             confirmed().await?,
@@ -717,356 +824,27 @@ async fn exercise_passage(
     };
     assert_eq!(position().await?, expected, "live storehouse step");
     match case {
-        PassageCase::CrateDisguise => verify_crate_disguise(owner, admitted, actor).await?,
-        PassageCase::WarehouseHazards => verify_warehouse_hazards(owner, admitted, h, wayland).await?,
+        PassageCase::CrateDisguise => {
+            owner.reload_quest_copy(session).await;
+            assert_passage_journal(
+                owner,
+                actor,
+                session,
+                "Enter the Venore storehouse and use the cargo crate.",
+                false,
+            )
+            .await?;
+            verify_crate_disguise(owner, admitted, actor).await?;
+        }
+        PassageCase::WarehouseHazards => {
+            verify_warehouse_hazards(owner, admitted, h, wayland).await?
+        }
         _ => {}
     }
     Ok(())
 }
 
-fn warehouse_capabilities(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-) -> TestResult {
-    use crate::gameplay_transport::capabilities::SelectedCapabilities;
-    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-
-    let mut capabilities = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
-    capabilities.extend([
-        oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
-        oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
-        oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
-        oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
-        oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
-    ]);
-    capabilities.sort_unstable();
-    capabilities.dedup();
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
-            .ok_or("Make Believe warehouse capabilities")?;
-    Ok(())
-}
-
-async fn use_cargo_crate(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-) -> TestResult<oteryn_protocol_oteryn::world_object::UseDisposition> {
-    use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
-    use crate::map::overlay::TilePos;
-
-    let position = TilePos {
-        x: CARGO_CRATE.x,
-        y: CARGO_CRATE.y,
-        floor: CARGO_CRATE.floor,
-    };
-    let target = object_target(owner, position, 1)?;
-    let command = admitted.continuity.next_command_id;
-    use_target(owner, admitted, command, &target).await
-}
-
-async fn verify_crate_disguise(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    actor: crate::foundation::ExactActorRef,
-) -> TestResult {
-    use super::classic_quests_fixtures::travel;
-    use super::quest_world_callbacks_fixtures::{
-        local, native_journal_description_and_resume, pin_scenario_future,
-    };
-    use super::questpc8_authored_programmes_fixtures::step;
-    use crate::gameplay_transport::actor_spell::{
-        SpellCastIntent, SpellTarget, condition_gated_cast,
-    };
-    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-    use oteryn_gameplay_domain::domain::condition::ConditionGate;
-    use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
-    use oteryn_protocol_oteryn::world_spatial::StepDirection;
-
-    warehouse_capabilities(owner, admitted)?;
-    let healing = SpellCastIntent {
-        spell: std::num::NonZeroU32::new(3).ok_or("light healing index")?,
-        target: SpellTarget::None,
-        aim_at_target: false,
-    };
-    assert!(
-        owner
-            .spells
-            .source_indexed(healing.spell)
-            .is_some_and(|(spell, _)| !spell.aggressive)
-    );
-
-    travel(owner, admitted, BOARDING_APPROACH).await?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, StepDirection::East).await?;
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position(),
-        local(BOARDING_APPROACH),
-        "boarding refuses the player without the live crate disguise"
-    );
-    travel(owner, admitted, STOREHOUSE).await?;
-
-    assert_eq!(
-        use_cargo_crate(owner, admitted).await?,
-        UseDisposition::Committed
-    );
-    {
-        let (runtime, spell) = owner.quest_turn_with(&owner.states.spell_states).await;
-        let player = spell
-            .get(&runtime, actor, admitted.game_session_id)
-            .ok_or("disguised player")?;
-        let conditions = player.owned_conditions();
-        let now = owner.owner_now().get();
-        assert_eq!(
-            conditions.spell_cast_gate(true, now),
-            Err(ConditionGate::Powerless)
-        );
-        assert_eq!(
-            condition_gated_cast(
-                &runtime,
-                &spell,
-                owner.spells,
-                actor,
-                admitted.game_session_id,
-                &healing,
-                owner.owner_now(),
-            ),
-            Some(ConditionGate::Powerless)
-        );
-        assert!(conditions.speed_delta_at(now) < 0);
-        let Some(TemporaryDisplayedAppearance::Item(crate_outfit)) =
-            conditions.displayed_temporary_appearance_at(now)
-        else {
-            return Err("published cargo crate appearance was not applied".into());
-        };
-        assert_eq!(crate_outfit.definition_key(), "oteryn:item.tibia.i2471");
-    }
-    let journal = native_journal_description_and_resume(
-        owner, admitted, "Make Believe", "Venore Storehouse", false,
-    ).await?;
-    assert!(journal.contains("disguised as a cargo crate"), "{journal}");
-
-    travel(owner, admitted, BOARDING_APPROACH).await?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, StepDirection::East).await?;
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position(),
-        local(SHIP_HOLD)
-    );
-    let session = admitted.game_session_id;
-    let (held, _) = owner.paced_step(actor, session, StepDirection::West).await;
-    assert_eq!(
-        held.disposition,
-        oteryn_protocol_oteryn::world_spatial::StepDisposition::Rejected
-    );
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position(),
-        local(SHIP_HOLD)
-    );
-
-    let shutdown = oteryn_foundation::CancellationToken::new();
-    let wait = async {
-        let result = tokio::time::timeout(std::time::Duration::from_secs(12), async {
-            let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
-            loop {
-                let at = owner
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(actor)
-                    .map_err(debug)?
-                    .position();
-                if at == local(SALGADORA_DOCK) {
-                    return Ok::<(), Box<dyn std::error::Error>>(());
-                }
-                poll.tick().await;
-            }
-        })
-        .await;
-        shutdown.cancel();
-        result?
-    };
-    let ((), arrived) = tokio::join!(
-        pin_scenario_future(|| owner.run_source_owner_cycles(&shutdown)),
-        wait
-    );
-    arrived?;
-    let command = admitted.continuity.next_command_id;
-    step(owner, admitted, command, StepDirection::West).await?;
-    {
-        let (runtime, spell) = owner.quest_turn_with(&owner.states.spell_states).await;
-        assert_eq!(
-            runtime
-                .read_actor_position(actor)
-                .map_err(debug)?
-                .position(),
-            local(SALGADORA_PLANK)
-        );
-        let player = spell
-            .get(&runtime, actor, admitted.game_session_id)
-            .ok_or("arrived player")?;
-        let conditions = player.owned_conditions();
-        let now = owner.owner_now().get();
-        assert_eq!(conditions.spell_cast_gate(true, now), Ok(()));
-        assert_eq!(
-            condition_gated_cast(
-                &runtime,
-                &spell,
-                owner.spells,
-                actor,
-                admitted.game_session_id,
-                &healing,
-                owner.owner_now(),
-            ),
-            None
-        );
-        assert_eq!(conditions.speed_delta_at(now), 0);
-        assert_eq!(conditions.displayed_temporary_appearance_at(now), None);
-    }
-    let journal = native_journal_description_and_resume(
-        owner, admitted, "Make Believe", "Venore Storehouse", true,
-    ).await?;
-    assert!(journal.contains("You boarded the supply ship"), "{journal}");
-    Ok(())
-}
-
-async fn verify_warehouse_hazards(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    h: &Harness,
-    wayland: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
-) -> TestResult {
-    use super::classic_quests_fixtures::{talk, travel};
-    use super::quest_world_callbacks_fixtures::{
-        input_item, local, native_journal_description_and_resume,
-    };
-    use super::questpc8_authored_programmes_fixtures::step;
-    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
-    use oteryn_protocol_oteryn::world_spatial::StepDirection;
-
-    warehouse_capabilities(owner, admitted)?;
-    let actor = admitted.runtime_actor.ok_or("warehouse player")?;
-    for (index, x) in [32953, 32954].into_iter().enumerate() {
-        assert_eq!(
-            use_cargo_crate(owner, admitted).await?,
-            UseDisposition::Committed
-        );
-        travel(owner, admitted, Position { x, ..STOREHOUSE }).await?;
-        let command = admitted.continuity.next_command_id;
-        step(owner, admitted, command, StepDirection::South).await?;
-        {
-            let (runtime, spell) = owner.quest_turn_with(&owner.states.spell_states).await;
-            assert_eq!(
-                runtime
-                    .read_actor_position(actor)
-                    .map_err(debug)?
-                    .position(),
-                local(Position {
-                    x: WAYLAND.x - 1,
-                    ..WAYLAND
-                })
-            );
-            assert_eq!(
-                spell
-                    .get(&runtime, actor, admitted.game_session_id)
-                    .ok_or("caught player")?
-                    .owned_conditions()
-                    .displayed_temporary_appearance_at(owner.owner_now().get()),
-                None
-            );
-        }
-        let journal = native_journal_description_and_resume(
-            owner,
-            admitted,
-            "Make Believe",
-            "Return to the Storehouse",
-            false,
-        )
-        .await?;
-        assert!(journal.contains("pay 500 gold"), "{journal}");
-        let first = 3450 + u64::try_from(index)? * 4;
-        talk(owner, admitted, wayland, first, "hi").await?;
-        let offer = talk(owner, admitted, wayland, first + 1, "infiltration").await?;
-        assert!(
-            offer.iter().any(|line| line.contains("You have returned")),
-            "{offer:?}"
-        );
-        let quote = talk(owner, admitted, wayland, first + 2, "yes").await?;
-        assert!(
-            quote.iter().any(|line| line.contains("500 gold")),
-            "{quote:?}"
-        );
-        let fence = owner
-            .current_quest_fence(admitted.game_session_id)
-            .await
-            .map_err(|()| "retry fence")?
-            .ok_or("retry player")?;
-        input_item(
-            owner,
-            fence.item_fence(),
-            &Offering {
-                position: WAYLAND,
-                item: "oteryn:item.tibia.i3035".into(),
-                count: 5,
-            },
-            840 + u64::try_from(index)?,
-            true,
-        )
-        .await?;
-        let paid = talk(owner, admitted, wayland, first + 3, "yes").await?;
-        assert!(
-            paid.iter()
-                .any(|line| line.contains("arrangements are made")),
-            "{paid:?}"
-        );
-        let fees: Vec<i64> = sqlx::query_scalar(
-            "SELECT fee_gold_units FROM game_quest_reward_fees ORDER BY fee_gold_units",
-        )
-        .fetch_all(&h.pool)
-        .await?;
-        assert_eq!(fees, vec![500; index + 1]);
-        let command = admitted.continuity.next_command_id;
-        step(owner, admitted, command, StepDirection::North).await?;
-        assert_eq!(
-            owner
-                .runtime
-                .lock()
-                .await
-                .read_actor_position(actor)
-                .map_err(debug)?
-                .position(),
-            local(STOREHOUSE)
-        );
-    }
-    assert_eq!(
-        use_cargo_crate(owner, admitted).await?,
-        UseDisposition::Committed
-    );
-    Ok(())
-}
+include!("questpc7_eligibility/warehouse.rs");
 
 // Keep the actual gameplay writes and restore the exact definition pin they
 // would have carried on origin/staging (8da51e1ce).
