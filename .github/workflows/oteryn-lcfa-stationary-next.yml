@@ -19,8 +19,8 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 90dfd974bb06bcf5d9eabe006215d1d161a00d57
-      APPROVED_PREDECESSOR_TREE: f5136fd72f6add6ec03684acd3a3f3c7bda8aba4
+      APPROVED_PREDECESSOR: 3aef3abb5acb6f936279e455105c0b514bf73bcd
+      APPROVED_PREDECESSOR_TREE: 5c4e5dd5950e5c97f9e8c869707f4da0cb543361
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -104,7 +104,6 @@ jobs:
           import os, re, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
-              b"tools/qualification/capacity/run_lcfa_smoke_then_hold.sh",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
@@ -172,7 +171,8 @@ jobs:
           mapfile -d '' -t approved_product_paths < <(git -C _gamefix diff --name-only --no-renames -z "$ASSETS_SHA" HEAD)
           (
             cd _gamefix
-            bash "$GITHUB_WORKSPACE/tools/qualification/capacity/build_lcfa_overlay.sh" \
+            GAME_FIX_PARENT="$GAME_FIX_NEXT_PARENT" \
+              bash "$GITHUB_WORKSPACE/tools/qualification/capacity/build_lcfa_overlay.sh" \
               "$RUNNER_TEMP/lcfa-images/full-stack-images.tar.zst" "$GAME_FIX_SHA" \
               "${approved_product_paths[@]}"
           )
