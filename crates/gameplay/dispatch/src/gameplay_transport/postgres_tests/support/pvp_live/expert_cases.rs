@@ -46,13 +46,13 @@ pub(super) async fn context_retry(
     actor: ExactActorRef,
     session: GameSessionId,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    use oteryn_protocol_oteryn::refusal_detail::split_command_refusal_detail;
 
+    // The native fixture does not negotiate Command Refusal Detail.
     async fn assert_refusal(
         client: &mut LiveClient,
         id: u64,
         expert: ExpertMode,
-        expected: RefusalDetail,
         expected_base: &[u8],
     ) -> TestResult {
         let result = command_observing(
@@ -71,7 +71,7 @@ pub(super) async fn context_retry(
         .await?;
         assert_eq!(
             split_command_refusal_detail(&result).map_err(debug)?,
-            (expected_base, Some(expected)),
+            (expected_base, None),
         );
         Ok(())
     }
@@ -84,7 +84,6 @@ pub(super) async fn context_retry(
         client,
         1,
         ExpertMode::RedFist,
-        RefusalDetail::Busy,
         &attack::encode_attack_intent_result(Rejected),
     )
     .await?;
@@ -102,14 +101,138 @@ pub(super) async fn context_retry(
     sqlx::query("LOCK TABLE game_spell_field_world_policies IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *blocker)
         .await?;
-    assert_refusal(client, 3, ExpertMode::WhiteHand, RefusalDetail::Unavailable, &[]).await?;
+    assert_refusal(client, 3, ExpertMode::WhiteHand, &[]).await?;
     blocker.rollback().await?;
     assert_eq!(
         owner.states.attack.lock().await.expert_modes(actor, session),
         modes(ExpertMode::RedFist)
     );
     set(client, 4, modes(ExpertMode::WhiteHand)).await?;
-    delta(client, modes(ExpertMode::WhiteHand)).await
+    delta(client, modes(ExpertMode::WhiteHand)).await?;
+
+    let (target, target_session) = {
+        let mut runtime = owner.runtime.lock().await;
+        let peers = runtime
+            .visible_entities()
+            .players
+            .into_iter()
+            .filter(|peer| peer.actor != actor)
+            .collect::<Vec<_>>();
+        let [peer] = peers.as_slice() else {
+            return Err("expert holder case requires exactly one visible PvP peer".into());
+        };
+        let (target_session, _) = runtime.present_player_lease(peer.actor).map_err(debug)?;
+        // Keep the visible target outside melee reach. This case checks target
+        // admission and the fixture still asserts zero harm receipts.
+        let before = runtime.read_actor_position(peer.actor).map_err(debug)?;
+        runtime
+            .borrow_movement_position()
+            .commit_cardinal(
+                before,
+                MovementLocalPosition {
+                    x: peer.position.x.checked_sub(1).ok_or("PvP peer west tile")?,
+                    ..peer.position
+                },
+            )
+            .map_err(debug)?;
+        (
+            EntityRef {
+                identity: peer.actor.placement_identity(),
+                generation: peer.generation,
+            },
+            target_session,
+        )
+    };
+    client
+        .wait_for(wait_for_login_protection_to_expire(pool, session))
+        .await?;
+    client
+        .wait_for(wait_for_login_protection_to_expire(pool, target_session))
+        .await?;
+    let red_fist = modes(ExpertMode::RedFist);
+    accepted_after_holder_handoff(
+        client,
+        owner.root,
+        5,
+        COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        &encode_expert_fight_modes(&red_fist),
+    )
+    .await?;
+    delta(client, red_fist).await?;
+    let target_intent = attack::encode_attack_target_intent(Some(&target)).map_err(debug)?;
+    assert_eq!(
+        owner
+            .observe_actor_combat_state(actor, session)
+            .await
+            .ok_or("expert holder case omitted combat state")?
+            .target,
+        None,
+    );
+
+    accepted_after_holder_handoff(
+        client,
+        owner.root,
+        6,
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+        &target_intent,
+    )
+    .await?;
+    assert_eq!(
+        owner
+            .observe_actor_combat_state(actor, session)
+            .await
+            .ok_or("expert holder case omitted combat state")?
+            .target,
+        Some(target),
+    );
+    Ok(())
+}
+
+async fn accepted_after_holder_handoff(
+    client: &mut LiveClient,
+    root: &crate::durability::DurabilityRoot,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult {
+    root.maintain_ready_once().await?;
+    root.await_ready().await?;
+    let held =
+        crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass())
+            .map_err(debug)?;
+    assert!(
+        !root.has_ready_demand(),
+        "holder already has pending demand"
+    );
+    let released = async {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !root.has_ready_demand() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let command = command_observing(client, id, kind, payload, |frame| {
+        if frame.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(frame.payload()).map_err(debug)?;
+            assert_eq!(
+                result.status,
+                CommandStatus::Accepted,
+                "command {id} of type {kind} returned {:?}",
+                result.payload,
+            );
+        }
+        Ok(())
+    });
+    let (result, released) = join_two(command, released).await;
+    released?;
+    assert_eq!(
+        attack::decode_attack_intent_result(&result?).map_err(debug)?,
+        Accepted,
+    );
+    Ok(())
 }
 
 async fn delta(client: &mut LiveClient, expected: ExpertFightModes) -> TestResult {

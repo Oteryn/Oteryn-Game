@@ -86,6 +86,15 @@ class CombineTest(unittest.TestCase):
         removed = "[features]\n" + hunk('qualification-spawn = []\n', base, base + adjacent)
         self.assertEqual(combine(removed, 7, path), (removed, 0, 1))
 
+    def test_cargo_feature_member_replacement_keeps_conflict(self) -> None:
+        path = "apps/game-server/Cargo.toml"
+        base = 'qualification-spawn = ["durability/test-support"]\n'
+        replacement = 'qualification-spawn = ["dep:time", "dispatch/qualification"]\n'
+        adjacent = 'qualification-unprivileged = ["qualification-spawn"]\n'
+        for ours, theirs in ((replacement, base + adjacent), (base + adjacent, replacement)):
+            merged = "[features]\n" + hunk(ours, base, theirs)
+            self.assertEqual(combine(merged, 7, path), (merged, 0, 1))
+
     def test_mixed_hunks_resolve_only_the_insert_only_one(self) -> None:
         edit = hunk("x = 1;\n", "x = 0;\n", "x = 2;\n")
         text, combined, remaining = combine(hunk("mod b;\n", "", "mod c;\n") + "mid\n" + edit, 7)

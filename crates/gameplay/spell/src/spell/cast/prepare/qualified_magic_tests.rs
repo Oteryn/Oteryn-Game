@@ -123,6 +123,8 @@ fn owner_with_equipment(
         (Vocation::Druid, "druid")
     } else if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) {
         (Vocation::Monk, "monk")
+    } else if spell.name == "Annihilation" {
+        (Vocation::Knight, "knight")
     } else {
         (Vocation::Paladin, "paladin")
     };
@@ -457,6 +459,87 @@ fn gp001_qualified_magic_keeps_raw_build_binding_and_live_state_checks() -> Resu
 }
 
 #[test]
+fn missing_equipment_reaches_the_ordered_cast_rules_without_payment() -> Result<(), String> {
+    use crate::spell::CastRejection;
+    let content = content()?;
+    let mut spell = spell(&content, "Annihilation")?;
+    let (state, owned) = owner(&content, &spell, 0, 0)?;
+    assert!(spell.needs_weapon);
+    let caster = owned
+        .caster_for_admission(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .map_err(|error| format!("qualified caster without equipment: {error:?}"))?;
+    assert!(!caster.melee_weapon);
+    let empty_cooldowns = crate::spell::Cooldowns::default();
+    let operational = OperationalCastFacts {
+        caster_position: TilePosition {
+            x: 1,
+            y: 1,
+            floor: 7,
+        },
+        target_position: Some(TilePosition {
+            x: 2,
+            y: 1,
+            floor: 7,
+        }),
+        target: Some(crate::spell::target::CastTarget {
+            caster: 1,
+            creature: 2,
+            actor: "creature:target".into(),
+            master: None,
+        }),
+        line_of_sight_clear: Some(true),
+        direction_available: true,
+        wheel_unlocked: None,
+        in_protection_zone: false,
+        target_tile_solid: Some(false),
+        target_tile_creature: Some(true),
+    };
+    let draws = std::cell::Cell::new(0);
+    let resolve = |spell: &SpellDefinition, caster: &CasterState| {
+        crate::spell::resolve_cast_with_operational_facts(
+            spell,
+            caster,
+            &empty_cooldowns,
+            SemanticTimeMicros::from_micros(NOW),
+            &operational,
+            &mut |minimum, _| {
+                draws.set(draws.get() + 1);
+                minimum
+            },
+        )
+        .err()
+    };
+    assert_eq!(
+        resolve(&spell, &caster),
+        Some(CastRejection::WeaponRequired)
+    );
+    spell.level = caster.level + 1;
+    assert_eq!(
+        resolve(&spell, &caster),
+        Some(CastRejection::LevelTooLow {
+            required: spell.level
+        }),
+    );
+    spell.level = caster.level;
+    spell.needs_weapon = false;
+    spell.needs_shield = true;
+    let caster = owned
+        .caster_for_admission(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .map_err(|error| format!("qualified caster without shield: {error:?}"))?;
+    assert_eq!(caster.shield_defense, None);
+    assert_eq!(
+        resolve(&spell, &caster),
+        Some(CastRejection::ShieldRequired)
+    );
+    assert_eq!(
+        draws.get(),
+        0,
+        "equipment admission must precede the damage draw"
+    );
+    Ok(())
+}
+
+#[test]
 fn qualified_unarmed_skill_casts_receive_source_attack_inputs() -> Result<(), String> {
     let content = content()?;
     for name in [
@@ -532,7 +615,9 @@ fn elemental_stance_cast_uses_base_element_with_no_selected_stance() -> Result<(
     Ok(())
 }
 
-fn equipped_spell_fixture() -> Result<(NativeGameplayState, Vec<EquippedItem>), String> {
+fn equipped_spell_fixture(
+    unknown_offhand: bool,
+) -> Result<(NativeGameplayState, Vec<EquippedItem>), String> {
     let record = |document: &[u8], key: &str| -> Result<Value, String> {
         let profiles: Value =
             serde_json::from_slice(document).map_err(|error| error.to_string())?;
@@ -555,13 +640,16 @@ fn equipped_spell_fixture() -> Result<(NativeGameplayState, Vec<EquippedItem>), 
         )),
         hatchet,
     )?;
-    let offhand = record(
+    let mut offhand = record(
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../content/items/definitions/starting-loadout-profiles.json"
         )),
         spellbook,
     )?;
+    if unknown_offhand {
+        offhand["semantics"]["weapon"] = json!({"state": "UNKNOWN"});
+    }
     let profiles = serde_json::to_vec(&json!({
         "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
         "records": [offhand, weapon],
@@ -586,8 +674,27 @@ fn equipped_spell_fixture() -> Result<(NativeGameplayState, Vec<EquippedItem>), 
 }
 
 #[test]
+fn attack_spell_reads_the_weapon_without_qualifying_unneeded_shield_facts() -> Result<(), String> {
+    let (content, items) = equipped_spell_fixture(true)?;
+    let mut spell = spell(&content, "Chained Penance")?;
+    let (state, owned) =
+        owner_with_equipment(&content, &spell, 0, 0, Some(CombatMode::Attack), items)?;
+    let caster = owned
+        .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .map_err(|error| format!("attack-only caster: {error:?}"))?;
+    assert_eq!(caster.attack_value, 15);
+    assert_eq!(caster.attack_factor, 1.0);
+    spell.needs_shield = true;
+    assert!(matches!(
+        owned.caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW),
+        Err(OwnedFactsError::UnavailableEquipment)
+    ));
+    Ok(())
+}
+
+#[test]
 fn attack_spell_uses_initial_attack_mode_until_the_player_selects_one() -> Result<(), String> {
-    let (content, items) = equipped_spell_fixture()?;
+    let (content, items) = equipped_spell_fixture(false)?;
     let spell = spell(&content, "Chained Penance")?;
     for (mode, factor) in [
         (None, 1.0),
