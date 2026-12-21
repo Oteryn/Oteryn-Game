@@ -37,7 +37,16 @@ fn a4_invisible_postgres_other_player_cannot_see_or_target_caster() -> TestResul
     invisibility_case::<true>(false)
 }
 
+#[test]
+fn a4_invisible_postgres_other_player_cannot_see_status_on_nologout_tile() -> TestResult {
+    invisibility_case_on_tile::<true>(false, true)
+}
+
 fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
+    invisibility_case_on_tile::<WITH_OBSERVER>(client, false)
+}
+
+fn invisibility_case_on_tile<const WITH_OBSERVER: bool>(client: bool, no_logout: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -63,6 +72,24 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
             let source = include_bytes!(
                 "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             );
+            let flagged_source;
+            let source: &[u8] = if no_logout {
+                let mut document: serde_json::Value = serde_json::from_slice(source)?;
+                let tile = document["tiles"]
+                    .as_array_mut()
+                    .and_then(|tiles| {
+                        tiles.iter_mut().find(|tile| {
+                            tile["native_position"] == serde_json::json!([2, 11, -7])
+                        })
+                    })
+                    .ok_or("caster source tile")?;
+                let flags = tile["otbm_flags"].as_u64().ok_or("caster tile flags")?;
+                tile["otbm_flags"] = serde_json::json!(flags | 8);
+                flagged_source = serde_json::to_vec(&document)?;
+                &flagged_source
+            } else {
+                source
+            };
             let (controller, pin) = if WITH_OBSERVER {
                 let mut cosmetics = crate::content::native_gameplay::test_support::cosmetics_fixture::cosmetics_test_packet();
                 cosmetics["authoring"]["document"]["content_revision"] = "content-1".into();
@@ -243,7 +270,10 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .and_then(|bytes| PlayerStatus::decode(&bytes))
                     .ok_or("visible player status")?;
                 assert_eq!(visible.presence, PlayerPresence::Online);
-                assert!(!visible.no_logout, "the pinned caster tile permits logout");
+                assert_eq!(
+                    visible.no_logout, no_logout,
+                    "visible status reflects the pinned caster tile"
+                );
                 let caster_at = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?;
                 let at = caster_at.position();
                 super::autowalk_fixtures::place(

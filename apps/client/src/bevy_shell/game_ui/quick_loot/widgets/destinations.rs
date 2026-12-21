@@ -131,6 +131,9 @@ pub(super) fn render(
                 60.,
                 panel,
             );
+            if kind == DestinationKind::Loot {
+                super::gold_pouch_button(commands, skins, row, key, panel, category);
+            }
             let choices = column(commands, parent);
             choice_button(
                 commands,

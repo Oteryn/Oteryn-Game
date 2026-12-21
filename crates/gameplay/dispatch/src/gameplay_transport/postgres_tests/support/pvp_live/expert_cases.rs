@@ -152,7 +152,7 @@ pub(super) async fn context_retry(
     let red_fist = modes(ExpertMode::RedFist);
     accepted_after_holder_handoff(
         client,
-        owner.root,
+        owner,
         5,
         COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
         &encode_expert_fight_modes(&red_fist),
@@ -171,7 +171,7 @@ pub(super) async fn context_retry(
 
     accepted_after_holder_handoff(
         client,
-        owner.root,
+        owner,
         6,
         attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
         &target_intent,
@@ -190,11 +190,12 @@ pub(super) async fn context_retry(
 
 async fn accepted_after_holder_handoff(
     client: &mut LiveClient,
-    root: &crate::durability::DurabilityRoot,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     id: u64,
     kind: u32,
     payload: &[u8],
 ) -> TestResult {
+    let root = owner.root;
     root.maintain_ready_once().await?;
     root.await_ready().await?;
     let held =
@@ -211,6 +212,12 @@ async fn accepted_after_holder_handoff(
             }
         })
         .await?;
+        if kind == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT {
+            assert!(
+                owner.runtime.try_lock().is_ok(),
+                "target selection must release the runtime while queued"
+            );
+        }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         Ok::<(), Box<dyn std::error::Error>>(())
     };

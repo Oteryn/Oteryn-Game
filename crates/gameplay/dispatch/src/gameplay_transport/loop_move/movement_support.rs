@@ -596,7 +596,12 @@ pub(super) async fn observe_container(
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
 ) -> Option<ContainerObservation> {
-    observe_container_with_house_capacity(admission, actor, fence, target, false).await
+    admission
+        .root
+        .with_background_operation(observe_container_with_house_capacity_inner(
+            admission, actor, fence, target, false, true,
+        ))
+        .await
 }
 
 pub(super) async fn observe_container_with_house_capacity(
@@ -614,6 +619,7 @@ pub(super) async fn observe_container_with_house_capacity(
             fence,
             target,
             house_capacity_v2,
+            false,
         ))
         .await
 }
@@ -624,6 +630,7 @@ async fn observe_container_with_house_capacity_inner(
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
     house_capacity_v2: bool,
+    retry_browse: bool,
 ) -> Option<ContainerObservation> {
     let named_house = if let Some(current) = fence.filter(|current| {
         matches!(
@@ -651,7 +658,11 @@ async fn observe_container_with_house_capacity_inner(
         _ => None,
     };
     if matches!(target, ItemKey::BrowseField { .. }) {
-        return super::browse_field::observe(admission, actor, fence, target).await;
+        return if retry_browse {
+            super::browse_field::observe_with_retry(admission, actor, fence, target).await
+        } else {
+            super::browse_field::observe(admission, actor, fence, target).await
+        };
     }
     if matches!(target, ItemKey::MapBase { .. }) {
         return map_sources::observe(admission, actor, fence, target).await;

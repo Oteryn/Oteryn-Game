@@ -14,6 +14,26 @@ tokio::task_local! {
     pub(super) static PARK_ON_FENCE_CONTENTION: ();
 }
 
+pub(super) async fn observe_with_retry(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: Option<CurrentCharacterItemFence>,
+    key: ItemKey,
+) -> Option<ContainerObservation> {
+    // Retry after dropping the lane held by each individual observation.
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        let observed = super::without_holder_wait(async {
+            Ok(PARK_ON_FENCE_CONTENTION.scope((), observe(admission, actor, fence, key)).await)
+        }).await;
+        match observed {
+            Ok(result) => return result,
+            Err(_) if retry.retries_unavailable(super::AdmissionRefusal::Unavailable).await => {}
+            Err(_) => return None,
+        }
+    }
+}
+
 pub(super) async fn observe(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

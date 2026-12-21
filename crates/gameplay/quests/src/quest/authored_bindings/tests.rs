@@ -39,6 +39,46 @@ fn closed_binding_document_rejects_unknown_fields_and_foreign_storage() -> Resul
 }
 
 #[test]
+fn dreamer_binding_retains_the_pre_offer_definition_defaults() -> Result<(), String> {
+    use crate::quest::{dreamer_death_ring::ENTRANCE_TRACK, dreamer_fire_bug::QUEST, npc_rules};
+
+    const TERMINAL: &str = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4";
+    let terminal = QuestTrack {
+        key: TERMINAL.into(),
+        quest: QUEST.into(),
+        initial: 0,
+        min: 0,
+        max: 1,
+    };
+    let shipped = QuestStateCatalogue::new("content-1", vec![terminal.clone()], vec![])
+        .map_err(|error| format!("{error:?}"))?;
+    let hash = shipped
+        .definition_hash(QUEST)
+        .ok_or("pre-offer Dreamer hash")?;
+    let entrance = QuestTrack {
+        key: ENTRANCE_TRACK.into(),
+        ..terminal.clone()
+    };
+    let mut base = QuestStateCatalogue::new("content-1", vec![terminal, entrance], vec![])
+        .map_err(|error| format!("{error:?}"))?;
+    assert_ne!(base.definition_hash(QUEST), Some(hash));
+
+    // The production offer catalogue retains exact older hashes and their absent defaults.
+    base.npc_legacy
+        .insert(QUEST.into(), (hash, [(ENTRANCE_TRACK.into(), 0)].into()));
+    let binding = Bindings::parse(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/authored-bindings/dreamers_challenge_journey.json"
+    )))?;
+    let active = binding.attach(&base)?;
+    let defaults =
+        npc_rules::legacy_defaults(&active, QUEST, &hash).ok_or("pre-offer Dreamer predecessor")?;
+    assert_eq!(defaults.get(ENTRANCE_TRACK), Some(&0));
+    assert!(!defaults.contains_key(TERMINAL));
+    Ok(())
+}
+
+#[test]
 fn native_attach_validates_reward_receipt_ownership() -> Result<(), String> {
     use crate::quest::reward_callbacks::ReceiptPredicate;
 
@@ -413,5 +453,34 @@ fn drift_watch_progress_and_reward_require_each_prior_stage_once() -> Result<(),
         stored.get("oteryn:quest-progress/drift-watch/phase"),
         Some(&3)
     );
+    Ok(())
+}
+
+#[test]
+fn dreamer_published_predecessor_defaults_to_unentered_and_keeps_puzzle_progress()
+-> Result<(), String> {
+    use crate::quest::published_quest_pins::hash;
+    use crate::quest::{dreamer_death_ring::ENTRANCE_TRACK, dreamer_fire_bug, loader, npc_rules};
+
+    let quest = dreamer_fire_bug::QUEST;
+    let previous = hash(b"4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46");
+    let terminal = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4";
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let active = loaded.catalogue();
+    assert_ne!(active.definition_hash(quest), Some(previous));
+    let defaults = npc_rules::legacy_defaults(active, quest, &previous)
+        .ok_or("published Dreamer predecessor")?;
+    let entrance = active
+        .track(ENTRANCE_TRACK)
+        .ok_or("Dreamer entrance track")?;
+    assert_eq!(
+        defaults
+            .get(ENTRANCE_TRACK)
+            .copied()
+            .unwrap_or(entrance.initial),
+        0
+    );
+    assert!(active.track(terminal).is_some());
+    assert!(!defaults.contains_key(terminal));
     Ok(())
 }

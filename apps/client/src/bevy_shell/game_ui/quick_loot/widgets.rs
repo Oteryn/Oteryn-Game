@@ -132,22 +132,11 @@ pub(super) fn render(
     ] {
         button(commands, skins, filters, key, kind, label, 210., panel);
     }
-    let selected = panel
-        .confirmed
-        .iter()
-        .rev()
-        .find_map(|action| match action {
-            Action::Select(mode)
-            | Action::Add { mode, .. }
-            | Action::Remove { mode, .. }
-            | Action::Clear(mode) => Some(*mode),
-            _ => None,
-        });
     text(
         commands,
         skins,
         filters,
-        match selected {
+        match panel.active_filter_mode {
             Some(Mode::Skip) => "Confirmed: skip listed items",
             Some(Mode::Accept) => "Confirmed: only listed items",
             None => "Saved filter mode not available",
@@ -355,6 +344,7 @@ fn legacy_destinations(
                 panel,
             );
         }
+        gold_pouch_button(commands, skins, buttons, key, panel, category);
         if let Some(Action::Destination {
             category,
             recipient,
@@ -380,6 +370,57 @@ fn legacy_destinations(
         }
     }
 }
+fn gold_pouch_button(
+    commands: &mut Commands,
+    skins: &Skins,
+    row: Entity,
+    key: Key,
+    panel: &Panel,
+    category: Option<Category>,
+) {
+    let fallback = panel
+        .saved_destinations
+        .as_ref()
+        .map(|saved| saved.fallback_to_main)
+        .or_else(|| match panel.destinations.last() {
+            Some(Action::Destination { fallback, .. }) => Some(*fallback),
+            _ => None,
+        });
+    if !(panel.v2_selected
+        && panel.handles_selected
+        && matches!(category, None | Some(Category::Gold)))
+    {
+        return;
+    }
+    // An unknown fallback (no saved snapshot and no confirmed destination yet, e.g. a
+    // session without capability 607) is offered as an explicit choice instead of a guess.
+    let choices: &[(bool, &str, f32)] = match fallback {
+        Some(true) => &[(true, "Use Gold Pouch", 140.)],
+        Some(false) => &[(false, "Use Gold Pouch", 140.)],
+        None => &[
+            (true, "Gold Pouch + fallback", 190.),
+            (false, "Gold Pouch, no fallback", 190.),
+        ],
+    };
+    for &(fallback, label, width) in choices {
+        button(
+            commands,
+            skins,
+            row,
+            key,
+            Kind::Request(Action::Destination {
+                category,
+                recipient: Recipient::GoldPouch,
+                id: None,
+                fallback,
+            }),
+            label,
+            width,
+            panel,
+        );
+    }
+}
+
 fn column(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
         .spawn(Node {

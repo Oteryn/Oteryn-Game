@@ -347,8 +347,12 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
     runtime()?.block_on(async {
         let mut roots = RootCertStore::empty();
         roots.add(CertificateDer::from(CA.to_vec()))?;
-        let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots)).build()?;
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            provider.clone(),
+        )
+        .build()?;
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_client_cert_verifier(verifier)

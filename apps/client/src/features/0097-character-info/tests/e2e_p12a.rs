@@ -134,6 +134,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = Panel {
         selected: true,
+        title_refusal_selected: true,
         ..Panel::default()
     };
 
@@ -177,6 +178,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
 fn e2e_p12a_typed_refusal_names_the_unearned_select() -> Result<(), Error> {
     let mut panel = Panel {
         selected: true,
+        title_refusal_selected: true,
         summary: "Previously loaded character information".into(),
         ..Panel::default()
     };
@@ -206,5 +208,30 @@ fn e2e_p12a_typed_refusal_names_the_unearned_select() -> Result<(), Error> {
     let typed = wire::encode_ineligible_title(title);
     apply(&mut panel, &visible, &result(CommandStatus::Rejected, &typed));
     assert_eq!(panel.feedback, "The server refused the request");
+    Ok(())
+}
+
+#[test]
+fn p12a_typed_refusal_requires_negotiation_and_accepts_a_duplicate_reply() -> Result<(), Error> {
+    let title = wire::CharacterTitle::Globetrotter;
+    let typed = wire::encode_ineligible_title(title);
+    let mut panel = Panel {
+        selected: true,
+        summary: "Previously loaded character information".into(),
+        ..Panel::default()
+    };
+    panel.fields[3] = title.id().to_string();
+    for (selected, status, feedback) in [
+        (false, CommandStatus::Rejected, "The server refused the request"),
+        (true, CommandStatus::DuplicateReplay, "Locked or ineligible"),
+        (true, CommandStatus::Accepted, "Invalid character information reply"),
+    ] {
+        panel.title_refusal_selected = selected;
+        let select = pend(&mut panel, Intent::Select)?;
+        apply(&mut panel, &select, &result(status, &typed));
+        assert_eq!(panel.feedback, feedback);
+        assert_eq!(panel.summary, "Previously loaded character information");
+        assert!(!panel.pending);
+    }
     Ok(())
 }

@@ -96,6 +96,25 @@ pub(super) async fn run(
     let mut logged_out = false;
     let result = documents(&mut client, clients, world, &mut action, &mut logged_out).await;
     report(I04, started, action, result.as_ref().err().map(Box::as_ref));
+    if result.as_ref().is_err_and(|error| {
+        matches!(
+            verdict::classify(error.as_ref()),
+            verdict::Cause::Transport { .. }
+        )
+    }) {
+        // I04 already recorded its failure. Start the independent hunt rows in Thais.
+        drop(client);
+        reset_core_fixture_position(clients, position(TOWN)).await?;
+        let fresh = connect_world(clients, 0xb6).await?;
+        let actual = tile(fresh.world_spatial().actor_position)?;
+        if actual != TOWN {
+            return Err(
+                format!("inventory recovery expected {TOWN:?}, arrived at {actual:?}").into(),
+            );
+        }
+        evidence("E2EF3_OBSERVATION after=I04 transport=readmitted position=Thais");
+        return Ok(fresh);
+    }
     if logged_out {
         result?;
     }
@@ -650,29 +669,19 @@ fn document_outcome(
     if failures.peek().is_none() {
         return Err(first);
     }
-    let mut additional = String::new();
+    let mut cause = verdict::classify(first.as_ref());
+    let mut message = first.to_string();
     for (phase, error) in failures {
-        additional.push_str(&format!("; {phase}: {error}"));
+        if !matches!(cause, verdict::Cause::Transport { .. }) {
+            let later = verdict::classify(error.as_ref());
+            if matches!(later, verdict::Cause::Transport { .. }) {
+                cause = later;
+                *action = phase;
+            }
+        }
+        message.push_str(&format!("; {phase}: {error}"));
     }
-    Err(Box::new(DocumentFailures { first, additional }))
-}
-
-#[derive(Debug)]
-struct DocumentFailures {
-    first: Box<dyn std::error::Error>,
-    additional: String,
-}
-
-impl std::fmt::Display for DocumentFailures {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}{}", self.first, self.additional)
-    }
-}
-
-impl std::error::Error for DocumentFailures {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.first.as_ref())
-    }
+    Err(verdict::HarnessError::boxed(cause, message))
 }
 
 async fn check_document_durability<C>(
@@ -699,6 +708,29 @@ async fn check_document_durability<C>(
             ("relogin-rewritable-text", parchment),
         ]),
     )
+}
+
+#[test]
+fn document_outcome_keeps_later_transport_failure_for_recovery() -> TestResult {
+    let mut action = "";
+    let result = document_outcome(
+        &mut action,
+        [
+            ("assertion", Err("text mismatch".into())),
+            (
+                "relogin",
+                Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into()),
+            ),
+        ],
+    );
+    let error = result.err().ok_or("document failure was lost")?;
+    assert!(matches!(
+        verdict::classify(error.as_ref()),
+        verdict::Cause::Transport { .. }
+    ));
+    assert_eq!(action, "relogin");
+    assert!(error.to_string().contains("text mismatch"));
+    Ok(())
 }
 
 #[tokio::test]

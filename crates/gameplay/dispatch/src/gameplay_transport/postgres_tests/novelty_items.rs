@@ -30,6 +30,7 @@ enum Case {
     VoodooFarTarget,
     Present,
     DefinitionWatch(u32),
+    DefinitionWatchReadFailure,
     CarriedLanternClue { has_key: bool },
     GroundDice,
     GroundLanternOff,
@@ -57,7 +58,7 @@ impl Case {
             Self::GroundLanternOn | Self::DefinitionLanternOn | Self::EquippedLantern => {
                 "oteryn:item.tibia.i23734"
             }
-            Self::DefinitionWatch(2906) => "oteryn:item.tibia.i2906",
+            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => "oteryn:item.tibia.i2906",
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
@@ -182,6 +183,67 @@ fn novelty_voodoo_without_player_refuses_without_receipt() -> TestResult {
 #[test]
 fn novelty_explosive_present_commits_consumption_and_donor_cues_once() -> TestResult {
     run_case(Case::Present)
+}
+
+#[test]
+fn novelty_definition_probe_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
+    run_case(Case::DefinitionWatchReadFailure)
+}
+
+async fn definition_watch_probe_commit_loss(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult {
+    use super::cyclopedia_fixtures::support::exchange;
+    use crate::gameplay_transport::novelty_item_use::NOVELTY_PROBE_COMMIT_LOSS;
+    use oteryn_protocol_oteryn::{
+        CommandStatus,
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        world_object::{self as wire, CAPABILITY_ITEM_USE_V1},
+        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_ITEM_USE_V1,
+            CAPABILITY_WORLD_MAP_VIEW_V1,
+        ],
+    )
+    .ok_or("watch USE capabilities")?;
+    owner.states.chat.admit(admitted.game_session_id, "Item user", owner.owner_now());
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(reference),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+
+    let first = admitted.continuity.next_command_id;
+    let armed = Arc::new(AtomicBool::new(true));
+    let reply = NOVELTY_PROBE_COMMIT_LOSS
+        .scope(
+            armed.clone(),
+            exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
+        )
+        .await;
+    assert!(!armed.load(Ordering::Acquire), "the novelty probe reached COMMIT");
+    assert_eq!(reply?.0, CommandStatus::Rejected);
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        exchange(owner, &mut admitted, first + 1, wire::COMMAND_TYPE_USE_INTENT, &payload).await?.0,
+        CommandStatus::Accepted,
+    );
+    Ok(())
 }
 
 #[test]

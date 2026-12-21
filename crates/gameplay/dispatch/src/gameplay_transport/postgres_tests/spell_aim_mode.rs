@@ -12,7 +12,7 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{
-    ChannelContentPin, CharacterLease, MessageType, WorldId, decode_wire_envelope,
+    ChannelContentPin, CharacterLease, ExactActorRef, MessageType, WorldId, decode_wire_envelope,
 };
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -26,7 +26,9 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 };
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, actor_spell, decode_command_result, encode_client_command,
+    ClientCommandValue, CommandStatus, actor_spell, attack, decode_command_result,
+    decode_state_delta, encode_client_command, presentation, world_spatial,
+    world_spatial_entities as entities,
 };
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -40,24 +42,27 @@ const MANA: i64 = 8;
 
 #[test]
 fn spell_aim_mode_postgres_cursor_wave_hits_the_cursor_direction_from_the_caster() -> TestResult {
-    run_case("spell_aim_mode", false, None, false)
+    run_case("spell_aim_mode", Case::Cursor)
 }
 
 /// Capability 480: field 5 `aim_mode` CURSOR is refused without the capability and casts the
 /// aimed wave with it, through the negotiated decode of the cast route.
 #[test]
 fn spell_aim_mode_postgres_capability_480_aim_mode_cursor_needs_the_capability() -> TestResult {
-    run_case("spell_aim_mode_480", true, None, false)
+    run_case("spell_aim_mode_480", Case::NegotiatedCursor)
 }
 
 #[test]
 fn shield_slam_dispatch_halves_next_bite_health_damage_without_halving_reflection() -> TestResult {
-    run_case("shield_slam", false, Some(false), false)
+    run_case("shield_slam", Case::ShieldSlam { conditions: false })
 }
 
 #[test]
 fn shield_slam_dispatch_preserves_reflection_on_a_bite_with_conditions() -> TestResult {
-    run_case("shield_slam_conditions", false, Some(true), false)
+    run_case(
+        "shield_slam_conditions",
+        Case::ShieldSlam { conditions: true },
+    )
 }
 
 /// A fed Sorcerer keeps receiving three-second mana regeneration after Scorch while another
@@ -65,24 +70,31 @@ fn shield_slam_dispatch_preserves_reflection_on_a_bite_with_conditions() -> Test
 #[test]
 fn fed_sorcerer_publishes_mana_every_three_seconds_after_scorch_with_a_busy_spell_lane()
 -> TestResult {
-    run_case("mana_regen_cadence", false, None, true)
+    run_case("mana_regen_cadence", Case::ManaCadence)
 }
 
-fn run_case(
-    tag: &'static str,
-    negotiated: bool,
-    shield_slam_bite: Option<bool>,
-    check_mana_cadence: bool,
-) -> TestResult {
+#[test]
+fn creature_damage_postgres_aimed_scorch_projects_health_and_damage() -> TestResult {
+    run_case("creature_damage_scorch", Case::HeldTarget)
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Cursor,
+    NegotiatedCursor,
+    HeldTarget,
+    ShieldSlam { conditions: bool },
+    ManaCadence,
+}
+
+fn run_case(tag: &'static str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| {
-                scenario(admin, tag, negotiated, shield_slam_bite, check_mana_cadence).await
-            })
+            run(async move |admin| scenario(admin, tag, case).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -90,14 +102,11 @@ fn run_case(
         .map_err(Into::into)
 }
 
-async fn scenario(
-    admin: String,
-    tag: &str,
-    negotiated: bool,
-    shield_slam_bite: Option<bool>,
-    check_mana_cadence: bool,
-) -> TestResult {
-    let shield_slam = shield_slam_bite.is_some();
+async fn scenario(admin: String, tag: &str, case: Case) -> TestResult {
+    let held_target = matches!(case, Case::HeldTarget);
+    let negotiated = matches!(case, Case::NegotiatedCursor);
+    let check_mana_cadence = matches!(case, Case::ManaCadence);
+    let shield_slam = matches!(case, Case::ShieldSlam { .. });
     let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -192,7 +201,11 @@ async fn scenario(
             current_fence(&owner, session).await?,
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(6_000_000),
+                amount: oteryn_simulation_determinism::ExactI64::new(if held_target {
+                    17_400
+                } else {
+                    6_000_000
+                }),
                 context: progression.context.clone(),
                 policy_revision: progression.policy_revision.clone(),
                 reward_revision: progression.reward_revision.clone(),
@@ -212,6 +225,7 @@ async fn scenario(
     };
     assert!(i64::from(facts.max_mana) >= mana, "max mana");
     let target;
+    let target_health;
     let caster;
     {
         let mut runtime = deps.runtime.lock().await;
@@ -247,10 +261,11 @@ async fn scenario(
             .companion_policy("oteryn:creature.rat")
             .map_err(debug)?
             .maximum_health;
-        // The rat stands on the tile east of the caster, the aimed wave's origin.
+        // A held target stays out of melee range so only the spell can damage it.
+        let distance = if held_target { 2 } else { 1 };
         runtime
             .realize_activation_spawns(vec![(
-                vec![(caster.x + 1, caster.y, caster.floor)],
+                vec![(caster.x + distance, caster.y, caster.floor)],
                 60_000,
                 5_000,
                 "oteryn:creature.rat".into(),
@@ -263,9 +278,14 @@ async fn scenario(
             .first()
             .ok_or("rat")?
             .actor;
-        runtime
-            .set_test_creature_health(target, RAT_HEALTH)
-            .map_err(debug)?;
+        target_health = if held_target {
+            u64::try_from(health)?
+        } else {
+            runtime
+                .set_test_creature_health(target, RAT_HEALTH)
+                .map_err(debug)?;
+            u64::try_from(RAT_HEALTH)?
+        };
         let mut states = owner.states.spell_states.lock().await;
         assert!(
             states
@@ -320,9 +340,23 @@ async fn scenario(
             .0;
     admitted.item_fence = item_fence_of(current);
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    let offered = crate::gameplay_transport::native_cue_offer::offered(
+        owner.offered_capabilities(),
+        held_target,
+    );
+    let requested: &[u32] = if held_target {
+        &[
+            4,
+            6,
+            7,
+            attack::CAPABILITY_ATTACK_V1,
+            presentation::CAPABILITY_PRESENTATION_V1,
+        ]
+    } else {
+        &[6, 7]
+    };
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
-            .ok_or("chat capabilities")?;
+        SelectedCapabilities::select(&offered, requested).ok_or("cast capabilities")?;
     let spell = (1..=deps.spells.source_len())
         .find_map(|i| {
             std::num::NonZeroU32::new(u32::try_from(i).ok()?).filter(|i| {
@@ -351,6 +385,12 @@ async fn scenario(
             target: actor_spell::SpellTarget::None,
             aim_at_target: false,
         })
+    } else if held_target {
+        actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+            spell,
+            target: actor_spell::SpellTarget::AttackTarget,
+            aim_at_target: true,
+        })
     } else if negotiated {
         actor_spell::encode_aimed_spell_cast_intent(&actor_spell::AimedSpellCastIntent {
             intent: actor_spell::SpellCastIntent {
@@ -370,13 +410,14 @@ async fn scenario(
     };
     if negotiated {
         // Without capability 480 field 5 is unknown: the route refuses it and nothing is spent.
-        let refused = exchange(
+        let (refused, _) = exchange(
             &owner,
             &mut admitted,
             &[(
                 actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
                 payload.clone(),
             )],
+            None,
         )
         .await?;
         assert_eq!(
@@ -409,19 +450,42 @@ async fn scenario(
         );
     }
     if check_mana_cadence {
-        owner.states.test_owner_time.store(250_001, Ordering::Relaxed);
+        owner
+            .states
+            .test_owner_time
+            .store(250_001, Ordering::Relaxed);
     }
-    let results = exchange(
-        &owner,
-        &mut admitted,
-        &[(
-            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-            payload,
-        )],
-    )
-    .await?;
+    let mut commands = Vec::new();
+    if held_target {
+        commands.push((
+            attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+            attack::encode_attack_target_intent(Some(&entity(target))).map_err(debug)?,
+        ));
+    }
+    commands.push((
+        actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+        payload,
+    ));
+    let damage_target = held_target.then_some((
+        target,
+        world_spatial::ActorPosition {
+            x: caster.x + 2,
+            y: caster.y,
+            floor: caster.floor.abs(),
+        },
+    ));
+    let (results, damage) = exchange(&owner, &mut admitted, &commands, damage_target).await?;
+    if held_target {
+        assert_eq!(results[0].0, CommandStatus::Accepted);
+        assert_eq!(
+            attack::decode_attack_intent_result(&results[0].1).map_err(debug)?,
+            attack::AttackIntentDisposition::Ok,
+        );
+    }
+    let cast = results.last().ok_or("cast reply")?;
+    assert_eq!(cast.0, CommandStatus::Accepted);
     assert_eq!(
-        actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?,
+        actor_spell::decode_spell_cast_result(&cast.1).map_err(debug)?,
         actor_spell::SpellCastDisposition::Cast
     );
     let hit = deps
@@ -431,9 +495,13 @@ async fn scenario(
         .live_creature_health(target)
         .ok_or("rat survives")?;
     assert!(
-        hit < u64::try_from(RAT_HEALTH)?,
+        hit < target_health,
         "the aimed wave must damage the creature next to the caster: {hit}"
     );
+    if held_target {
+        assert_eq!(damage, target_health - hit);
+        eprintln!("AIMED_SCORCH_PRESENTATION_POSTGRES_CASE_COMPLETED");
+    }
     let after = owner
         .observe_vitals(actor, session)
         .await
@@ -441,8 +509,8 @@ async fn scenario(
         .1
         .mana;
     assert_eq!(i64::from(before) - i64::from(after), mana, "mana");
-    if let Some(with_conditions) = shield_slam_bite {
-        assert_shield_slam_bites(&owner, actor, session, target, with_conditions).await?;
+    if let Case::ShieldSlam { conditions } = case {
+        assert_shield_slam_bites(&owner, actor, session, target, conditions).await?;
         eprintln!("SHIELD_SLAM_POSTGRES_CASE_COMPLETED");
     }
     if check_mana_cadence {
@@ -459,12 +527,21 @@ async fn scenario(
     h.cleanup().await
 }
 
+fn entity(actor: ExactActorRef) -> entities::EntityRef {
+    entities::EntityRef {
+        identity: actor.placement_identity(),
+        generation: actor.actor_local_generation(),
+    }
+}
+
 async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     commands: &[(u32, Vec<u8>)],
-) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    damage_target: Option<(ExactActorRef, world_spatial::ActorPosition)>,
+) -> TestResult<(Vec<(CommandStatus, Vec<u8>)>, u64)> {
     let session = *admitted;
+    let attacker = session.runtime_actor;
     let first_command_id = admitted.continuity.next_command_id;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move { serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await };
@@ -478,6 +555,8 @@ async fn exchange(
             }
         }
         let mut results = Vec::new();
+        let mut damage = 0;
+        let mut damaged = false;
         for (offset, (kind, payload)) in commands.iter().enumerate() {
             let frame = encode_client_command(
                 session.continuity.connection_generation,
@@ -490,18 +569,54 @@ async fn exchange(
             .map_err(debug)?;
             client.write_u32(u32::try_from(frame.len())?).await?;
             client.write_all(&frame).await?;
-            loop {
+            let observe_damage = damage_target.filter(|_| offset + 1 == commands.len());
+            while results.len() <= offset || (observe_damage.is_some() && (damage == 0 || !damaged))
+            {
                 let frame = super::item_look_fixtures::read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, first_command_id + offset as u64);
+                    assert_eq!(results.len(), offset, "one terminal cast result");
                     results.push((result.status, result.payload.to_vec()));
-                    break;
+                }
+                if let Some((target, impact)) = observe_damage
+                    && envelope.message_type() == MessageType::StateDelta
+                {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == presentation::STATE_DOMAIN_WORLD_PRESENTATION {
+                        for event in
+                            presentation::decode_presentation_batch(delta.payload).map_err(debug)?
+                        {
+                            if let presentation::PresentationEventKind::ValueText {
+                                kind: presentation::PresentationValueKind::DamageDealt,
+                                position,
+                                target: affected,
+                                attacker: source,
+                                primary,
+                                ..
+                            } = event.kind
+                                && affected == entity(target)
+                            {
+                                assert_eq!(source, attacker.map(entity));
+                                assert_eq!(position, impact);
+                                assert_eq!(primary.color, presentation::PresentationColor::Orange);
+                                assert_eq!(damage, 0, "the cast publishes one hit on the Rat");
+                                damage = primary.value;
+                            }
+                        }
+                    }
+                    if delta.domain_id == world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                        let view = entities::decode_world_spatial_entities_delta(delta.payload)
+                            .map_err(debug)?;
+                        damaged |= view.update.iter().any(|row| row.entity == entity(target)
+                            && matches!(row.detail, entities::EntityDetail::Actor { health_percent, .. } if health_percent < 100));
+                    }
                 }
             }
         }
         client.shutdown().await?;
-        Ok(results)
+        Ok((results, damage))
     };
     let (end, results): (_, TestResult<_>) =
         tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;

@@ -4,8 +4,8 @@ use crate::durability::item_use::ItemUseError;
 use crate::durability::mail_text_policy::NativeGameplayMailTextPolicyExt;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, command_write, connection::AdmittedSession, flag_checkout,
-    item_view::ItemKey,
+    AdmissionRetryBudget, ComposedFreshAdmission, command_write, connection::AdmittedSession,
+    flag_checkout, item_view::ItemKey,
 };
 use oteryn_protocol_oteryn::mail::MailOutcome;
 
@@ -40,10 +40,20 @@ pub(super) async fn execute(
     let command = CommandRef::new(admitted.game_session_id, command);
     #[cfg(test)]
     wait_for_checkout(false).await;
-    match owner
-        .root
-        .read_write_once_source(owner.character, command, fence.character_id, item)
+    let retry = AdmissionRetryBudget::for_command(owner.root);
+    match retry
+        .retry_command_guard(async || {
+            match owner
+                .root
+                .read_write_once_source(owner.character, command, fence.character_id, item)
+                .await
+            {
+                Err(ItemTextWriteError::Unavailable(error)) => Err(error),
+                result => Ok(result),
+            }
+        })
         .await
+        .unwrap_or_else(|error| Err(ItemTextWriteError::Unavailable(error)))
     {
         Ok(Some(definition)) => {
             let request = ItemTextWriteRequest {
@@ -67,10 +77,19 @@ pub(super) async fn execute(
                     ),
                 );
             }
-            return match owner
-                .root
-                .reconcile_item_text_rewrite(owner.character, &binding)
+            return match retry
+                .retry_command_guard(async || {
+                    match owner
+                        .root
+                        .reconcile_item_text_rewrite(owner.character, &binding)
+                        .await
+                    {
+                        Err(ItemTextWriteError::Unavailable(error)) => Err(error),
+                        result => Ok(result),
+                    }
+                })
                 .await
+                .unwrap_or_else(|error| Err(ItemTextWriteError::Unavailable(error)))
             {
                 Ok(Some(_)) => Some(MailOutcome::TextWritten),
                 Ok(None) => Some(MailOutcome::Rejected),

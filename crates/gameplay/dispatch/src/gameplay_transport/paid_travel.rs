@@ -659,7 +659,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return reply;
             }
-            Err(_) => return npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+            Err(error) => {
+                return npc_command::NpcReadRefusal::Durability(error).reply(
+                    intent,
+                    command,
+                    "paid_travel_fence",
+                );
+            }
         };
         drop(budget);
         let Some(request) = self

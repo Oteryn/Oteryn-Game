@@ -39,6 +39,9 @@ use std::time::Duration;
 #[path = "pvp_live/bundle_fixture.rs"]
 mod bundle_fixture;
 
+#[path = "pvp_live/energy_beam.rs"]
+mod energy_beam;
+
 #[path = "pvp_live/expert_cases.rs"]
 mod expert_cases;
 
@@ -714,6 +717,7 @@ pub(super) const CHANGE_IMPACT_MODES: i16 = 29;
 // A retried paid impact leaves an unrelated Soul War source read in place.
 pub(super) const SOUL_WAR_PEER: i16 = 30;
 pub(super) const EXPERT_CONTEXT_RETRY: i16 = 61;
+pub(super) const ENERGY_BEAM_WITHOUT_STANCE: i16 = 62;
 
 async fn selection_with_unrelated_guild_write(
     h: &Harness,
@@ -909,8 +913,12 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
         owner.admit_progression_session(&mut admitted).await;
         let progression = owner.progression_binding(session).ok_or("progression")?;
         let formula = native.training_formula().ok_or("formula")?;
-        let druid =
-            convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
+        let (vocation, level, experience) = if mode == ENERGY_BEAM_WITHOUT_STANCE {
+            ("sorcerer", 25, 204_800)
+        } else {
+            ("druid", 20, 98_800)
+        };
+        let base_build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
         h.root
             .commit_character_build(
                 &authority,
@@ -920,7 +928,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                     occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                     cause: BuildCause::VocationChoice,
                     before: DurableBuildState::default(),
-                    after: druid.clone(),
+                    after: base_build.clone(),
                     pruned_stance: None,
                 },
                 formula,
@@ -928,10 +936,10 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
             .await
             .map_err(debug)?;
         let build = if mode == GEARED_OPEN {
-            let mut skills = druid.skills();
+            let mut skills = base_build.skills();
             skills[MeleeSkill::Sword.index()] = (40, 0);
             let trained =
-                DurableBuildState::new(druid.vocation(), druid.magic(), skills).map_err(debug)?;
+                DurableBuildState::new(base_build.vocation(), base_build.magic(), skills).map_err(debug)?;
             h.root
                 .commit_character_build(
                     &authority,
@@ -940,7 +948,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                     BuildChangeRequest {
                         occurrence: BuildOccurrence::from_bytes(id(92)).map_err(debug)?,
                         cause: BuildCause::Training,
-                        before: druid,
+                        before: base_build,
                         after: trained.clone(),
                         pruned_stance: None,
                     },
@@ -950,7 +958,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 .map_err(debug)?;
             trained
         } else {
-            druid
+            base_build
         };
         h.root
             .commit_character_experience(
@@ -959,7 +967,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 current_fence(&owner, session).await?,
                 ExperienceAwardRequest {
                     occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                    amount: oteryn_simulation_determinism::ExactI64::new(98_800),
+                    amount: oteryn_simulation_determinism::ExactI64::new(experience),
                     context: progression.context.clone(),
                     policy_revision: progression.policy_revision.clone(),
                     reward_revision: progression.reward_revision.clone(),
@@ -992,7 +1000,8 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                         actor,
                         session,
                         crate::spell::cast::CharacterCastFacts {
-                            level: 20,
+                            level,
+                            vocation: crate::spell::Vocation::from_key(vocation).ok_or("fixture vocation")?,
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
                         (0, 0),
@@ -1162,6 +1171,13 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
             assert!(admitted.continuity.selected_capabilities.contains(
                 oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
             ));
+        }
+        if mode == ENERGY_BEAM_WITHOUT_STANCE {
+            energy_beam::exercise(&owner, native, actor, session).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         let original_health = health(&owner, target).await?;
         let (mut server, client_stream) = tokio::io::duplex(1 << 20);

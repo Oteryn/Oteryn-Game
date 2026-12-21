@@ -108,7 +108,7 @@ fn run_case(case: Case) -> TestResult {
                 let unrelated=WorldObjectTarget{placement:world.base().digest().into_iter().chain(ground_key.to_be_bytes()).collect(),expected_revision:0};
                 let unrelated_command=UseCommand{game_session_id:deps.admitted.game_session_id,command_id:900,item_fence:Some(fence)};
                 assert!(owner.use_cake_world_object(deps.actor,unrelated_command,&unrelated).await.is_none(),"unrelated base source never enters Cake's equipment owner");
-                assert_eq!(owner.use_world_object(deps.actor,unrelated_command,unrelated).await.disposition,UseDisposition::NothingToUse);
+                assert_eq!(owner.use_world_object(deps.actor,unrelated_command,unrelated.clone()).await.disposition,UseDisposition::NothingToUse);
                 // Separate the ordinary200ms action clock from Cake's90s bite rule.
                 tokio::time::sleep(std::time::Duration::from_millis(210)).await;
 
@@ -172,6 +172,15 @@ fn run_case(case: Case) -> TestResult {
         super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get()).await?;
                 assert_eq!(replay.ok_or("committed cake receipt")?.disposition,UseDisposition::Committed,"same command replays with the Character root locked");
                 assert_eq!(replayed_bite?.0, UseDisposition::Committed);
+                let changed_target = owner
+                    .use_cake_world_object(deps.actor, command, &unrelated)
+                    .await
+                    .ok_or("historical Cake command")?;
+                assert_eq!(
+                    changed_target.disposition,
+                    UseDisposition::StaleState,
+                    "the exact receipt still checks the original placement and revision"
+                );
                 assert_eq!(owner.use_world_object(deps.actor,command,one).await.disposition,UseDisposition::Committed,"same command replays before resolving the now-hidden source");
                 tokio::time::sleep(std::time::Duration::from_millis(210)).await;
                 assert_eq!(owner.use_world_object(deps.actor,UseCommand{command_id:2,..command},two).await.disposition,UseDisposition::NotPossible,"90-second cooldown is world-owner time");

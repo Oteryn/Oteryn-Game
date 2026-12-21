@@ -129,3 +129,71 @@ fn crystal_map_item_collision_uses_donor_facts_without_a_native_profile() {
         );
     }
 }
+
+#[test]
+fn crystal_door_palette_qualifies_open_poses_and_seals_blocked_ones() -> Result<(), String> {
+    let items = |key: &str| {
+        let flags = oteryn_world_bundle::crystal_item_collision::for_key(key)?;
+        Some(ItemDefinition {
+            reference: NonZeroU32::MIN,
+            solid: Some(flags.solid),
+            blocks_projectile: flags.blocks_projectile,
+            pickupable: false,
+            door: flags.door,
+        })
+    };
+    let facts_for = |id: u32| {
+        let entry = PaletteEntry {
+            key: format!("oteryn:item.tibia.i{id}"),
+            family: Family::Item,
+            id: 0,
+            terrain: None,
+        };
+        palette_facts(&entry, &items).map_err(|error| format!("door {id}: {error:?}"))
+    };
+
+    for (id, open_id, locked, starts_open, blocks_projectile) in [
+        (1631, 1633, true, false, true),
+        (1632, 1633, false, false, true),
+        (1633, 1633, false, true, false),
+        (5733, 5734, false, false, false),
+        (5735, 5737, true, false, false),
+    ] {
+        let facts = facts_for(id)?;
+        assert_eq!(facts.solid, !starts_open, "door {id}");
+        assert_eq!(
+            facts.facts.blocks_projectile, blocks_projectile,
+            "door {id}"
+        );
+        assert!(
+            matches!(
+                facts.door,
+                PaletteDoor::Pair {
+                    locked: actual_locked,
+                    starts_open: actual_open,
+                    closed_solid: true,
+                    open_solid: false,
+                    key_forms: Some(_),
+                    open,
+                    ..
+                } if actual_locked == locked
+                    && actual_open == starts_open
+                    && open.appearance_id == open_id
+                    && !open.blocks_projectile
+            ),
+            "door {id} has unexpected pose {:?}",
+            facts.door
+        );
+    }
+
+    // Crystal's 8353 open pose blocks projectiles, and 12250 is solid.
+    for id in [8352, 12249] {
+        let facts = facts_for(id)?;
+        assert!(
+            matches!(facts.door, PaletteDoor::Sealed),
+            "door {id}: {:?}",
+            facts.door
+        );
+    }
+    Ok(())
+}
