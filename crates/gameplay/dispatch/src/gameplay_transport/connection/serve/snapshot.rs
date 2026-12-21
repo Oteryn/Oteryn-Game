@@ -16,23 +16,57 @@ pub(super) struct InitialSnapshot {
     pub(super) achievement_notices: Option<achievement_notices::SeenAchievements>,
 }
 
+// Observation only: the inherited holder deadline still controls every read.
+struct InitialSnapshotTiming {
+    phase_started: std::time::Instant,
+    leaf_started: std::time::Instant,
+}
+
+impl InitialSnapshotTiming {
+    fn begin_leaf(&mut self) {
+        self.leaf_started = std::time::Instant::now();
+    }
+
+    fn refused(&self, leaf: &'static str, end: ServeEnd) -> ServeEnd {
+        let deadline = crate::durability::holder_deadline();
+        let elapsed = deadline.is_some_and(|until| tokio::time::Instant::now() >= until);
+        operator_event(&format!(
+            "event=join_read_refused phase=initial leaf={leaf} elapsed_ms={} phase_elapsed_ms={} holder_deadline_set={} holder_deadline_elapsed={elapsed}",
+            self.leaf_started.elapsed().as_millis(),
+            self.phase_started.elapsed().as_millis(),
+            deadline.is_some(),
+        ));
+        end
+    }
+}
+
 pub(super) async fn initial<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
     admitted: &mut AdmittedSession,
     domains: &mut Vec<OwnedDomain>,
 ) -> Result<InitialSnapshot, ServeEnd> {
-    super::analyser::snapshot(authority, admitted, domains).await?;
+    let phase_started = std::time::Instant::now();
+    let mut timing = InitialSnapshotTiming {
+        phase_started,
+        leaf_started: phase_started,
+    };
+    super::analyser::snapshot(authority, admitted, domains)
+        .await
+        .map_err(|end| timing.refused("analyser", end))?;
     if admitted
         .continuity
         .selected_capabilities
         .domain_selected(oteryn_protocol_oteryn::channel_list::STATE_DOMAIN_CHANNEL_LIST)
     {
+        timing.begin_leaf();
         domains.push(OwnedDomain {
             domain_id: oteryn_protocol_oteryn::channel_list::STATE_DOMAIN_CHANNEL_LIST,
             revision: 1,
             snapshot_type: 1,
-            payload: authority.channel_list().ok_or(ServeEnd::Disconnected)?,
+            payload: authority
+                .channel_list()
+                .ok_or_else(|| timing.refused("channel_list", ServeEnd::Disconnected))?,
         });
     }
     // USE-WIRE-V1 (#162 5868482467): for a session served domain 2 (a fixture World session,
@@ -45,17 +79,18 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY);
+    timing.begin_leaf();
     let overlay = authority.observe_world_object_overlay().await;
     match (&overlay, admitted.continuity.overlay_revision) {
         // Overlay state for a session with 18 has no domain 17 form: fail closed rather than
         // send domain 2 or drop the state.
         (Some(_), _) if !overlay_served => {
-            return Err(ServeEnd::Disconnected);
+            return Err(timing.refused("overlay_unselected", ServeEnd::Disconnected));
         }
         // Absence qualifies the initial empty domain, not a reset of an overlay revision already
         // delivered on this session: refuse an unavailable owner. A session with 18 never holds
         // a revision above 0.
-        (None, 1..) => return Err(ServeEnd::Disconnected),
+        (None, 1..) => return Err(timing.refused("overlay_missing", ServeEnd::Disconnected)),
         _ => {}
     }
     // Spell cast §3/§4: the own actor's `ACTOR_VITALS`, when it has them, in the same snapshot.
@@ -78,11 +113,12 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         .contains(oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1);
     let observation =
         if notice_revision.is_some() || (status_selected && admitted.controller.is_some()) {
+            timing.begin_leaf();
             Some(
                 authority
                     .observe_achievement_notice_facts(*admitted)
                     .await
-                    .ok_or(ServeEnd::Disconnected)?,
+                    .ok_or_else(|| timing.refused("achievement_facts", ServeEnd::Disconnected))?,
             )
         } else {
             None
@@ -107,8 +143,9 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         // registered domain's complete snapshot. Source-qualified maps have no legacy entry-room
         // door; publish no invented placement, while allowing the client to distinguish empty
         // from missing.
+        timing.begin_leaf();
         let Ok(bytes) = encode_world_object_overlay_snapshot(overlay.as_slice()) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(timing.refused("overlay_encode", ServeEnd::Disconnected));
         };
         overlay_payload = bytes;
         domains.push(OwnedDomain {
@@ -119,8 +156,9 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         });
     }
     if let Some((vitals_revision, value)) = &vitals {
+        timing.begin_leaf();
         let Ok(bytes) = encode_actor_vitals(value) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(timing.refused("vitals_encode", ServeEnd::Disconnected));
         };
         vitals_payload = bytes;
         domains.push(OwnedDomain {
@@ -135,6 +173,7 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         .selected_capabilities
         .domain_selected(oteryn_protocol_oteryn::market::STATE_DOMAIN_MARKET)
     {
+        timing.begin_leaf();
         let payload = oteryn_protocol_oteryn::market::encode_reply(
             &oteryn_protocol_oteryn::market::MarketReply {
                 action: 0,
@@ -143,7 +182,7 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
                 rows: Vec::new(),
             },
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|_| timing.refused("market_encode", ServeEnd::Disconnected))?;
         domains.push(OwnedDomain {
             domain_id: oteryn_protocol_oteryn::market::STATE_DOMAIN_MARKET,
             revision: 1,
@@ -151,9 +190,14 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
             payload,
         });
     }
-    let tracker_revision = cyclopedia_tracker::snapshot(authority, *admitted, domains).await?;
-    let spell_catalog =
-        super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains).await?;
+    timing.begin_leaf();
+    let tracker_revision = cyclopedia_tracker::snapshot(authority, *admitted, domains)
+        .await
+        .map_err(|end| timing.refused("cyclopedia_tracker", end))?;
+    timing.begin_leaf();
+    let spell_catalog = super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains)
+        .await
+        .map_err(|end| timing.refused("spell_catalog", end))?;
     Ok(InitialSnapshot {
         tracker_revision,
         cooldowns,

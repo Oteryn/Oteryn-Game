@@ -703,10 +703,12 @@
         "leaf",
         "outcome",
         "holder_deadline_set",
-        "holder_deadline_elapsed"
+        "holder_deadline_elapsed",
+        "elapsed_ms",
+        "phase_elapsed_ms"
       ],
       "codes": [],
-      "note": "The sessions snapshot could not produce a required leaf. Names and outcomes are closed tokens. The inherited holder deadline status describes observation time, not the cause. The existing diagnostic connection trace may be present."
+      "note": "The initial or sessions snapshot could not produce a required leaf. Names and outcomes are closed tokens. Initial leaf names are analyser, channel_list, overlay_unselected, overlay_missing, achievement_facts, overlay_encode, vitals_encode, market_encode, cyclopedia_tracker, and spell_catalog; elapsed_ms is local leaf time and phase_elapsed_ms includes all previous initial stages. Initial may preserve an original nested failure without assigning a second outcome. The inherited holder deadline status describes observation time, not the cause. No identities or raw errors. The existing diagnostic connection trace may be present."
     },
     {
       "event": "join_progress",
