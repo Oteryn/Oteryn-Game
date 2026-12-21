@@ -10,6 +10,9 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 
+#[path = "standard_fishing/sewer_shock_replay.rs"]
+mod sewer_shock_replay;
+
 #[test]
 fn m09_standard_fishing_wire_consumes_bait_and_replays_without_duplicate_fish() -> TestResult {
     run_fishing_case(false, false, None)

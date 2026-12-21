@@ -106,51 +106,11 @@
         } else {
             exchange(&owner, admitted, command_id, &payload, reference(rod)).await?
         };
-        if let Some((health, cursor)) = before_shock {
-            use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
-            let map = owner.bundle_map().ok_or("sewer map")?;
-            let read_player = async || -> TestResult<_> {
-                let runtime = owner.runtime.lock().await;
-                let states = owner.states.spell_states.lock().await;
-                let player = states
-                    .get(&runtime, deps.actor, session)
-                    .ok_or("shock player")?;
-                let now = owner.owner_now().get();
-                let conditions = player.owned_conditions();
-                let Some(TemporaryDisplayedAppearance::Outfit(selection)) =
-                    conditions.displayed_temporary_appearance_at(now)
-                else {
-                    return Err("sewer shock outfit".into());
-                };
-                assert_eq!(
-                    conditions.displayed_temporary_appearance_at(now + 3_999_999),
-                    Some(TemporaryDisplayedAppearance::Outfit(selection)),
-                );
-                assert_eq!(
-                    conditions.displayed_temporary_appearance_at(now + 4_000_000),
-                    None
-                );
-                Ok((player.vitals().health, selection.clone()))
-            };
-            let after_shock = read_player().await?;
-            assert_eq!(after_shock.0, health - 35);
-            assert_eq!(
-                after_shock.1.outfit_key,
-                "oteryn:outfit.source.canary.look33"
-            );
-            let effects = map.facts.movement_effects_since(cursor);
-            assert_eq!(
-                effects
-                    .iter()
-                    .map(|&(_, pos, effect)| (pos, effect))
-                    .collect::<Vec<_>>(),
-                [(target_pos, 2), (target_pos, 12)],
-            );
-            let (_, replay, _) = exchange(&owner, next, command_id, &actual, None).await?;
-            assert_eq!(result, UseDisposition::NothingToUse);
-            assert_eq!(replay, result);
-            assert_eq!(read_player().await?, after_shock);
-            assert_eq!(map.facts.movement_effects_since(cursor), effects);
+        if let Some(before) = before_shock {
+            sewer_shock_replay::assert_exactly_once(
+                &owner, next, deps.actor, command_id, &actual, result, before, target_pos,
+            )
+            .await?;
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records")
                     .fetch_one(&harness.pool)

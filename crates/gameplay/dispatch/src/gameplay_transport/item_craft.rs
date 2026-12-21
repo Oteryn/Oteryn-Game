@@ -71,7 +71,6 @@ impl CraftAttempt {
     }
 }
 
-mod conversion;
 mod dispenser;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use dispenser::{

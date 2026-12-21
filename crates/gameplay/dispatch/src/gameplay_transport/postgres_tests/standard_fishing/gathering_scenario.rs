@@ -761,7 +761,10 @@ fn gathering_scenario(
                     &actual,
                 )
                 .unwrap_or(0);
-                if setup == SculptureSetup::SewerShock {
+                if matches!(
+                    setup,
+                    SculptureSetup::SewerShock | SculptureSetup::SewerShockWithPriorOutfit
+                ) {
                     return catch_roll > 50_000 && (1..=10_000).contains(&roll);
                 }
                 // Exercise the wire at a donor-qualified roll outside the old Crystal tiers.
@@ -833,38 +836,22 @@ fn gathering_scenario(
                     .is_none()
             );
         }
-        let shock_clock = (setup == SculptureSetup::SewerShock)
-            .then(|| owner.freeze_owner_clock_for_test());
-        let before_shock = if setup == SculptureSetup::SewerShock {
-            owner
-                .runtime
-                .lock()
-                .await
-                .bind_attacker_lease(
+        let sewer_shock = matches!(
+            setup,
+            SculptureSetup::SewerShock | SculptureSetup::SewerShockWithPriorOutfit
+        );
+        let shock_clock = sewer_shock.then(|| owner.freeze_owner_clock_for_test());
+        let before_shock = if sewer_shock {
+            Some(
+                sewer_shock_replay::prepare(
+                    &owner,
+                    native,
                     deps.actor,
-                    admitted.game_session_id,
-                    crate::foundation::CharacterLease::new(
-                        crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
-                            .map_err(debug)?,
-                        fence.character_lease_generation,
-                    )
-                    .map_err(debug)?,
+                    fence,
+                    setup == SculptureSetup::SewerShockWithPriorOutfit,
                 )
-                .map_err(debug)?;
-            let runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
-            let health = states
-                .get(&runtime, deps.actor, session)
-                .ok_or("before shock")?
-                .vitals()
-                .health;
-            let map = owner.bundle_map().ok_or("sewer map")?;
-            let cursor = map
-                .facts
-                .movement_effects_since(0)
-                .last()
-                .map_or(0, |cue| cue.0);
-            Some((health, cursor))
+                .await?,
+            )
         } else {
             None
         };

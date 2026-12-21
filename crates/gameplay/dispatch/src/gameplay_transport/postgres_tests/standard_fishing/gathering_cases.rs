@@ -56,7 +56,7 @@ fn m09_gathering_wire_mechanical_sewer_water_reaches_complete_classifier() -> Te
     run_gathering(9306, 4597, Some(4609), Some(9307), true)
 }
 #[test]
-fn mechanical_sewer_shock_costs_health_and_replays_without_repeating_damage() -> TestResult {
+fn mechanical_sewer_shock_costs_health_and_applies_temporary_outfit_once() -> TestResult {
     run_gathering_at(
         9306,
         4597,
@@ -65,6 +65,18 @@ fn mechanical_sewer_shock_costs_health_and_replays_without_repeating_damage() ->
         false,
         true,
         SculptureSetup::SewerShock,
+    )
+}
+#[test]
+fn mechanical_sewer_shock_restores_the_preexisting_outfit() -> TestResult {
+    run_gathering_at(
+        9306,
+        4597,
+        Some(4597),
+        None,
+        false,
+        true,
+        SculptureSetup::SewerShockWithPriorOutfit,
     )
 }
 #[test]
@@ -171,6 +183,7 @@ enum SculptureSetup {
     RiverTerrain,
     RiverRetired,
     SewerShock,
+    SewerShockWithPriorOutfit,
     ShimmerCoolingDown,
     ShimmerCooldownExpired,
     Base,

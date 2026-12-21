@@ -9,6 +9,7 @@ use oteryn_gameplay_domain::domain::appearance::AppearanceSelection;
 type Outfit = AppearanceSelection<String>;
 pub(super) struct BeforeShock {
     health: u32,
+    effect_cursor: u64,
     outfit: Option<Outfit>,
 }
 
@@ -63,7 +64,14 @@ pub(super) async fn prepare(
             .cloned(),
         outfit,
     );
+    let map = owner.bundle_map().ok_or("sewer map")?;
+    let effect_cursor = map
+        .facts
+        .movement_effects_since(0)
+        .last()
+        .map_or(0, |cue| cue.0);
     Ok(BeforeShock {
+        effect_cursor,
         health: player.vitals().health,
         outfit,
     })
@@ -87,6 +95,17 @@ pub(super) async fn assert_exactly_once(
             .get(&runtime, actor, admitted.game_session_id)
             .ok_or("after shock")?;
         let conditions = player.owned_conditions();
+        assert_eq!(
+            conditions.displayed_temporary_appearance_at(now + 3_999_999),
+            conditions.displayed_temporary_appearance_at(now),
+        );
+        assert_eq!(
+            conditions.displayed_temporary_appearance_at(now + 4_000_000),
+            before
+                .outfit
+                .as_ref()
+                .map(TemporaryDisplayedAppearance::Outfit),
+        );
         Ok::<_, &'static str>((
             player.vitals().health,
             match conditions.displayed_temporary_appearance_at(now) {
@@ -110,7 +129,7 @@ pub(super) async fn assert_exactly_once(
     assert_eq!(original, UseDisposition::NothingToUse);
 
     let map = owner.bundle_map().ok_or("sewer map")?;
-    let effects = map.facts.movement_effects_since(0);
+    let effects = map.facts.movement_effects_since(before.effect_cursor);
     assert_eq!(
         effects
             .iter()
@@ -121,6 +140,6 @@ pub(super) async fn assert_exactly_once(
     let (_, replay, _) = exchange(owner, admitted, command_id, actual, None).await?;
     assert_eq!(replay, original);
     assert_eq!(observe().await?, after);
-    assert_eq!(map.facts.movement_effects_since(0), effects);
+    assert_eq!(map.facts.movement_effects_since(before.effect_cursor), effects);
     Ok(())
 }
