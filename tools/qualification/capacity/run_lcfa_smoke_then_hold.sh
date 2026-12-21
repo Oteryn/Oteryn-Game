@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Exact CI-only fixture: one smoke then ten stationary sessions on one product image.
+# Exact CI-only fixture: profile ten attempts, then independently qualify ten if appropriate.
 set +x
 set -Eeuo pipefail
 umask 077
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="${1:?missing restricted report directory}"
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/capacity-native-diag-ten-20261221 ]]
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/capacity-holder-diag-ten-20261221 ]]
 [[ "$out" == "$RUNNER_TEMP/lcfa-stationary-report" && -d "$out" ]]
 [[ "$GAME_SOURCE_SHA" == "$GAME_FIX_SHA" && "$GAME_PLATFORM_REF" == "$PLATFORM_SHA" ]]
 [[ "${FULL_STACK_PREBUILT:-0}" == 1 && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
@@ -121,3 +121,34 @@ run_case() (
 )
 test "${CAPACITY_NATIVE_DIAGNOSTIC_ONLY:-0}" = 1
 run_case diagnostic-ten
+# Diagnostic accepts are not a simultaneous qualification. A separate clean
+# project and the unchanged admission/liveness gate are required for that.
+if ! python3 - "$out/diagnostic-ten/diagnostic-receipt.json" <<'PY_ROLES'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    d = json.load(handle)
+rows = d.get("diagnostic_players", [])
+if (d.get("scenario") != "native_admission_diagnostic"
+        or d.get("qualification") is not False or d.get("passed") is not False
+        or d.get("unexpected_disconnects") != 0
+        or [r.get("ordinal") for r in rows] != list(range(1, 11))
+        or any(r.get("snapshot_accepted") is not True
+               or r.get("wire_attempted") is not True
+               or r.get("issuance") != "issued" or r.get("failure") is not None
+               for r in rows)):
+    raise SystemExit(1)
+PY_ROLES
+then
+  printf '%s\n' '{"stationary_ten":"skipped_diagnostic_not_clean"}' >"$out/qualification-decision.json"
+  exit 0
+fi
+now="$(awk '{ print int($1) }' /proc/uptime)"
+start="${HOLDER_PROFILE_JOB_START:?missing monotonic job start}"
+[[ "$start" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ && "$now" -ge "$start" ]]
+if (( now - start > 120 * 60 - 18 * 60 )); then
+  printf '%s\n' '{"stationary_ten":"skipped_insufficient_job_time"}' >"$out/qualification-decision.json"
+  exit 0
+fi
+printf '%s\n' '{"stationary_ten":"separate_qualification_attempted"}' >"$out/qualification-decision.json"
+run_case stationary-ten

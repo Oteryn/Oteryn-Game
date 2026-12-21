@@ -1,6 +1,6 @@
 import unittest
 
-from sanitize_entry_log import Redactor, legacy_key
+from sanitize_entry_log import HOLDER_NUMBERS, Redactor, legacy_key, parse_holder
 
 
 HEADER = "oteryn-game-server ts=1797000000000 level=warn module=gameplay_transport event="
@@ -47,3 +47,40 @@ class EntryLogTest(unittest.TestCase):
                                  "trace=arbitrary-private-identifier code=4321"),
                          ("join_prepare_failed", {"phase": "activity_scope"}))
         self.assertIsNone(r.parse(HEADER + "join_progress phase=world " + "x" * 32769))
+
+
+
+class HolderLogTest(unittest.TestCase):
+    PREFIX = "oteryn-game-server ts=1797000000000 level=info module=durability event="
+
+    def test_rollup_and_caller_are_not_tagged(self):
+        row = parse_holder(self.PREFIX + "holder_window window_ms=10000 held_ms=6020 passes=7 refused=8")
+        self.assertEqual(row, ("holder_window",
+                               {"window_ms": 10000, "held_ms": 6020, "passes": 7, "refused": 8}))
+        row = parse_holder(self.PREFIX + "holder_usage passes=1 held_ms=5700 refused=5 "
+                           "caller=crates/gameplay/dispatch/src/gameplay_transport/familiar_cast.rs:124:9 "
+                           "refused_by=maintenance")
+        self.assertEqual(row, ("holder_usage", {"owner_family": "familiar", "blocker_family": "maintenance",
+                                               "passes": 1, "held_ms": 5700, "refused": 5}))
+
+    def test_tagging_and_malicious_fields_are_closed(self):
+        profile = " ".join(f"{key}=1" for key in HOLDER_NUMBERS["holder_tag_window"])
+        prefix = self.PREFIX + "holder_tag_window "
+        row = parse_holder(prefix + profile + " tag=admission_journal:crates/gameplay/durability/src/"
+                           "durability/admission_journal.rs:9:4 "
+                           "trace=5edf672e-cd69-47f1-b382-0c8bfbab293a "
+                           'ip=192.0.2.3 token=SECRET detail="tag=secret"')
+        self.assertEqual(row, ("holder_tag_window", {
+            "tag_family": "admission_journal", "owner_family": "admission_journal",
+            **{key: 1 for key in HOLDER_NUMBERS["holder_tag_window"]},
+        }))
+        row = parse_holder(prefix + profile + " tag=SECRET:/home/private/caller.rs:1:2")
+        self.assertEqual(row[1]["tag_family"], "other")
+        self.assertNotIn("SECRET", repr(row))
+        self.assertNotIn("private", repr(row))
+        self.assertNotIn("owner_family", row[1])
+        self.assertIsNone(parse_holder(prefix + profile + " tag=secret tag=other"))
+        self.assertIsNone(parse_holder(prefix + profile.replace("sql_count=1", "sql_count=18446744073709551616")
+                                       + " tag=secret:other"))
+        self.assertIsNone(parse_holder(prefix + profile + " " * 33000))
+        self.assertIsNone(parse_holder(prefix + "passes=1 tag=secret:other"))

@@ -93,6 +93,99 @@ MAX_ROWS = 4096
 MAX_TRACES = 512
 
 
+# Tagged metrics are a subset, not additive to global caller/window counts.
+HOLDER_HEADER = re.compile(
+    r"oteryn-game-server ts=[0-9]{1,20} level=info module=durability "
+    r"event=(holder_window|holder_usage|holder_tag_window)(?: |$)"
+)
+HOLDER_TOTAL = ("passes", "held_ms", "refused")
+HOLDER_NUMBERS = {
+    "holder_window": ("window_ms", *HOLDER_TOTAL),
+    "holder_usage": HOLDER_TOTAL,
+    "holder_tag_window": (*HOLDER_TOTAL, *("""
+        window_ms max_ms wait_for_holder_ms sql_ms sql_count other_await_ms
+        return_ms dispatch_ms work_ms refused_queue_lock refused_older_ticket
+        refused_foreground_priority refused_deadline refused_holder_busy
+        refused_no_live_holder retried_passes retries_on_passes max_retries_per_pass
+        retry_intervals retry_delay_ms retry_delay_min_us retry_delay_max_us
+    """.split())),
+}
+HOLDER_TAGS = {
+    "admission_journal": "admission_journal",
+    "observe_current_gameplay_fence": "character_fence_observation",
+    "read_current_gameplay_fence": "character_fence_read",
+    "active_soulpits": "active_soulpits",
+}
+HOLDER_SITE = re.compile(
+    r"(crates/gameplay/(?:durability|dispatch)/src|apps/game-server/src)"
+    r"/((?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+)\.rs:[0-9]{1,10}:[0-9]{1,10}"
+)
+HOLDER_OWNERS = {
+    "admission_journal": "admission_journal", "projection": "projection",
+    "account_characters_projection": "projection",
+    "character_authority": "character_authority", "progression": "progression",
+    "character_progression": "progression", "character_chat_name": "chat",
+    "chat_intent": "chat", "world_party": "party", "cake_event": "world_event",
+    "source_death": "world_event", "premium_fence": "premium",
+    "grizzly_boss": "quest", "quest_admission": "quest", "raid_schedule": "raid",
+    "familiar_cast": "familiar", "familiar_lifecycle": "familiar",
+}
+
+
+def owner_family(value):
+    if value in ("maintenance", "none"):
+        return value
+    match = HOLDER_SITE.fullmatch(value)
+    if match is None:
+        return "other"
+    for component in reversed(match[2].split("/")):
+        if component in HOLDER_OWNERS:
+            return HOLDER_OWNERS[component]
+    return {
+        "crates/gameplay/durability/src": "durability_other",
+        "crates/gameplay/dispatch/src": "dispatch_other",
+        "apps/game-server/src": "server_other",
+    }[match[1]]
+
+
+def parse_holder(line):
+    if len(line) > 32768:
+        return None
+    line = line.rstrip("\n").partition(' detail="')[0]
+    if not line.isascii() or any(ord(char) < 32 or ord(char) == 127 for char in line):
+        return None
+    header = HOLDER_HEADER.match(line)
+    if header is None:
+        return None
+    event = header[1]
+    fields = {}
+    for field in line[header.end():].split():
+        pair = FIELD.fullmatch(field)
+        if pair is None or pair[1] in fields or pair[1] in {"event", "module", "ts", "level"}:
+            return None
+        fields[pair[1]] = pair[2]
+    row = {}
+    if event == "holder_usage":
+        if "caller" not in fields:
+            return None
+        row["owner_family"] = owner_family(fields["caller"])
+        if "refused_by" in fields:
+            row["blocker_family"] = owner_family(fields["refused_by"])
+    elif event == "holder_tag_window":
+        tag, sep, suffix = fields.get("tag", "").partition(":")
+        if not sep or not suffix:
+            return None
+        row["tag_family"] = HOLDER_TAGS.get(tag, "other")
+        if tag in HOLDER_TAGS and tag != "active_soulpits":
+            row["owner_family"] = owner_family(suffix)
+    for key in HOLDER_NUMBERS[event]:
+        value = fields.get(key, "")
+        if re.fullmatch(r"[0-9]{1,20}", value) is None or int(value) > (1 << 64) - 1:
+            return None
+        row[key] = int(value)
+    return event, row
+
+
 class Redactor:
     def __init__(self):
         self.ordinals = {}
@@ -144,8 +237,20 @@ def main():
     redactor = Redactor()
     counts = Counter()
     emitted = 0
+    holders_emitted = 0
     for raw in sys.stdin.buffer:
-        parsed = redactor.parse(raw.decode("ascii", errors="replace"))
+        line = raw.decode("ascii", errors="replace")
+        holder = parse_holder(line)
+        if holder is not None:
+            event, row = holder
+            counts[event] += 1
+            if holders_emitted < 8192:
+                print(" ".join((event, *(f"{k}={v}" for k, v in row.items()))))
+                holders_emitted += 1
+            else:
+                counts["holder_rows_truncated"] += 1
+            continue
+        parsed = redactor.parse(line)
         if parsed is None:
             continue
         event, row = parsed

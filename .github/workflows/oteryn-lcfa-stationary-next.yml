@@ -1,26 +1,26 @@
-name: Oteryn native admission diagnostic (ten attempts, not qualification)
+name: Oteryn admission holder profiling and conditional qualification
 on:
   push:
-    branches: [capacity-native-diag-ten-20261221]
+    branches: [capacity-holder-diag-ten-20261221]
     paths: [.github/workflows/oteryn-lcfa-stationary-next.yml]
 
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: oteryn-native-diag-ten
+  group: oteryn-holder-diag-ten
   cancel-in-progress: false
 
 jobs:
   repaired-game:
-    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-native-diag-ten-20261221'
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-holder-diag-ten-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 5dd08d191c3a9881dcd5e3b658abe4c88fa27db5
-      APPROVED_PREDECESSOR_TREE: b353f0799a14a8ed7f91ce5c8222ee0b6db30fcd
+      APPROVED_PREDECESSOR: 2099b9d4fc2d76c6148533d848c81428be4e362b
+      APPROVED_PREDECESSOR_TREE: b7793c57bcb031a42790630a7e001b088f4c931c
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -40,6 +40,8 @@ jobs:
       FULL_STACK_PREBUILT: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
+      - name: Record monotonic job start
+        run: awk '{ print "HOLDER_PROFILE_JOB_START=" int($1) }' /proc/uptime >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -71,7 +73,7 @@ jobs:
       - name: Validate exact diagnostic-only successor
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/capacity-native-diag-ten-20261221
+          test "$GITHUB_REF" = refs/heads/capacity-holder-diag-ten-20261221
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P HEAD)" = "$APPROVED_PREDECESSOR"
           test "$(git rev-parse "$APPROVED_PREDECESSOR^{tree}")" = "$APPROVED_PREDECESSOR_TREE"
@@ -96,6 +98,8 @@ jobs:
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
               b"tools/qualification/capacity/run_lcfa_smoke_then_hold.sh",
+              b"tools/qualification/capacity/sanitize_entry_log.py",
+              b"tools/qualification/capacity/test_sanitize_entry_log.py",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
@@ -171,7 +175,7 @@ jobs:
             printf 'diagnostic_client=%s\ndiagnostic_client_tree=%s\nqualification=false\n' "$CLIENT_SHA" "$CLIENT_TREE"
             printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
           } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
-      - name: Attempt all ten native admissions without qualification
+      - name: Profile all native admissions, qualify a fresh ten only after clean diagnosis
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ env.PLATFORM_SHA }}
@@ -184,12 +188,17 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-native-admission-diagnostic-ten
+          name: oteryn-native-admission-holder-profile
           path: |
             ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/diagnostic-receipt.json
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/lcfa-aggregate.txt
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/game-event-counts.json
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/game-phases.txt
+            ${{ runner.temp }}/lcfa-stationary-report/qualification-decision.json
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/receipt.json
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/lcfa-aggregate.txt
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-event-counts.json
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-phases.txt
           if-no-files-found: warn
           retention-days: 7
