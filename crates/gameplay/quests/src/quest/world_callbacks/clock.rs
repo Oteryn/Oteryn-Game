@@ -101,3 +101,39 @@ impl Callback {
         self.has_state()
     }
 }
+
+#[test]
+fn foolish_guards_confiscate_only_a_carried_pie_box() -> Result<(), String> {
+    let callbacks = super::load()?;
+    for x in 33190..=33192 {
+        let key = format!("oteryn:quest-callback/foolish-confiscate-pies-{x}");
+        let guard = callbacks
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or_else(|| format!("missing pie guard {key}"))?;
+        assert!(guard.has_fenced_step_reward(), "{key}");
+        let anchor = guard.selector.native.as_ref().ok_or("guard tile")?;
+        assert_eq!(
+            (anchor.position.x, anchor.position.y, anchor.position.floor),
+            (x, 31787, -7)
+        );
+        let input = guard.item_on_target.as_ref().ok_or("carried pie box")?;
+        assert_eq!(
+            (input.item.as_str(), input.count, input.on_step),
+            ("oteryn:item.tibia.i119", 1, true)
+        );
+        let reward = guard.effects.item_reward.as_ref().ok_or("empty box")?;
+        assert_eq!(
+            (reward.item.as_str(), reward.count),
+            ("oteryn:item.tibia.i3135", 1)
+        );
+        assert!(
+            guard
+                .storage
+                .iter()
+                .any(|op| op.track.ends_with("/pie_box_timer") && op.minimum == 1 && op.set == 0),
+            "{key}"
+        );
+    }
+    Ok(())
+}

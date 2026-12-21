@@ -134,3 +134,24 @@ pub(super) fn reconciled(definition: &serde_json::Map<String, Value>) -> bool {
         _ => false,
     }
 }
+
+#[test]
+fn premium_is_bound_per_chest_source() -> Result<(), Box<dyn std::error::Error>> {
+    let shard: Value = serde_json::from_str(super::REWARD_CLAIM_SHARDS[0])?;
+    let records = shard["records"].as_array().ok_or("reward claim records")?;
+    for (key, expected) in [
+        ("oteryn:reward-claim.kv.bananapremium", true),
+        ("oteryn:reward-claim.kv.powerring1", false),
+    ] {
+        let definition = records
+            .iter()
+            .map(|record| &record["definition"])
+            .find(|definition| definition["identity"]["key"] == key)
+            .and_then(Value::as_object)
+            .ok_or_else(|| format!("missing reward claim {key}"))?;
+        let claim = super::candidate(definition, &|_| true)?
+            .map_err(|reason| format!("{key}: {reason:?}"))?;
+        assert_eq!(claim.requires_premium, expected, "{key}");
+    }
+    Ok(())
+}
