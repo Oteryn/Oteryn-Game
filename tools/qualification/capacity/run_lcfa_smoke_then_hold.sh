@@ -5,7 +5,7 @@ set -Eeuo pipefail
 umask 077
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="${1:?missing restricted report directory}"
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/capacity-holder-diag-ten-20261221 ]]
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/capacity-session-origin-live-20261221 ]]
 [[ "$out" == "$RUNNER_TEMP/lcfa-stationary-report" && -d "$out" ]]
 [[ "$GAME_SOURCE_SHA" == "$GAME_FIX_SHA" && "$GAME_PLATFORM_REF" == "$PLATFORM_SHA" ]]
 [[ "${FULL_STACK_PREBUILT:-0}" == 1 && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
