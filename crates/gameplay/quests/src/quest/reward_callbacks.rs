@@ -5743,11 +5743,8 @@ mod tests {
         for callback in super::super::world_change_journals::npc_callbacks()? {
             assert!(expected.insert(callback.key));
         }
-        for entries in [
-            crate::r4_entries::R4_NATIVE_REWARD_CALLBACKS,
-            crate::r4_entries::R4_NPC_CALLBACKS,
-        ] {
-            for row in crate::r4_entries::rows(entries, "callbacks")? {
+        for directory in ["native-reward-callbacks", "npc-callbacks"] {
+            for row in crate::r4_entries::rows(directory, "callbacks")? {
                 let key = row["key"].as_str().ok_or("entry callback key")?;
                 assert!(expected.insert(key.to_owned()), "{key}");
             }
@@ -6366,6 +6363,33 @@ mod lane_tests {
         let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         assert!(loaded.catalogue().transition(&callback.key).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn reward_document_tracks_equal_the_registered_ones() -> Result<(), String> {
+        let source =
+            include_str!("../../../../../content/quests/npc-callbacks/r4_quarry_survey.json");
+        let mut value: serde_json::Value =
+            serde_json::from_str(source).map_err(|error| error.to_string())?;
+        let mut document = parse_document(source)?;
+        // Declared, then created by the conversation storage alone.
+        for declared in [true, false] {
+            if !declared {
+                value["tracks"] = serde_json::json!([]);
+                document.tracks.clear();
+            }
+            let catalogue = extend_callbacks(
+                QuestStateCatalogue::empty("content-1").ok_or("catalogue")?,
+                document.callbacks.clone(),
+                document.tracks.clone(),
+            )?;
+            assert!(!catalogue.tracks.is_empty());
+            let expected: BTreeSet<_> = crate::r4_entries::document_tracks(&value)
+                .into_iter()
+                .collect();
+            assert!(catalogue.tracks.keys().eq(&expected), "declared {declared}");
+        }
         Ok(())
     }
 

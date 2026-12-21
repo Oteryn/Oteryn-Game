@@ -101,6 +101,16 @@ def outfit_pair(identity):
     return tuple(sorted(identity)) if all(isinstance(look, int) for look in identity) else None
 
 
+def entry_documents(directory):
+    """The r4_ entry files the build embeds; it refuses any other r4_ name, and so does this."""
+    entries = sorted(directory.glob('r4_*'))
+    for entry in entries:
+        if (not re.fullmatch(r'r4_[a-z0-9_]+\.json', entry.name)
+                or entry.is_symlink() or not entry.is_file()):
+            raise ValueError(f'invalid quest entry document: {entry}')
+    return entries
+
+
 def registered_quest_documents(path, *entry_directories):
     registrations = (ROOT / path).read_text(encoding='utf-8').split('mod tests {', 1)[0]
     listed = re.findall(
@@ -111,7 +121,7 @@ def registered_quest_documents(path, *entry_directories):
     entries = [
         entry.relative_to(ROOT).as_posix()
         for directory in entry_directories
-        for entry in (ROOT / 'content/quests' / directory).glob('r4_*.json')
+        for entry in entry_documents(ROOT / 'content/quests' / directory)
     ]
     return sorted({*listed, *entries})
 

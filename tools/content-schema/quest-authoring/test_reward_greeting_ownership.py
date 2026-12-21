@@ -2,6 +2,7 @@
 import copy
 import json
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,9 @@ from pathlib import Path
 import qengine_rewards
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/content-schema/cosmetics-authoring"))
+from s06_population import entry_documents  # noqa: E402
+
 SHARED = "content/dialogues/quests/shared-reward-greetings.json"
 CALLBACK_DOCUMENTS = (
     "content/quests/shared-reward-callbacks.json",
@@ -35,7 +39,7 @@ def registered_documents(root=ROOT):
     if not paths:
         raise AssertionError("native reward greeting registry empty")
     # The build embeds every r4_ entry file after the listed documents.
-    entries = sorted((root / "content/dialogues/quests").glob("r4_*.json"))
+    entries = entry_documents(root / "content/dialogues/quests")
     return [(owner.parent / path).resolve() for path in paths] + entries
 
 
@@ -98,6 +102,17 @@ class RewardGreetingOwnership(unittest.TestCase):
             entry = directory / "r4_entry_test.json"
             entry.write_text("{}")
             (directory / "unlisted.json").write_text("{}")
+            self.assertEqual(registered_documents(root), [*listed, entry])
+
+            for name in ("r4_Upper.json", "r4_bad-name.json", "r4_wrong.txt", "r4_.json", "r4_link.json"):
+                bad = directory / name
+                if name == "r4_link.json":
+                    bad.symlink_to(entry)
+                else:
+                    bad.write_text("{}")
+                with self.assertRaisesRegex(ValueError, re.escape(name)):
+                    registered_documents(root)
+                bad.unlink()
             self.assertEqual(registered_documents(root), [*listed, entry])
 
     def test_actual_shared_output_uses_canonical_producer_and_stable_order(self):

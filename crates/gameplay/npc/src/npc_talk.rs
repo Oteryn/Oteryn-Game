@@ -149,6 +149,9 @@ struct RewardMessages {
     greeting_words: Vec<String>,
     #[serde(default, rename = "sources")]
     _sources: serde::de::IgnoredAny,
+    /// Set for a row of a Quest entry document.
+    #[serde(skip)]
+    entry: bool,
 }
 
 fn load_reward_messages(entries: &[(&str, &str)]) -> Result<Vec<RewardMessages>, String> {
@@ -162,8 +165,9 @@ fn load_reward_messages(entries: &[(&str, &str)]) -> Result<Vec<RewardMessages>,
     let mut keys = std::collections::BTreeSet::new();
     let listed = REWARD_GREETINGS
         .iter()
-        .map(|text| ("listed greeting", *text));
-    for (name, source) in listed.chain(entries.iter().copied()) {
+        .map(|text| ("listed greeting", *text, false));
+    let entries = entries.iter().map(|(name, text)| (*name, *text, true));
+    for (name, source, entry) in listed.chain(entries) {
         let document =
             serde_json::from_str::<Document>(source).map_err(|error| format!("{name}: {error}"))?;
         if document.schema != 1 {
@@ -173,7 +177,15 @@ fn load_reward_messages(entries: &[(&str, &str)]) -> Result<Vec<RewardMessages>,
             if !keys.insert(row.npc.clone()) {
                 return Err(format!("{name}: duplicate greeting {}", row.npc));
             }
-            rows.push(row);
+            // The greeting matcher never matches an alias without a letter or digit.
+            if row
+                .greeting_words
+                .iter()
+                .any(|alias| words(alias).is_empty())
+            {
+                return Err(format!("{name}: empty greeting word for {}", row.npc));
+            }
+            rows.push(RewardMessages { entry, ..row });
         }
     }
     if rows.len() > 256 {
@@ -182,11 +194,28 @@ fn load_reward_messages(entries: &[(&str, &str)]) -> Result<Vec<RewardMessages>,
     Ok(rows)
 }
 
+fn reward_greetings() -> &'static [RewardMessages] {
+    static DATA: std::sync::OnceLock<Vec<RewardMessages>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| load_reward_messages(R4_DIALOGUES_QUESTS).unwrap_or_default())
+}
+
+/// A greeting opens a reward contact. An entry greeting also opens an NPC that the caller
+/// admits, such as one known only through an authored binding.
+fn admitted_messages<'a>(
+    greetings: &'a [RewardMessages],
+    key: &str,
+    native_npcs: &[&str],
+) -> Option<&'a RewardMessages> {
+    greetings.iter().find(|row| row.npc == key).filter(|row| {
+        reward_callback_npc(key)
+            || quest_merchant::contains(key)
+            || (row.entry && native_npcs.contains(&key))
+    })
+}
+
+#[cfg(test)]
 fn reward_messages(key: &str) -> Option<&'static RewardMessages> {
-    static DATA: std::sync::OnceLock<Option<Vec<RewardMessages>>> = std::sync::OnceLock::new();
-    let rows = DATA.get_or_init(|| load_reward_messages(R4_DIALOGUES_QUESTS).ok());
-    (reward_callback_npc(key) || quest_merchant::contains(key)).then_some(())?;
-    rows.as_ref()?.iter().find(|r| r.npc == key)
+    admitted_messages(reward_greetings(), key, &[])
 }
 
 // Project only the identities here. The Quest loader owns validation of the
@@ -667,13 +696,28 @@ impl NpcTalkBook {
     /// Admit only the caller's native quest NPCs' existing literal greetings.
     /// Stateful keywords and durable writes remain with the native dispatcher.
     pub fn from_model_with_native_quests(model: &NpcServiceModel, native_npcs: &[&str]) -> Self {
-        Self::from_model_with_journal_source(model, native_npcs, world_change_journals::SOURCE)
+        Self::from_model_with_sources(
+            model,
+            native_npcs,
+            world_change_journals::SOURCE,
+            reward_greetings(),
+        )
     }
 
+    #[cfg(test)]
     fn from_model_with_journal_source(
         model: &NpcServiceModel,
         native_npcs: &[&str],
         source: &str,
+    ) -> Self {
+        Self::from_model_with_sources(model, native_npcs, source, reward_greetings())
+    }
+
+    fn from_model_with_sources(
+        model: &NpcServiceModel,
+        native_npcs: &[&str],
+        source: &str,
+        greetings: &[RewardMessages],
     ) -> Self {
         // Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
         // Stan's February prices are from Dia das Máscaras, rev 419853.
@@ -742,7 +786,7 @@ impl NpcTalkBook {
             let source_dialogue = source_dialogue::catalogue().get(&reference.key);
             let dark_messages = dark_trails::messages(&reference.key);
             let isle_messages = isle_of_evil::messages(&reference.key);
-            let reward_messages = reward_messages(&reference.key);
+            let reward_messages = admitted_messages(greetings, &reference.key, native_npcs);
             let stag = matches!(
                 reference.key.as_str(),
                 "oteryn:npc.captain_marie_denise_banner"

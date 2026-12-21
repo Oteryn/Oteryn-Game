@@ -85,6 +85,17 @@ fn invalid_journal_entries_are_refused_with_their_file_name() -> Result<(), Stri
     };
     for (pointer, value, reason) in [
         ("/schema", json!(2), "schema"),
+        ("/journals/0/title", json!(""), "CapacityExceeded"),
+        (
+            "/journals/0/title",
+            json!("x".repeat(129)),
+            "CapacityExceeded",
+        ),
+        (
+            "/journals/0/missions/0/stages/1/text",
+            json!("x".repeat(1025)),
+            "InvalidMission",
+        ),
         ("/journals/0/kind", json!("unknown"), "unknown variant"),
         (
             "/journals/0/start/track",

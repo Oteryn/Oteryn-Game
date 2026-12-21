@@ -985,7 +985,7 @@ impl Callback {
 #[serde(deny_unknown_fields)]
 struct Document {
     schema: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_provenance")]
     provenance: Option<Provenance>,
     callbacks: Vec<Callback>,
     #[serde(default)]
@@ -998,6 +998,13 @@ struct Document {
 #[serde(rename_all = "snake_case")]
 enum Provenance {
     Authored,
+}
+
+/// Only an absent field means no provenance; a written `null` is refused.
+fn present_provenance<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Provenance>, D::Error> {
+    Provenance::deserialize(deserializer).map(Some)
 }
 
 const NEW_FRONTIER_PRISON_CALLBACKS: &str =
@@ -3163,6 +3170,15 @@ mod tests {
         assert!(loaded.contains(&added));
         assert!(loaded.contains(original));
 
+        // A written null is neither a donor row nor an authored one, in both document kinds.
+        parse(&valid)?;
+        let null = valid.replacen('{', "{\"provenance\":null,", 1);
+        assert!(parse(&null).is_err());
+        let error = load_callback_documents(&[("null.json", &null)], &[])
+            .err()
+            .ok_or("null provenance was admitted")?;
+        assert!(error.starts_with("null.json"), "{error}");
+
         parse(&collision)?;
         let error = load_callback_documents(&[("collision.json", &collision)], &[])
             .err()
@@ -4327,6 +4343,27 @@ mod tests {
                 "read-only USE acquired a write transition"
             );
             assert!(catalogue.track(&callback.storage[0].track).is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn world_document_tracks_equal_the_registered_ones() -> Result<(), String> {
+        let held: serde_json::Value = serde_json::from_str(include_str!("../../../../../tools/content-schema/quest-authoring/batch3_c/held-world/the_order_of_the_stag.json")).map_err(|e| e.to_string())?;
+        let gate = serde_json::json!({"schema": 1, "callbacks": [held["callbacks"][1].clone()]});
+        let quarry: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/quests/world-callbacks/r4_quarry_survey.json"
+        ))
+        .map_err(|e| e.to_string())?;
+        let mut catalogue = QuestStateCatalogue::empty("content-1").ok_or("catalogue")?;
+        let mut expected = BTreeSet::new();
+        // The second gate finds its track registered and creates nothing.
+        for (document, created) in [(&gate, true), (&gate, false), (&quarry, true)] {
+            let known = catalogue.tracks.len();
+            catalogue = extend_callbacks(catalogue, &parse_entry(&document.to_string())?)?;
+            expected.extend(crate::r4_entries::document_tracks(document));
+            assert_eq!(catalogue.tracks.len() > known, created);
+            assert!(catalogue.tracks.keys().eq(&expected));
         }
         Ok(())
     }

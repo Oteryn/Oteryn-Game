@@ -2028,7 +2028,7 @@ mod tests {
             assert!(expected.insert(callback.key));
         }
         // Every per-entry World document, read without its loader.
-        for row in crate::r4_entries::rows(crate::r4_entries::R4_WORLD_CALLBACKS, "callbacks")? {
+        for row in crate::r4_entries::rows("world-callbacks", "callbacks")? {
             assert!(expected.insert(row["key"].as_str().ok_or("entry key")?.to_owned()));
         }
         assert_eq!(

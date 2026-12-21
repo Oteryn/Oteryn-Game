@@ -39,21 +39,80 @@ const fn unpack<const N: usize>(
     entries
 }
 
-/// Rows of one array field, read without the loaders whose totals they check.
+/// The entry documents of one `content/quests` directory, read from disk so that a file the
+/// packer lost still counts on the expected side of a test.
 #[cfg(test)]
-pub(crate) fn rows(
-    entries: &[(&str, &str)],
-    field: &str,
-) -> Result<Vec<serde_json::Value>, String> {
-    let mut rows = Vec::new();
-    for (name, text) in entries {
-        let mut document: serde_json::Value =
-            serde_json::from_str(text).map_err(|error| format!("{name}: {error}"))?;
-        if let Some(serde_json::Value::Array(added)) =
-            document.get_mut(field).map(serde_json::Value::take)
-        {
-            rows.extend(added);
+pub(crate) fn documents(directory: &str) -> Result<Vec<(String, String)>, String> {
+    let path = format!(
+        "{}/../../../content/quests/{directory}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut documents = Vec::new();
+    for file in std::fs::read_dir(&path).map_err(|error| format!("{path}: {error}"))? {
+        let file = file.map_err(|error| error.to_string())?;
+        let name = file.file_name().to_string_lossy().into_owned();
+        if name.starts_with("r4_") {
+            let text =
+                std::fs::read_to_string(file.path()).map_err(|error| format!("{name}: {error}"))?;
+            documents.push((name, text));
         }
     }
+    documents.sort();
+    Ok(documents)
+}
+
+/// Rows of one array field of those documents.
+#[cfg(test)]
+pub(crate) fn rows(directory: &str, field: &str) -> Result<Vec<serde_json::Value>, String> {
+    let mut rows = Vec::new();
+    for (name, text) in documents(directory)? {
+        let document: serde_json::Value =
+            serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))?;
+        rows.extend(document[field].as_array().into_iter().flatten().cloned());
+    }
     Ok(rows)
+}
+
+/// Every track that a native-death, reward or World document declares, counts in, stores or
+/// operates on. The loader registers each of these keys unless it already knows it, so a gate on
+/// a registered track adds nothing: compare the union with the other known keys, never a sum.
+#[cfg(test)]
+pub(crate) fn document_tracks(document: &serde_json::Value) -> Vec<String> {
+    let mut keys = Vec::new();
+    for track in document["tracks"].as_array().into_iter().flatten() {
+        keys.push(&track["key"]);
+    }
+    for callback in document["callbacks"].as_array().into_iter().flatten() {
+        keys.push(&callback["counter"]["track"]);
+        for field in ["storage", "state_ops", "state_operations"] {
+            for state in callback[field].as_array().into_iter().flatten() {
+                keys.push(&state["track"]);
+            }
+        }
+    }
+    keys.into_iter()
+        .filter_map(|key| key.as_str().map(str::to_owned))
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn embedded_entries_equal_their_directories() -> Result<(), String> {
+    for (directory, embedded) in [
+        ("authored-bindings", R4_AUTHORED_BINDINGS),
+        ("claim-sets", R4_CLAIM_SETS),
+        ("journals", R4_JOURNALS),
+        ("native-counterparts", R4_NATIVE_COUNTERPARTS),
+        ("native-death-bindings", R4_NATIVE_DEATH_BINDINGS),
+        ("native-reward-callbacks", R4_NATIVE_REWARD_CALLBACKS),
+        ("npc-callbacks", R4_NPC_CALLBACKS),
+        ("world-callbacks", R4_WORLD_CALLBACKS),
+    ] {
+        let embedded: Vec<_> = embedded
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
+            .collect();
+        assert!(embedded == documents(directory)?, "{directory}");
+    }
+    Ok(())
 }

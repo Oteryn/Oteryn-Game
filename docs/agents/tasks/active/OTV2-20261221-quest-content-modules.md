@@ -16,7 +16,7 @@ final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-21T22:12:20Z
+updated_at: 2026-12-21T23:05:00Z
 execution_policy: continuous_progress
 owned_paths:
   - crates/gameplay/quests/
@@ -98,16 +98,27 @@ still need Rust:
 
 1. The World entry loader accepts an optional top-level `"provenance": "authored"`
    and then applies the existing authored rules. The hand-listed source documents
-   refuse the field, so authored rows cannot enter the pinned source registry.
+   refuse the field, so authored rows cannot enter the pinned source registry. A written
+   `null` is refused in both.
 2. New directory `content/quests/journals/`: `r4_<name>.json` holds typed journal
    rows (key, title, kind, start, missions, per-stage text). A row must name an
    admitted track of its own Quest and stay inside its bounds, and every value of a
    mission's range needs a text. A key that already has a journal is refused. Errors
-   name the file.
+   name the file, those of the shared title and text bounds included.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
-   `content/dialogues/quests/`, through the shared generator, as `quests` does.
-4. Registry totals become the exact existing total plus the count of entry rows
-   parsed independently from the entry files. No assertion is loosened.
+   `content/dialogues/quests/`, through the shared generator, as `quests` does. An entry
+   greeting also opens an NPC known only through the native contacts that the boot passes,
+   such as an authored binding. A hand-listed greeting still needs a reward contact, and an
+   NPC's own single greeting line still wins over the quest greeting. A `greeting_words`
+   alias without a letter or digit is refused. Such an NPC talks as a quest contact, so
+   Wyda, who has literal lore topics, would lose them with an entry greeting.
+4. Registry totals become the exact existing total plus the entry rows, which the tests
+   read from the content directories, not from the packed data. Only `map_use` and
+   `step_in` stages of a binding entry are World rows. The lowered tracks are compared as an
+   exact key set: `tests/fixtures/embedded_tracks.txt` (`quests`) and the tracks that the
+   entries name. A sum cannot work, because an entry may only read a track, or may create
+   one by an NPC storage write without a declaration. A new hand-listed track is one
+   sorted line there. No assertion is loosened.
 5. Pilot: move Windward Survey and Quarry Survey to entries and delete their Rust
    registrations and journal functions.
 
@@ -149,10 +160,6 @@ the existing accessors, whose signatures do not change. `npc_talk` is read by
   with topic 0 and `survey` loads beside Drift Watch; when both are eligible neither
   is selected (`accepts_npc_match`, `unique_eligible`). The gap existed before.
   Step 2 closes it.
-- **Two entry kinds still edit a test total.** A claim-set entry, or a native-death
-  entry with a new track, changes the track inventory in
-  `authored_bindings/embedded_tests.rs`, which counts entry rows only for reward and
-  World callbacks. No such entry exists yet. Step 2 closes it.
 - **BLOCKER for the first deploy that changes the served Content revision.** It is
   independent of step 5. Such a deploy strands existing Characters. The operator sets
   `readiness.content_revision` in `node.toml`; it is not derived from content. The boot
@@ -190,10 +197,19 @@ authorised.
   `npc` tests, clippy and the PostgreSQL journeys of both pilots. The two
   `quest_entry_pilot` tests are red until `tests/fixtures/quest_entry_pilot.txt`
   (`quests`) and `tests/fixtures/npc_entry_pilot.txt` (`npc`) are captured on the base
-  with `OTERYN_QUEST_CAPTURE`.
+  with `OTERYN_QUEST_CAPTURE`. Both are captured and committed.
+- Pending on the PC: `tests/fixtures/embedded_tracks.txt` (`quests`), written by
+  `explicit_empty_native_bindings_preserve_the_legacy_catalogue` with the same variable.
+  That test is red until then. The file must hold 2,781 lines: the last exact total,
+  2,789, less the eight tracks that the current entries name.
+- An entry-only Quest (World step-in, NPC accept and report with a new track, offer,
+  greeting, journal) was traced through every whole-registry assertion in `quests`, `npc`
+  and `dispatch`. Each takes its rows from the entry files or compares only named rows.
+  `quest-journey-coverage.md` must be generated again for a new Quest.
 - `banner_survey_room.py`, its test and `quest-journey-coverage.md` follow the renamed
   files. The coverage test was already red on the base.
 - `test_reward_greeting_ownership.py` and `s06_population.py` read the Rust lists and now
-  also read the entry files. The output of `s06_population.py` is the same either way,
-  but its committed manifest is stale on the base, so `test_s06_population` is red
-  there too. No workflow runs it, and it is not refreshed here.
+  also read the entry files, and refuse a name that the packer refuses. The output of
+  `s06_population.py` is the same either way, but its committed manifest is stale on the
+  base, so `test_s06_population` is red there too. No workflow runs it, and it is not
+  refreshed here.

@@ -87,7 +87,7 @@ struct Mission {
 
 /// Load the merged journal sources without adding tracks, writers or content pins.
 pub fn load_embedded_quest_log(lowered: &LoweredQuestState) -> Result<LoadedQuestLog, String> {
-    parse(QUESTS, TEXTS, lowered)
+    parse(QUESTS, TEXTS, crate::r4_entries::R4_JOURNALS, lowered)
 }
 
 fn formal_dress_journal(title: String) -> QuestLogQuest {
@@ -196,7 +196,12 @@ fn magic_sword_journal() -> QuestLogQuest {
     }
 }
 
-fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<LoadedQuestLog, String> {
+fn parse(
+    quests: &str,
+    texts: &str,
+    journals: &[(&str, &str)],
+    lowered: &LoweredQuestState,
+) -> Result<LoadedQuestLog, String> {
     let document: Document = serde_json::from_str(quests).map_err(|e| e.to_string())?;
     let texts = SourceTexts::parse(texts)?;
     let mut entries = Vec::new();
@@ -584,11 +589,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     {
         entries.push(journal);
     }
-    entry_journals::append(
-        crate::r4_entries::R4_JOURNALS,
-        lowered.catalogue(),
-        &mut entries,
-    )?;
+    entry_journals::append(journals, lowered.catalogue(), &mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {

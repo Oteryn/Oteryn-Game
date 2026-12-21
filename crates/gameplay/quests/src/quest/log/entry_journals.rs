@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::super::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
+use super::super::{
+    JournalText, QuestJournal, QuestLogCatalogue, QuestLogKind, QuestLogMission, QuestLogQuest,
+};
 use crate::quest::{QuestStateCatalogue, QuestTrack};
 
 #[derive(Deserialize)]
@@ -89,7 +91,7 @@ pub(super) fn append(
                         .map_err(|error| format!("{name}: {error}"))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            journals.push(QuestLogQuest {
+            let journal = QuestLogQuest {
                 key: row.key,
                 title: row.title,
                 kind: match row.kind {
@@ -101,7 +103,11 @@ pub(super) fn append(
                 start: Some((row.start.track, row.start.at_least)),
                 hide_when_completed: false,
                 missions,
-            });
+            };
+            // The merged catalogue applies the same bounds but cannot name the document.
+            QuestLogCatalogue::new(state, vec![journal.clone()])
+                .map_err(|error| format!("{name}: journal {}: {error:?}", journal.key))?;
+            journals.push(journal);
         }
     }
     Ok(())
