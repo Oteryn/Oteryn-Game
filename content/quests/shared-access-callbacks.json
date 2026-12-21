@@ -981,7 +981,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:9d39e87fd755c4b64fb5b17295b864c7089bfaca92cdda6eb01d6a3b5d8e6498",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "https://tibia.fandom.com/index.php?curid=23373",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -1018,7 +1018,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:9d39e87fd755c4b64fb5b17295b864c7089bfaca92cdda6eb01d6a3b5d8e6498",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "https://tibia.fandom.com/index.php?curid=29702",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -4381,7 +4381,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:29824debccf68a272813c2ea97b67d704a1f5bd7e3e72e459c462c0ab3bd1c00"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4442,7 +4442,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:29824debccf68a272813c2ea97b67d704a1f5bd7e3e72e459c462c0ab3bd1c00"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4494,7 +4494,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:29824debccf68a272813c2ea97b67d704a1f5bd7e3e72e459c462c0ab3bd1c00"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a"
       ]
     },
     {

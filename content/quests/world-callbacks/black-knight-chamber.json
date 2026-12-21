@@ -53,7 +53,7 @@
       "failure_message": null,
       "requires_world_admission": true,
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/9/definition:sha256:9d39e87fd755c4b64fb5b17295b864c7089bfaca92cdda6eb01d6a3b5d8e6498",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/9/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "https://tibia.fandom.com/index.php?curid=5609&oldid=855038",
         "content/world/placements/region-z11-x128-y124.b3:32874,31948,11"
       ]

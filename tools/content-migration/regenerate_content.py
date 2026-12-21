@@ -1106,7 +1106,7 @@ def refresh_quest_callback_proof() -> None:
     if approval["compiler_inputs"] != receipt["compiler_inputs"]:
         raise ValueError("source approval/receipt compiler inventory differs")
     sys.path.insert(0, str(directory.parents[1]))
-    from source_fix_guard import frozen_compiler_path
+    from source_fix_guard import WORLD_CALLBACKS, frozen_compiler_path, verify_file
 
     for document in (approval, receipt):
         for descriptor in document["compiler_inputs"]:
@@ -1119,12 +1119,14 @@ def refresh_quest_callback_proof() -> None:
             if compiler_path != relative and digest != descriptor["sha256"]:
                 raise ValueError(f"frozen source compiler input drift: {compiler_path}")
             descriptor["sha256"] = digest
-    callback_path = "content/quests/world-callbacks.json"
-    digest = hashlib.sha256((ROOT / callback_path).read_bytes()).hexdigest()
+    callback_path = frozen_compiler_path(ROOT, WORLD_CALLBACKS)
     for document in (approval, receipt):
         for descriptor in document["proof_inputs"]:
-            if descriptor["path"] == callback_path:
-                descriptor["sha256"] = digest
+            if descriptor["path"] == WORLD_CALLBACKS:
+                if callback_path == WORLD_CALLBACKS:
+                    descriptor["sha256"] = hashlib.sha256((ROOT / WORLD_CALLBACKS).read_bytes()).hexdigest()
+                else:
+                    verify_file(ROOT, descriptor)
     approval_path.write_text(
         json.dumps(approval, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
