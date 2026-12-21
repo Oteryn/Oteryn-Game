@@ -360,6 +360,44 @@ pub(super) struct SessionSnapshot {
     pub(super) combat_sent: Option<(u64, ActorCombatState)>,
 }
 
+#[derive(Clone, Copy)]
+enum SessionSnapshotLeaf {
+    ContainerViewsEncode,
+    QuestLogEncode,
+    ChatOwner,
+    ChatRevision,
+    GuildChatEncode,
+    NpcRevision,
+    NpcEncode,
+    ExpertModes,
+    ExpertRevision,
+    CombatOwner,
+    CombatEncode,
+}
+
+fn session_snapshot_refused(leaf: SessionSnapshotLeaf) -> ServeEnd {
+    let leaf = match leaf {
+        SessionSnapshotLeaf::ContainerViewsEncode => "container_views_encode",
+        SessionSnapshotLeaf::QuestLogEncode => "quest_log_encode",
+        SessionSnapshotLeaf::ChatOwner => "chat_owner",
+        SessionSnapshotLeaf::ChatRevision => "chat_revision",
+        SessionSnapshotLeaf::GuildChatEncode => "guild_chat_encode",
+        SessionSnapshotLeaf::NpcRevision => "npc_revision",
+        SessionSnapshotLeaf::NpcEncode => "npc_encode",
+        SessionSnapshotLeaf::ExpertModes => "expert_modes",
+        SessionSnapshotLeaf::ExpertRevision => "expert_revision",
+        SessionSnapshotLeaf::CombatOwner => "combat_owner",
+        SessionSnapshotLeaf::CombatEncode => "combat_encode",
+    };
+    let deadline = crate::durability::holder_deadline();
+    let elapsed = deadline.is_some_and(|until| tokio::time::Instant::now() >= until);
+    operator_event(&format!(
+        "event=join_read_refused phase=sessions leaf={leaf} outcome=disconnected holder_deadline_set={} holder_deadline_elapsed={elapsed}",
+        deadline.is_some(),
+    ));
+    ServeEnd::Disconnected
+}
+
 pub(super) async fn sessions<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -380,7 +418,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         let snapshot = view.views_snapshot();
         admitted.continuity.item_view = view.continuity();
         let Ok(snapshot) = snapshot else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::ContainerViewsEncode));
         };
         views_snapshot = snapshot;
         domains.push(OwnedDomain {
@@ -436,7 +474,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             ),
             mission_tracking,
         ) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::QuestLogEncode));
         };
         state.tracker_loaded = tracker_loaded;
         quest_log_snapshot = domain;
@@ -464,21 +502,21 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             authority
                 .prepare_snapshot_chat(actor, *admitted, chat_active, npc_active)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?,
+                .map_err(|_| session_snapshot_refused(SessionSnapshotLeaf::ChatOwner))?,
         )
     } else {
         None
     };
     if let Some(rooms) = rooms.filter(|_| chat_active) {
         let Some(revision) = admitted.continuity.chat_revision.checked_add(1) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::ChatRevision));
         };
         admitted.continuity.chat_revision = revision;
         let Some((snapshot_type, payload)) =
             crate::gameplay_transport::guild_chat::wire::snapshot(authority, *admitted, rooms)
                 .await
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::GuildChatEncode));
         };
         chat_snapshot = payload;
         domains.push(OwnedDomain {
@@ -497,13 +535,13 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             admitted.continuity.npc.conversation_revision.checked_add(1),
             admitted.continuity.npc.window_revision.checked_add(1),
         ) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::NpcRevision));
         };
         let (Ok(conversation), Ok(window)) = (
             encode_npc_conversation(&NpcConversation::default()),
             encode_npc_trade_window(&NpcTradeWindow::default()),
         ) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::NpcEncode));
         };
         admitted.continuity.npc = NpcContinuity {
             conversation_revision,
@@ -538,12 +576,12 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         let state = authority
             .observe_expert_modes(actor, admitted.game_session_id)
             .await
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| session_snapshot_refused(SessionSnapshotLeaf::ExpertModes))?;
         let combat = &mut admitted.continuity.combat;
         combat.expert_revision = combat
             .expert_revision
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| session_snapshot_refused(SessionSnapshotLeaf::ExpertRevision))?;
         combat.expert_sent = Some(state);
         domains.push(OwnedDomain {
             domain_id: oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES,
@@ -563,10 +601,10 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             .observe_combat_state(actor, admitted.game_session_id)
             .await
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::CombatOwner));
         };
         let Some((revision, payload)) = admitted.continuity.combat.snapshot(&state) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(session_snapshot_refused(SessionSnapshotLeaf::CombatEncode));
         };
         Some((revision, payload, state))
     } else {

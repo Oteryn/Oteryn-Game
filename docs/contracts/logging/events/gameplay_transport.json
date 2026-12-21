@@ -676,6 +676,20 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "join_read_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "phase",
+        "leaf",
+        "outcome",
+        "holder_deadline_set",
+        "holder_deadline_elapsed"
+      ],
+      "codes": [],
+      "note": "The sessions snapshot could not produce a required leaf. Names and outcomes are closed tokens. The inherited holder deadline status describes observation time, not the cause. The existing diagnostic connection trace may be present."
+    },
+    {
       "event": "join_progress",
       "level": "info",
       "span": false,
