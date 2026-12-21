@@ -19,7 +19,7 @@ fn client_e2e_c17b_invisibility_appears_in_conditions_and_cannot_be_recast() -> 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::invisibility_case::<false>(true)
+    super::invisibility_case::<false>(true, false)
 }
 
 pub(super) async fn exercise(

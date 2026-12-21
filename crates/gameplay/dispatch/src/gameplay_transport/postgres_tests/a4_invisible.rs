@@ -26,7 +26,7 @@ mod c17b;
 
 #[test]
 fn a4_invisible_postgres_real_dispatch() -> TestResult {
-    invisibility_case::<false>(false)
+    invisibility_case::<false>(false, false)
 }
 
 #[test]
@@ -34,10 +34,15 @@ fn a4_invisible_postgres_other_player_cannot_see_or_target_caster() -> TestResul
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    invisibility_case::<true>(false)
+    invisibility_case::<true>(false, false)
 }
 
-fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
+#[test]
+fn a4_invisible_postgres_visible_player_status_reports_no_logout() -> TestResult {
+    invisibility_case::<true>(false, true)
+}
+
+fn invisibility_case<const WITH_OBSERVER: bool>(client: bool, no_logout: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -63,6 +68,24 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
             let source = include_bytes!(
                 "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             );
+            let entry = (2, 11, -7);
+            let flagged_source = if no_logout {
+                let mut packet: serde_json::Value = serde_json::from_slice(source)?;
+                let tile = packet["tiles"]
+                    .as_array_mut()
+                    .and_then(|tiles| {
+                        tiles.iter_mut().find(|tile| {
+                            tile["native_position"] == serde_json::json!(entry)
+                        })
+                    })
+                    .ok_or("caster entry tile")?;
+                let flags = tile["otbm_flags"].as_u64().ok_or("caster entry flags")?;
+                tile["otbm_flags"] = serde_json::json!(flags | 8);
+                Some(serde_json::to_vec(&packet)?)
+            } else {
+                None
+            };
+            let source = flagged_source.as_deref().unwrap_or(source);
             let (controller, pin) = if WITH_OBSERVER {
                 let mut cosmetics = crate::content::native_gameplay::test_support::cosmetics_fixture::cosmetics_test_packet();
                 cosmetics["authoring"]["document"]["content_revision"] = "content-1".into();
@@ -82,7 +105,7 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                 pin.identity().client_artifact_digest(),
                 pin.frame_binding().digest(),
                 room.map_revision_digest(),
-                (2, 11, -7),
+                entry,
             );
             let mut deps = Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -243,7 +266,10 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .and_then(|bytes| PlayerStatus::decode(&bytes))
                     .ok_or("visible player status")?;
                 assert_eq!(visible.presence, PlayerPresence::Online);
-                assert!(!visible.no_logout, "the pinned caster tile permits logout");
+                assert_eq!(
+                    visible.no_logout, no_logout,
+                    "visible player status must report the pinned caster tile's logout flag"
+                );
                 let caster_at = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?;
                 let at = caster_at.position();
                 super::autowalk_fixtures::place(
