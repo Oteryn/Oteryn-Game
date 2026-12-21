@@ -192,8 +192,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(mut fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let mut fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "viola_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();

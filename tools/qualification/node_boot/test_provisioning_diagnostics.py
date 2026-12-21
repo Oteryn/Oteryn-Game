@@ -7,6 +7,33 @@ from pathlib import Path
 from node_boot_test_support import bash, function, read_runner
 
 
+class LogoutDiagnosticsTests(unittest.TestCase):
+    def test_logout_retry_reports_prerequisite_and_elapsed_ms(self):
+        monitor = read_runner(Path(__file__).with_name("run.sh")).split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        prefix = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
+        lines = [
+            "oteryn-game-server event=logout_busy stage=condition_save held_ms=75 session=secret",
+            "oteryn-game-server event=logout_busy stage=release_retry_lifted attempts=3 elapsed_ms=900",
+            "oteryn-game-server event=logout_busy stage=secret elapsed_ms=secret",
+        ]
+        script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
+        result = subprocess.run(
+            [sys.executable, "-c", script, "unused", "test", "1", "0"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn(
+            "event=logout_busy failure_stage=condition_save held_ms=75 observed_ms=",
+            result.stdout,
+        )
+        self.assertIn(
+            "event=logout_busy failure_stage=release_retry_lifted attempts=3 elapsed_ms=900 observed_ms=",
+            result.stdout,
+        )
+        self.assertNotIn("secret", result.stdout)
+
+
 class ProvisioningDiagnosticsTests(unittest.TestCase):
     def test_provisioning_refusals_report_safe_reasons_after_the_general_limit(self):
         monitor = read_runner(Path(__file__).with_name('run.sh')).split("<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1)[1]

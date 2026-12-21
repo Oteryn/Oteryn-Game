@@ -8,6 +8,9 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAut
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_boost::*;
 
+#[path = "daily_boost/logout_relog.rs"]
+mod logout_relog;
+
 async fn daily_boost_reply_reproves_current_connection(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
@@ -142,7 +145,7 @@ fn daily_boost_postgres_real_dispatch_restart_and_epoch_fence() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false, false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(Case::Restart).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "daily boost PostgreSQL scenario panicked")??;
     Ok(())
@@ -155,7 +158,7 @@ fn selected_world_login_probe_returns_boost_and_online_before_admission() -> Tes
     };
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true, false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(Case::PreAdmission).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "world login probe PostgreSQL scenario panicked")?
         .map_err(Into::into)
@@ -279,7 +282,16 @@ async fn pre_admission_case(
     Ok(())
 }
 
-fn scenario(preadmission: bool, respawn_liveness: bool) -> TestResult {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    LogoutRelog,
+    PreAdmission,
+    RespawnLiveness,
+    Restart,
+}
+
+fn scenario(case: Case) -> TestResult {
+    let preadmission = matches!(case, Case::PreAdmission | Case::RespawnLiveness);
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "daily_boost_wire", true, false).await?;
@@ -375,7 +387,7 @@ fn scenario(preadmission: bool, respawn_liveness: bool) -> TestResult {
         owner.movement_cells = (&cells).into();
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
-        if respawn_liveness {
+        if case == Case::RespawnLiveness {
             let result = respawn_liveness_case(&owner, &h).await;
             drop(owner);
             drop(authority);
@@ -458,6 +470,14 @@ fn scenario(preadmission: bool, respawn_liveness: bool) -> TestResult {
             })
             .map_err(debug)?
         );
+        if case == Case::LogoutRelog {
+            let result = logout_relog::exercise(&h, &owner, admitted, &first).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            let cleanup = h.cleanup().await;
+            return result.and(cleanup);
+        }
         let native = generation.native_gameplay().ok_or("native content")?;
         let profile = |key: &str| {
             native
@@ -698,7 +718,7 @@ fn daily_boost_worker_liveness_preserves_respawns_after_refused_enrichment() -> 
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "daily-boost-respawn-liveness",
         256 << 20,
-        || scenario(true, true),
+        || scenario(Case::RespawnLiveness),
     )
 }
 

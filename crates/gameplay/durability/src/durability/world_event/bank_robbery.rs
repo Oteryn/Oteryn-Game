@@ -587,6 +587,18 @@ impl DurabilityRoot {
         })).await?
     }
 
+    pub async fn bank_robbery_return_receipt_exists(
+        &self,
+        command: CommandRef,
+        deadline: tokio::time::Instant,
+    ) -> Result<bool, DurabilityError> {
+        self.retained_receipt_exists(
+            "SELECT EXISTS(SELECT 1 FROM game_bank_robbery_returns WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            command,
+            deadline,
+        ).await
+    }
+
     /// Query the immutable outcome for the exact command, optionally matching the original wire intent.
     pub async fn reconcile_bank_robbery_return(
         &self,
