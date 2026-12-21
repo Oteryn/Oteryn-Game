@@ -270,9 +270,23 @@ fn scenario() -> TestResult {
         );
         let attempt = crate::gameplay_transport::detect_parked_command(attempt);
         assert!(attempt.await.is_err(), "a busy deposit must park");
-        assert!(owner.runtime.try_lock().is_ok(), "a parked deposit must release Channel custody");
+        assert!(
+            owner.runtime.try_lock().is_ok(),
+            "a parked deposit must release Channel custody"
+        );
         drop(held);
-        let paid = command(&owner, &mut member, deposit.clone(), 1).await?;
+        let command_id = member.continuity.next_command_id;
+        let (status, bytes) = super::guild_wire_fixtures::exchange_with_holder_pressure(
+            &owner,
+            &mut member,
+            command_id,
+            COMMAND_TYPE_GUILD_BANK_INTENT,
+            &bytes,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let paid = decode_guild_bank_reply(&bytes).map_err(debug)?;
+        assert_eq!(paid.code, 1);
         assert_eq!((paid.bank_balance, paid.guild_balance), (500, 500));
         let paid_id = initial.continuity.next_command_id;
         assert_eq!(

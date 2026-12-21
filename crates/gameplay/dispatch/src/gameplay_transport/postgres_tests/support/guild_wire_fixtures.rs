@@ -25,7 +25,32 @@ pub(super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    exchange_inner(owner, admitted, id, kind, payload, false).await
+}
+
+pub(super) async fn exchange_with_holder_pressure(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    exchange_inner(owner, admitted, id, kind, payload, true).await
+}
+
+async fn exchange_inner(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    hold: bool,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
+    use tokio::io::AsyncReadExt;
+
     let before = *admitted;
+    let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
     let (mut server, mut client) = tokio::io::duplex(1024);
     let serving = async move {
         let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
@@ -41,6 +66,11 @@ pub(super) async fn exchange(
                 break;
             }
         }
+        let held = if hold {
+            Some(owner.root.issue_ready_semantic_pass().await?)
+        } else {
+            None
+        };
         write_frame(
             &mut client,
             &encode_client_command(
@@ -54,27 +84,65 @@ pub(super) async fn exchange(
             .map_err(debug)?,
         )
         .await?;
-        let reply = loop {
-            let frame = read_frame(&mut client).await?;
-            let env = decode_wire_envelope(&frame).map_err(debug)?;
-            if env.message_type() == MessageType::CommandResult {
-                let r = decode_command_result(env.payload()).map_err(debug)?;
-                assert_eq!(r.command_id, id);
-                break (r.status, r.payload.to_vec());
+        let reply = {
+            let receive = async {
+                loop {
+                    let frame = read_frame(&mut client).await?;
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                        assert_eq!(result.command_id, id);
+                        return Ok::<_, Box<dyn std::error::Error>>((
+                            result.status,
+                            result.payload.to_vec(),
+                        ));
+                    }
+                }
+            };
+            let mut receive = std::pin::pin!(receive);
+            if let Some(held) = held {
+                tokio::select! {
+                    early = &mut receive => return Err(format!(
+                        "guild command {id}/{kind} replied before the holder returned: {early:?}"
+                    ).into()),
+                    registration = registrations.recv() => {
+                        assert_eq!(registration, Some(RopeHolderRegistration::Command));
+                    }
+                }
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             }
+            receive.await?
         };
         client.shutdown().await?;
+        if hold {
+            let mut trailing = Vec::new();
+            client.read_to_end(&mut trailing).await?;
+            let mut frames = trailing.as_slice();
+            while !frames.is_empty() {
+                let frame = read_frame(&mut frames).await?;
+                assert_ne!(
+                    decode_wire_envelope(&frame).map_err(debug)?.message_type(),
+                    MessageType::CommandResult,
+                    "guild command {id}/{kind} emitted more than one terminal reply",
+                );
+            }
+        }
         Ok(reply)
     };
     let (ended, result): (_, TestResult<(CommandStatus, Vec<u8>)>) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        fixture::join_two(serving, driving),
+        ROPE_HOLDER_REGISTRATIONS.scope(registered, fixture::join_two(serving, driving)),
     )
     .await?;
     match &ended {
         crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current)
         | crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(current, _) => {
-            *admitted = *current
+            assert_eq!(current.game_session_id, before.game_session_id);
+            assert_eq!(
+                current.continuity.connection_generation,
+                before.continuity.connection_generation,
+            );
+            *admitted = *current;
         }
         _ => {}
     }
