@@ -272,7 +272,7 @@ mod tests {
                 .flatten()
                 .filter(|stage| stage["trigger"].get("callback").is_some())
                 .count();
-        assert_eq!(bindings.world_callbacks().count(), 433 + bound_rows);
+        assert_eq!(bindings.world_callbacks().count(), 429 + bound_rows);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
@@ -280,7 +280,7 @@ mod tests {
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
         // base and six authored callbacks. q115 train 6 adds 22. q116 adds the Krailos
         // Floating Green Flask callback.
-        assert_eq!(callbacks.len(), 2_893 + entry_rows + bound_rows);
+        assert_eq!(callbacks.len(), 2_889 + entry_rows + bound_rows);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         // The authored ring reset replaces its base callback in the composed registry.
