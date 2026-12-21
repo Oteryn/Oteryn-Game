@@ -18,6 +18,7 @@ from node_boot_test_support import read_runner, ready_log
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_provisioning_diagnostics import LogoutDiagnosticsTests, ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
+    ControlSocketPeerTests,
     FailureSummaryTests,
     TimelineTests,
     KnobTests,
@@ -777,7 +778,7 @@ class KnownFailRowsTests(unittest.TestCase):
             ("0:18446744073709551615", full + "\n" + client, "PASS"),
             ("18446744073709551628:1", "", "PASS"),
             ("0:18446744073709551616", "", "PASS"),
-            ("all", full + "\n" + client, "PASS"),
+            ("all", full + "\n" + client.replace("e2e_all", "e2e_capture"), "PASS"),
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )
