@@ -7,7 +7,7 @@ use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::{Dependencies, TestResult};
 use crate::foundation::{ChannelContentPin, ChannelId, WorldId};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, GraceExpiryResult, UseCommand};
 use crate::gameplay_transport::equipment_move::move_equipment;
 use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
 use crate::gameplay_transport::item_view::ItemKey;
@@ -15,16 +15,124 @@ use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 use std::time::Duration;
 
+#[path = "timed_worn_ring_regressions/support.rs"]
+mod support;
+use support::{assert_ring_status, seed_custody};
+
 const STEALTH_RING: u32 = 3049;
 const LIFE_RING: u32 = 3052;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Replacement,
+    StalledCadence,
+    QualifiedVisibility,
+    Status,
+    ExpiryPublication,
+    InterruptedMove,
+    ReadmittedStatus,
+    ForcedStopReplay,
+    ParkedReplay,
+    ActorEndReplay,
+    PendingMoveRefusal,
+    RecoveredWearStart,
     DeferredFinalPulse,
     ReservedFinalPulse,
     ZoneBoundary,
     AmbiguousDebit,
+}
+
+#[test]
+fn timed_worn_rings_stall_credits_elapsed_wear_postgres() -> TestResult {
+    run_ring("ring_stalled", LIFE_RING, Case::StalledCadence)
+}
+
+#[test]
+fn timed_worn_rings_stealth_visibility_requires_positive_wear_postgres() -> TestResult {
+    run_ring(
+        "stealth_visibility_requires_positive_wear",
+        STEALTH_RING,
+        Case::QualifiedVisibility,
+    )
+}
+
+#[test]
+fn timed_worn_rings_project_condition_status_postgres() -> TestResult {
+    run_ring("stealth_status", STEALTH_RING, Case::Status)?;
+    run_ring("life_status", LIFE_RING, Case::Status)
+}
+
+#[test]
+fn timed_worn_rings_clear_effect_before_expiry_publication_postgres() -> TestResult {
+    run_ring(
+        "stealth_expiry_publication",
+        STEALTH_RING,
+        Case::ExpiryPublication,
+    )?;
+    run_ring(
+        "life_expiry_publication",
+        LIFE_RING,
+        Case::ExpiryPublication,
+    )
+}
+
+#[test]
+fn timed_worn_rings_reconcile_interrupted_move_publication_postgres() -> TestResult {
+    run_ring("ring_interrupted_move", LIFE_RING, Case::InterruptedMove)
+}
+
+#[test]
+fn timed_worn_rings_admission_projects_wear_before_first_sweep_postgres() -> TestResult {
+    run_ring(
+        "readmitted_stealth_status",
+        STEALTH_RING,
+        Case::ReadmittedStatus,
+    )
+}
+
+#[test]
+fn timed_worn_rings_forced_stop_debits_through_replay_postgres() -> TestResult {
+    run_ring(
+        "forced_stop_replays_ring_debit",
+        LIFE_RING,
+        Case::ForcedStopReplay,
+    )
+}
+
+#[test]
+fn timed_worn_rings_parked_item_replay_keeps_its_revision_postgres() -> TestResult {
+    run_ring(
+        "parked_item_replay_keeps_its_revision",
+        LIFE_RING,
+        Case::ParkedReplay,
+    )
+}
+
+#[test]
+fn timed_worn_rings_actor_end_reconciles_parked_gourmet_postgres() -> TestResult {
+    run_ring(
+        "actor_end_reconciles_parked_gourmet",
+        LIFE_RING,
+        Case::ActorEndReplay,
+    )
+}
+
+#[test]
+fn timed_worn_rings_pending_owner_refuses_equipment_move_postgres() -> TestResult {
+    run_ring(
+        "pending_owner_refuses_equipment_move",
+        LIFE_RING,
+        Case::PendingMoveRefusal,
+    )
+}
+
+#[test]
+fn timed_worn_rings_interrupted_equip_recovers_elapsed_wear_postgres() -> TestResult {
+    run_ring(
+        "interrupted_equip_recovers_elapsed_wear",
+        LIFE_RING,
+        Case::RecoveredWearStart,
+    )
 }
 
 #[test]
@@ -149,6 +257,18 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
     let base_key = format!("oteryn:item.tibia.i{base}");
     let ring_revision = index.revision(&base_key).ok_or("ring revision")?;
     let backpack_key = "oteryn:item.tibia.i2854";
+    let food_revision = if matches!(
+        case,
+        Case::ParkedReplay | Case::ActorEndReplay | Case::PendingMoveRefusal
+    ) {
+        Some(
+            index
+                .revision("oteryn:item.tibia.i29409")
+                .ok_or("gourmet definition")?,
+        )
+    } else {
+        None
+    };
     seed_custody(
         h,
         &[
@@ -159,6 +279,7 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
             (&base_key, ring_revision),
             (&base_key, ring_revision),
         ],
+        food_revision,
     )
     .await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
@@ -169,7 +290,32 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
         .bind(active.identity().client_artifact_digest().as_slice())
         .bind(frame.as_slice()).execute(&h.pool).await?;
 
-    deps.initialize(&owner).await;
+    if case == Case::ActorEndReplay {
+        // Match the admitted Character's durable Monk projection. The test
+        // exercises item replay and wear without staging an unrelated Monk save.
+        let runtime = owner.runtime.lock().await;
+        assert!(
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    session,
+                    crate::spell::cast::CharacterCastFacts {
+                        vocation: crate::spell::Vocation::Monk,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (0, 0),
+                    owner.owner_now(),
+                )
+                .is_some()
+        );
+    } else {
+        deps.initialize(&owner).await;
+    }
     {
         let mut runtime = owner.runtime.lock().await;
         assert_eq!(
@@ -198,6 +344,35 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
         item: ItemKey::Instance(id(90)),
         to: EquipmentSlot::Ring,
     };
+    if case == Case::RecoveredWearStart {
+        use crate::durability::character_equipment::EquipmentMove as DurableMove;
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+
+        owner
+            .root
+            .commit_equipment_move(
+                owner.character,
+                owner.holder,
+                &fence.item_fence(),
+                CommandRef::new(session, CommandId::new(1).map_err(debug)?),
+                &NativeItemWeights(active.native_gameplay().ok_or("native gameplay")?),
+                DurableMove {
+                    item: id(90),
+                    from_slot: None,
+                    to_slot: oteryn_protocol_oteryn::item_view::durable_slot(EquipmentSlot::Ring),
+                },
+            )
+            .await
+            .map_err(debug)?
+            .map_err(debug)?;
+        // The timestamp comes from the committed receipt's clock, so let that
+        // clock advance before the first owner observation of the new slot.
+        tokio::time::sleep(Duration::from_millis(6_050)).await;
+        owner.tick_timed_items().await;
+        assert_eq!(ring_effects(&owner, &deps).await?.2, 27);
+        return Ok(());
+    }
     let moved = move_equipment(&owner, actor, command(admitted, 1), equip).await;
     if moved != EquipmentMoveResult::Committed {
         return Err(format!("equip {base} through the durable equipment policy: {moved:?}").into());
@@ -209,6 +384,275 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
     let full_ms = budget(h).await?;
 
     match case {
+        Case::StalledCadence => {
+            for _ in 0..6 {
+                tick_one_second(&mut owner, &deps).await;
+            }
+            let (_, _, health, mana) = ring_effects(&owner, &deps).await?;
+            owner.clock_origin -= Duration::from_secs(7);
+            owner.tick_timed_items().await;
+            let _ = owner.tick_spell_periodic(actor, session).await;
+            let (_, _, next_health, next_mana) = ring_effects(&owner, &deps).await?;
+            assert_eq!(
+                next_health,
+                health + 2,
+                "the stall includes a six-second pulse"
+            );
+            assert!(
+                next_mana >= mana + 8,
+                "the stall must credit the mana pulse"
+            );
+        }
+        Case::QualifiedVisibility => {
+            owner.clock_origin -= Duration::from_millis(u64::try_from(full_ms)?);
+            assert!(
+                !ring_effects(&owner, &deps).await?.0,
+                "exhausted wear must hide the cached effect before SQL runs"
+            );
+            assert_eq!(budget(h).await?, full_ms, "the expiry SQL has not yet run");
+        }
+        Case::Status => {
+            owner.clock_origin -= Duration::from_secs(7);
+            assert_ring_status(&owner, admitted, invisible, full_ms - 7_000).await?;
+        }
+        Case::ExpiryPublication => {
+            use crate::gameplay_transport::timed_item_clock::RETIRED_EQUIPMENT_READ;
+            let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+            let proceed = std::sync::Arc::new(tokio::sync::Notify::new());
+            owner.clock_origin -= Duration::from_millis(u64::try_from(full_ms)?);
+            let expiry = RETIRED_EQUIPMENT_READ
+                .scope((entered.clone(), proceed.clone()), owner.tick_timed_items());
+            let inspect = async {
+                entered.notified().await;
+                let effects = ring_effects(&owner, &deps).await;
+                proceed.notify_one();
+                effects
+            };
+            let ((), effects) = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::join!(expiry, inspect)
+            })
+            .await?;
+            let (hidden, regen, _, _) = effects?;
+            assert_eq!(
+                (hidden, regen),
+                (false, 0),
+                "commit must retire the effect before reread"
+            );
+        }
+        Case::InterruptedMove => {
+            use crate::durability::character_equipment::EquipmentMove as DurableMove;
+            use crate::foundation::{CommandId, CommandRef};
+            use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+
+            let native = active.native_gameplay().ok_or("native gameplay")?;
+            let ring_slot = oteryn_protocol_oteryn::item_view::durable_slot(EquipmentSlot::Ring);
+            for (command, from_slot, to_slot, expected) in
+                [(2, ring_slot, None, 0), (3, None, ring_slot, 1)]
+            {
+                owner
+                    .root
+                    .commit_equipment_move(
+                        owner.character,
+                        owner.holder,
+                        &fence.item_fence(),
+                        CommandRef::new(session, CommandId::new(command).map_err(debug)?),
+                        &NativeItemWeights(native),
+                        DurableMove {
+                            item: id(90),
+                            from_slot,
+                            to_slot,
+                        },
+                    )
+                    .await
+                    .map_err(debug)?
+                    .map_err(debug)?;
+                // The transaction committed, but its caller never published the new effects.
+                owner.clock_origin -= Duration::from_secs(1);
+                owner.tick_timed_items().await;
+                assert_eq!(ring_effects(&owner, &deps).await?.1, expected);
+            }
+        }
+        Case::ReadmittedStatus => {
+            owner
+                .states
+                .timed_items
+                .sessions
+                .lock()
+                .await
+                .remove(&session);
+            let equipment = owner
+                .read_fenced_equipment_effects(fence.item_fence())
+                .await
+                .map_err(debug)?;
+            {
+                let runtime = owner.runtime.lock().await;
+                owner
+                    .install_admission_suppressions(&runtime, actor, session, equipment)
+                    .await
+                    .ok_or("equipment publication")?;
+                let states = owner.states.spell_states.lock().await;
+                let page = crate::gameplay_transport::condition_status::snapshot(
+                    &runtime,
+                    &states,
+                    actor,
+                    session,
+                    owner.owner_now().get(),
+                )
+                .ok_or("mechanics status snapshot")?;
+                assert!(
+                    page.conditions
+                        .iter()
+                        .any(|effect| effect.icon == 9 && effect.remaining_ms > 0)
+                );
+            }
+            assert_ring_status(&owner, admitted, invisible, full_ms).await?;
+        }
+        Case::ParkedReplay | Case::ActorEndReplay | Case::PendingMoveRefusal => {
+            use crate::durability::item_use::{
+                ItemUseFlaskPlan, ItemUseKind, ItemUseRequest, gourmet::GourmetUseRequest,
+            };
+            use crate::gameplay_transport::item_use::gourmet::{PendingUse, resolve};
+            use crate::spell::actor_conditions::{gourmet_conditions, stage_gourmet_food};
+
+            let item_fence = fence.item_fence();
+            let inventory = owner
+                .root
+                .read_hireling_use_inventory(
+                    owner.character,
+                    owner.holder,
+                    item_fence,
+                    *owner.channel_id.as_bytes(),
+                )
+                .await
+                .map_err(debug)?;
+            let item = &inventory
+                .backpack
+                .as_ref()
+                .ok_or("gourmet backpack")?
+                .entries
+                .iter()
+                .find(|entry| entry.item.item_instance_id == id(96))
+                .ok_or("seeded gourmet item")?
+                .item;
+            let request;
+            let before = {
+                let runtime = owner.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                let state = states.get(&runtime, actor, session).ok_or("actor")?;
+                let revision = state.revision();
+                let now = owner.owner_now().get() / 1_000;
+                let prepared = stage_gourmet_food(state, 29409, now).map_err(debug)?;
+                request = GourmetUseRequest {
+                    wire_binding: [0x39; 32],
+                    conditions: gourmet_conditions(&prepared, now * 1_000),
+                    item: ItemUseRequest {
+                        kind: ItemUseKind::HirelingFood {
+                            origin_channel: *owner.channel_id.as_bytes(),
+                        },
+                        command_id: 70,
+                        content_revision: inventory.content_revision.clone(),
+                        ruleset_revision: inventory.ruleset_revision.clone(),
+                        sim_revision: crate::interaction_chest_use::entry_chest::SIM_REVISION
+                            .into(),
+                        transaction_id: id(180),
+                        event_id: id(181),
+                        occurred_at_unix_ms:
+                            crate::gameplay_transport::npc_trade_command::unix_ms_now(),
+                        server_build_id: crate::durability::character_authority::SERVER_BUILD_ID
+                            .into(),
+                        source_item_instance_id: id(96),
+                        source_definition: item.definition.clone(),
+                        source_quantity_before: item.quantity,
+                        flask: ItemUseFlaskPlan::None,
+                    },
+                };
+                assert!(
+                    PendingUse::new(
+                        actor,
+                        session,
+                        item_fence,
+                        request.clone(),
+                        prepared,
+                        revision
+                    )
+                    .park(&mut states)
+                );
+                revision
+            };
+            // Persist the write but leave its successor parked as on an unknown outcome.
+            owner
+                .root
+                .commit_gourmet_use(owner.character, owner.holder, item_fence, request)
+                .await
+                .map_err(debug)?;
+            if case == Case::ActorEndReplay {
+                let transport = admitted.controller.ok_or("controller")?.transport;
+                let result = owner
+                    .release_terminal_in_scope(
+                        admitted,
+                        crate::gameplay_transport::TerminalRelease::StaffKick(transport),
+                    )
+                    .await;
+                assert_eq!(
+                    result,
+                    GraceExpiryResult::Released,
+                    "terminal release must resolve the parked successor before stopping wear"
+                );
+                return Ok(());
+            }
+            if case == Case::PendingMoveRefusal {
+                assert!(
+                    matches!(
+                        move_equipment(
+                            &owner,
+                            actor,
+                            command(admitted, 71),
+                            EquipmentMove::Unequip {
+                                item: ItemKey::Instance(id(90)),
+                                from: EquipmentSlot::Ring
+                            },
+                        )
+                        .await,
+                        EquipmentMoveResult::Refused(_)
+                    ),
+                    "known pending owner must refuse the move before writing it"
+                );
+                let moves: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_character_equipment_receipts WHERE command_id=71",
+                )
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(moves, 0);
+                return Ok(());
+            }
+            owner.clock_origin -= Duration::from_secs(7);
+            owner.tick_timed_items().await;
+            {
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                assert_eq!(
+                    states
+                        .get(&runtime, actor, session)
+                        .ok_or("actor")?
+                        .revision(),
+                    before
+                );
+            }
+            assert!(
+                resolve(&owner, actor, session).await,
+                "the committed receipt must replay"
+            );
+            owner.clock_origin -= Duration::from_secs(1);
+            owner.tick_timed_items().await;
+            assert_eq!(ring_effects(&owner, &deps).await?.2, 27);
+            let receipts: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_hireling_gourmet_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(receipts, 1);
+            return Ok(());
+        }
+        Case::RecoveredWearStart => return Err("wear recovery must precede normal equip".into()),
         Case::Replacement => {
             for _ in 0..5 {
                 tick_one_second(&mut owner, &deps).await;
@@ -351,7 +795,7 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                 "credit the wear before the zone crossing"
             );
         }
-        Case::AmbiguousDebit => {
+        Case::AmbiguousDebit | Case::ForcedStopReplay => {
             // Hold the write lane so that the debit outcome stays ambiguous.
             sqlx::raw_sql(
                 "CREATE FUNCTION reject_ring_debit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -368,29 +812,75 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                     .pending
                     .is_some()
             );
-            owner.clock_origin -= Duration::from_secs(3);
-            let equipment = owner
-                .read_fenced_equipment_effects(fence.item_fence())
-                .await
-                .map_err(debug)?;
-            {
-                let runtime = owner.runtime.lock().await;
-                owner
-                    .install_admission_suppressions(&runtime, actor, session, equipment)
+            if case == Case::AmbiguousDebit {
+                owner.clock_origin -= Duration::from_secs(3);
+                let equipment = owner
+                    .read_fenced_equipment_effects(fence.item_fence())
                     .await
-                    .ok_or("admission effect projection")?;
-                let mut states = owner.states.spell_states.lock().await;
-                let state = states.get_mut(&runtime, actor, session).ok_or("actor")?;
-                state.restore_saved_vitals(25, 0);
-                let now = owner.owner_now().get();
-                assert_eq!(state.equipped_remaining_ms(&id(90), now), None);
-                assert_eq!(state.owned_invisible_at(now), Ok(false));
-                state.settle_equipped_wear(now / 1_000 + 6_000, false);
-                assert_eq!((state.vitals().health, state.vitals().mana), (25, 0));
+                    .map_err(debug)?;
+                {
+                    let runtime = owner.runtime.lock().await;
+                    owner
+                        .install_admission_suppressions(&runtime, actor, session, equipment)
+                        .await
+                        .ok_or("admission effect projection")?;
+                    let mut states = owner.states.spell_states.lock().await;
+                    let state = states.get_mut(&runtime, actor, session).ok_or("actor")?;
+                    state.restore_saved_vitals(25, 0);
+                    let now = owner.owner_now().get();
+                    assert_eq!(state.equipped_remaining_ms(&id(90), now), None);
+                    assert_eq!(state.owned_invisible_at(now), Ok(false));
+                    state.settle_equipped_wear(now / 1_000 + 6_000, false);
+                    assert_eq!((state.vitals().health, state.vitals().mana), (25, 0));
+                }
             }
             sqlx::query("DROP TRIGGER reject_ring_debit ON game_item_timed_state_writes")
                 .execute(&h.pool)
                 .await?;
+            if case == Case::ForcedStopReplay {
+                let request = owner.states.timed_items.sessions.lock().await[&session].items
+                    [&id(90)]
+                    .pending
+                    .as_ref()
+                    .ok_or("parked checkpoint")?
+                    .0
+                    .clone();
+                let result = owner
+                    .root
+                    .commit_timed_action_in_scope(
+                        owner.character,
+                        owner.holder,
+                        fence,
+                        request,
+                        None,
+                    )
+                    .await
+                    .map_err(debug)?;
+                assert_eq!(
+                    result.disposition,
+                    oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok
+                );
+                assert!(budget(h).await? <= full_ms - 60_000);
+                owner.clock_origin -= Duration::from_secs(30);
+                assert_eq!(
+                    move_equipment(
+                        &owner,
+                        actor,
+                        command(admitted, 2),
+                        EquipmentMove::Unequip {
+                            item: ItemKey::Instance(id(90)),
+                            from: EquipmentSlot::Ring
+                        },
+                    )
+                    .await,
+                    EquipmentMoveResult::Committed
+                );
+                assert!(
+                    budget(h).await? <= full_ms - 90_000,
+                    "stop must debit wear after the old request"
+                );
+                return Ok(());
+            }
             owner.clock_origin -= Duration::from_secs(1);
             owner.tick_timed_items().await;
             let runtime = owner.runtime.lock().await;
@@ -440,28 +930,4 @@ async fn ring_effects(
 async fn budget(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT remaining_ms FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid")
         .bind(id(90).as_slice()).fetch_one(&h.pool).await?)
-}
-
-/// Seeds a backpack holding two rings of the same definition and a Monk build.
-async fn seed_custody(h: &Harness, items: &[(&str, &str); 3]) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    for (seed, (key, revision)) in [70, 90, 94].into_iter().zip(items.iter().copied()) {
-        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
-            .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(key).bind(revision).bind(id(seed + 1).as_slice()).execute(&mut *tx).await?;
-    }
-    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
-        .bind(id(41).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
-        .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
-    for (ordinal, seed) in [(1, 90), (2, 94)] {
-        sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,encode($6,'hex')::uuid)")
-            .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(ordinal).bind(id(seed + 2).as_slice()).execute(&mut *tx).await?;
-    }
-    sqlx::query("INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,'monk',10,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,encode($2,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET vocation='monk'")
-        .bind(id(41).as_slice()).bind(id(30).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
 }
