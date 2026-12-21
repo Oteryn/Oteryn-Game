@@ -28,7 +28,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         let _ = super::first(
-            Box::pin(self.run_source_owner_sweeps(shutdown)),
+            Box::pin(async {
+                let _ = super::first(
+                    Box::pin(self.run_source_owner_sweeps(shutdown)),
+                    crate::durability::DurabilityRoot::with_background_holder(Box::pin(async {
+                        self.run_training_checkpoints(shutdown).await;
+                        std::future::pending().await
+                    })),
+                )
+                .await;
+            }),
             crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
                 self.run_condition_damage_cycle(shutdown),
             )),

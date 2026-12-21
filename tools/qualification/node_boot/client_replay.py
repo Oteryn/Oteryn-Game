@@ -29,6 +29,7 @@ SERVER_ROW = re.compile(
     r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
 )
+P04_CAPTURE_FILE = re.compile(r"^SEAM_EVIDENCE P04_CAPTURE_FILE name=(p04-[\w.-]+) sha256=([0-9a-f]{64})$")
 PACKAGES = (
     "apps/client", "crates/session", "crates/client-ui", "crates/client-runtime",
     "crates/client-domain", "tools/dev-client",
@@ -95,7 +96,10 @@ def validate_rows(selected, registered, verdicts):
 
 
 def capture_names(row, source):
-    return set(re.findall(rf'"({row}[-_.][\w.-]+\.(?:bin|txt|json))"', source))
+    names = set(re.findall(rf'"({row}[-_.][\w.-]+\.(?:bin|txt|json))"', source))
+    if row == "p04":
+        names.discard("p04_shop_oracle.txt")
+    return names
 
 
 def replay_targets():
@@ -143,6 +147,20 @@ def c20c_binding_matches(captures, log):
     return log.read_text(errors="replace").splitlines().count(proof) == 1
 
 
+def p04_binding_matches(captures, names, log):
+    claims = {}
+    for line in log.read_text(errors="replace").splitlines():
+        if match := P04_CAPTURE_FILE.fullmatch(line):
+            name, digest = match.groups()
+            if name in claims:
+                return False
+            claims[name] = digest
+    return bool(names) and names == claims.keys() and all(
+        hashlib.sha256((captures / name).read_bytes()).hexdigest() == digest
+        for name, digest in claims.items()
+    )
+
+
 def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -157,6 +175,14 @@ def replay_cause(row, package, test, names, captures, server, log):
             files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"
+    if row == "P04" and package and server:
+        if server != [("e2e_capture", "CAPTURED")]:
+            return "server-failed"
+        try:
+            if not p04_binding_matches(captures, names, log):
+                return "capture-binding-mismatch"
+        except OSError:
+            return "capture-missing"
     if row == "C20c":
         try:
             if not c20c_binding_matches(captures, log):

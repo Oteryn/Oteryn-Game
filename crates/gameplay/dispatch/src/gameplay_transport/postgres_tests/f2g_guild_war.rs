@@ -289,7 +289,27 @@ fn scenario(case: Case) -> TestResult {
         };
         if matches!(case, Case::LostAck) {
             let wire = war::encode_guild_war_intent(&staked).map_err(debug)?;
-            let reply = guild_wire_fixtures::lost_ack(&owner, leader, war::COMMAND_TYPE_GUILD_WAR_INTENT, &wire, &h.pool, "game_guild_war_commands").await?;
+            let (lost, reference) = guild_wire_fixtures::commit_without_reply(
+                &owner,
+                leader,
+                war::COMMAND_TYPE_GUILD_WAR_INTENT,
+                &wire,
+                &h.pool,
+                "game_guild_war_commands",
+            )
+            .await?;
+            super::maintain_ready(owner.root).await?;
+            let held =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+            let ingress = &owner.states.command_ingress;
+            assert!(ingress.pending_reconciliation(reference));
+            assert_eq!(owner.recover_pending_use_receipt(&lost).await, None);
+            assert!(
+                ingress.pending_reconciliation(reference),
+                "a busy read must leave the committed command outstanding",
+            );
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            let (_, reply) = super::item_mutation_receipt::recover(&owner, lost, reference).await?;
             assert_eq!(war::decode_guild_war_result(&reply).map_err(debug)?.code, 1);
             let effects: (i64, i64) = sqlx::query_as(
                 "SELECT (SELECT count(*) FROM game_guild_war_commands),
