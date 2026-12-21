@@ -1,4 +1,4 @@
-name: Oteryn fresh-login movement equipment PostgreSQL regression
+name: Oteryn fresh-login spell and monk PostgreSQL regression
 on:
   push:
     branches: [capacity-session-origin-pg-20261221]
@@ -17,13 +17,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: 834a3f2d8d9633faf1af7b722ccfd183a2197fd8
-      HARNESS_PARENT_TREE: fc70d5e3e4efb7e9dc2a8bfc0510b070357b34fb
-      EXACT_PRODUCT: a7ed1bc056d2ff6168233693dac71b3f5df110dc
-      EXACT_PRODUCT_TREE: 6d27139a31d09f9d142ffbf60951c1e85398572d
-      PRODUCT_PARENT: 6b9a6f94a1a936b035aecdc2efb6ae116bc5b177
+      HARNESS_PARENT: cb1d2429d0505666c107fecefcb13c7a515f586d
+      HARNESS_PARENT_TREE: 69a21548a86145b0131d1bbe91a50016b5431ff7
+      EXACT_PRODUCT: a7bc972c583f28e585d7ca887a3149a30ed4c767
+      EXACT_PRODUCT_TREE: d32aef8ffb83dd12d9203e604404e26e6d9d2bab
+      PRODUCT_PARENT: 2d25b7bad4cf5f35ed04971c86f4e59b18581116
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
-      PG_CASE: gameplay_transport::monk_save::postgres_tests::familiar_login_looks::familiar_first_entry_grants_and_selects_vocation_look_postgres
+      PG_CASE: gameplay_transport::monk_save::postgres_tests::creation_vocation_entry::bootstrap_v4_every_vocation_first_entry_without_progression_postgres
       CARGO_BUILD_JOBS: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: a7ed1bc056d2ff6168233693dac71b3f5df110dc
+          ref: a7bc972c583f28e585d7ca887a3149a30ed4c767
           path: _product
           fetch-depth: 3
           persist-credentials: false
@@ -51,13 +51,14 @@ jobs:
           test "$(git -C _product rev-parse 'HEAD^{tree}')" = "$EXACT_PRODUCT_TREE"
           test "$(git -C _product show -s --format=%P HEAD)" = "$PRODUCT_PARENT"
           expected="$(printf '%s\n' \
-            crates/gameplay/durability/src/durability/character_equipment.rs \
-            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_login_looks.rs | LC_ALL=C sort)"
+            crates/gameplay/durability/src/durability/monk_state.rs \
+            crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs \
+            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs | LC_ALL=C sort)"
           actual="$(git -C _product diff --name-only --no-renames "$PRODUCT_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
       - name: Install only the pinned Rust toolchain for one dispatch test
         run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Run one mounted movement equipment case on dedicated canonical PostgreSQL
+      - name: Run one mounted spell and monk case on dedicated canonical PostgreSQL
         working-directory: _product
         run: |
           set +x
@@ -114,7 +115,7 @@ jobs:
               except OSError:
                   pass
           Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
-          print("Fresh movement equipment PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
+          print("Fresh spell and monk PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
           PY
             local receipt_rc=$?
             if [[ "$private" == "$RUNNER_TEMP/training-pg-private."* && -d "$private" ]]; then
@@ -181,7 +182,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-movement-equipment-postgres-regression-redacted
+          name: oteryn-spell-monk-postgres-regression-redacted
           path: ${{ runner.temp }}/training-pg-redacted/regression.json
           if-no-files-found: warn
           retention-days: 7
