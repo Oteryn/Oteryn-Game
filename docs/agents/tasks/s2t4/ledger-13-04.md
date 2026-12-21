@@ -23,7 +23,7 @@ The sweep listed 106 branch/file pairs. Every pair resolves to staging evidence 
 
 | source branch | file | verdict | staging path:line or ported path |
 | --- | --- | --- | --- |
-| `claude/happy-davinci-ijz3wy-s2d05` | `apps/client/src/features/0179-hotkey-equip/tests/carried_equip_capture.txt` | DROPPED-BY-OWNER | Scratch capture transcript. |
+| `claude/happy-davinci-ijz3wy-s2d05` | `apps/client/src/features/0179-hotkey-equip/tests/carried_equip_capture.txt` | NOT-PORTED (scratch output) | Scratch capture transcript. |
 | `claude/happy-davinci-ijz3wy-s2d05` | `content/content.lock.json` | SUPERSEDED | Regenerated content lock at `content/content.lock.json:1`. |
 | `claude/happy-davinci-ijz3wy-s2d05` | `content/items/definitions/spell-native-profiles.json` | SUPERSEDED | Current generated profiles at `content/items/definitions/spell-native-profiles.json:1`. Quest reward qualification uses the retained supplement at `tools/content-migration/qengine_reward_item_profiles.py:101`. |
 | `claude/happy-davinci-ijz3wy-s2d05` | `content/items/definitions/srx1-item-updates.json` | SUPERSEDED | Current generated item overlay at `content/items/definitions/srx1-item-updates.json:1`. The maintained source for quest reward custody is `tools/content-migration/qengine_reward_item_profiles.py:101`. |
