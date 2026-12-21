@@ -12,7 +12,9 @@ candidate=$2
 shift 2
 [[ "${GITHUB_ACTIONS:-}" == true && "${CI:-}" == true ]]
 [[ "$candidate" =~ ^[0-9a-f]{40}$ && "$candidate" == "${GAME_FIX_SHA:-}" && "$candidate" != "$baseline" ]]
-[[ "$(git rev-parse HEAD)" == "$candidate" && "$(git rev-parse HEAD^)" == "$baseline" ]]
+expected_parent="${GAME_FIX_PARENT:-$baseline}"
+[[ "$expected_parent" =~ ^[0-9a-f]{40}$ ]]
+[[ "$(git rev-parse HEAD)" == "$candidate" && "$(git show -s --format=%P HEAD)" == "$expected_parent" ]]
 git merge-base --is-ancestor "$baseline" "$candidate"
 [[ "$(sha256sum < "$archive" | cut -d' ' -f1)" == "$archive_sha" ]]
 

@@ -1,0 +1,177 @@
+name: Oteryn LCFA successor (smoke and stationary ten)
+on:
+  push:
+    branches: [capacity-lcfa-stationary-next-20261221]
+    paths: [.github/workflows/oteryn-lcfa-stationary-next.yml]
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oteryn-lcfa-stationary-next
+  cancel-in-progress: false
+
+jobs:
+  repaired-game:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-lcfa-stationary-next-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+      ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
+      APPROVED_PREDECESSOR: d0def9a6615cb23a47ae9232f81de568d586f693
+      GAME_FIX_PARENT: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
+      GAME_FIX_SHA: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+      SECOND_FIX_PATHS: |
+        crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs
+        crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs
+        crates/gameplay/durability/src/durability/character_build/persistence.rs
+      CLIENT_SHA: c41368162f17278a4b1772696ddf7d50c6dc1b0b
+      CLIENT_TREE: 0990db5717b4874b4ef7a040ff81593f04f594ef
+      FULL_STACK_PREBUILT: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 64
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+          path: _platform
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+          path: _gamefix
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c41368162f17278a4b1772696ddf7d50c6dc1b0b
+          path: _stationary_client
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Validate exact diagnostic-only successor
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/capacity-lcfa-stationary-next-20261221
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$APPROVED_PREDECESSOR"
+          test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
+          [[ "$GAME_FIX_SHA" =~ ^[0-9a-f]{40}$ && "$GAME_FIX_SHA" != "$GITHUB_SHA" ]]
+          test "$(git -C _stationary_client rev-parse HEAD)" = "$CLIENT_SHA"
+          test "$(git -C _stationary_client rev-parse 'HEAD^{tree}')" = "$CLIENT_TREE"
+          test "$(git -C _stationary_client rev-parse HEAD:tools/qualification/node_boot/world_epoch.sql)" = e786f4c6d680e50fae82cc6e0b53df66ccea2770
+          test "$(git -C _stationary_client rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
+          test "$(git -C _gamefix rev-parse HEAD)" = "$GAME_FIX_SHA"
+          test "$(git -C _gamefix show -s --format=%P HEAD)" = "$GAME_FIX_PARENT"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_FIX_PARENT")" = "$ASSETS_SHA"
+          test "$(git -C _gamefix rev-parse HEAD:Cargo.lock)" = dcbe413979b9a8744581084da97a58885e786792
+          test "$(git -C _gamefix rev-parse HEAD:deploy/oracle/game.Dockerfile)" = 39aa1dbb8932a547ad85553716bf2eda53ac91fe
+          test "$(git -C _gamefix rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
+          git merge-base --is-ancestor "$ASSETS_SHA" HEAD
+          python3 - <<'PY'
+          import os, re, subprocess
+          approved = {
+              b".github/workflows/oteryn-lcfa-stationary-next.yml",
+              b"tools/qualification/capacity/build_lcfa_overlay.sh",
+              b"tools/qualification/capacity/run_lcfa_smoke_then_hold.sh",
+              b"tools/qualification/capacity/lcfa_smoke_hold_receipt.py",
+          }
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--name-only", "--no-renames", "-z",
+               os.environ["APPROVED_PREDECESSOR"], "HEAD"]).split(b"\0")) - {b""}
+          if changed != approved:
+              raise SystemExit("unexpected paths in isolated LCFA test harness")
+          product_approved = {
+              b"apps/game-server/tests/character_authority_postgres.rs",
+              b"crates/gameplay/durability/src/durability/account_characters_projection.rs",
+          }
+          successor = os.environ["SECOND_FIX_PATHS"].splitlines()
+          if (not successor or len(successor) != len(set(successor)) or any(
+              not re.fullmatch(r"(?:crates/gameplay/[A-Za-z0-9_/-]+|apps/game-server/(?:src|tests)/[A-Za-z0-9_/-]+)\.rs", p)
+              for p in successor)):
+              raise SystemExit("bind the exact reviewed successor product paths before launch")
+          successor = {p.encode("ascii") for p in successor}
+          def product_paths(base):
+              return set(subprocess.check_output(
+                  ["git", "-C", "_gamefix", "diff", "--name-only", "--no-renames", "-z",
+                   base, "HEAD"]).split(b"\0")) - {b""}
+          if (product_paths(os.environ["GAME_FIX_PARENT"]) != successor or
+                  product_paths(os.environ["ASSETS_SHA"]) != product_approved | successor):
+              raise SystemExit("unexpected paths in isolated LCFA binary candidate")
+          PY
+          bash -n tools/qualification/capacity/build_lcfa_overlay.sh
+          bash -n tools/qualification/capacity/run_lcfa_smoke_then_hold.sh
+          python3 tools/qualification/capacity/lcfa_smoke_hold_receipt.py --self-test
+          bash -n _stationary_client/tools/qualification/full_stack/docker.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
+      - name: Reclaim hosted disk and allow swap for the existing Game release build
+        run: |
+          set -euo pipefail
+          sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 16G /mnt/oteryn-lcfa.swap
+          sudo chmod 600 /mnt/oteryn-lcfa.swap
+          sudo mkswap /mnt/oteryn-lcfa.swap
+          sudo swapon /mnt/oteryn-lcfa.swap
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: full-stack-images
+          run-id: "50648438774"
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lcfa-images
+      - name: Build patched Game only from exact source over verified assets
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/lcfa-stationary-report"
+          mapfile -d '' -t approved_product_paths < <(git -C _gamefix diff --name-only --no-renames -z "$ASSETS_SHA" HEAD)
+          (
+            cd _gamefix
+            bash "$GITHUB_WORKSPACE/tools/qualification/capacity/build_lcfa_overlay.sh" \
+              "$RUNNER_TEMP/lcfa-images/full-stack-images.tar.zst" "$GAME_FIX_SHA" \
+              "${approved_product_paths[@]}"
+          )
+          {
+            printf 'patched_game=%s\nworld_inputs=%s\narchived_platform=%s\n' "$GAME_FIX_SHA" "$ASSETS_SHA" "$PLATFORM_SHA"
+            docker image inspect -f 'game_image={{.Id}}' "oteryn-full-stack-game:$GAME_FIX_SHA"
+            docker image inspect -f 'platform_image={{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA"
+            printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
+          } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
+      - name: Build the pinned headless client only
+        working-directory: _stationary_client
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+      - name: Run real single-player smoke then stationary ten on the same images
+        env:
+          PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          GAME_PLATFORM_REF: ${{ env.PLATFORM_SHA }}
+          GAME_SOURCE_SHA: ${{ env.GAME_FIX_SHA }}
+        run: |
+          set -euo pipefail
+          bash tools/qualification/capacity/run_lcfa_smoke_then_hold.sh \
+            "$RUNNER_TEMP/lcfa-stationary-report"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: oteryn-lcfa-successor-smoke-stationary-ten
+          path: |
+            ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
+            ${{ runner.temp }}/lcfa-stationary-report/smoke/receipt.json
+            ${{ runner.temp }}/lcfa-stationary-report/smoke/lcfa-aggregate.txt
+            ${{ runner.temp }}/lcfa-stationary-report/smoke/game-event-counts.json
+            ${{ runner.temp }}/lcfa-stationary-report/smoke/game-phases.txt
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/receipt.json
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/lcfa-aggregate.txt
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-event-counts.json
+            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-phases.txt
+          if-no-files-found: warn
+          retention-days: 7
