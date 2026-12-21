@@ -32,7 +32,9 @@ jobs:
   # Push, schedule and dispatch always run. A pull request runs the suite when
   # it carries the full-stack-e2e label or when its diff touches the
   # Game-Platform seam (paths below); an unrelated label on a PR outside the
-  # seam starts no run. The Platform pin lives in tools/qualification/game_platform/lifecycle.sh.
+  # seam starts no run. A diff of crates/platform-client/Cargo.toml that only
+  # moves exact version pins is not a seam change; the push to staging covers it.
+  # The Platform pin lives in tools/qualification/game_platform/lifecycle.sh.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -62,9 +64,19 @@ jobs:
           : > "$files"
           # The files API stops at 3000 entries; an incomplete list runs the suite.
           complete=false
+          # Emits every changed path, minus the platform-client manifest when its
+          # removed and added lines are equal once exact version pins are masked.
+          # A missing patch keeps the path.
+          paths='
+            def masked($sign): [(.patch // "") | split("\n")[] | select(startswith($sign)) | .[1:]
+              | gsub("\"=[0-9]+\\.[0-9]+\\.[0-9]+[^\"]*\""; "PIN")];
+            .[]
+            | select((.filename == "crates/platform-client/Cargo.toml" and .status == "modified"
+                and (masked("-") | length) > 0 and masked("-") == masked("+")) | not)
+            | .filename, (.previous_filename // empty)'
           for page in $(seq 1 30); do
             gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" > "$RUNNER_TEMP/page.json"
-            jq -r '.[] | .filename, (.previous_filename // empty)' "$RUNNER_TEMP/page.json" >> "$files"
+            jq -r "$paths" "$RUNNER_TEMP/page.json" >> "$files"
             if (( $(jq length "$RUNNER_TEMP/page.json") < 100 )); then
               complete=true
               break
