@@ -2,11 +2,14 @@
 """Check N4P-4 Game scope configuration against the operator's Platform receipts."""
 
 import argparse
+import posixpath
+import re
+import ssl
+import uuid
 from ipaddress import ip_address
 from pathlib import Path, PurePosixPath
-import re
+
 import tomllib
-import uuid
 
 
 def load(path):
@@ -25,20 +28,37 @@ def canonical_id(value):
     return value
 
 
+def valid_dns_name(value):
+    return len(value) <= 253 and all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in value.split(".")
+    )
+
+
 def route_host(value):
     try:
         return str(ip_address(value))
     except ValueError:
         host = value.lower().rstrip(".")
-        labels = host.split(".")
-        require(
-            len(host) <= 253 and all(
-                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-                for label in labels
-            ),
-            "invalid route host",
-        )
+        require(valid_dns_name(host), "invalid route host")
         return host
+
+
+def local_path(value, field):
+    path = PurePosixPath(value)
+    require(path.is_absolute(), f"{field} must be absolute")
+    # Linux treats a double leading slash as the same root.
+    return posixpath.normpath("/" + str(path).lstrip("/"))
+
+
+def check_node_certificate(path, identity, key):
+    # CPython's OpenSSL decoder reads the first PEM certificate in the chain.
+    leaf = ssl._ssl._test_decode_cert(path)
+    dns_names = [name for kind, name in leaf.get("subjectAltName", ()) if kind == "DNS"]
+    require(
+        dns_names == [identity],
+        f"{key}: certificate DNS SAN differs from its node identity",
+    )
 
 
 def check(topology, published, root):
@@ -85,6 +105,7 @@ def check(topology, published, root):
         "existing ChannelId changed",
     )
     identities = set()
+    listeners = set()
     sockets = set()
     launch_files = set()
     reporting_files = set()
@@ -103,16 +124,31 @@ def check(topology, published, root):
             node["readiness"]["route_revision"] == route["route_revision"],
             f"{key}: readiness route revision differs from its publication receipt",
         )
+        host, _, port = node["listener"]["address"].rpartition(":")
+        listener = (ip_address(host.removeprefix("[").removesuffix("]")), int(port))
+        require(listener not in listeners, f"{key}: gameplay listener is shared")
+        listeners.add(listener)
+
         slot = item["holder_slot"]
+        node_slot = node["database"]["holder_slot"]
         require(
-            node["database"]["holder_slot"] == slot and slot not in slots,
+            type(slot) is int
+            and type(node_slot) is int
+            and node_slot == slot
+            and slot not in slots,
             f"{key}: PostgreSQL holder slot is wrong or shared",
         )
         slots.add(slot)
-        socket = node["control"]["socket_path"]
-        launch_file = node["launch"]["authorization_file"]
-        require(socket not in sockets and launch_file not in launch_files,
-                f"{key}: control socket or launch authorization path is shared")
+        socket = local_path(
+            node["control"]["socket_path"], f"{key}: control socket path"
+        )
+        launch_file = local_path(
+            node["launch"]["authorization_file"], f"{key}: launch authorization path"
+        )
+        require(
+            socket not in sockets and launch_file not in launch_files,
+            f"{key}: control socket or launch authorization path is shared",
+        )
         sockets.add(socket)
         launch_files.add(launch_file)
 
@@ -121,7 +157,9 @@ def check(topology, published, root):
         locator = platform["recovery_locator"]
         epoch = status["assignment_epoch"]
         require(
-            type(epoch) is int and 1 <= epoch <= (1 << 53) - 1
+            type(epoch) is int
+            and 1 <= epoch <= (1 << 53) - 1
+            and type(report["assignment_epoch"]) is int
             and report["assignment_epoch"] == epoch
             and report["peer_name"] == platform["peer_name"]
             and report["endpoint"] == platform["endpoint"],
@@ -132,9 +170,16 @@ def check(topology, published, root):
         names = assignment["node_identities"]
         require(
             all(assignment[field] == value for field, value in scope.items())
-            and len(names) == 1 and names[0] not in identities
+            and len(names) == 1
+            and isinstance(names[0], str)
+            and "." in names[0]
+            and valid_dns_name(names[0])
+            and names[0] not in identities
             and set(report["node_certificate_files"]) == {names[0]},
             f"{key}: assignment reporting identity or scope is wrong or shared",
+        )
+        check_node_certificate(
+            report["node_certificate_files"][names[0]], names[0], key
         )
         identities.add(names[0])
         for descriptor in (platform, status, locator):
