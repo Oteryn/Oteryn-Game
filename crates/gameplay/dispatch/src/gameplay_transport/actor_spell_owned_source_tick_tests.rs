@@ -842,3 +842,68 @@ fn elite_creature_poison_tick_scales_damage_from_historical_provenance() -> Resu
     assert_eq!(receipt.damage, 17);
     Ok(())
 }
+
+#[test]
+fn field_entry_ruse_moves_without_installing_condition() -> Result<(), &'static str> {
+    use super::actor_movement::creature_field_step_tests::{contact, ready};
+
+    for origin in [
+        NonPlayerFieldOrigin::Creature,
+        NonPlayerFieldOrigin::Environment,
+    ] {
+        let (mut runtime, mut states, room, actor, session) = ready();
+        let mut field = contact(&runtime);
+        if matches!(origin, NonPlayerFieldOrigin::Environment) {
+            field.source = "environment:field:owner-component-fixture".into();
+        }
+        field.origin = origin;
+        let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
+        let health = state.vitals().health;
+        let mut offence = state.equipped_offence();
+        offence.armor_tier = 10;
+        state.install_equipped_offence(offence);
+        let now = (0..1_024)
+            .find(|now| {
+                let occurrence = format!("field-entry:{}:{now}", field.source);
+                crate::spell::actor_conditions::ruse_dodges(
+                    &runtime,
+                    actor,
+                    state,
+                    occurrence.as_bytes(),
+                    0,
+                )
+            })
+            .ok_or("a dodged field occurrence")?;
+
+        states
+            .step_with_non_player_field_contact(
+                &mut runtime,
+                room.movement_cells(),
+                actor,
+                session,
+                now,
+                crate::movement::CardinalStep::East,
+                &std::collections::BTreeSet::new(),
+                None,
+                None,
+                Some(field),
+                &|| now,
+            )
+            .map_err(|_| "field step")?;
+
+        let next = states
+            .get(&runtime, actor, session)
+            .ok_or("player after step")?;
+        assert_eq!(next.vitals().health, health, "{origin:?}");
+        assert!(next.owned_conditions().instances().is_empty(), "{origin:?}");
+        assert_eq!(
+            runtime
+                .read_actor_position(actor)
+                .map_err(|_| "position")?
+                .position()
+                .x,
+            1,
+        );
+    }
+    Ok(())
+}

@@ -339,20 +339,27 @@ async fn loop_ground_with_policy(
         |error| retry_busy(super::checkout_outcome(error)),
     )
     .await?;
-    let (taken, reset_in) = if let crate::foundation::RuntimeScopeRefV1::Channel {
+    let (taken, seal_reset_at) = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
     } = scope
     {
         projection_read(
-            || {
-                admission.root.read_map_item_mint_projection(
-                    world_id,
-                    channel_id,
-                    base.digest(),
-                    admission.reset_epoch,
-                    base.entry_count(),
-                )
+            || async {
+                // Anchor the database's remaining time to this attempt before
+                // building the overlay or waiting on the projection reply.
+                let read_at = std::time::Instant::now();
+                let (taken, reset_in) = admission
+                    .root
+                    .read_map_item_mint_projection(
+                        world_id,
+                        channel_id,
+                        base.digest(),
+                        admission.reset_epoch,
+                        base.entry_count(),
+                    )
+                    .await?;
+                Ok((taken, reset_in.and_then(|delay| read_at.checked_add(delay))))
             },
             |error| {
                 retry_busy(match error {
@@ -377,7 +384,7 @@ async fn loop_ground_with_policy(
             .active_generation
             .and_then(|generation| generation.native_gameplay()),
     );
-    built.seal_reset_at = reset_in.and_then(|delay| std::time::Instant::now().checked_add(delay));
+    built.seal_reset_at = seal_reset_at;
     let valid_source = |key| {
         map_sources::is_top_level(base, key)
             || admission
