@@ -197,6 +197,7 @@ mod tests {
         let transition = catalogue
             .transition(COMPLETE)
             .ok_or("native Guardian receipt missing")?;
+        assert!(transition.completes);
         let mut stored = std::collections::BTreeMap::new();
         for callback in callbacks() {
             assert!(catalogue.evaluate(transition, &stored, 0).is_err());

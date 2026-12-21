@@ -149,7 +149,13 @@ and inherits batch selectors for the opt-in content sweeps.
 | Group | Batch selector | Default |
 | --- | --- | --- |
 | `creature_sweep` | `OTERYN_E2E_CREATURE_BATCH` | `0:3` |
+| `npc_sweep` | `OTERYN_E2E_NPC_SWEEP_BATCH` | `0:3` |
 | `quest_sweep` | `OTERYN_E2E_QUEST_SWEEP_BATCH` | `0:3` |
+
+Select `npc_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. It batches NPCs by
+key and checks every live placement for each selected NPC. It uses a seeded
+fixture, checks Premium through the Platform snapshot, and classifies unplaced
+definitions against the pinned Crystal placement census.
 
 Select `quest_sweep` explicitly with `NODE_BOOT_E2E_ONLY`; it never runs in a
 default batch. The runner prints a summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
