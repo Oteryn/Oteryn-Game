@@ -161,20 +161,58 @@ def p04_binding_matches(captures, names, log):
     )
 
 
+def c03_named_replay_matches(captures, log):
+    prefix = "SEAM_EVIDENCE C03_NAMED_REPLAY passed=1 capture="
+    proofs = [line.removeprefix(prefix) for line in log.read_text().splitlines()
+              if line.startswith(prefix)]
+    if len(proofs) != 1:
+        return False
+    directory, separator, replay_log = proofs[0].rpartition(" replay_log=")
+    if not separator:
+        return False
+    root = captures.resolve()
+    session = Path(directory).name
+    if re.fullmatch(r"c03-[0-9a-f]{32}", session) is None or Path(directory) != root / session:
+        return False
+    capture = root / session
+    report = capture.with_suffix(".replay.log")
+    if capture.is_symlink() or not capture.is_dir() or Path(replay_log) != report:
+        return False
+    metadata = report.lstat()
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        return False
+    lines = report.read_text().splitlines()
+    return (
+        lines.count(f"C03_LIVE_REPLAY {session}") == 1
+        and lines.count("running 1 test") == 1
+        and sum(line.startswith("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;")
+                for line in lines) == 1
+    )
+
+
 def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     if captures is None or captures.is_symlink():
         return "capture-missing"
-    files = set()
-    for path in captures.glob(f"{row.lower()}[-_.]*"):
-        metadata = path.lstat()
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+    if row == "C03":
+        if server != [("e2e_all", "PASS")]:
+            return "server-failed"
+        try:
+            if not c03_named_replay_matches(captures, log):
+                return "capture-binding-mismatch"
+        except (OSError, UnicodeError):
             return "capture-missing"
-        if metadata.st_size or (row == "C20b" and path.name == "c20b-inventory.bin"):
-            files.add(path.name)
-    if not files or not names <= files:
-        return "capture-missing"
+    else:
+        files = set()
+        for path in captures.glob(f"{row.lower()}[-_.]*"):
+            metadata = path.lstat()
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                return "capture-missing"
+            if metadata.st_size or (row == "C20b" and path.name == "c20b-inventory.bin"):
+                files.add(path.name)
+        if not files or not names <= files:
+            return "capture-missing"
     if row == "P04" and package and server:
         if server != [("e2e_capture", "CAPTURED")]:
             return "server-failed"

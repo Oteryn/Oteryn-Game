@@ -480,3 +480,5 @@ The Cloud workspace killed the full dispatch check and the focused dispatch test
 | `weekly_master_candidates_match_the_global_source_set` | verified-by-CI |
 
 The broader registry check reproduced existing C03 and P05 failures on pinned staging. Both named test mappings were empty in staging. No migration or world pin changed.
+
+Train 4 integration corrected the two inherited replay registrations. C03 now requires the server journey’s named two-session replay report before running the Cyclopedia panel fixture. P05 resolves to the existing live-capture Bounty Point upgrade replay.

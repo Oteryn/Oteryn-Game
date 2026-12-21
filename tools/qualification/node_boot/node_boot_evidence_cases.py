@@ -289,6 +289,26 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
+    def test_c03_requires_this_runs_named_live_replay(self):
+        replay = load("client_replay")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            capture = root / ("c03-" + "0" * 32)
+            capture.mkdir()
+            report = capture.with_suffix(".replay.log")
+            report.write_text(
+                f"running 1 test\nC03_LIVE_REPLAY {capture.name}\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out\n"
+            )
+            log = root / "node.log"
+            proof = f"SEAM_EVIDENCE C03_NAMED_REPLAY passed=1 capture={capture} replay_log={report}\n"
+            log.write_text(proof)
+            self.assertTrue(replay.c03_named_replay_matches(root, log))
+            log.write_text(proof * 2)
+            self.assertFalse(replay.c03_named_replay_matches(root, log))
+            log.write_text(proof.replace(str(capture), str(root / "other" / capture.name)))
+            self.assertFalse(replay.c03_named_replay_matches(root, log))
+
     def test_registered_client_replays_resolve_to_their_named_test(self):
         # capture_replays.txt names each client row's replay; C04 is not named after its file.
         spec = importlib.util.spec_from_file_location('client_replay_under_test', HERE / 'client_replay.py')
