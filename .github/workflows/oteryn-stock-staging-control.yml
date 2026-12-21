@@ -1,0 +1,132 @@
+name: Oteryn stock staging one-player control
+on:
+  push:
+    branches: [capacity-stock-staging-control-20261221]
+    paths: [.github/workflows/oteryn-stock-staging-control.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oteryn-stock-staging-control
+  cancel-in-progress: false
+
+jobs:
+  stock-control:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-stock-staging-control-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BASE: 2099b9d4fc2d76c6148533d848c81428be4e362b
+      GAME_SOURCE_SHA: 9101ad615b2c6912cd3660f564e107f08b6304f0
+      GAME_TREE: bbf01eef8126d9a7b7fe41a8c5c25eee71fa4eda
+      GAME_PLATFORM_REF: b010d04170e6e6797aded020d8e69fa2519449dc
+      PLATFORM_TREE: c454cae67a688c01fe34162a2feb726a6b4d2b2f
+      CLIENT_SHA: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
+      CLIENT_TREE: 9ea5f3f5efeed50dc2d983fe5781fa4ecc14e33a
+      ARCHIVE_RUN: "50732435723"
+      ARCHIVE_ID: "17412087527"
+      ARCHIVE_DIGEST: b61ab91b6d75dca72f130a2f78c413218ff103ce87590d1da4fb1794be881901
+      FULL_STACK_PREBUILT: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9101ad615b2c6912cd3660f564e107f08b6304f0
+          path: _stock_game
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
+          path: _stationary_client
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: b010d04170e6e6797aded020d8e69fa2519449dc
+          path: _stock_platform
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify the exact stock experiment and immutable inputs
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE"
+          python3 - <<'PY'
+          import os, subprocess
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--name-only", "--no-renames", "-z", os.environ["BASE"], "HEAD"]
+          ).split(b"\0")) - {b""}
+          assert changed == {b".github/workflows/oteryn-stock-staging-control.yml",
+                             b"tools/qualification/capacity/run_stock_staging_control.sh"}
+          PY
+          for record in "_stock_game:$GAME_SOURCE_SHA:$GAME_TREE" \
+                        "_stock_platform:$GAME_PLATFORM_REF:$PLATFORM_TREE" \
+                        "_stationary_client:$CLIENT_SHA:$CLIENT_TREE"; do
+            IFS=: read -r repo sha tree <<< "$record"
+            test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$repo" rev-parse 'HEAD^{tree}')" = "$tree"
+            git -C "$repo" diff --exit-code HEAD --
+          done
+          bash -n tools/qualification/capacity/run_stock_staging_control.sh
+          python3 tools/qualification/capacity/lcfa_smoke_hold_receipt.py --self-test
+      - name: Load only the two verified stock images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/oteryn-stock-archive.XXXXXXXX")"
+          trap 'rm -rf -- "$dir"' EXIT
+          url="https://api.github.com/repos/Oteryn/Oteryn-Game/actions/artifacts/$ARCHIVE_ID"
+          gh api "repos/Oteryn/Oteryn-Game/actions/runs/$ARCHIVE_RUN" >"$dir/run.json"
+          gh api "repos/Oteryn/Oteryn-Game/actions/runs/$ARCHIVE_RUN/artifacts" >"$dir/artifacts.json"
+          python3 - "$dir" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          env = os.environ
+          run = json.loads((root / "run.json").read_text())
+          artifacts = json.loads((root / "artifacts.json").read_text())["artifacts"]
+          run_id, artifact_id = int(env["ARCHIVE_RUN"]), int(env["ARCHIVE_ID"])
+          game = env["GAME_SOURCE_SHA"]
+          assert (run["id"], run["head_sha"], run["head_branch"], run["path"], run["conclusion"]) == (
+              run_id, game, "staging", ".github/workflows/full-stack-e2e.yml", "success")
+          [artifact] = [row for row in artifacts if row["id"] == artifact_id]
+          assert (artifact["name"], artifact["expired"], artifact["digest"], artifact["size_in_bytes"]) == (
+              "full-stack-images", False, "sha256:" + env["ARCHIVE_DIGEST"], 293930847)
+          assert artifact["workflow_run"]["id"] == run_id and artifact["workflow_run"]["head_sha"] == game
+          PY
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 180 --output "$dir/archive.zip" \
+            --header "Authorization: Bearer $GH_TOKEN" "$url/zip"
+          printf '%s  %s\n' "$ARCHIVE_DIGEST" "$dir/archive.zip" | sha256sum --strict --check
+          test "$(unzip -Z1 "$dir/archive.zip")" = full-stack-images.tar.zst
+          unzip -p "$dir/archive.zip" full-stack-images.tar.zst | zstd -dc | docker load
+      - name: Build only the pinned headless test client
+        working-directory: _stationary_client
+        run: |
+          set -Eeuo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
+      - name: One stock native admission and twenty seconds of movement
+        run: bash tools/qualification/capacity/run_stock_staging_control.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: oteryn-stock-staging-one-player-control
+          path: |
+            ${{ runner.temp }}/oteryn-stock-report/provenance.txt
+            ${{ runner.temp }}/oteryn-stock-report/receipt.json
+            ${{ runner.temp }}/oteryn-stock-report/game-phases.txt
+            ${{ runner.temp }}/oteryn-stock-report/game-event-counts.json
+          if-no-files-found: warn
+          retention-days: 7
