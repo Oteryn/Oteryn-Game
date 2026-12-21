@@ -28,9 +28,9 @@ pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, Save
 #[path = "house_transfer/movement.rs"]
 mod movement;
 #[cfg(test)]
-pub(super) use movement::HOUSE_STEP_BUSY;
-#[cfg(test)]
 pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
+#[cfg(test)]
+pub(super) use movement::{HOUSE_RESUME_COLLISION_BUSY, HOUSE_STEP_BUSY};
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
@@ -44,6 +44,7 @@ pub(super) struct RecoveredHouseTestBarrier {
     pub(super) read_current: tokio::sync::Notify,
     pub(super) installing: tokio::sync::Notify,
     pub(super) install: tokio::sync::Notify,
+    pub(super) collision_busy: tokio::sync::Notify,
 }
 
 #[cfg(test)]
@@ -1235,6 +1236,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.attack.try_lock(),
             ) else {
                 *busy = true;
+                #[cfg(test)]
+                let _ = RECOVERED_HOUSE_TEST_BARRIER
+                    .try_with(|barrier| barrier.collision_busy.notify_one());
                 return Err(Unavailable);
             };
             let timed = &self.states.timed_items;

@@ -15,6 +15,7 @@ pub struct QuestPanel {
     pub request_busy: bool,
     pub pending_query: Option<QuestLogQuery>,
     pub pending_missions: Option<Vec<TrackedMission>>,
+    pub mission_removals: std::collections::BTreeSet<TrackedMission>,
     pub tracker: QuestTracker,
 }
 

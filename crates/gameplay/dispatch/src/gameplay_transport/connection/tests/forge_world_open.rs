@@ -358,6 +358,20 @@ fn forge_world_open_resume_replays_unavailable_with_either_capability_missing()
     Ok(())
 }
 
+#[test]
+fn forge_world_open_resume_replies_unavailable_with_both_capabilities_missing()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    for well_formed in [false, true] {
+        resumed_forge_refusal(
+            &FULL[..4],
+            well_formed,
+            CommandStatus::Accepted,
+            &Status::Unavailable.encode(),
+        )?;
+    }
+    Ok(())
+}
+
 fn resumed_forge_refusal(
     supported: &'static [u32],
     valid_request: bool,

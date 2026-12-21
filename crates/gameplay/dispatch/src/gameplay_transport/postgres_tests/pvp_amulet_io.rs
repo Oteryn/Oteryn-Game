@@ -6,6 +6,11 @@ fn pvp_amulet_selection_retries_changed_equipment() -> TestResult {
 }
 
 #[test]
+fn pvp_amulet_selection_rechecks_modes_after_staging() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("pvp-amulet-io", || scenario(134))
+}
+
+#[test]
 fn pvp_amulet_pre_swing_retries_changed_equipment() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("pvp-amulet-io", || scenario(100 + 23))
 }

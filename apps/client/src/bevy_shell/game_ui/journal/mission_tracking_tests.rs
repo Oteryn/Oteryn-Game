@@ -1,109 +1,19 @@
 use super::*;
-use crate::play::run_session;
-use oteryn_protocol_oteryn::{
-    ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, decode_wire_envelope,
-    encode_command_result, encode_liveness_probe, encode_server_accepted,
-    encode_single_chunk_snapshot, encode_state_delta, world_object,
-    world_spatial::{self, ActorPosition, WorldSpatialObservation},
+use crate::play::{
+    quest_test_session::{DEADLINE, admit},
+    run_session,
 };
-use oteryn_session::{Admission, CharacterId, CommandStatus, Session, read_frame, write_frame};
+use oteryn_protocol_oteryn::{
+    decode_wire_envelope, encode_command_result, encode_liveness_probe, encode_state_delta,
+};
+use oteryn_session::{CommandStatus, read_frame, write_frame};
 use quest_log::{
     CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1, MAX_FREE_TRACKED_MISSIONS,
     QuestLine, QuestLog, QuestLogView, QuestMission, TrackedMission, decode_quest_mission_track,
     encode_quest_log, encode_quest_log_missions,
 };
-use std::time::Duration;
-use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error>;
-const DEADLINE: Duration = Duration::from_secs(5);
-
-fn id(marker: u8) -> [u8; 16] {
-    let mut bytes = [marker; 16];
-    bytes[6] = 0x70;
-    bytes[8] = 0x80;
-    bytes
-}
-
-async fn admit(
-    client: DuplexStream,
-    server: &mut DuplexStream,
-    caps: &[u32],
-    payload: &[u8],
-) -> Result<Session<DuplexStream>, Error> {
-    let peer = async {
-        let _ = read_frame(server).await?;
-        write_frame(
-            server,
-            &encode_server_accepted(&ServerAcceptedValue {
-                game_session_id: GameSessionId::decode(&id(2))?,
-                world_id: WorldId::decode(&id(3))?,
-                channel_id: ChannelId::decode(&id(4))?,
-                connection_generation: 1,
-                current_server_sequence: 0,
-                next_command_id: 1,
-                schema_revision: 1,
-                selected_capabilities: caps,
-            })?,
-        )
-        .await?;
-        let spatial = world_spatial::encode_world_spatial(&WorldSpatialObservation {
-            content_generation: [1; 32],
-            actor_position: ActorPosition {
-                x: 100,
-                y: 100,
-                floor: 7,
-            },
-        });
-        let overlay = world_object::encode_world_object_overlay_snapshot(&[])
-            .map_err(|_| "overlay encode")?;
-        for frame in encode_single_chunk_snapshot(
-            1,
-            1,
-            0,
-            &[
-                DomainSnapshot {
-                    domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                    revision: 0,
-                    snapshot_type: world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
-                    payload: &spatial,
-                },
-                DomainSnapshot {
-                    domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-                    revision: 0,
-                    snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                    payload: &overlay,
-                },
-                DomainSnapshot {
-                    domain_id: 16,
-                    revision: 0,
-                    snapshot_type: 1,
-                    payload,
-                },
-            ],
-        )? {
-            write_frame(server, &frame).await?;
-        }
-        Ok::<_, Error>(())
-    };
-    let (admitted, sent) = tokio::join!(
-        Session::admit(
-            client,
-            Admission {
-                appearance_items: None,
-                schema_revision: 1,
-                character_id: CharacterId::decode(&id(1))?,
-                admission_material: b"quest-tracker",
-                client_build_id: "quest-tracker-test",
-                supported_capabilities: caps,
-                deadline: DEADLINE,
-            },
-        ),
-        peer,
-    );
-    sent?;
-    Ok(admitted?)
-}
 
 fn panel(host: &HostOwner) -> Result<quest_log::QuestPanel, Error> {
     Ok(host.play.as_ref().ok_or("play")?.link.quest_panel())
@@ -183,10 +93,12 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
             tab: Tab::Quests,
         };
         let mut state = State {
+            displayed_quest: Some(73),
             key: Some(key),
             ..default()
         };
         let values = Values::default();
+        state.displayed_mission = Some(2);
         for kind in [Kind::Mission(73, 2), Kind::Track] {
             assert!(perform(
                 &mut host,
@@ -249,6 +161,7 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         );
         assert!(view.tracker.contains("5 free, 20 Premium"));
 
+        state.displayed_mission = Some(3);
         for kind in [Kind::Mission(73, 3), Kind::Track] {
             assert!(perform(
                 &mut host,
@@ -324,6 +237,7 @@ fn gap_0577_legacy_quest_tracking_keeps_command_22_bytes() -> Result<(), Error> 
             tab: Tab::Quests,
         };
         let mut state = State {
+            displayed_quest: Some(73),
             key: Some(key),
             ..default()
         };

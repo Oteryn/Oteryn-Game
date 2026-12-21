@@ -67,6 +67,7 @@ pub(super) struct PrepareTestBarrier {
     pub ready: tokio::sync::Notify,
     pub delay: bool,
     pub pause_before_house_placement: bool,
+    pub pause_after_house_commit: bool,
     pub pause_before_prepare: bool,
     pub entered: tokio::sync::Notify,
     pub preparing: tokio::sync::Notify,
@@ -1349,6 +1350,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // is controlled again, from the lost connection's FND-02 continuity. The durable
         // switch stands even if the runtime mark could not be cleared.
         if house_resume {
+            #[cfg(test)]
+            if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone)
+                && barrier.pause_after_house_commit
+            {
+                barrier.committed.notify_one();
+                barrier.readback_release.notified().await;
+            }
             let valid = retry
                 .retry_durability("resume_house_placement", || {
                     self.read_house_resume(actor, session_id)

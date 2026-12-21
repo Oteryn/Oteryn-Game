@@ -414,10 +414,12 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::QuestLog(payload)) => match session.quest_log(&payload).await {
                 Ok(result) => {
                     use oteryn_client_runtime::quest_log::{QuestLogQuery, decode_quest_log_query};
-                    let list_only = decode_quest_log_query(&payload) == Ok(QuestLogQuery::ListOnly);
-                    // ListOnly carries the list in its reply and reads no trailing
-                    // delta. Publish earlier lines before installing the newer list.
-                    if list_only && publish(&mut session, &outbox, &mut held) {
+                    let read_only = matches!(
+                        decode_quest_log_query(&payload),
+                        Ok(QuestLogQuery::ListOnly | QuestLogQuery::FirstUnfinishedMission { .. })
+                    );
+                    // A read-only reply is newer than the buffered progress events.
+                    if read_only && publish(&mut session, &outbox, &mut held) {
                         continue;
                     }
                     outbox.quest_result(&result);

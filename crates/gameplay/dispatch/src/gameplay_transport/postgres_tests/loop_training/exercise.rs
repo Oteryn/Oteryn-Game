@@ -86,6 +86,11 @@ fn loop_training_postgres_exercise_rate_readback_leaves_runtime_available() -> T
 }
 
 #[test]
+fn loop_training_postgres_exercise_cancelled_checkpoint_readback_retains_run() -> TestResult {
+    run_exercise_regression(ExerciseCase::CancelledReadback)
+}
+
+#[test]
 fn loop_training_postgres_exercise_shutdown_flushes_an_exercise_only_tick() -> TestResult {
     run_exercise_regression(ExerciseCase::Shutdown)
 }
@@ -570,6 +575,7 @@ enum ExerciseCase {
     BusySplitTurn,
     NodeBoot,
     PeriodicBoundary,
+    CancelledReadback,
     Projection,
     SecondStart,
     Shutdown,
@@ -588,6 +594,7 @@ async fn periodic_boundary_readback(
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     schedule: &Schedule,
     edge: i64,
+    cancel_readback: bool,
 ) -> TestResult {
     use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
     use std::sync::atomic::Ordering::Relaxed;
@@ -616,6 +623,23 @@ async fn periodic_boundary_readback(
         saved = saving.as_mut() => {
             return Err(format!("cadence skipped the rate checkpoint: {saved}").into());
         }
+    }
+
+    if cancel_readback {
+        drop(saving);
+        assert_eq!(owner.idle_training(admitted).await, Some(true));
+        let committed = receipts().await?;
+        assert_eq!(
+            committed, 1,
+            "the cancelled readback follows a committed checkpoint"
+        );
+        assert!(owner.training_before_save(actor, session, false).await);
+        assert_eq!(
+            receipts().await?,
+            committed,
+            "reconciliation must not duplicate the charge"
+        );
+        return Ok(());
     }
 
     // The rate checkpoint has committed. Make only its live readback unavailable:
@@ -867,6 +891,7 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             ExerciseCase::SecondStart => "exercise_second_start",
             ExerciseCase::SplitBoundary => "exercise_split_boundary",
             ExerciseCase::PeriodicBoundary => "exercise_periodic_boundary",
+            ExerciseCase::CancelledReadback => "exercise_cancelled_readback",
             _ => "loop_training_exercise",
         };
         let h = Harness::create_with_admission_seed(admin, tag, !node_boot, false).await?;
@@ -1384,12 +1409,17 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
         let boundary = match case {
             _ if split_boundary => Some(1_788_508_800), // September opening
-            ExerciseCase::AtomicStop | ExerciseCase::PeriodicBoundary => Some(1_788_508_800),
+            ExerciseCase::AtomicStop
+            | ExerciseCase::PeriodicBoundary
+            | ExerciseCase::CancelledReadback => Some(1_788_508_800),
             ExerciseCase::TerminalReadback => Some(1_795_424_400), // November closing
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let periodic_boundary = matches!(case, ExerciseCase::PeriodicBoundary);
+        let periodic_boundary = matches!(
+            case,
+            ExerciseCase::PeriodicBoundary | ExerciseCase::CancelledReadback
+        );
         let lead = if level_boundary {
             0
         } else if split_boundary || periodic_boundary {
@@ -1432,7 +1462,16 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         drop(exercise_clock);
         if periodic_boundary {
             let edge = boundary.ok_or("opening boundary")?;
-            periodic_boundary_readback(&h, &owner, deps.actor, admitted, schedule, edge).await?;
+            periodic_boundary_readback(
+                &h,
+                &owner,
+                deps.actor,
+                admitted,
+                schedule,
+                edge,
+                matches!(case, ExerciseCase::CancelledReadback),
+            )
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);

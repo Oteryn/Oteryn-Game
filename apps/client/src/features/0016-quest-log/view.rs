@@ -17,6 +17,7 @@ impl PlayLink {
         mailbox.quest.open = open;
         if !open {
             mailbox.quest.tracker_selection = None;
+            mailbox.quest.mission_removals.clear();
         }
     }
     /// Mission selection is accepted only against the currently confirmed quest line.
@@ -67,6 +68,23 @@ impl PlayLink {
 }
 
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn refresh_quest_allowance(&self) {
+        let refresh = {
+            let mailbox = lock(&self.mailbox);
+            let premium = &mailbox.premium_game;
+            mailbox.quest.state.mission_tracking
+                && (mailbox.quest.open || mailbox.quest.tracker_open)
+                && !premium.pending
+                && premium
+                    .started
+                    .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30))
+        };
+        if refresh {
+            self.premium_overview_refresh();
+        }
+    }
+
     pub fn quest_tracker_visible(&self) -> bool {
         lock(&self.mailbox).quest.tracker_open
     }

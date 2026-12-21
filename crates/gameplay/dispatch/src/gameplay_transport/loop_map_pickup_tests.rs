@@ -111,6 +111,14 @@ fn committed_map_mint_with_unavailable_ground_retries_receipt_not_rejection() ->
     scenario_after_mint(AfterMint::UnavailableGround, false, 0, None)
 }
 
+#[path = "postgres_tests/loop_map_pickup/refused_checkout.rs"]
+mod refused_checkout;
+
+#[test]
+fn refused_map_mint_checkout_keeps_the_write_absent_and_parks() -> TestResult {
+    scenario_after_mint(AfterMint::RefusedCheckout, false, 0, None)
+}
+
 #[test]
 fn m06_holder_fifo_uncertain_mint_keeps_origin_and_retries_receipt() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
@@ -237,6 +245,7 @@ enum AfterMint {
     /// The holder is checked out between MINT and the Ground reread.
     BusyHolder,
     BusyReceipt,
+    RefusedCheckout,
     /// As `Crash`, then the resend's first Ground read fails without holder contention.
     UnavailableGround,
 }
@@ -1137,6 +1146,17 @@ fn scenario_after_mint(
                 assert_eq!(write, WriteState::IssuedUnknown(original));
                 assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
                 println!("map pickup slice D: committed MINT retried from its receipt");
+            }
+            if after_mint == AfterMint::RefusedCheckout {
+                refused_checkout::assert_parked(
+                    &harness,
+                    &owner,
+                    &before,
+                    item_move(
+                        &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                    ),
+                )
+                .await?;
             }
             if matches!(after_mint, AfterMint::BusyHolder | AfterMint::BusyReceipt) {
                 let ItemKey::MapBase { placement_key, .. } = key else {

@@ -10,8 +10,14 @@ mod journeys;
 #[path = "journey_finales.rs"]
 mod journey_finales;
 
+#[path = "legacy_lookup.rs"]
+mod legacy_lookup;
+
 #[path = "list_options.rs"]
 mod list_options;
+
+#[path = "mission_allowance.rs"]
+mod mission_allowance;
 
 #[path = "snapshot.rs"]
 mod snapshot;
