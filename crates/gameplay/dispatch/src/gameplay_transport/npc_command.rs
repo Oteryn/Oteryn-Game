@@ -1140,6 +1140,7 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static VIOLA_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static BANK_ENQUEUE_ACK_LOST: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 

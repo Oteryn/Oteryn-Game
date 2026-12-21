@@ -172,6 +172,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
         });
         panel.destinations.push(action.clone());
         panel.record_edit(action);
+        panel.saved_destinations = None;
         panel.destinations_refresh |= panel.destinations_selected;
         panel.feedback = tr!("Confirmed by the server").into();
         return false;

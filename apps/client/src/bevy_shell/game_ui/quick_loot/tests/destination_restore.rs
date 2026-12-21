@@ -1,23 +1,41 @@
 use super::*;
 
 #[test]
-fn gold_pouch_button_selects_the_owned_pouch_without_an_item_handle() -> TestResult {
-    for category in [None, Some(Category::Gold)] {
+fn gold_pouch_button_preserves_saved_fallback_without_an_item_handle() -> TestResult {
+    for (category, fallback) in [(None, false), (Some(Category::Gold), true)] {
         use oteryn_session::quick_loot::{
             CAPABILITY_QUICK_LOOT_TARGET_HANDLES, COMMAND_TYPE_QUICK_LOOT_V2,
-            QuickLootTargetVersion, decode_quick_loot_target_request,
+            QuickLootDestinations, QuickLootTargetVersion, decode_quick_loot_target_request,
+            encode_quick_loot_destinations,
         };
 
         let (mut app, mut commands, outbox) = fixture(true)?;
         outbox.bevy_quick_loot_v2_selected();
+        outbox.bevy_quick_loot_destinations_selected();
         open(&mut app)?;
+        assert_eq!(
+            managed_request(&mut commands)?.action,
+            QuickLootAction::ReviewDestinations,
+        );
+        outbox.bevy_quick_loot_destinations_response(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: encode_quick_loot_destinations(&QuickLootDestinations {
+                loot: Vec::new(),
+                obtain: Vec::new(),
+                fallback_to_main: fallback,
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        });
+        app.update();
         let gold_pouch = control(
             &mut app,
             Kind::Request(Action::Destination {
                 category,
                 recipient: Recipient::GoldPouch,
                 id: None,
-                fallback: true,
+                fallback,
             }),
         )?;
         app.world_mut().trigger(Activate { entity: gold_pouch });
@@ -38,21 +56,26 @@ fn gold_pouch_button_selects_the_owned_pouch_without_an_item_handle() -> TestRes
         assert_eq!(wire.category, category);
         assert_eq!(wire.recipient, Some(Recipient::GoldPouch));
         assert_eq!(wire.recipient_id, None);
-        assert!(wire.fallback_to_main);
+        assert_eq!(wire.fallback_to_main, fallback);
         outbox.bevy_quick_loot_response(&ServerMechanicResponse {
-            command_id: 1,
-            server_sequence: 1,
+            command_id: 2,
+            server_sequence: 2,
             status: CommandStatus::Accepted,
             payload: Vec::new(),
         });
         app.update();
         let loot = panel(&app)?;
-        assert!(loot.pending.is_none());
+        assert_eq!(
+            loot.pending,
+            Some(Action::Managed(
+                oteryn_client_ui::quick_loot::DestinationEdit::Review
+            )),
+        );
         assert!(loot.destinations.contains(&Action::Destination {
             category,
             recipient: Recipient::GoldPouch,
             id: None,
-            fallback: true,
+            fallback,
         }));
     }
     Ok(())

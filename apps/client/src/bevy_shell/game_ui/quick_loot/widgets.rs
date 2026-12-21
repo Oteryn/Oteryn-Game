@@ -378,9 +378,18 @@ fn gold_pouch_button(
     panel: &Panel,
     category: Option<Category>,
 ) {
+    let fallback = panel
+        .saved_destinations
+        .as_ref()
+        .map(|saved| saved.fallback_to_main)
+        .or_else(|| match panel.destinations.last() {
+            Some(Action::Destination { fallback, .. }) => Some(*fallback),
+            _ => None,
+        });
     if panel.v2_selected
         && panel.handles_selected
         && matches!(category, None | Some(Category::Gold))
+        && let Some(fallback) = fallback
     {
         button(
             commands,
@@ -391,7 +400,7 @@ fn gold_pouch_button(
                 category,
                 recipient: Recipient::GoldPouch,
                 id: None,
-                fallback: true,
+                fallback,
             }),
             "Use Gold Pouch",
             140.,

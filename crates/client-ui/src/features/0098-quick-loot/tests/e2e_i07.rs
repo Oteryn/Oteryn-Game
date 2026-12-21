@@ -516,6 +516,61 @@ fn i07_replay_rejects_an_assignment_to_another_pouch() -> Result<(), Error> {
 }
 
 #[test]
+fn i07_confirmed_pouch_assignment_invalidates_destinations_even_if_refresh_is_refused()
+-> Result<(), Error> {
+    let mut panel = Panel {
+        selected: true,
+        handles_selected: true,
+        v2_selected: true,
+        destinations_selected: true,
+        saved_destinations: Some(QuickLootDestinations {
+            loot: vec![QuickLootDestination {
+                category: None,
+                recipient: QuickLootRecipient::MainContainer,
+                recipient_id: None,
+            }],
+            obtain: Vec::new(),
+            fallback_to_main: false,
+        }),
+        ..Panel::default()
+    };
+    request(
+        &mut panel,
+        Action::Destination {
+            category: None,
+            recipient: QuickLootRecipient::GoldPouch,
+            id: None,
+            fallback: false,
+        },
+    )
+    .ok_or("pouch request")?;
+    assert!(!apply_result(
+        &mut panel,
+        &ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: Vec::new(),
+        },
+    ));
+    assert!(panel.destinations_refresh);
+    let review =
+        destination_request(&mut panel, DestinationEdit::Review).ok_or("refresh request")?;
+    apply_destination_result(
+        &mut panel,
+        review.kind,
+        &oteryn_client_runtime::raw_feature::GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    assert!(destination_request(&mut panel, DestinationEdit::ToggleFallback).is_none());
+    Ok(())
+}
+
+#[test]
 fn i07_refused_pouch_assignment_keeps_destinations() -> Result<(), Error> {
     let mut panel = Panel {
         selected: true,

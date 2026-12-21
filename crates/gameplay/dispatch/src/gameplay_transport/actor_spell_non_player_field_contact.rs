@@ -40,6 +40,7 @@ impl ChannelSpellStates {
         };
         let ruse_occurrence = format!("field-entry:{}:{now_us}", contact.source);
         let mut hit_index = 0;
+        let mut dodged = 0;
         let stage_hit = |state: &PlayerSpellState, amount, element, now| {
             let index = hit_index;
             hit_index += 1;
@@ -52,9 +53,9 @@ impl ChannelSpellStates {
                     index,
                 )
             {
-                // A dodged application leaves the existing conditions and vitals intact.
+                dodged += 1;
                 return Some((
-                    before.clone(),
+                    state.clone(),
                     crate::ability::creature_bite::floor_creature_damage(state.vitals().health, 0),
                 ));
             }
@@ -85,7 +86,11 @@ impl ChannelSpellStates {
                 stage_hit,
             ),
         };
-        let (next, _damage) = staged.ok_or(crate::movement::MovementError::NotQualified)?;
+        let (mut next, damage) = staged.ok_or(crate::movement::MovementError::NotQualified)?;
+        // A fully dodged application does not install a field condition.
+        if dodged > 0 && dodged == hit_index && damage == 0 {
+            next = before.clone();
+        }
         let changed = next != *before;
         let death = if next.vitals().health == 0 {
             self.deaths

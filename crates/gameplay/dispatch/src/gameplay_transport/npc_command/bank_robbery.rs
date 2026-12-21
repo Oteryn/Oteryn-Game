@@ -196,15 +196,43 @@ pub(super) async fn replay(
 ) -> Option<NpcTalkOutcome> {
     // Fresh talk can only match a committed confirmation. The reconnect caller
     // has the exact retained CommandRef and need not supply the original payload.
-    if intent.is_some_and(|intent| !intent.text.trim_matches(' ').eq_ignore_ascii_case("yes")) {
-        return None;
+    if let Some(intent) = intent {
+        if !intent.text.trim_matches(' ').eq_ignore_ascii_case("yes") {
+            return None;
+        }
+        let runtime = admission.runtime.lock().await;
+        if super::service_context::live_npc(
+            &runtime,
+            actor,
+            command.game_session_id,
+            intent.npc_actor,
+        )
+        .is_some_and(|npc| !interested(&npc.key))
+        {
+            return None;
+        }
     }
     let (fence, reference) = retained_bank_key(&command).ok().flatten()?;
     let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
     let refusal = |error: crate::durability::DurabilityError| {
-        intent.map_or_else(held_bank_outcome, |input| {
-            super::NpcReadRefusal::Durability(error).reply(input, command, "bank_robbery_receipt")
-        })
+        if let Some(input) = intent
+            && (error.is_holder_unavailable()
+                || matches!(
+                    error,
+                    crate::durability::DurabilityError::RootPassDeadlineExceeded
+                ))
+        {
+            return super::NpcReadRefusal::Durability(error).reply(
+                input,
+                command,
+                "bank_robbery_receipt",
+            );
+        }
+        super::super::operator_event(&format!(
+            "event=session_durability_failed stage=bank_robbery_receipt kind={}",
+            super::super::logout::durability_failure_kind(&error)
+        ));
+        held_bank_outcome()
     };
     if intent.is_some() {
         match admission

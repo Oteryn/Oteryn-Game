@@ -108,7 +108,16 @@
         };
         if let Some(before) = before_shock {
             sewer_shock_replay::assert_exactly_once(
-                &owner, next, deps.actor, command_id, &actual, result, before, target_pos,
+                &owner,
+                next,
+                deps.actor,
+                sewer_shock_replay::ShockExchange {
+                    command_id,
+                    payload: &actual,
+                    disposition: result,
+                },
+                before,
+                target_pos,
             )
             .await?;
             assert_eq!(

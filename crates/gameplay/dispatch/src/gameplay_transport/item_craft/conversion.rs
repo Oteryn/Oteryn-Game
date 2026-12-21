@@ -609,46 +609,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let shocked =
                             mechanical_sewer_attempt(target_id, true, true, false, shock_roll)
                                 == MechanicalSewerAttempt::Shocked;
-                        let runtime = self.runtime.lock().await;
-                        let mut states = self.states.spell_states.lock().await;
-                        if !self.states.player_trades.physical_items(
-                            command.game_session_id,
-                            [Some(source), Some(consumable)],
-                        ) || runtime.owner_fence().is_err()
-                            || runtime.binding().runtime_scope() != fence.runtime_scope
-                            || runtime.binding().scope_generation()
-                                != fence.scope_ownership_generation
-                            || !runtime
-                                .player_control_facts(actor, command.game_session_id)
-                                .is_ok_and(|facts| facts.control_loss.is_none())
-                            || states.is_dead(actor)
-                            || !states.spell_idle(&runtime, actor, command.game_session_id)
-                            || shocked
-                                && !runtime
-                                    .bound_attacker_lease(actor, command.game_session_id)
-                                    .is_ok_and(|lease| {
-                                        lease.character_id().as_bytes()
-                                            == fence.character_id.as_bytes()
-                                            && lease.generation()
-                                                == fence.character_lease_generation
-                                    })
-                        {
-                            return disposition(UseDisposition::Rejected);
-                        }
-                        let map = self.bundle_map()?;
-                        if !map.facts.quest_callback_capacity(key, revision, 0) {
-                            return disposition(UseDisposition::StaleState);
+                        #[cfg(test)]
+                        if let Ok(barrier) = FISHING_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
+                            barrier.0.notify_one();
+                            barrier.1.notified().await;
                         }
                         if shocked {
+                            let runtime = self.runtime.lock().await;
+                            let mut states = self.states.spell_states.lock().await;
+                            if !self.states.player_trades.physical_items(
+                                command.game_session_id,
+                                [Some(source), Some(consumable)],
+                            ) || runtime.owner_fence().is_err()
+                                || runtime.binding().runtime_scope() != fence.runtime_scope
+                                || runtime.binding().scope_generation() != fence.scope_ownership_generation
+                                || !runtime
+                                    .player_control_facts(actor, command.game_session_id)
+                                    .is_ok_and(|facts| facts.control_loss.is_none())
+                                || states.is_dead(actor)
+                                || !states.spell_idle(&runtime, actor, command.game_session_id)
+                                || !runtime
+                                    .bound_attacker_lease(actor, command.game_session_id)
+                                    .is_ok_and(|lease| {
+                                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                                            && lease.generation() == fence.character_lease_generation
+                                    })
+                            {
+                                return disposition(UseDisposition::Rejected);
+                            }
+                            let map = self.bundle_map()?;
+                            if !map.facts.quest_callback_capacity(key, revision, 0) {
+                                return disposition(UseDisposition::StaleState);
+                            }
                             states.apply_mechanical_fishing_shock(
                                 &runtime,
                                 actor,
                                 command.game_session_id,
                                 self.owner_now().get(),
                             )?;
-                        }
-                        map.facts.emit_movement_effect(target_pos, 2); // CONST_ME_LOSEENERGY
-                        if shocked {
+                            map.facts.emit_movement_effect(target_pos, 2); // CONST_ME_LOSEENERGY
                             map.facts.emit_movement_effect(target_pos, 12); // CONST_ME_ENERGYHIT
                             self.states.chat.publish_quest_speech(
                                 &runtime,
@@ -656,6 +655,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 command.game_session_id,
                                 "Yikes! That DID hurt!",
                             );
+                        } else if let Some(map) = self.bundle_map() {
+                            map.facts.emit_movement_effect(target_pos, 2); // CONST_ME_LOSEENERGY
                         }
                     }
                     attempt.fishing_try = Some(Arc::new(FishingTry {

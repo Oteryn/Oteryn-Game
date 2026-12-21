@@ -82,6 +82,7 @@ fn inscription_scenario(hold_during_mail: bool) -> TestResult {
             if hold_during_mail {
                 let replay = owner.mail_command(deps.actor, admitted, 2, &payload, Some(ItemKey::Instance(id(71))), None);
                 assert_eq!(complete_after_holder_turn(&h.root, replay).await?, Some(MailOutcome::TextWritten));
+                assert_eq!(read(admitted, id(71)).await, Some(Some(sealed.clone())));
                 let rewrite = encode_intent(&MailIntent::WriteText {
                     item_handle: 1,
                     text: "Forbidden rewrite".into(),

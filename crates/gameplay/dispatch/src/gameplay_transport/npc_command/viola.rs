@@ -23,6 +23,7 @@ pub(super) struct Step {
     context: Context,
     action: Option<ViolaAction>,
     reply: Option<&'static str>,
+    offer: Option<Pending>,
 }
 
 pub(super) fn prepare(
@@ -50,27 +51,30 @@ pub(super) fn prepare(
             context,
             action: None,
             reply: None,
+            offer: None,
         });
     }
     let pending = state.viola.take();
     let mut reply = None;
+    let mut offer = None;
     let action = match text.as_str() {
         "mission" | "task" | "book" => Some(ViolaAction::Mission),
-        "yes" => match pending {
+        "yes" => match pending.as_ref() {
             Some(Pending::Offer {
                 context: prior,
                 npc,
                 fence,
                 opened,
-            }) if prior == context
-                && npc == intent.npc_actor
-                && Some(fence) == command.item_fence
+            }) if *prior == context
+                && *npc == intent.npc_actor
+                && Some(*fence) == command.item_fence
                 && admission
                     .owner_now()
                     .get()
-                    .checked_sub(opened)
+                    .checked_sub(*opened)
                     .is_some_and(|age| age < 30_000_000) =>
             {
+                offer = pending;
                 Some(ViolaAction::Accept)
             }
             _ => {
@@ -92,6 +96,7 @@ pub(super) fn prepare(
         context,
         action,
         reply,
+        offer,
     })
 }
 fn line(reply: ViolaReply) -> &'static str {
@@ -193,9 +198,25 @@ pub(super) async fn apply(
         .acquire(item_fence.character_id)
         .await;
     let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    #[cfg(test)]
+    if let Ok(barrier) = VIOLA_CONFIRMATION_FENCE.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
     let mut fence = match super::read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
-        Err(error) => return error.reply(&intent, command, "viola_fence"),
+        Err(error) => {
+            let reply = error.reply(&intent, command, "viola_fence");
+            if reply.disposition == NpcIntentDisposition::RateLimited
+                && let Some(offer) = step.offer
+                && let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+                && let Some(state) = sessions.get_mut(&command.game_session_id)
+                && state.viola.is_none()
+            {
+                state.viola = Some(offer);
+            }
+            return reply;
+        }
     };
     if fence.item_fence() != item_fence {
         return rejected();

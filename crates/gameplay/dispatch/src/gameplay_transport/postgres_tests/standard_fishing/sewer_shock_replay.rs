@@ -77,16 +77,21 @@ pub(super) async fn prepare(
     })
 }
 
+pub(super) struct ShockExchange<'a> {
+    pub(super) command_id: u64,
+    pub(super) payload: &'a [u8],
+    pub(super) disposition: UseDisposition,
+}
+
 pub(super) async fn assert_exactly_once(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     actor: ExactActorRef,
-    command_id: u64,
-    actual: &[u8],
-    original: UseDisposition,
+    exchange_result: ShockExchange<'_>,
     before: BeforeShock,
     target: crate::map::overlay::TilePos,
 ) -> TestResult {
+    let ShockExchange { command_id, payload, disposition: original } = exchange_result;
     let now = owner.owner_now().get();
     let observe = async || {
         let runtime = owner.runtime.lock().await;
@@ -137,7 +142,7 @@ pub(super) async fn assert_exactly_once(
             .collect::<Vec<_>>(),
         [(target, 2), (target, 12)],
     );
-    let (_, replay, _) = exchange(owner, admitted, command_id, actual, None).await?;
+    let (_, replay, _) = exchange(owner, admitted, command_id, payload, None).await?;
     assert_eq!(replay, original);
     assert_eq!(observe().await?, after);
     assert_eq!(map.facts.movement_effects_since(before.effect_cursor), effects);

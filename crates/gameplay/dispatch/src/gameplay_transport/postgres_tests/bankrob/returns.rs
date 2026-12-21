@@ -339,6 +339,15 @@ impl Bank {
             }
             Case::LostAck => {
                 assert!(yes.unknown, "{}", line(&yes));
+                sqlx::query("ALTER TABLE game_bank_robbery_returns RENAME TO bankrob_test_returns")
+                    .execute(&h.pool)
+                    .await?;
+                let unavailable = self.talk(owner, fence, self.naji, 21, "yes").await;
+                sqlx::query("ALTER TABLE bankrob_test_returns RENAME TO game_bank_robbery_returns")
+                    .execute(&h.pool)
+                    .await?;
+                assert!(unavailable.unknown);
+                assert!(!unavailable.inventory_changed);
                 let replay = owner
                     .resume_npc_bank(self.actor, command(fence, 21))
                     .await

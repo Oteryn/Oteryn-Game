@@ -108,12 +108,19 @@ async fn confirm(
         Arc::clone(&barrier),
         crate::durability::DurabilityRoot::with_holder_owner(confirmation),
     ));
+    // The captain cannot receive stolen gold. A blocked robbery receipt query
+    // must not intercept this confirmation before it reaches the travel fence.
+    let mut receipt_lock = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_bank_robbery_returns IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *receipt_lock)
+        .await?;
     tokio::select! {
         result = confirmation.as_mut() => {
             return Err(format!("confirmation finished before the fence read: {}", line(&result)).into());
         }
         reached = tokio::time::timeout(Duration::from_secs(5), barrier.0.notified()) => reached?,
     }
+    receipt_lock.rollback().await?;
     let result = if missing_relation {
         sqlx::query("ALTER TABLE game_character_roots RENAME TO travel_test_character_roots")
             .execute(&h.pool)

@@ -767,6 +767,9 @@ fn gathering_scenario(
                 ) {
                     return catch_roll > 50_000 && (1..=10_000).contains(&roll);
                 }
+                if setup == SculptureSetup::SewerMiss {
+                    return catch_roll > 50_000 && roll > 10_000;
+                }
                 // Exercise the wire at a donor-qualified roll outside the old Crystal tiers.
                 match (target_id, after, yield_item) {
                     (7442 | 7444 | 7445, Some(_), None) => {
@@ -835,6 +838,52 @@ fn gathering_scenario(
                     .await?
                     .is_none()
             );
+        }
+        if setup == SculptureSetup::SewerMiss {
+            use crate::gameplay_transport::{
+                connection::UseCommand, item_craft::FISHING_CHECKOUT_BARRIER, item_view::ItemKey,
+            };
+            use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+            use std::sync::Arc;
+            use tokio::sync::Notify;
+
+            let outcome = {
+                let barrier = Arc::new((Notify::new(), Notify::new()));
+                let attempt = owner.use_craft(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: session,
+                        command_id,
+                        item_fence: Some(fence),
+                    },
+                    intent,
+                    Some(ItemKey::Instance(id(71))),
+                    None,
+                );
+                let mut attempt = std::pin::pin!(
+                    FISHING_CHECKOUT_BARRIER.scope(Arc::clone(&barrier), attempt)
+                );
+                tokio::select! {
+                    _ = &mut attempt => return Err("fishing did not reach the mechanical sewer miss".into()),
+                    reached = tokio::time::timeout(std::time::Duration::from_secs(5), barrier.0.notified()) => reached?,
+                }
+                let binding = owner.runtime.lock().await.binding();
+                owner.states.player_trades.seed_offered_for_test(
+                    binding,
+                    session,
+                    crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?,
+                    id(72),
+                ).ok_or("offered bait fixture")?;
+                barrier.1.notify_one();
+                attempt.await.ok_or("plain sewer miss outcome")?
+            };
+            assert_eq!(outcome.disposition, UseDisposition::NothingToUse);
+            assert_eq!(outcome.refusal_detail, Some(RefusalDetail::FishingNoCatch));
+            assert!(owner.states.player_trades.open(session));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
         let sewer_shock = matches!(
             setup,
