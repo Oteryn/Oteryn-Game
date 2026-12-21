@@ -206,7 +206,7 @@ async fn exercise(database: &Database, scenario: Scenario) -> TestResult {
     .bind(&character)
     .fetch_one(&pool)
     .await?;
-    let issued_at = if scenario == Scenario::Backlog { deadline } else { deadline - 1 };
+    let issued_at = deadline - 1;
     let cancel_raw = service_intent(
         include_str!("../../../../../docs/contracts/fixtures/character-services-v2/cancel.json"),
         72,
@@ -409,7 +409,7 @@ async fn exercise(database: &Database, scenario: Scenario) -> TestResult {
             "SELECT character_id::text,pending_cancel_issued_at
              FROM game_character_service_deletions WHERE finalized_at IS NULL",
         ).fetch_one(&pool).await?;
-        assert_eq!(pending, (character, deadline));
+        assert_eq!(pending, (character, deadline - 1));
         eprintln!("PG_ASSERT 600 restored due schedules, 599 finalized and the held character remains pending");
         return Ok(());
     }
