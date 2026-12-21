@@ -5,7 +5,12 @@ set -Eeuo pipefail
 umask 077
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$RUNNER_TEMP/oteryn-stock-report"
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/capacity-stock-staging-control-20261221 ]]
+[[ "${GITHUB_ACTIONS:-}" == true ]]
+case "${STOCK_MODE:-smoke}" in
+  smoke) [[ "${GITHUB_REF:-}" == refs/heads/capacity-stock-staging-control-20261221 ]] ;;
+  survival-120) [[ "${GITHUB_REF:-}" == refs/heads/capacity-stock-survival-20261221 ]] ;;
+  *) exit 1 ;;
+esac
 mkdir -m 700 -- "$out"
 [[ "$GITHUB_REPOSITORY" == Oteryn/Oteryn-Game && "$GAME_SOURCE_SHA" != "$GITHUB_SHA" ]]
 export PLATFORM_SOURCE="$GITHUB_WORKSPACE/_stock_platform"

@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      BASE: bab2ee4366c67b4fc2d0f377ee7725227d56cad7
+      BASE: 61e1ef50ac15836b2c912cf44eb9f52253e02de5
       STOCK_MODE: survival-120
       GAME_SOURCE_SHA: 9101ad615b2c6912cd3660f564e107f08b6304f0
       GAME_TREE: bbf01eef8126d9a7b7fe41a8c5c25eee71fa4eda
@@ -60,7 +60,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse "$BASE^{tree}")" = 685dfafce42e3f5fbb5212a7bdc902ac2a1af440
+          test "$(git rev-parse "$BASE^{tree}")" = c8737dd1ea90138f23adbcc5e7c2c41e2bf05674
           test "$(git show -s --format=%P HEAD)" = "$BASE"
           python3 - <<'PY'
           import os, subprocess
@@ -68,9 +68,7 @@ jobs:
               ["git", "diff", "--name-only", "--no-renames", "-z", os.environ["BASE"], "HEAD"]
           ).split(b"\0")) - {b""}
           assert changed == {b".github/workflows/oteryn-stock-staging-control.yml",
-                             b"tools/qualification/capacity/run_stock_staging_control.sh",
-                             b"tools/qualification/capacity/stock_survival_client.patch",
-                             b"tools/qualification/capacity/lcfa_smoke_hold_receipt.py"}
+                             b"tools/qualification/capacity/run_stock_staging_control.sh"}
           PY
           for record in "_stock_game:$GAME_SOURCE_SHA:$GAME_TREE" \
                         "_stock_platform:$GAME_PLATFORM_REF:$PLATFORM_TREE" \
