@@ -21,6 +21,7 @@ const RANKS: &[u8] = b"\x03\x06Leader\x0bVice Leader\x06Ranger\x07Visitor";
 enum Case {
     Main,
     Message,
+    MessageBounds,
     DisbandedReplay,
     BusyReplay,
     PrivateRefusals,
@@ -55,6 +56,11 @@ fn guild_text_postgres_real_dispatch() -> TestResult {
 #[test]
 fn guild_text_postgres_leader_clears_message_and_replays() -> TestResult {
     run_case(Case::Message)
+}
+
+#[test]
+fn guild_text_postgres_message_bounds_and_durable_replay() -> TestResult {
+    run_case(Case::MessageBounds)
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -149,7 +155,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         }
     }
     seed::guard(&h.pool).await?;
-    if matches!(case, Case::Message) {
+    if matches!(case, Case::Message | Case::MessageBounds) {
         // The historical Guild seed rebuilds the original tables and guards.
         // Restore the installed MOTD migration before exercising a clear.
         sqlx::raw_sql(include_str!(concat!(
@@ -205,6 +211,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             Case::BusyReplay => busy_replay(&owner, leader, guild).await,
             Case::PrivateRefusals => private_refusals(&owner, leader).await,
             Case::TitleText => title_text(h, &owner, leader, guild).await,
+            Case::MessageBounds => message_bounds(&deps, h, &owner, leader, guild).await,
             Case::Main | Case::Message => Ok(()),
         };
     }
@@ -364,6 +371,123 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         summary.ranks,
         ["Leader", "Vice Leader", "Ranger", "Visitor"]
     );
+    Ok(())
+}
+
+async fn message_bounds(
+    deps: &Dependencies,
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut leader: AdmittedSession,
+    guild: GuildId,
+) -> TestResult {
+    let mut retry = leader;
+    let initial_edit = request(1, guild, 1, b"Gather at the guildhall.");
+    for stale_lease in [false, true] {
+        let mut stale = leader;
+        let fence = stale.item_fence.as_mut().ok_or("Guild Text item fence")?;
+        if stale_lease {
+            fence.character_lease_generation += 1;
+        } else {
+            let generation = stale.continuity.connection_generation + 1;
+            stale.continuity.connection_generation = generation;
+            fence.connection_generation =
+                crate::foundation::ConnectionGeneration::new(generation).map_err(debug)?;
+        }
+        assert!(matches!(
+            owner
+                .guild_wire(
+                    stale,
+                    leader.continuity.next_command_id,
+                    EDIT,
+                    &initial_edit
+                )
+                .await,
+            GuildReply::Rejected
+        ));
+    }
+    for invalid in [
+        "x".repeat(256),
+        "é".repeat(128),
+        " padded ".repeat(32),
+        "a\nb".into(),
+        "a\u{85}b".into(),
+        "a\0b".into(),
+        " \u{a0} ".into(),
+    ] {
+        let command = leader.continuity.next_command_id;
+        assert_eq!(
+            exchange(
+                owner,
+                &mut leader,
+                command,
+                EDIT,
+                &request(1, guild, 1, invalid.as_bytes())
+            )
+            .await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+    }
+    let before: (String, String) =
+        sqlx::query_as("SELECT motd, revision::text FROM game_guilds WHERE guild_id=$1::uuid")
+            .bind(seed::uuid(*guild.as_bytes()))
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(before, (String::new(), "1".into()));
+    edit(
+        owner,
+        &mut leader,
+        &request(1, guild, 1, &vec![b'x'; 255]),
+        (1, Some(2)),
+    )
+    .await?;
+    let message = format!("{}x", "é".repeat(127));
+    let change = request(1, guild, 2, message.as_bytes());
+    let command = leader.continuity.next_command_id;
+    let receipt = edit(owner, &mut leader, &change, (1, Some(3))).await?;
+    assert_eq!(
+        exchange(owner, &mut leader, command, EDIT, &change).await?,
+        (CommandStatus::DuplicateReplay, receipt.clone())
+    );
+
+    let restarted = deps.owner(h, owner.character);
+    deps.initialize(&restarted).await;
+    let query = wire::encode_guild_query(&wire::GuildQuery::Own).map_err(debug)?;
+    for id in retry.continuity.next_command_id..command {
+        let (status, _) = exchange(
+            &restarted,
+            &mut retry,
+            id,
+            wire::COMMAND_TYPE_GUILD_QUERY,
+            &query,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+    }
+    assert_eq!(
+        edit(&restarted, &mut retry, &change, (1, Some(3))).await?,
+        receipt
+    );
+    let changed = request(1, guild, 2, b"A different message");
+    assert!(matches!(
+        restarted.guild_wire(retry, command, EDIT, &changed).await,
+        GuildReply::Rejected
+    ));
+    let after: (String, String) =
+        sqlx::query_as("SELECT motd, revision::text FROM game_guilds WHERE guild_id=$1::uuid")
+            .bind(seed::uuid(*guild.as_bytes()))
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(after, (message, "3".into()));
+    let events: Vec<String> = sqlx::query_scalar(
+        "SELECT o.revision::text FROM game_guild_operations o
+         JOIN game_guild_event_outbox e USING (occurrence)
+         WHERE o.guild_id=$1::uuid AND o.action=8 ORDER BY o.revision",
+    )
+    .bind(seed::uuid(*guild.as_bytes()))
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(events, ["2", "3"]);
     Ok(())
 }
 
