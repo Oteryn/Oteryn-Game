@@ -145,27 +145,44 @@ pub(super) async fn execute(
     {
         return Some(MailOutcome::Rejected);
     }
-    if let Ok(MailIntent::WriteText { text, .. }) = decode_intent(payload) {
-        return text::execute(owner, actor, admitted, command_id, item, text).await;
+    match decode_intent(payload) {
+        Ok(MailIntent::WriteText { text, .. }) => {
+            return text::execute(owner, actor, admitted, command_id, item, text).await;
+        }
+        Ok(MailIntent::Post {
+            item_handle,
+            mailbox_handle,
+        }) if item_handle != 0 && mailbox_handle != 0 => {}
+        _ => return Some(MailOutcome::Rejected),
     }
-    let (
-        Some(fence),
-        Ok(MailIntent::Post { .. }),
-        Some(ItemKey::Instance(item)),
-        Some(ItemKey::MapBase { placement_key, .. }),
-    ) = (admitted.item_fence, decode_intent(payload), item, mailbox)
-    else {
+    let Some(fence) = admitted.item_fence else {
         return Some(MailOutcome::Rejected);
+    };
+    let wire: [u8; 17] = payload.try_into().ok()?;
+    let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
+    let replay = async {
+        match owner
+            .root
+            .replay_direct_mail(owner.character, owner.holder, fence, reference, wire)
+            .await
+        {
+            Ok(receipt) => Some(receipt.map_or(MailOutcome::Rejected, wire_post_outcome)),
+            Err(error) => failed_write(error),
+        }
+    };
+    let (Some(ItemKey::Instance(item)), Some(ItemKey::MapBase { placement_key, .. })) =
+        (item, mailbox)
+    else {
+        return replay.await;
     };
     let Some(target) = mailbox_target(owner, actor, admitted.game_session_id, placement_key).await
     else {
-        return Some(MailOutcome::Rejected);
+        return replay.await;
     };
     if matches!(
         fence.runtime_scope,
         crate::foundation::RuntimeScopeRefV1::Channel { .. }
     ) {
-        let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
         retain_receipt(
             owner,
             fence,
@@ -176,13 +193,14 @@ pub(super) async fn execute(
             },
         );
     }
-    let write = owner.root.post_admitted_mail_with_target(
+    let write = owner.root.post_admitted_mail_intent(
         owner.character,
         owner.holder,
         fence,
         command_id,
         item,
         target,
+        Some(wire),
     );
     #[cfg(test)]
     let write = super::command_write::test_use_writer(write);
