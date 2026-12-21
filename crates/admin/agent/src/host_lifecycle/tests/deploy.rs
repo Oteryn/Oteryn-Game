@@ -138,8 +138,12 @@ impl Deployment {
 
     /// The digest of the configuration with the pins of build two.
     fn next_spec(&self) -> Result<String, WireError> {
+        Ok(hex(self.next_text()?.as_bytes()))
+    }
+
+    fn next_text(&self) -> Result<String, WireError> {
         let next = spec(&pins("two", 20)).parse::<toml::Table>()?;
-        Ok(hex(toml::to_string(&next)?.as_bytes()))
+        Ok(toml::to_string(&next)?)
     }
 
     /// The selected configuration as text.
@@ -281,6 +285,8 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
         "stale launch secret",
         "damaged configuration",
         "linked configuration",
+        "closed configuration",
+        "closed configuration directory",
         "no successor",
     ] {
         let mut deployment = Deployment::new()?;
@@ -323,6 +329,22 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
                     .join(deployment.next_spec()?);
                 fs::create_dir(&staged)?;
                 fs::write(staged.join("node.toml"), "[listener]\n")?;
+            }
+            // Root can read it, the service account cannot.
+            "closed configuration" | "closed configuration directory" => {
+                let staged = deployment
+                    .root
+                    .path("nodespecs")
+                    .join(deployment.next_spec()?);
+                fs::create_dir(&staged)?;
+                let file = staged.join("node.toml");
+                fs::write(&file, deployment.next_text()?)?;
+                let (path, mode) = if case == "closed configuration" {
+                    (file, 0o600)
+                } else {
+                    (staged, 0o700)
+                };
+                fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
             }
             "linked configuration" => std::os::unix::fs::symlink(
                 &deployment.spec,

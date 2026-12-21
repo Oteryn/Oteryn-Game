@@ -122,6 +122,57 @@ fn tampered_package_stops_before_switch_and_leaves_the_old_build_selected()
     Ok(())
 }
 
+/// The service account reads the release through its group and other bits.
+#[test]
+fn a_release_that_the_service_cannot_read_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = Fixture::new()?;
+    let (package, staged) = fixture.stage(b"staged game build")?;
+    let manifest = fs::read_to_string(staged.join(MANIFEST))?;
+    fs::remove_dir_all(&staged)?;
+    let data = digest(&Sha256::digest(b"data")).map_err(|error| format!("{error:?}"))?;
+    let (listed, staged) =
+        fixture.package(&format!("{manifest}{}  world/data\n", data.as_str()))?;
+    drop(package);
+    for name in ["bin", "world"] {
+        fs::create_dir(staged.join(name))?;
+    }
+    fs::write(staged.join(GAME_BINARY), b"staged game build")?;
+    fs::write(staged.join("world/data"), b"data")?;
+    let set =
+        |path: &str, mode| fs::set_permissions(staged.join(path), fs::Permissions::from_mode(mode));
+    set(GAME_BINARY, 0o755)?;
+    for (path, open, closed) in [
+        ("", 0o755, [0o700, 0o750, 0o705, 0o744]),
+        ("world", 0o755, [0o700, 0o750, 0o705, 0o744]),
+        ("world/data", 0o644, [0o600, 0o640, 0o604, 0o400]),
+        (GAME_BINARY, 0o755, [0o700, 0o750, 0o744, 0o711]),
+    ] {
+        for mode in closed {
+            set(path, mode)?;
+            assert!(
+                matches!(
+                    fixture.store.verify(&listed, deadline()),
+                    Err(StagedError::UnsafeLayout)
+                ),
+                "{path} {mode:o}"
+            );
+        }
+        set(path, open)?;
+        fixture
+            .store
+            .verify(&listed, deadline())
+            .map_err(|error| format!("{path}: {error:?}"))?;
+    }
+    // Read-only modes are enough.
+    set("world/data", 0o444)?;
+    set(GAME_BINARY, 0o555)?;
+    fixture
+        .store
+        .verify(&listed, deadline())
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(())
+}
+
 #[test]
 fn a_paired_configuration_is_verified_under_the_switch_lock()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -162,6 +213,19 @@ fn a_paired_configuration_is_verified_under_the_switch_lock()
         Some(old.clone())
     );
     fs::write(staged.join("node.toml"), b"two")?;
+    // The service account can no longer read it.
+    for (path, closed, open) in [
+        (staged.clone(), 0o700, 0o755),
+        (staged.join("node.toml"), 0o600, 0o644),
+    ] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(closed))?;
+        assert!(matches!(
+            switch(),
+            Err(SwitchError::NotIssued(StagedError::UnsafeLayout))
+        ));
+        assert_eq!(fs::read_link(&link)?, PathBuf::from(&selected));
+        fs::set_permissions(&path, fs::Permissions::from_mode(open))?;
+    }
     switch().map_err(|e| format!("{e:?}"))?;
     assert_eq!(fs::read(link.join("node.toml"))?, b"two");
     Ok(())

@@ -262,7 +262,12 @@ publication.
 
 The verifier opens relative to retained directory descriptors with no
 symlink following and rejects traversal, hard links, writable entries,
-special files and unlisted entries. The switch rechecks the complete
+special files and unlisted entries. The game unit reads a release and a
+configuration as `oteryn-game`. The supervisor therefore refuses a release or a
+target nodespec unless both group and others can read every file, open every
+directory and run the binary, such as modes 0644 and 0755. Launch and certificate
+directories can stay closed (0700, files 0600), because the unit copies them as
+root. The switch rechecks the complete
 stage under the active-pointer lock. It atomically replaces
 `activation/current` with a relative link to the verified directory and
 syncs the containing directory. The host journal records the prior and new

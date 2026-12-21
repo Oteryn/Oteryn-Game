@@ -2,7 +2,7 @@
 //! It never creates the root, reaches a network or starts a unit.
 
 use super::{
-    configuration::{NODE_FILE, parse_nodespec, read_nodespec},
+    configuration::{NODE_FILE, parse_nodespec, read_nodespec, service_nodespec},
     pointer::{self, CERTIFICATE, LAUNCH, NODESPEC, RELEASE},
     staged::{StagedError, SwitchError},
     store::{NodeStore, digest, directory},
@@ -78,8 +78,7 @@ impl Provision {
 
     fn staged(&self, root: &Dir, owner: u32) -> Result<(), StagedError> {
         let staging = directory(root, NODESPEC.staging, owner)?;
-        let staged = directory(&staging, self.nodespec.as_str(), owner)?;
-        read_nodespec(&staged, &self.nodespec, owner).map(drop)
+        service_nodespec(&staging, &self.nodespec, owner).map(drop)
     }
 
     fn lay_out(&self, root: &Dir, owner: u32, bytes: &[u8]) -> Result<(), StagedError> {
@@ -125,7 +124,7 @@ pub(super) fn stage_nodespec(
         staging.rename(&pending, &staging, name.as_str())?;
     }
     sync(&staging)?;
-    read_nodespec(&directory(&staging, name.as_str(), owner)?, name, owner).map(drop)
+    service_nodespec(&staging, name, owner).map(drop)
 }
 
 /// Readable by the node's service account whatever the supervisor's umask is.

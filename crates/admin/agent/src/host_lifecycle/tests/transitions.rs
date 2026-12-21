@@ -6,7 +6,7 @@ use oteryn_gameplay_node_files::operator_files::{LaunchAuthorizationFile, hex};
 use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
-    os::unix::fs::{MetadataExt, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
 };
 
 pub(super) const RECEIPT: &str = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -242,8 +242,14 @@ impl NodeRoot {
             supersedes: None,
         };
         let bytes = file.encode().map_err(|_| "launch fixture")?;
-        fs::write(path.join("authorization.json"), bytes)?;
-        Ok(())
+        let authorization = path.join("authorization.json");
+        fs::write(&authorization, bytes)?;
+        // Only root reads the launch secret.
+        fs::set_permissions(authorization, fs::Permissions::from_mode(0o600))?;
+        Ok(fs::set_permissions(
+            path,
+            fs::Permissions::from_mode(0o700),
+        )?)
     }
 }
 

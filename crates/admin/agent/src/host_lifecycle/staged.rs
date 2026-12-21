@@ -3,7 +3,7 @@
 //! Callers issue a switch only after host authorization, fenced drain/save
 //! evidence, and confirmed unit exit. This module never obtains release bytes.
 
-use super::{configuration::read_nodespec, effect::NodespecSwitch, pointer, store::directory};
+use super::{configuration::service_nodespec, effect::NodespecSwitch, pointer};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::{
     ambient_authority,
@@ -108,7 +108,9 @@ impl StagedReleases {
     pub fn verify(&self, package: &HostHash, deadline: Instant) -> Result<(), StagedError> {
         check_deadline(deadline)?;
         let release = self.releases.open_dir_nofollow(package.as_str())?;
-        trusted(&release.dir_metadata()?, self.owner)?;
+        let metadata = release.dir_metadata()?;
+        trusted(&metadata, self.owner)?;
+        serviceable(&metadata)?;
         let (manifest, metadata) = open_file(&release, MANIFEST.as_ref(), self.owner)?;
         if metadata.len() > MAX_MANIFEST_BYTES {
             return Err(StagedError::LimitExceeded);
@@ -175,9 +177,7 @@ impl StagedReleases {
         pointer::select_all(&self.activation, &changes, deadline, || {
             self.verify(package, deadline)?;
             if let Some((staging, nodespec)) = paired {
-                let target = &nodespec.current;
-                let staged = directory(staging, target.as_str(), self.owner)?;
-                read_nodespec(&staged, target, self.owner)?;
+                service_nodespec(staging, &nodespec.current, self.owner)?;
             }
             Ok(())
         })?;
@@ -200,6 +200,17 @@ impl From<StagedError> for SwitchError {
 
 pub(super) fn trusted(metadata: &Metadata, owner: u32) -> Result<(), StagedError> {
     if metadata.uid() != owner || metadata.mode() & 0o6022 != 0 {
+        return Err(StagedError::UnsafeLayout);
+    }
+    Ok(())
+}
+
+/// Require that the service account can read a trusted entry, and also search it
+/// if it is a directory. The account's group is not known here, so both the group
+/// and the other bits must allow it.
+pub(super) fn serviceable(metadata: &Metadata) -> Result<(), StagedError> {
+    let needed = if metadata.is_dir() { 0o055 } else { 0o044 };
+    if metadata.mode() & needed != needed {
         return Err(StagedError::UnsafeLayout);
     }
     Ok(())
@@ -310,7 +321,9 @@ impl Scan<'_, '_> {
             }
             if directory.symlink_metadata(name)?.is_dir() {
                 let child = directory.open_dir_nofollow(name)?;
-                trusted(&child.dir_metadata()?, self.owner)?;
+                let metadata = child.dir_metadata()?;
+                trusted(&metadata, self.owner)?;
+                serviceable(&metadata)?;
                 let unverified = self.files.len();
                 self.tree(&child, &format!("{path}/"))?;
                 if self.files.len() == unverified {
@@ -322,7 +335,8 @@ impl Scan<'_, '_> {
                     .remove(path.as_str())
                     .ok_or(StagedError::UnsafeLayout)?;
                 let (file, metadata) = open_file(directory, name.as_ref(), self.owner)?;
-                if path == GAME_BINARY && metadata.mode() & 0o111 == 0 {
+                serviceable(&metadata)?;
+                if path == GAME_BINARY && metadata.mode() & 0o011 != 0o011 {
                     return Err(StagedError::UnsafeLayout);
                 }
                 self.verify_file(file, metadata.len(), expected)?;

@@ -3,7 +3,7 @@
 use super::install::{SPEC, hex};
 use super::transitions::{Bench, Host, NodeRoot};
 use super::*;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 /// An installed profile and an empty node root.
 struct Profile {
@@ -148,5 +148,34 @@ async fn an_interrupted_provisioning_requires_reconciliation() -> Result<(), Wir
     let receipt = result(bench.send(&mut state, &host, &wire).await)?;
     assert_eq!(receipt.state, HostState::Reconciling);
     assert_eq!(state.open_reconciliations().len(), 1);
+    Ok(())
+}
+
+/// An interrupted attempt can leave a staged configuration behind.
+#[tokio::test]
+async fn provisioning_never_selects_a_configuration_the_service_cannot_read()
+-> Result<(), WireError> {
+    for closed in ["", "node.toml"] {
+        let profile = Profile::new()?;
+        let staged = profile.root.path("nodespecs").join(hex(SPEC.as_bytes()));
+        fs::create_dir_all(&staged)?;
+        fs::write(staged.join("node.toml"), SPEC)?;
+        let mode = if closed.is_empty() { 0o700 } else { 0o600 };
+        fs::set_permissions(staged.join(closed), fs::Permissions::from_mode(mode))?;
+        let bench = Bench::new()?;
+        let mut state = bench.open()?;
+        let host = Host::stopped(profile.store()?);
+        let wire = bench
+            .previewed(
+                &mut state,
+                &host,
+                "provision-node",
+                profile.arguments.clone(),
+            )
+            .await?;
+        let receipt = result(bench.send(&mut state, &host, &wire).await)?;
+        assert_eq!(receipt.state, HostState::Reconciling, "{closed}");
+        assert!(profile.root.selected("nodespec").is_err(), "{closed}");
+    }
     Ok(())
 }

@@ -3,7 +3,7 @@
 
 use super::{
     pointer::{self, CERTIFICATE, NODESPEC, Selection},
-    staged::{self, StagedError, SwitchError},
+    staged::{self, StagedError, SwitchError, serviceable},
     store::{NodeStore, digest, directory, read},
 };
 use cap_std::fs::{Dir, MetadataExt};
@@ -103,7 +103,7 @@ impl Installation {
             Self::Nodespec { expected, target } => {
                 let staging = directory(root, NODESPEC.staging, owner)?;
                 let current = nodespec(&staging, expected, owner)?;
-                let next = nodespec(&staging, target, owner)?;
+                let next = parse_nodespec(&service_nodespec(&staging, target, owner)?)?;
                 let allowed = |key: &String| store.nodespec_allowed_keys.contains(key);
                 let changed = current
                     .keys()
@@ -133,6 +133,20 @@ pub(super) fn read_nodespec(
     owner: u32,
 ) -> Result<Vec<u8>, StagedError> {
     let (bytes, _) = read(directory, NODE_FILE, MAX_NODESPEC_BYTES, owner)?;
+    matches(&bytes, target)?;
+    Ok(bytes)
+}
+
+/// Read the configuration staged as `target` that the game unit will open.
+pub(super) fn service_nodespec(
+    staging: &Dir,
+    target: &HostHash,
+    owner: u32,
+) -> Result<Vec<u8>, StagedError> {
+    let directory = directory(staging, target.as_str(), owner)?;
+    serviceable(&directory.dir_metadata()?)?;
+    let (bytes, metadata) = read(&directory, NODE_FILE, MAX_NODESPEC_BYTES, owner)?;
+    serviceable(&metadata)?;
     matches(&bytes, target)?;
     Ok(bytes)
 }

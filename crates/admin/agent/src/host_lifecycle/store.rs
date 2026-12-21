@@ -2,7 +2,9 @@
 //! descriptors beneath it, so no command can name another location.
 
 use super::{
-    configuration::{MAX_NODESPEC_BYTES, PINS_DIRECTORY, PINS_FILE, read_nodespec, with_pins},
+    configuration::{
+        MAX_NODESPEC_BYTES, PINS_DIRECTORY, PINS_FILE, read_nodespec, service_nodespec, with_pins,
+    },
     effect::NodespecSwitch,
     pointer::{self, CERTIFICATE, LAUNCH, NODESPEC, RELEASE, Selection, Slot},
     provision::stage_nodespec,
@@ -149,7 +151,7 @@ impl NodeStore {
         match directory(&staging, target.as_str(), owner) {
             // The switch stages it.
             Err(StagedError::Missing) => {}
-            staged => drop(read_nodespec(&staged?, &target, owner)?),
+            _ => drop(service_nodespec(&staging, &target, owner)?),
         }
         Ok(target)
     }

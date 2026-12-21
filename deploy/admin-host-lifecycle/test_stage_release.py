@@ -13,6 +13,18 @@ import unittest
 
 import stage_release as stage
 
+# A v9 and a v8 bundle header with an empty manifest, and the digest that `digest_of` in
+# crates/world-bundle/src/bundle.rs gives each. They are fixed, so that the script cannot
+# confirm its own rule.
+V9 = (
+    b"OTWB\x09\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00{}",
+    "278169dbb08d02e9bd466d74ef755181bbbc9189ba28d808515ea7d55ddc6cd4",
+)
+V8 = (
+    b"OTWB\x08\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00{}",
+    "def889faeccf312cad5a5ac81b3d8fc619aba99d1ac48023cd4375c190d7be20",
+)
+
 
 class StageRelease(unittest.TestCase):
     def setUp(self):
@@ -23,11 +35,13 @@ class StageRelease(unittest.TestCase):
         self.releases.mkdir()
         self.binary = self.root / "server"
         self.binary.write_bytes(b"server")
-        body = b"world"
-        digest = hashlib.sha256(stage.BUNDLE_DOMAIN + body).digest()
         self.bundle = self.root / "world.otwb"
-        self.bundle.write_bytes(body + digest)
-        self.pin = json.loads(stage.WORLD_PIN.read_bytes()) | {"digest": digest.hex()}
+        self.pin = json.loads(stage.WORLD_PIN.read_bytes())
+        self.use(*V9)
+
+    def use(self, body, digest):
+        self.bundle.write_bytes(body + bytes.fromhex(digest))
+        self.pin["digest"] = digest
 
     def stage(self, revision="game.0123456789ab"):
         pin = self.root / "pin.json"
@@ -95,10 +109,19 @@ class StageRelease(unittest.TestCase):
             self.stage()
         self.assertEqual([path.name for path in self.releases.iterdir()], [package])
 
+    def test_both_bundle_formats_of_the_node_are_accepted(self):
+        for body, digest in (V9, V8):
+            self.use(body, digest)
+            self.assertEqual(stage.bundle_digest(self.bundle), digest)
+            self.stage()
+
     def test_a_bundle_that_is_not_the_pinned_one_is_refused(self):
         self.pin["digest"] = "0" * 64
         self.refused("not the pinned one")
         self.bundle.write_bytes(b"x" + self.bundle.read_bytes())
+        self.refused("damaged")
+        # The digest of one format does not fit the other.
+        self.use(V8[0], V9[1])
         self.refused("damaged")
 
     def test_values_that_the_node_refuses_are_refused(self):

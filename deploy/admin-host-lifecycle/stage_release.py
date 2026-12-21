@@ -23,7 +23,6 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 WORLD_PIN = REPOSITORY / "content/world/pins/oteryn.json"
 STAGING = REPOSITORY / "deploy/synology-game"
 MANIFEST = "SHA256SUMS"
-BUNDLE_DOMAIN = b"OTERYN_WORLD_BUNDLE/v4\0"
 # The limits and path rules of crates/admin/agent/src/host_lifecycle/staged.rs.
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_ENTRIES = 4096
@@ -41,9 +40,11 @@ def file_sha256(path):
 
 
 def bundle_digest(path):
-    """The digest that a World bundle carries in its last 32 bytes, recomputed."""
+    """The digest in the last 32 bytes, recomputed as `digest_of` in crates/world-bundle."""
     data = path.read_bytes()
-    digest = hashlib.sha256(BUNDLE_DOMAIN + data[:-32]).digest()
+    version = 8 if data[4:6] == b"\x08\x00" else 9
+    domain = f"OTERYN_WORLD_BUNDLE/v{version}\0".encode()
+    digest = hashlib.sha256(domain + data[:-32]).digest()
     if digest != data[-32:]:
         raise ValueError("the World bundle is damaged or has another format")
     return digest.hex()

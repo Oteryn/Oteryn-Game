@@ -38,12 +38,17 @@ fn stage(
         fs::write(path.join(name), text)?;
         fs::set_permissions(path.join(name), fs::Permissions::from_mode(0o600))?;
     }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
     Ok(())
 }
 
 fn nodespec(root: &NodeRoot, text: &str) -> Result<String, WireError> {
     let digest = hex(text.as_bytes());
     stage(root, "nodespecs", &digest, &[("node.toml", text)])?;
+    // The service account reads the configuration, unlike the certificate files.
+    let staged = root.path("nodespecs").join(&digest);
+    fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
+    fs::set_permissions(staged.join("node.toml"), fs::Permissions::from_mode(0o644))?;
     Ok(digest)
 }
 
@@ -141,6 +146,8 @@ async fn apply_nodespec_refuses_anything_outside_the_installed_policy() -> Resul
         "linked stage",
         "linked file",
         "writable file",
+        "closed file",
+        "closed directory",
         "linked activation",
         "no store",
     ] {
@@ -174,6 +181,11 @@ async fn apply_nodespec_refuses_anything_outside_the_installed_policy() -> Resul
                 symlink(root.path("outside"), &file)?;
             }
             "writable file" => fs::set_permissions(&file, fs::Permissions::from_mode(0o666))?,
+            "closed file" => fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?,
+            "closed directory" => fs::set_permissions(
+                root.path("nodespecs").join(&target),
+                fs::Permissions::from_mode(0o700),
+            )?,
             "linked activation" => {
                 fs::rename(root.path("activation"), root.path("moved"))?;
                 symlink(root.path("moved"), root.path("activation"))?;
