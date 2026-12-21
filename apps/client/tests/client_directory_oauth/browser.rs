@@ -65,6 +65,7 @@ fn public_404_blocks_entry_as_feature_off() -> TestResult {
 fn public_decode_failure_blocks_all_auth() -> TestResult {
     for response in [
         vector("directory-rejected-route-key.json")?,
+        vector("directory-unknown-pvp-type.json")?,
         Response::new(200, "not json"),
         Response::new(200, vec![b' '; 1024 * 1024]),
     ] {
@@ -362,13 +363,22 @@ fn three_channels_select_then_emits_oauth_start() -> TestResult {
         )?;
         let url = &script.browser[0];
         assert_eq!(url.path(), "/oauth/authorize");
-        let fields: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        let pairs = url.query_pairs().collect::<Vec<_>>();
+        assert_eq!(pairs.len(), 7);
+        let fields: std::collections::HashMap<_, _> = pairs.into_iter().collect();
         assert_eq!(fields["client_id"], CLIENT);
         assert_eq!(fields["response_type"], "code");
         assert_eq!(fields["scope"], "game:ticket");
         assert_eq!(fields["code_challenge_method"], "S256");
         assert_eq!(fields["code_challenge"].len(), 43);
-        assert!(fields["redirect_uri"].starts_with("http://127.0.0.1:"));
+        let redirect = Url::parse(&fields["redirect_uri"])?;
+        assert_eq!(redirect.scheme(), "http");
+        assert_eq!(redirect.host_str(), Some("127.0.0.1"));
+        assert!(redirect.port().is_some_and(|port| port != 0));
+        assert_eq!(redirect.path(), "/callback");
+        assert!(redirect.query().is_none());
+        assert!(redirect.fragment().is_none());
+        assert!(!fields["state"].is_empty());
         assert!(states.insert(fields["state"].to_string()));
     }
     Ok(())

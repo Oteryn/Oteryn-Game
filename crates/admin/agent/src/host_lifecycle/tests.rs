@@ -927,3 +927,35 @@ pub(crate) async fn postgres_start(
     }
     result(receipt)
 }
+
+#[tokio::test]
+async fn direct_start_and_status_reject_a_fresh_id_at_a_stale_sequence() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine::default();
+    let status = authority.command("status", 1, false)?;
+    let receipt = result(
+        executor
+            .execute(&status, authority.context(), &machine)
+            .await,
+    )?;
+    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+
+    let reads = machine.reads.get();
+    for verb in ["start", "status"] {
+        let mut stale = parse_json(&authority.command(verb, 1, false)?)?;
+        stale["command_id"] = json!(format!("fresh-{verb}"));
+        stale["signature"] = json!(sign(&stale, &authority.signer)?);
+        assert!(matches!(
+            executor
+                .execute(&serde_json::to_vec(&stale)?, authority.context(), &machine)
+                .await,
+            Err(Refusal::Host(HostError::Replay))
+        ));
+    }
+    assert_eq!(executor.journal.entries.len(), 1);
+    assert_eq!(machine.reads.get(), reads);
+    assert_eq!(machine.starts.get(), 0);
+    Ok(())
+}

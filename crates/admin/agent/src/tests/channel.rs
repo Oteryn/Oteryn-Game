@@ -3786,3 +3786,182 @@ async fn gpo0_outage_bound_current_owner_posts_once() -> Result<(), WireError> {
     assert_eq!(posts[0], posts[1]);
     Ok(())
 }
+
+#[tokio::test]
+async fn hello_qualifies_sanctions_against_the_pinned_world_policy() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let sanctions = Operation::ALL.into_iter().filter(|op| {
+        op.is_sanction_write() && !op.is_staff_write() && *op != Operation::SanctionBanAccount
+    });
+    for operation in sanctions.clone() {
+        agent.policy.operations.insert(
+            operation.name().into(),
+            crate::policy::OperationPolicy {
+                min_risk_class: operation.minimum(),
+                allowed_permissions: [operation.permission().into()].into(),
+                worlds: ["unassigned-world".into()].into(),
+            },
+        );
+    }
+    agent.hello().await.map_err(|e| format!("{e:?}"))?;
+    for operation in sanctions.clone() {
+        agent
+            .policy
+            .operations
+            .get_mut(operation.name())
+            .ok_or("missing sanction policy")?
+            .worlds
+            .insert(agent.config.worlds[0].clone());
+    }
+    agent.hello().await.map_err(|e| format!("{e:?}"))?;
+
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned calls")?;
+    let [(_, unavailable), (_, qualified)] = calls.as_slice() else {
+        return Err("missing hello requests".into());
+    };
+    for operation in sanctions {
+        let pair = json!({"operation": operation.name(), "version": 1});
+        assert!(
+            !unavailable["operations"]
+                .as_array()
+                .ok_or("operations")?
+                .contains(&pair)
+        );
+        assert!(
+            qualified["operations"]
+                .as_array()
+                .ok_or("operations")?
+                .contains(&pair)
+        );
+    }
+    // The pinned Platform hello catalogue retains the legacy account-ban profile.
+    let account = json!({"operation": Operation::SanctionBanAccount.name(), "version": 1});
+    assert!(
+        unavailable["operations"]
+            .as_array()
+            .ok_or("operations")?
+            .contains(&account)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn sanction_qualification_refusals_are_signed_and_bound_to_each_delivery()
+-> Result<(), WireError> {
+    let mut agent = agent()?;
+    let fixtures = [
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.account-valid.json").as_slice(),
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.character-valid.json").as_slice(),
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.mute-valid.json").as_slice(),
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.notation.add-valid.json").as_slice(),
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.revoke-valid.json").as_slice(),
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.unmute-valid.json").as_slice(),
+    ];
+    let mut requests = Vec::new();
+    for fixture in fixtures {
+        let vector = parse_json(fixture)?;
+        requests.push(serde_json::from_value::<Request>(
+            vector["request"].clone(),
+        )?);
+    }
+    let mut namelock = requests[1].clone();
+    namelock.operation = Operation::SanctionNamelock.name().into();
+    namelock
+        .params
+        .as_object_mut()
+        .ok_or("missing ban params")?
+        .remove("expires_at_ms");
+    requests.push(namelock);
+
+    for request in &mut requests {
+        let operation = Operation::parse(&request.operation).ok_or("unknown sanction fixture")?;
+        agent.policy.operations.insert(
+            request.operation.clone(),
+            crate::policy::OperationPolicy {
+                min_risk_class: operation.minimum(),
+                allowed_permissions: [operation.permission().into()].into(),
+                worlds: Default::default(),
+            },
+        );
+        let delivery = uuid::Uuid::now_v7();
+        request.request_id = delivery.to_string();
+        request.nonce = URL_SAFE_NO_PAD.encode(delivery.as_bytes());
+        request.actor.permission = operation.permission().into();
+        resign(request)?;
+        agent
+            .deliver(json!([&*request]))
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let results = agent
+            .transport
+            .take_results()
+            .map_err(|e| format!("{e:?}"))?;
+        let [result] = results.as_slice() else {
+            return Err(format!("missing result for {}", request.operation).into());
+        };
+        assert_eq!(result["request_id"], request.request_id);
+        assert_eq!(result["admin_operation_id"], request.admin_operation_id);
+        assert_eq!(result["status"], "rejected", "{}", request.operation);
+        assert_eq!(
+            result["error"]["code"], "ADM_FORBIDDEN",
+            "{}",
+            request.operation
+        );
+        assert!(result["result"].is_null());
+        verify_signature(
+            result,
+            result["signature"]
+                .as_str()
+                .ok_or("missing result signature")?,
+            &agent.signing_key.verifying_key(),
+        )?;
+    }
+    assert!(!agent.store.commit_attempted.load(Ordering::Relaxed));
+    Ok(())
+}
+
+#[tokio::test]
+async fn adm01_reports_host_verbs_as_unknown_operations() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    for verb in [
+        "host.apply-nodespec",
+        "host.clear-reconciliation",
+        "host.deploy",
+        "host.install-cert",
+        "host.provision-node",
+        "host.restart",
+        "host.start",
+        "host.status",
+        "host.stop",
+    ] {
+        let mut request = request()?;
+        request.operation = verb.into();
+        request.kind = Kind::Command;
+        resign(&mut request)?;
+        agent
+            .deliver(json!([&request]))
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let results = agent
+            .transport
+            .take_results()
+            .map_err(|e| format!("{e:?}"))?;
+        let [result] = results.as_slice() else {
+            return Err(format!("missing refusal for {verb}").into());
+        };
+        assert_eq!(result["request_id"], request.request_id);
+        assert_eq!(result["admin_operation_id"], request.admin_operation_id);
+        assert_eq!(result["status"], "rejected", "{verb}");
+        assert_eq!(result["error"]["code"], "ADM_UNKNOWN_OPERATION", "{verb}");
+        verify_signature(
+            result,
+            result["signature"]
+                .as_str()
+                .ok_or("missing result signature")?,
+            &agent.signing_key.verifying_key(),
+        )?;
+    }
+    assert!(agent.store.nonces.is_empty());
+    assert!(!agent.store.commit_attempted.load(Ordering::Relaxed));
+    Ok(())
+}
