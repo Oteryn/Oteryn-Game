@@ -38,6 +38,21 @@
       "note": "S7-1 port: first admission met a busy durability holder while publishing equipment effects and waits within its admission budget. Logged once per admission; stage names the read, kind is holder_busy. No player identity."
     },
     {
+      "event": "admission_stage_timing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "phase",
+        "outcome",
+        "elapsed_ms",
+        "holder_deadline_set",
+        "holder_entry_remaining_ms",
+        "holder_remaining_ms"
+      ],
+      "codes": [],
+      "note": "Elapsed time and inherited holder headroom in existing sequential fresh-admission stages: precheck, evidence_compose, commit_admission, runtime_house_recovery, store_recovery, first_entry, post_entry, login_metadata. Outcome completed means the boundary was reached, not that the stage was accepted; abandoned includes early returns, retries and cancellation. Fixed labels and bounded milliseconds only, with existing trace when present."
+    },
+    {
       "event": "appearance_companion_unavailable",
       "level": "warn",
       "span": false,

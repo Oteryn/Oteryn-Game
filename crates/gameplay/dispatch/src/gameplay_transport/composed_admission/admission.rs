@@ -3,6 +3,58 @@ use super::*;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
+// Diagnostic only. Stages are sequential and do not own any wait, holder, or fence.
+struct AdmissionStageTiming {
+    phase: &'static str,
+    started: tokio::time::Instant,
+    deadline: Option<tokio::time::Instant>,
+    completed: bool,
+}
+
+impl AdmissionStageTiming {
+    fn start(phase: &'static str) -> Self {
+        Self {
+            phase,
+            started: tokio::time::Instant::now(),
+            deadline: crate::durability::holder_deadline(),
+            completed: false,
+        }
+    }
+
+    fn finish(mut self) {
+        self.completed = true;
+    }
+
+    fn measurements(&self, now: tokio::time::Instant) -> (u128, u128, u128) {
+        let bounded = |duration: std::time::Duration| duration.as_millis().min(120_000);
+        let remaining = |at| {
+            self.deadline
+                .map_or(0, |deadline| bounded(deadline.saturating_duration_since(at)))
+        };
+        (
+            bounded(now.saturating_duration_since(self.started)),
+            remaining(self.started),
+            remaining(now),
+        )
+    }
+}
+
+impl Drop for AdmissionStageTiming {
+    fn drop(&mut self) {
+        if connection::diagnostic_connection_trace().is_none() {
+            return;
+        }
+        let (elapsed, entry_remaining, remaining) =
+            self.measurements(tokio::time::Instant::now());
+        let outcome = if self.completed { "completed" } else { "abandoned" };
+        operator_event(&format!(
+            "event=admission_stage_timing phase={} outcome={outcome} elapsed_ms={elapsed} holder_deadline_set={} holder_entry_remaining_ms={entry_remaining} holder_remaining_ms={remaining}",
+            self.phase,
+            self.deadline.is_some(),
+        ));
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn admit_fresh_session(
         &self,
@@ -10,6 +62,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         use AdmissionRefusal::{Classified, Rejected, Unavailable};
         use FoundationProtocolError as N8;
+        let precheck_timing = AdmissionStageTiming::start("precheck");
         // OPS-SAVE-2: no session begins while the node quiesces for its shutdown save.
         let Some(_permit) = self.states.input_gate.enter().await else {
             return Err(Unavailable);
@@ -96,7 +149,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut premium_entry = None;
         let mut name = None;
         let mut evidence_holder_wait = None;
+        precheck_timing.finish();
         let (request, reservation, mut source) = loop {
+            let evidence_timing = AdmissionStageTiming::start("evidence_compose");
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
             if let Err(error) = self
@@ -158,6 +213,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             };
+            evidence_timing.finish();
+            let commit_timing = AdmissionStageTiming::start("commit_admission");
             let facts = verify_fresh_grant_durability_v1(
                 token,
                 now,
@@ -501,8 +558,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             connection::join_recovery::retain_committed_session(source);
+            commit_timing.finish();
             break (request, reservation, source);
         };
+        let recovery_timing = AdmissionStageTiming::start("runtime_house_recovery");
         let actor = self.commit_runtime_player(reservation).await?;
         source.runtime_actor = Some(actor);
         connection::join_recovery::retain_committed_session(source);
@@ -543,7 +602,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(refusal) => return Err(refusal),
             };
+            recovery_timing.finish();
             if let Some(admitted) = restored_house {
+                let metadata_timing = AdmissionStageTiming::start("login_metadata");
                 // A fresh admission restored into a House is a login too.
                 if let Ok(target) =
                     oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
@@ -575,6 +636,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.refresh_login_titles(character_id, admitted.item_fence)
                         .await;
                 }
+                metadata_timing.finish();
                 return Ok(admitted);
             }
             self.admit_premium(*record.account_id.as_bytes(), attempt.game_session_id);
@@ -584,6 +646,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_channel_entry_started();
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
+            let metadata_timing = AdmissionStageTiming::start("login_metadata");
             self.admit_promotion(admitted.game_session_id, admitted.item_fence)
                 .await?;
             tokio::join!(
@@ -597,6 +660,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 })
             );
+            metadata_timing.finish();
             Ok(admitted)
         };
         let admitted = finish.await?;
@@ -613,7 +677,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = source.runtime_actor.ok_or(Unavailable)?;
         let controller = source.controller.ok_or(Unavailable)?;
         let character_id = source.item_fence.ok_or(Unavailable)?.character_id;
+        let recovery_timing = AdmissionStageTiming::start("store_recovery");
         Box::pin(super::super::store::recover_at_login(self, source)).await;
+        recovery_timing.finish();
+        let first_entry_timing = AdmissionStageTiming::start("first_entry");
         // #935: only after both COMMITs, revalidate current authority and let
         // the Channel owner write the first-entry position. A failure here
         // writes nothing and fabricates no rollback: the committed actor stays
@@ -634,6 +701,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
             )
             .await;
+        first_entry_timing.finish();
+        let post_entry_timing = AdmissionStageTiming::start("post_entry");
         if first_entry == FirstEntryOutcome::RefusedUnavailable {
             connection::join_recovery::retain_primary_entry_refusal();
         }
@@ -812,6 +881,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        post_entry_timing.finish();
         Ok(admitted)
     }
 
@@ -1013,5 +1083,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod admission_stage_timing_tests {
+    use super::AdmissionStageTiming;
+    use std::time::Duration;
+    use tokio::time::Instant;
+
+    #[test]
+    fn admission_timing_exhausted_and_no_deadline_are_distinct() {
+        let started = Instant::now();
+        let during = started + Duration::from_millis(20);
+        let after = started + Duration::from_millis(80);
+        let mut timing = AdmissionStageTiming {
+            phase: "first_entry",
+            started,
+            deadline: Some(started + Duration::from_millis(50)),
+            completed: false,
+        };
+        assert_eq!(timing.measurements(during), (20, 50, 30));
+        assert_eq!(timing.measurements(after), (80, 50, 0));
+        timing.deadline = None;
+        assert_eq!(timing.measurements(after), (80, 0, 0));
+        assert_eq!(
+            timing.measurements(started + Duration::from_secs(121)),
+            (120_000, 0, 0),
+        );
     }
 }
