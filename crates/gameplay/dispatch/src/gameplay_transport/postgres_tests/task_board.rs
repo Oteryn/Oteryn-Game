@@ -53,6 +53,8 @@ mod rollback_cases;
 mod scenarios;
 #[path = "task_board/token_case.rs"]
 mod token_case;
+#[path = "task_board/training_holder.rs"]
+mod training_holder;
 use rollback_cases::{RollbackFault, assert_rollback_refusal};
 use scenarios::*;
 
@@ -537,6 +539,7 @@ fn task_board_production_mount_offers_purchase_and_unlock() -> TestResult {
 #[derive(Clone, Copy)]
 enum BoardUpdateCase {
     CanonicalDelivery,
+    TrainingHolderBusy,
     DailyBounty,
     DeliveryPublication,
     ReadFailure(read_failures::Fault),
@@ -605,6 +608,11 @@ enum BootstrapCase {
 }
 
 #[allow(clippy::too_many_lines)]
+fn training_holder_contention_scenario() -> TestResult {
+    scenario_with_bootstrap(None, false, BootstrapCase::Standard,
+        Some(BoardUpdateCase::TrainingHolderBusy), false, None)
+}
+
 fn scenario_with_bootstrap(
     fault: Option<RollbackFault>,
     elite_case_enabled: bool,
@@ -617,6 +625,7 @@ fn scenario_with_bootstrap(
         let tag = match update_case {
             Some(BoardUpdateCase::CanonicalDelivery) => "task_board_canonical_delivery",
             Some(BoardUpdateCase::DailyBounty) => "task_board_daily_bounty",
+            Some(BoardUpdateCase::TrainingHolderBusy) => "p04_training_holder_busy",
             Some(BoardUpdateCase::DeliveryPublication) => "task_board_delivery_publication",
             Some(BoardUpdateCase::ReadFailure(fault)) => fault.tag(),
             None => fault.map_or("task_board_e2e", RollbackFault::tag),
@@ -983,6 +992,9 @@ fn scenario_with_bootstrap(
                     assert!(started.weekly.started);
                     canonical_delivery_refs_use_active_catalogue(&owner, &mut admitted, &started).await?;
                 }
+                BoardUpdateCase::TrainingHolderBusy => {
+                    training_holder::exercise(&owner, &harness, (actor, session), (rat, rat_actor)).await?;
+                }
                 BoardUpdateCase::DailyBounty => {
                     daily_bounty_token_dispatch_claims_once_per_reset(&owner, &harness, &mut admitted).await?;
                 }
@@ -1039,7 +1051,25 @@ fn scenario_with_bootstrap(
             return harness.cleanup().await;
         }
 
-        let legacy = board(&owner, &mut admitted, 0, 0).await?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let legacy = {
+            let queued = std::sync::Arc::new(tokio::sync::Notify::new());
+            let mut query = std::pin::pin!(crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
+                queued.clone(),
+                board(&owner, &mut admitted, 0, 0),
+            ));
+            tokio::select! {
+                result = query.as_mut() => {
+                    return Err(format!("legacy query finished before holder return: {result:?}").into());
+                }
+                wait = tokio::time::timeout(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    queued.notified(),
+                ) => wait?,
+            }
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            query.await?
+        };
         assert!(!legacy.refused);
         assert!(
             legacy.tasks.is_empty(),

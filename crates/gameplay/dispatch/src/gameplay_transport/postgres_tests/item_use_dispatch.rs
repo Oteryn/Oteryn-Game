@@ -1,4 +1,4 @@
-//! Direct USE of a carried container and food through command 2.
+//! Direct USE of a map container, carried container and food through command 2.
 use super::fixture::{Harness, debug, id, run};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
@@ -24,7 +24,15 @@ fn direct_use_consumes_admitted_crocodile_steak() -> TestResult {
     })
 }
 
+#[test]
+fn direct_use_opens_fresh_map_rack() -> TestResult {
+    scenario_thread::run("use-map-rack", || {
+        scenario("oteryn:item.tibia.i10210", Some(25))
+    })
+}
+
 fn scenario(key: &'static str, expected_capacity: Option<u8>) -> TestResult {
+    let map = key == "oteryn:item.tibia.i10210";
     run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "item_use_dispatch", true, false).await?;
@@ -143,21 +151,26 @@ fn scenario(key: &'static str, expected_capacity: Option<u8>) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(activated_pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
 
-            let definition = oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef {
-                family: "Item".into(),
-                production_key: key.into(),
-                revision_ref: "definition-r1".into(),
-            };
-            let facts = oteryn_gameplay_items::item_ref_admission::generation_item_facts(
-                native,
-                &definition,
-            )
-            .map_err(debug)?;
-            assert_ne!(
-                facts.stack,
-                oteryn_gameplay_domain::domain::item_definition::ItemStackClass::Unknown,
-            );
-            item_look_fixtures::seed_main_backpack(h, &[(key, 1)]).await?;
+            if map {
+                item_look_fixtures::seed_main_backpack(h, &[]).await?;
+            } else {
+                let definition =
+                    oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef {
+                        family: "Item".into(),
+                        production_key: key.into(),
+                        revision_ref: "definition-r1".into(),
+                    };
+                let facts = oteryn_gameplay_items::item_ref_admission::generation_item_facts(
+                    native,
+                    &definition,
+                )
+                .map_err(debug)?;
+                assert_ne!(
+                    facts.stack,
+                    oteryn_gameplay_domain::domain::item_definition::ItemStackClass::Unknown,
+                );
+                item_look_fixtures::seed_main_backpack(h, &[(key, 1)]).await?;
+            }
             let mut admitted = deps.admitted;
             admitted.item_fence = Some(fence);
             admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -216,7 +229,20 @@ fn scenario(key: &'static str, expected_capacity: Option<u8>) -> TestResult {
                     }
                     let (_, domains) = protocol::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
                     for domain in domains {
-                        if domain.domain_id == protocol::item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                        if map && domain.domain_id == protocol::world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                            use protocol::world_map::{MapDefinition, MapOrigin, decode_world_map_snapshot};
+                            let snapshot = decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                            handle = snapshot.tiles.iter().flat_map(|tile| &tile.items).find_map(|item| {
+                                match item.origin {
+                                    MapOrigin::Handle(handle)
+                                        if item.definition == MapDefinition::Item(target) =>
+                                    {
+                                        Some(handle)
+                                    }
+                                    _ => None,
+                                }
+                            }).or(handle);
+                        } else if !map && domain.domain_id == protocol::item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
                             let inventory = protocol::item_view::decode_character_inventory(domain.payload)
                                 .map_err(debug)?;
                             handle = inventory

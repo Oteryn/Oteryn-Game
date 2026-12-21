@@ -1,7 +1,7 @@
 //! SKILL-TRAIN-1 (SKILLS-0 §2, §3.4): a player's melee swing at a creature trains the swing's
 //! skill (`WeaponMelee::getSkillType`, `Weapon::useFist`) and a creature hit the player blocks
 //! trains shielding (`Player::onBlockHit`), by the `hit_training` rules. Tries that reach a level
-//! are saved in the same owner pass once its locks are released, never left to the cadence.
+//! wake the live training checkpoint worker.
 
 use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -85,11 +85,9 @@ pub(in crate::gameplay_transport) fn train_hit(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Save the training of every player in `due` (SKILLS-0 §3.4: a reached level commits at
-    /// once). Runs after the owner pass released its locks; the save takes its own.
     pub(in crate::gameplay_transport) async fn save_trained_levels(&self, due: TrainingDue) {
-        for (actor, session) in due {
-            let _ = self.save_spell_training(actor, session, false).await;
+        if !due.is_empty() {
+            self.states.training_checkpoint_due.notify_one();
         }
     }
 }

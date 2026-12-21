@@ -300,102 +300,9 @@ fn verify_start(before: &Reply, reply: &Reply, level: u32) -> TestResult {
     Ok(())
 }
 
-type Release = (i32, bool, bool, Option<i64>, bool, bool);
-
-const ACTIVE: Release = (2, true, true, None, true, true);
-
-async fn release_snapshot(
-    database: &mut sqlx::PgConnection,
-    session: &[u8; 16],
-    receipt_key: &[u8],
-) -> TestResult<Release> {
-    Ok(sqlx::query_as::<_, Release>(
-        "SELECT s.session_state::int, s.current_transport_ref IS NOT NULL,
-             s.control_loss_epoch IS NULL AND s.original_grace_deadline IS NULL,
-             (SELECT (extract(epoch FROM pg_xact_commit_timestamp(r.xmin)) * 1000000)::bigint
-              FROM game_durability_admission_lifecycle_receipts r WHERE r.operation_key=$2),
-             EXISTS(SELECT 1 FROM game_durability_admission_character_guards c
-                 WHERE c.character_id=s.character_id AND c.holder_game_session_id=s.game_session_id),
-             EXISTS(SELECT 1 FROM game_durability_admission_account_guards a
-                 WHERE a.account_id=s.account_id AND a.presence_character_id=s.character_id)
-         FROM game_durability_reconnect_sessions s WHERE s.game_session_id=$1::uuid",
-    )
-    .bind(uuid_text(session))
-    .bind(receipt_key)
-    .fetch_one(database)
-    .await?)
-}
-
-async fn logout_released(
-    client: &mut DevClientSession,
-    database: &mut sqlx::PgConnection,
-) -> TestResult {
-    let session = client.join_snapshot().game_session_id;
-    let mut receipt_key = b"claim-lifecycle-v1".to_vec();
-    receipt_key.extend_from_slice(session.as_bytes());
-    receipt_key.push(1);
-    let before = release_snapshot(database, session.as_bytes(), &receipt_key).await?;
-    if before != ACTIVE {
-        return Err(format!("P04 logout did not start with an active lease: {before:?}").into());
-    }
-    let url = required("NODE_BOOT_DATABASE_URL")?;
-    super::harness_support::asserted_logout_with(client, &url, async |ack| {
-        let log = std::fs::read_to_string(required("NODE_BOOT_LOGOUT_ACK_LOG")?)?;
-        let acknowledged_at = logout_ack_write_time(
-            &log,
-            &uuid_text(session.as_bytes()),
-            ack.command_id,
-            ack.result_server_sequence,
-        )?;
-        let after = release_snapshot(database, session.as_bytes(), &receipt_key).await?;
-        verify_release(after, acknowledged_at)
-    })
-    .await?;
-    Ok(())
-}
-
-#[cfg(test)]
-fn logout_ack_write_time(
-    log: &str,
-    session_id: &str,
-    command_id: u64,
-    sequence: u64,
-) -> TestResult<i64> {
-    let binding = format!(
-        "event=qualification_logout_ack_write session_id={session_id} command_id={command_id} server_sequence={sequence} unix_us="
-    );
-    let mut matches = log.lines().filter_map(|line| {
-        // The structured logger may insert a connection trace after the event name.
-        let (_, fields) = line.split_once(" event=qualification_logout_ack_write ")?;
-        let fields = fields
-            .strip_prefix("trace=")
-            .and_then(|rest| rest.split_once(' '))
-            .map_or(fields, |(_, fields)| fields);
-        let expected = binding.strip_prefix("event=qualification_logout_ack_write ")?;
-        fields.strip_prefix(expected)?.split_once(' ')
-    });
-    let (at, proof) = matches
-        .next()
-        .ok_or("P04 missing bound server logout acknowledgement write marker")?;
-    if matches.next().is_some() {
-        return Err("P04 duplicate server logout acknowledgement write marker".into());
-    }
-    if proof.trim() != "commit_visible=true" {
-        return Err("P04 logout commit was not visible before the acknowledgement write".into());
-    }
-    Ok(at.parse()?)
-}
-
-fn verify_release(after: Release, acknowledged_at: i64) -> TestResult {
-    if !matches!(after, (3, false, true, Some(committed), false, false) if committed <= acknowledged_at)
-    {
-        return Err(format!(
-            "P04 accepted logout without committed orderly release on first observation: {after:?}"
-        )
-        .into());
-    }
-    Ok(())
-}
+#[path = "client_row_p04_logout.rs"]
+mod logout;
+use logout::logout_released;
 
 const PRODUCTION_MASTER_CREATURES: &str = include_str!("../../../../../content/quests/weekly-master-creatures.txt");
 
@@ -1546,20 +1453,6 @@ mod tests {
     }
 
     #[test]
-    fn p04_logout_proof_rejects_commit_after_server_write_and_wrong_binding() -> TestResult {
-        let log = "oteryn-game-server event=qualification_logout_ack_write trace=trace session_id=session command_id=2 server_sequence=9 unix_us=100 commit_visible=true";
-        let at = logout_ack_write_time(log, "session", 2, 9)?;
-        let early = log.replace("commit_visible=true", "commit_visible=false");
-        assert!(logout_ack_write_time(&early, "session", 2, 9).is_err());
-        assert!(logout_ack_write_time(log, "session", 2, 8).is_err());
-        assert!(logout_ack_write_time(log, "other", 2, 9).is_err());
-        assert!(logout_ack_write_time(&format!("{log}\n{log}"), "session", 2, 9).is_err());
-        verify_release((3, false, true, Some(99), false, false), at)?;
-        assert!(verify_release((3, false, true, Some(101), false, false), at).is_err());
-        Ok(())
-    }
-
-    #[test]
     fn p04_refusal_cannot_create_an_empty_durable_board() {
         let empty_board = Some(serde_json::json!({"weekly": null}));
         assert!(verify_unchanged_board(&None, &empty_board).is_err());
@@ -1762,23 +1655,6 @@ mod tests {
             "game_session_id": uuid_text(&session),
             "wire": raw,
         }));
-        Ok(())
-    }
-
-    #[test]
-    fn p04_logout_rejects_active_loss_and_uncleared_guards() -> TestResult {
-        verify_release((3, false, true, Some(10), false, false), 11)?;
-        for wrong in [
-            ACTIVE,
-            (1, false, false, None, true, true),
-            (3, false, false, Some(10), false, false),
-            (3, false, true, None, false, false),
-            (3, false, true, Some(10), true, false),
-            (3, false, true, Some(10), false, true),
-            (3, false, true, Some(12), false, false),
-        ] {
-            assert!(verify_release(wrong, 11).is_err());
-        }
         Ok(())
     }
 
