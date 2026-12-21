@@ -23,6 +23,7 @@ ENTRY = words("""
     resolve_session restore_conditions resume_spell_lane revalidate_character revalidate_session
     spell_lane stamina stance tutorial_position wheel_vitals resolve_actor first_entry post_entry
     quest_callbacks automatic_spells spell_facts training prey promotion appearance appearance_observation
+    callback_source_boss callback_grizzly_boss callback_receipts callback_dawnport quest_dialogue_resume grizzly_resume
 """)
 END = words("""
     protocol_violation refused_unavailable refused_rejected refused_classified refused_queued

@@ -19,10 +19,16 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 644a6779209fde5a423d1ba647d4787d51461fbf
-      APPROVED_PREDECESSOR_TREE: 038937665a2687e3b9a68ce4fe83101c67ea2de0
-      GAME_FIX_PARENT: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
-      GAME_FIX_SHA: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+      APPROVED_PREDECESSOR: d6d28a53a3aa5449e098d7d744f107227c71cd1b
+      APPROVED_PREDECESSOR_TREE: 10587fee8cb1bddfe92a9ddfdc3ecab30ca9c652
+      GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
+      GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+      GAME_FIX_TREE: 32c6e5ee6495f7cadf6e1e4528af024ef87bb8ed
+      THIRD_FIX_PATHS: |
+        crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs
+        crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs
+        crates/gameplay/durability/src/durability/character_equipment.rs
+      GAME_FIX_SHA: e763489d81fba83fec01bbaf96ef8414226daafb
       SECOND_FIX_PATHS: |
         crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs
         crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs
@@ -44,10 +50,10 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+          ref: e763489d81fba83fec01bbaf96ef8414226daafb
           path: _gamefix
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: c41368162f17278a4b1772696ddf7d50c6dc1b0b
@@ -74,7 +80,9 @@ jobs:
           test "$(git -C _stationary_client rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
           test "$(git -C _gamefix rev-parse HEAD)" = "$GAME_FIX_SHA"
           test "$(git -C _gamefix show -s --format=%P HEAD)" = "$GAME_FIX_PARENT"
-          test "$(git -C _gamefix show -s --format=%P "$GAME_FIX_PARENT")" = "$ASSETS_SHA"
+          test "$(git -C _gamefix rev-parse 'HEAD^{tree}')" = "$GAME_FIX_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_FIX_PARENT")" = "$GAME_LCFA_BASE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_LCFA_BASE")" = "$ASSETS_SHA"
           test "$(git -C _gamefix rev-parse HEAD:Cargo.lock)" = dcbe413979b9a8744581084da97a58885e786792
           test "$(git -C _gamefix rev-parse HEAD:deploy/oracle/game.Dockerfile)" = 39aa1dbb8932a547ad85553716bf2eda53ac91fe
           test "$(git -C _gamefix rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
@@ -83,7 +91,7 @@ jobs:
           import os, re, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
-              b"tools/qualification/capacity/lcfa_smoke_hold_receipt.py",
+              b"tools/qualification/capacity/sanitize_entry_log.py",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
@@ -104,8 +112,11 @@ jobs:
               return set(subprocess.check_output(
                   ["git", "-C", "_gamefix", "diff", "--name-only", "--no-renames", "-z",
                    base, "HEAD"]).split(b"\0")) - {b""}
-          if (product_paths(os.environ["GAME_FIX_PARENT"]) != successor or
-                  product_paths(os.environ["ASSETS_SHA"]) != product_approved | successor):
+          third = {p.encode("ascii") for p in os.environ["THIRD_FIX_PATHS"].splitlines()}
+          if (len(third) != 3 or third & (successor | product_approved)
+                  or product_paths(os.environ["GAME_FIX_PARENT"]) != third
+                  or product_paths(os.environ["GAME_LCFA_BASE"]) != successor | third
+                  or product_paths(os.environ["ASSETS_SHA"]) != product_approved | successor | third):
               raise SystemExit("unexpected paths in isolated LCFA binary candidate")
           PY
           bash -n tools/qualification/capacity/build_lcfa_overlay.sh
