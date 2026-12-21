@@ -545,6 +545,23 @@ impl DevClientSession {
             .map_err(|error| self.command_error(error, "command", sequence))
     }
 
+    /// One ordinary STEP; exposes only the closed wire Busy classification.
+    pub async fn step_with_busy(
+        &mut self,
+        direction: StepDirection,
+        busy: &mut bool,
+    ) -> Result<StepOutcome, DevClientError> {
+        *busy = false;
+        let sequence = self.last_server_sequence();
+        self.session
+            .step_observed(direction, |_, _, status, payload| {
+                *busy = status == oteryn_protocol_oteryn::CommandStatus::Rejected
+                    && payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+            })
+            .await
+            .map_err(|error| self.command_error(error, "command", sequence))
+    }
+
     /// See `Session::step_retrying`.
     pub async fn step_retrying(
         &mut self,

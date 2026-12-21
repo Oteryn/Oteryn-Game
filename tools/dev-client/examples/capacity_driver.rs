@@ -140,6 +140,8 @@ struct Config {
     ramp: Option<RampConfig>,
     #[serde(default)]
     newhaven_entry_probe: bool,
+    #[serde(default)]
+    parking_pacing_diagnostics: bool,
 }
 
 fn default_measurement() -> u64 {
@@ -185,6 +187,7 @@ struct Runtime {
     warmup: Option<RuntimeWarmup>,
     ramp: Option<RuntimeRamp>,
     newhaven_entry_probe: bool,
+    parking_pacing_diagnostics: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -223,6 +226,16 @@ struct Report {
 }
 
 #[derive(Serialize)]
+struct ParkingReply {
+    step_index: usize,
+    direction: &'static str,
+    disposition: &'static str,
+    latency_ms: u64,
+    server_wait_ms: u32,
+    previous_accepted_wait_ms: u32,
+}
+
+#[derive(Serialize)]
 struct PlayerReport {
     index: usize,
     admitted: bool,
@@ -237,6 +250,7 @@ struct PlayerReport {
     warmup_accepted_steps: usize,
     parking_steps_verified: usize,
     parked: bool,
+    last_parking_reply: Option<ParkingReply>,
     clean_logout: bool,
     server_replies: usize,
     refused_or_unmoved: usize,
@@ -261,6 +275,7 @@ impl PlayerReport {
             warmup_accepted_steps: 0,
             parking_steps_verified: 0,
             parked: false,
+            last_parking_reply: None,
             clean_logout: false,
             server_replies: 0,
             refused_or_unmoved: 0,
@@ -440,6 +455,12 @@ fn prepare(config: &Config) -> Result<(CertificateDer<'static>, Vec<Player>), &'
     }
     if config.players.is_empty() || config.players.len() > MAX_PLAYERS {
         return Err("unsupported_player_count");
+    }
+    if config.parking_pacing_diagnostics
+        && (!config.ramp.as_ref().is_some_and(|ramp| ramp.parking_canary)
+            || !config.warmup.as_ref().is_some_and(|warmup| warmup.parking_paths.is_some()))
+    {
+        return Err("parking_pacing_diagnostics_requires_canary");
     }
     if config.newhaven_entry_probe
         && (config.players.len() != 1 || config.ramp.is_some() || config.warmup.is_some())
@@ -778,6 +799,7 @@ async fn approach_step(
     direction: StepDirection,
     expected: ActorPosition,
     deadline: Instant,
+    report: &mut PlayerReport,
 ) -> Result<(), &'static str> {
     if Instant::now() >= deadline {
         return Err("parking_deadline");
@@ -789,11 +811,45 @@ async fn approach_step(
     {
         return Err("parking_map_lane_unverified");
     }
-    let reply = timeout_at((Instant::now() + STEP_TIMEOUT).min(deadline), session.step(direction))
+    let began = Instant::now();
+    let mut busy = false;
+    let reply = timeout_at((began + STEP_TIMEOUT).min(deadline), session.step_with_busy(direction, &mut busy))
         .await.map_err(|_| "parking_deadline")?
         .map_err(|error| if closed_connection(&error) { "parking_disconnect" } else { "parking_step_error" })?;
-    if !accepted_movement(reply.status, reply.disposition) {
+    let disposition = if busy {
+        "busy"
+    } else {
+        match reply.disposition {
+            StepDisposition::Blocked => "blocked",
+            StepDisposition::TooEarly => "too_early",
+            StepDisposition::Rejected => "rejected",
+            StepDisposition::Moved if reply.status == CommandStatus::Accepted => "accepted_moved",
+            StepDisposition::Moved => "mismatched",
+        }
+    };
+    if runtime.parking_pacing_diagnostics {
+        let previous_accepted_wait_ms = report.last_parking_reply.as_ref()
+            .map_or(0, |previous| previous.server_wait_ms);
+        report.last_parking_reply = Some(ParkingReply {
+            step_index: report.parking_steps_verified + 1,
+            direction: match direction {
+                StepDirection::North => "north",
+                StepDirection::East => "east",
+                StepDirection::South => "south",
+                StepDirection::West => "west",
+                _ => "invalid",
+            },
+            disposition,
+            latency_ms: millis(began.elapsed()),
+            server_wait_ms: reply.step_wait_ms,
+            previous_accepted_wait_ms,
+        });
+    }
+    if disposition != "accepted_moved" {
         return Err("parking_step_refused");
+    }
+    if runtime.parking_pacing_diagnostics && reply.step_wait_ms == 0 {
+        return Err("parking_pacing_receipt_missing");
     }
     if session.world_spatial().actor_position != expected {
         return Err("parking_position_mismatch");
@@ -823,15 +879,20 @@ async fn park_player(
     if index != 0 && !ramp.progress_directory.join(format!("parked-{}.json", index - 1)).is_file() {
         return Err("parking_transit_order_violation");
     }
+    if runtime.parking_pacing_diagnostics && !session.selected_capabilities().contains(
+        &oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+    ) {
+        return Err("parking_pacing_capability_missing");
+    }
     let start = Instant::now();
     let deadline = (start + Duration::from_secs(path.len() as u64 + 25)).min(runtime.admit_until);
     probe_newhaven_entry(session, runtime, &mut report.newhaven_entry_steps_verified, deadline).await?;
     for &(direction, expected) in path {
-        approach_step(session, runtime, direction, expected, deadline).await?;
+        approach_step(session, runtime, direction, expected, deadline, report).await?;
         report.parking_steps_verified += 1;
     }
     for (direction, expected) in [(lane.there, lane.b), (lane.back, lane.a)] {
-        approach_step(session, runtime, direction, expected, deadline).await?;
+        approach_step(session, runtime, direction, expected, deadline, report).await?;
         report.parking_steps_verified += 1;
     }
     let mark = ParkedMark {
@@ -1053,6 +1114,7 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         ramp,
         warmup,
         newhaven_entry_probe: config.newhaven_entry_probe,
+        parking_pacing_diagnostics: config.parking_pacing_diagnostics,
     });
     let (ready_tx, mut ready_rx) = mpsc::channel(count);
     let (ramp_tx, mut ramp_rx) = mpsc::channel(count);

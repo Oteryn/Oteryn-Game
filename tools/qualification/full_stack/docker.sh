@@ -30,6 +30,17 @@ done
 export FULL_STACK_PG_IMAGE="$PG_IMAGE"
 
 compose_files=(-f "$here/compose/compose.yml")
+case "${FULL_STACK_CAPACITY_PARK_PACING_DIAGNOSTICS:-0}" in
+  0) ;;
+  1)
+    [[ "$COMPOSE_PROJECT_NAME" == ofs-capacity-* &&
+       "${FULL_STACK_CAPACITY_ACCOUNTS:-}" =~ ^[12]$ &&
+       ("${FULL_STACK_IMAGES:-}" == ghcr || "${FULL_STACK_PREBUILT:-0}" == 1) &&
+       "$action" =~ ^(up|down)$ ]] || { echo "Pacing receipts require an isolated prebuilt parking canary" >&2; exit 2; }
+    compose_files+=(-f "$here/compose/parking-pacing-diagnostics.yml")
+    ;;
+  *) exit 2 ;;
+esac
 game_pg_endpoint=game-pg
 if [[ "$action" == pg_chaos ]]; then
   compose_files+=(-f "$here/pg_chaos/compose.yml")

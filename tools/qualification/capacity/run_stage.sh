@@ -11,6 +11,9 @@ out="${3:?pass private report directory}"
 [[ -x "$driver" ]]
 canary="${CAPACITY_PARK_CANARY:-0}"
 [[ "$canary" =~ ^[01]$ ]]
+pacing_diag="${CAPACITY_PARK_PACING_DIAGNOSTICS:-0}"
+[[ "$pacing_diag" =~ ^[01]$ ]]
+[[ "$pacing_diag" == 0 || "$canary" == 1 ]]
 if [[ "$canary" == 1 ]]; then
   [[ "$stage" =~ ^[12]$ && "${CAPACITY_NATIVE_RAMP:-0}" == 1 &&
      "${CAPACITY_NEWHAVEN_ENTRY_PROBE:-0}" == 0 &&
@@ -66,6 +69,7 @@ fi
 
 mkdir -p -- "$out"
 export FULL_STACK_CAPACITY_ACCOUNTS="$stage"
+export FULL_STACK_CAPACITY_PARK_PACING_DIAGNOSTICS="$pacing_diag"
 export FULL_STACK_ARTIFACTS="$out/redacted-setup"
 state_root="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/oteryn-full-stack-$(id -u)"
 work="$state_root/$COMPOSE_PROJECT_NAME"
@@ -128,6 +132,7 @@ if [[ "${CAPACITY_NATIVE_RAMP:-0}" == 1 ]]; then
   stage_mode="native login ramp"
   stage_args+=(--native-ramp --ramp-hold-seconds "${CAPACITY_RAMP_HOLD_SECONDS:-30}")
   if [[ "$canary" == 1 ]]; then stage_args+=(--parking-canary); fi
+  if [[ "$pacing_diag" == 1 ]]; then stage_args+=(--parking-pacing-diagnostics); fi
   if [[ -n "${CAPACITY_PARK_PLAN:-}" ]]; then
     stage_args+=(--park-plan "$CAPACITY_PARK_PLAN")
   elif [[ -n "${CAPACITY_WARMUP_LANES:-}" ]]; then

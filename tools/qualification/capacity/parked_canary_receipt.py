@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import sys
 
+from stage import Refused, checked_parking_reply
+
 PLAN_SHA = "3db623fb5a7fb6bb260f21786e3ce19c8dbb0d035db2695fdef7701ef5ecf4f2"
 HOLD_SECONDS = 30
 CODES = set("""
@@ -16,6 +18,7 @@ ramp_gate_deadline ramp_driver_exited_before_gate ramp_receipt_incomplete
 ramp_receipt_marks ramp_receipt_progress_mismatch ramp_receipt_hold
 parking_deadline parking_map_missing parking_map_lane_unverified parking_step_error
 parking_step_refused parking_position_mismatch parking_liveness_error parking_disconnect
+parking_pacing_capability_missing parking_pacing_receipt_missing
 parking_transit_order_violation parking_progress_write_failed parking_cleanup_logout_unconfirmed
 newhaven_entry_wrong_bundle newhaven_entry_wrong_spawn newhaven_entry_step_refused
 newhaven_entry_position_mismatch newhaven_entry_step_blocked newhaven_entry_step_too_early
@@ -109,14 +112,33 @@ def receipt(runner_status, raw, diagnostics, stage_status, approaches):
                 and ints(raw, expected)
                 and stages == [["parked", 1], ["held", 1], ["parked", 2], ["held", 2]]
                 and raw.get("native_ramp_marks") == observed_marks)
+    # Revalidate the closed Rust/Python diagnostic at the final artifact boundary.
+    parking_last_replies = []
+    replies = raw.get("parking_last_replies")
+    if isinstance(replies, list) and len(replies) <= 2:
+        for row in replies:
+            try:
+                parking_last_replies.append(checked_parking_reply(row))
+            except Refused:
+                pass
     if not complete and not failures:
         failures["parking_canary_proof_incomplete"] = 1
     return {"scenario": "serial_parked_canary", "passed": complete, "runner_exit_code": runner_status,
             "observed_counts": counts, "observed_gates": stages[:8], "live_hold_proofs": observed_marks[:2],
-            "failure_counts": failures, "failed_issuance": issued, "measured_gameplay": False}
+            "failure_counts": failures, "failed_issuance": issued, "measured_gameplay": False,
+            "parking_last_replies": parking_last_replies}
 
 
 def self_test():
+    good = {"step_index": 7, "direction": "east", "disposition": "busy",
+            "latency_ms": 123, "server_wait_ms": 0, "previous_accepted_wait_ms": 400}
+    assert checked_parking_reply(good) == good
+    bad = [dict(good, raw_payload="private"), dict(good, step_index=True),
+           dict(good, direction="diagonal"), dict(good, disposition="unknown"),
+           dict(good, server_wait_ms=-1)]
+    for invalid in bad:
+        report = receipt(1, {"parking_last_replies": [good, invalid]}, b"", b"phase=stage\n", [196, 194])
+        assert report["parking_last_replies"] == [good]
     marker = lambda n: {"threshold": n, "held_seconds": 30, "continuously_connected": n,
                         "route_bound_snapshots": n, "fresh_probe_acks": n}
     coords = "never-output-this"

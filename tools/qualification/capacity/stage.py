@@ -329,6 +329,20 @@ def fixture_inputs(work, stage):
     return (portal, gateway, world, channel, port), accounts, client
 
 
+def checked_parking_reply(mark):
+    key_bounds = {"step_index": (1, 352), "latency_ms": (0, 60_000),
+                  "server_wait_ms": (0, 60_000), "previous_accepted_wait_ms": (0, 60_000)}
+    if (not isinstance(mark, dict)
+            or set(mark) != set(key_bounds) | {"direction", "disposition"}
+            or any(type(mark[k]) is not int or not lo <= mark[k] <= hi
+                   for k, (lo, hi) in key_bounds.items())
+            or mark["direction"] not in ("north", "east", "south", "west")
+            or mark["disposition"] not in ("busy", "blocked", "too_early",
+                                           "rejected", "accepted_moved", "mismatched")):
+        raise Refused("parking_reply_shape")
+    return mark
+
+
 def safe_receipt(data, requested, parking_canary=False):
     scalars = {"target", "measured_seconds", "min_concurrent_admitted", "unexpected_disconnects",
                "admitted", "planned_seconds", "command_attempts", "rejected_steps", "join_failures",
@@ -361,9 +375,13 @@ def safe_receipt(data, requested, parking_canary=False):
         players = data["players"]
         if not isinstance(players, list) or len(players) > requested:
             raise Refused("driver_players_shape")
+        parking_diagnostics = []
         for player in players:
             if not isinstance(player, dict):
                 raise Refused("driver_player_shape")
+            pacing = player.get("last_parking_reply")
+            if parking_canary and pacing is not None:
+                parking_diagnostics.append(checked_parking_reply(pacing))
             reason = player.get("failure")
             if reason is None:
                 continue
@@ -381,6 +399,7 @@ def safe_receipt(data, requested, parking_canary=False):
                        "warmup_no_committed_movement", "ramp_wrong_server_route",
                        "parking_deadline", "parking_map_missing", "parking_map_lane_unverified",
                        "parking_step_error", "parking_step_refused", "parking_position_mismatch",
+                       "parking_pacing_capability_missing", "parking_pacing_receipt_missing",
                        "parking_liveness_error", "parking_disconnect", "parking_ramp_missing",
                        "parking_warmup_missing", "parking_plan_count", "parking_transit_order_violation",
                        "parking_progress_write_failed", "parking_cleanup_logout_unconfirmed",
@@ -404,6 +423,8 @@ def safe_receipt(data, requested, parking_canary=False):
                 if type(expected) is int and expected in allowed_frames:
                     expected_frames[str(expected)] += 1
         result["player_failure_counts"] = dict(failures)
+        if parking_diagnostics:
+            result["parking_last_replies"] = parking_diagnostics
         result["native_wire_refusal_counts"] = dict(wire_codes)
         result["native_accepted_before_failure"] = accepted_before_failure
         result["native_entry_frame_counts"] = dict(observed_frames)
@@ -675,6 +696,8 @@ def run(args):
         }
         if args.newhaven_entry_probe:
             payload["newhaven_entry_probe"] = True
+        if args.parking_pacing_diagnostics:
+            payload["parking_pacing_diagnostics"] = True
         if args.parking is not None:
             payload["warmup"] = args.parking
         elif args.warmup_lanes is not None:
@@ -812,6 +835,7 @@ def main():
     parser.add_argument("--auth-spacing-ms", type=int, default=3300)
     parser.add_argument("--measured-seconds", type=int, default=120)
     parser.add_argument("--step-delay-ms", type=int, default=250)
+    parser.add_argument("--parking-pacing-diagnostics", action="store_true")
     args = parser.parse_args()
     if args.newhaven_entry_probe and (args.stage != 1 or args.native_ramp or args.warmup_lanes or args.park_plan):
         parser.error("Newhaven preflight is exclusive to stage 1")
@@ -819,6 +843,8 @@ def main():
         parser.error("position plans are supported only in native login ramp")
     if args.warmup_lanes is not None and args.park_plan is not None:
         parser.error("choose either a park plan or an externally preverified lane manifest")
+    if args.parking_pacing_diagnostics and not args.parking_canary:
+        parser.error("parking pacing diagnostics require the isolated parking canary")
     if args.parking_canary:
         if not (args.native_ramp and args.stage in (1, 2) and args.park_plan is not None
                 and args.warmup_lanes is None and not args.newhaven_entry_probe):

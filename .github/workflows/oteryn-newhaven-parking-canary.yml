@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      CANARY_PARENT: 1119672e3f1b61d918d718aa4853b164b71ce76e
-      COMPILED_PARENT_TREE: bd6135cb78555ea92ad88ce4408c988277f006ce
+      CANARY_PARENT: 86ba11026fba48dd001566ead9d10fb3f7458817
+      COMPILED_PARENT_TREE: 0ff06ce82b24903c426cb156f089ce301b91e02f
       GAME_SOURCE_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
       GAME_PLATFORM_REF: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       HISTORICAL_ENTRY_SHA: acb09df7e6d3034add3df26df2cd759247f96161
@@ -79,7 +79,12 @@ jobs:
           test "$(git -C _historical-entry rev-parse HEAD)" = "$HISTORICAL_ENTRY_SHA"
           expected="$(printf '%s\n' \
             .github/workflows/oteryn-newhaven-parking-canary.yml \
-            tools/qualification/capacity/regenerate_parking_plan.py \
+            tools/dev-client/examples/capacity_driver.rs \
+            tools/dev-client/src/lib.rs \
+            tools/qualification/capacity/run_stage.sh \
+            tools/qualification/capacity/stage.py \
+            tools/qualification/full_stack/docker.sh \
+            tools/qualification/full_stack/compose/parking-pacing-diagnostics.yml \
             tools/qualification/capacity/parked_canary_receipt.py | LC_ALL=C sort)"
           actual="$(git diff --name-only --no-renames "$CANARY_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
@@ -113,6 +118,7 @@ jobs:
           cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
       - name: Regenerate private plan and test the ordered one-to-two live parking gates
         env:
+          CAPACITY_PARK_PACING_DIAGNOSTICS: "1"
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           COMPOSE_PROJECT_NAME: ofs-capacity-parked-${{ github.run_id }}-${{ github.run_attempt }}
         run: |

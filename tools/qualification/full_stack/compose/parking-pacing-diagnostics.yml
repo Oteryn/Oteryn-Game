@@ -1,0 +1,5 @@
+# Only loaded by the guarded disposable parking canary.
+services:
+  game:
+    environment:
+      OTERYN_STEP_WAIT_RECEIPTS: "1"
