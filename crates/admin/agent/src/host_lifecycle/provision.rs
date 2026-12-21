@@ -104,6 +104,7 @@ impl Provision {
                 OpenOptions::new().write(true).create_new(true).mode(0o644),
             )?;
             file.write_all(bytes)?;
+            file.set_permissions(Permissions::from_mode(0o644))?;
             file.sync_all()?;
             sync(&directory)?;
             staging.rename(&pending, &staging, name)?;

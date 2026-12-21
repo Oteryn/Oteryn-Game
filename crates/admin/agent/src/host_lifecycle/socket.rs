@@ -18,7 +18,7 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 /// Acceptance, every ADM-03 safe point and the terminal receipt.
 const MAX_RECEIPTS: usize = 8;
 /// Longer than the supervisor unit's `RuntimeMaxSec`.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(330);
+pub(super) const COMMAND_TIMEOUT: Duration = Duration::from_secs(330);
 const MAX_CGROUP_BYTES: u64 = 8192;
 
 #[derive(Debug)]

@@ -1,7 +1,7 @@
 # ADM-03: Host lifecycle contract
 
 Status: **accepted for test/staging only** (owner, 2026-12-07); production needs
-a separate owner decision. ImplementationStatus: **IN_PROGRESS** (executor pending). PR-B defines wire conformance only; PR-F owns executors.
+a separate owner decision. ImplementationStatus: **IN_PROGRESS** (test/staging executors for every verb; runtime drain-receipt and ADM-01 delegation issuers pending).
 Owner/coordinator decisions accepted on 2026-12-06: stop/restart are R4 with
 four eyes; deploy is R3 for test and R4 for production; the closed verb enum
 uses nested `action: {verb, arguments}`. These decisions are accepted contract

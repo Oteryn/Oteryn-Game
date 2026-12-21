@@ -1,12 +1,13 @@
 use super::{
     READ_BUDGET,
+    delegation::{self, Authorization},
     process_effect::{StopOutcome, StopRefusal, stop_saved_invocation},
     readiness::{self, Launch, ReservationError, RuntimeTarget},
     store::NodeStore,
     systemd::{self, UnitCall, UnitState},
     transition::{self, AdvanceError, DrainEvidence},
 };
-use oteryn_admin_contracts::{HostError, HostHash};
+use oteryn_admin_contracts::{HostError, HostHash, HostId};
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
@@ -28,6 +29,15 @@ pub(super) trait Machine {
     }
 
     async fn successor(&self, _deadline: Instant) -> Result<Option<String>, ()> {
+        Ok(None)
+    }
+
+    /// The live ADM-01 authorization for the current assignment.
+    async fn delegation(
+        &self,
+        _id: &HostId,
+        _deadline: Instant,
+    ) -> Result<Option<Authorization>, ()> {
         Ok(None)
     }
 
@@ -62,6 +72,17 @@ pub(super) struct LocalMachine {
 }
 
 impl LocalMachine {
+    /// A transition moves the assignment. The database holds the current one.
+    async fn refresh(&self, deadline: Instant) -> Result<(), ()> {
+        if self.store.is_some() {
+            let assigned = transition::assigned(&self.target, &self.read_pool, deadline)
+                .await?
+                .ok_or(())?;
+            self.target.set_binding(assigned);
+        }
+        Ok(())
+    }
+
     pub(super) async fn start_with(
         &self,
         attempt: Uuid,
@@ -101,13 +122,7 @@ impl Machine for LocalMachine {
     }
 
     async fn launch(&self, deadline: Instant) -> Result<Launch, ()> {
-        // A transition moves the assignment. The database holds the current one.
-        if self.store.is_some() {
-            let assigned = transition::assigned(&self.target, &self.read_pool, deadline)
-                .await?
-                .ok_or(())?;
-            self.target.set_binding(assigned);
-        }
+        self.refresh(deadline).await?;
         readiness::observe(&self.target, &self.read_pool, deadline).await
     }
 
@@ -132,6 +147,15 @@ impl Machine for LocalMachine {
 
     async fn successor(&self, deadline: Instant) -> Result<Option<String>, ()> {
         transition::successor(&self.target, &self.read_pool, deadline).await
+    }
+
+    async fn delegation(
+        &self,
+        id: &HostId,
+        deadline: Instant,
+    ) -> Result<Option<Authorization>, ()> {
+        self.refresh(deadline).await?;
+        delegation::resolve(&self.target, &self.read_pool, id, deadline).await
     }
 
     async fn drain(

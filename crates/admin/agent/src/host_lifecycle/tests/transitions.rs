@@ -1,6 +1,6 @@
 //! Stop and restart, driven through the executor with a scripted host.
 
-use super::super::{machine::Machine, transition::DrainEvidence};
+use super::super::{delegation::Authorization, machine::Machine, transition::DrainEvidence};
 use super::*;
 use oteryn_gameplay_node_files::operator_files::LaunchAuthorizationFile;
 use std::{
@@ -25,6 +25,7 @@ pub(super) struct Host {
     pub fail: Cell<Option<&'static str>>,
     pub log: RefCell<Vec<&'static str>>,
     pub reads: Cell<u32>,
+    pub delegation: RefCell<Option<Authorization>>,
 }
 
 impl Host {
@@ -42,6 +43,7 @@ impl Host {
             fail: Cell::new(None),
             log: RefCell::new(Vec::new()),
             reads: Cell::new(0),
+            delegation: RefCell::new(None),
         }
     }
 
@@ -106,6 +108,11 @@ impl Machine for Host {
 
     async fn successor(&self, _: Instant) -> Result<Option<String>, ()> {
         Ok(self.next.borrow().clone())
+    }
+
+    async fn delegation(&self, id: &HostId, _: Instant) -> Result<Option<Authorization>, ()> {
+        let live = self.delegation.borrow().clone();
+        Ok(live.filter(|live| live.binding.delegation_id == *id))
     }
 
     async fn drain(&self, digest: &HostHash, _: Instant) -> Result<Option<DrainEvidence>, ()> {
@@ -224,7 +231,7 @@ impl NodeRoot {
 pub(super) struct Bench {
     pub authority: TestAuthority,
     pub directory: TestDirectory,
-    world: HostId,
+    pub world: HostId,
 }
 
 impl Bench {

@@ -4,7 +4,9 @@ use oteryn_admin_contracts::{HostHash, sign};
 use serde_json::json;
 use std::{cell::Cell, fs, path::Path};
 
+mod delegation;
 mod deploy;
+pub(crate) mod evidence;
 mod install;
 mod provision;
 mod reconcile;
@@ -716,6 +718,13 @@ fn socket_activation_allows_requests_during_database_outage() {
                 && line.contains("oteryn-check-postgres-socket")),
         "the PostgreSQL probe blocks quiescent status and journal replay before the request handler"
     );
+    // Two release checks, a stop, a start and the reads between them.
+    let longest = RELEASE_BUDGET * 2 + STOP_BUDGET + START_BUDGET;
+    let limit = unit
+        .lines()
+        .find_map(|line| line.strip_prefix("RuntimeMaxSec=")?.parse().ok())
+        .map(Duration::from_secs);
+    assert!(limit.is_some_and(|limit| longest < limit && limit < socket::COMMAND_TIMEOUT));
 }
 
 #[tokio::test]

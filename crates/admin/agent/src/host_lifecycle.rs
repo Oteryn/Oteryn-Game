@@ -2,6 +2,7 @@
 //! registration. An authenticated local supervisor owns the caller.
 
 mod configuration;
+mod delegation;
 mod effect;
 mod journal;
 mod machine;
@@ -26,9 +27,10 @@ use effect::{Effect, ReleaseEvidence, RunningEvidence, StopEvidence};
 use journal::{Entry, Journal, ReceiptSigner};
 use machine::{LocalMachine, Machine};
 use oteryn_admin_contracts::{
-    ErrorCode, HOST_MAX_FRAME, HostAction, HostEnvelope, HostEnvironment, HostError, HostHash,
-    HostId, HostImpact, HostReceipt, HostReceiptStatus, HostSafePoint, HostState, HostVerification,
-    WireError, canonical, parse_json, signed_bytes, verify_host_command, verify_signature,
+    ErrorCode, HOST_MAX_FRAME, HostAction, HostDelegation, HostDelegationAuthorization,
+    HostEnvelope, HostEnvironment, HostError, HostHash, HostId, HostImpact, HostReceipt,
+    HostReceiptStatus, HostSafePoint, HostState, HostVerification, WireError, canonical,
+    parse_json, signed_bytes, verify_host_command, verify_signature,
 };
 use plan::{Observation, Plan, RELEASE_BUDGET, ReleaseSwitch, observed, preview_required};
 use process_effect::{StopOutcome, StopRefusal};
@@ -219,7 +221,8 @@ impl ExecutorState {
         verify_signature(&value, signature, context.ops_key)
             .map_err(|_| Refusal::Host(HostError::BadSignature))?;
 
-        if command.delegation.is_some() || context.delegation.is_some() {
+        // The ingress resolved a delegated request, so it is not a direct one.
+        if command.delegation.is_none() && context.delegation.is_some() {
             return Err(Refusal::Host(HostError::DelegationMissing));
         }
         if let Some(first) = self.journal.entries.first()
@@ -261,10 +264,42 @@ impl ExecutorState {
 
         context.last_seq = self.journal.entries.len() as u64;
         // Every other rule must hold before an R4 command causes a host read.
+        // The signed delegation stands in for its evidence until that is read.
         context.now = received_at;
         context.preview_digest = command.controls.preview_digest.as_ref();
+        let consumed = command
+            .delegation
+            .as_ref()
+            .is_some_and(|binding| self.consumed(binding));
+        if let Some(binding) = &command.delegation {
+            context.assigned_world_id = Some(&binding.world_id);
+            context.delegation = Some(HostDelegationAuthorization {
+                binding,
+                expires_at: u64::MAX,
+                consumed,
+            });
+        }
         verify_host_command(&command, &context).map_err(Refusal::Host)?;
         self.journal.capacity().map_err(Refusal::Host)?;
+        let authorization = match &command.delegation {
+            Some(binding) => Some(
+                machine
+                    .delegation(&binding.delegation_id, Instant::now() + READ_BUDGET)
+                    .await
+                    .map_err(|()| Refusal::Host(HostError::TargetUnavailable))?
+                    .ok_or(Refusal::Host(HostError::DelegationMissing))?,
+            ),
+            None => None,
+        };
+        if let Some(live) = &authorization {
+            context.assigned_world_id = Some(&live.assigned_world_id);
+            context.delegation = Some(HostDelegationAuthorization {
+                binding: &live.binding,
+                expires_at: live.expires_at,
+                consumed,
+            });
+            verify_host_command(&command, &context).map_err(Refusal::Host)?;
+        }
         if mutates(&command) && !self.open_reconciliations().is_empty() {
             return Err(Refusal::Host(HostError::PreconditionFailed));
         }
@@ -385,6 +420,15 @@ impl ExecutorState {
                 != command.controls.preview_digest
         {
             return Ok((Effect::NotIssued(HostError::PreviewStale), None));
+        }
+        // The approval may have been revoked or the World reassigned since
+        // admission. The transition itself fences the assignment.
+        if let Some(binding) = &command.delegation {
+            match machine.delegation(&binding.delegation_id, deadline).await {
+                Ok(Some(live)) if live.binding == *binding && unix_now()? < live.expires_at => {}
+                Ok(_) => return Ok((Effect::NotIssued(HostError::DelegationMissing), None)),
+                Err(()) => return Ok((Effect::ReadFailed, None)),
+            }
         }
         let effect = match plan {
             Plan::Observe => observation.effect(),
@@ -551,6 +595,18 @@ impl ExecutorState {
             return Ok(Some(current.digest));
         }
         Ok(None)
+    }
+
+    /// Admission of a real command is what consumes its authorization.
+    fn consumed(&self, binding: &HostDelegation) -> bool {
+        self.journal.entries.iter().any(|entry| {
+            !entry.command.dry_run
+                && entry
+                    .command
+                    .delegation
+                    .as_ref()
+                    .is_some_and(|used| used.delegation_id == binding.delegation_id)
+        })
     }
 
     /// Audit IDs of the ambiguous effects that still gate host changes.

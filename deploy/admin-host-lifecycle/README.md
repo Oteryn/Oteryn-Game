@@ -1,15 +1,28 @@
-# ADM-03 direct host start and status
+# ADM-03 host lifecycle supervisor
 
 Owner decision 2026-12-07 (#3841) accepts ADM-03 for test/staging. Both use
 the signed `test` value in ADM-03 v1. The executor refuses every lifecycle verb
 in the installed production environment with `ADM_FORBIDDEN`.
 
-`HostExecutor` is the agent entry point for direct signed `start` and `status`.
-The caller must supply authenticated local host inventory and an in-window,
-unrevoked, purpose-bound ops key. ADM-01 cannot send requests to this entry
-point. Direct start and status retain their R2 contract validation. The ADM-03
-dry-run receipt carries the signed impact. The ADM-01 result envelope is
-unchanged.
+`HostExecutor` is the single entry point for all nine signed verbs. The caller
+must supply authenticated local host inventory and an in-window, unrevoked,
+purpose-bound ops key. Each verb keeps its ADM-03 risk class: `stop`,
+`restart`, `provision-node`, `clear-reconciliation` and any delegated command
+need a distinct approver, step-up, target confirmation and a fresh preview.
+The ADM-03 dry-run receipt carries the signed impact. The ADM-01 result
+envelope is unchanged.
+
+| Verb | Needs besides the signed command | Effect |
+| --- | --- | --- |
+| `status` | | Observes the unit and the readiness of its incarnation |
+| `start` | Unused launch, or a staged successor launch | Starts the unit and waits for readiness |
+| `stop` | Current drain receipt | Stops the unit and proves that its process exited |
+| `restart` | Current drain receipt, staged successor launch | Stops, selects the next launch, starts, waits for readiness |
+| `deploy` | As `restart`, plus a signed and staged release | Switches the release between stop and start |
+| `apply-nodespec` | Selected revision, allowlisted keys | Replaces the configuration link |
+| `install-cert` | Staged chain and matching key | Replaces the certificate link |
+| `provision-node` | Quiescent unit, installed profile | Creates the node root layout |
+| `clear-reconciliation` | Revision of a preview made after the failure | Reopens the host |
 
 The native systemd unit is `oteryn-game-server.service`. The sudoers fragment
 grants the dedicated local executor account exactly the fixed start command.
@@ -29,12 +42,30 @@ the exact incarnation's committed Runtime readiness guard for its current
 Channel ownership generation and the same systemd invocation on both sides
 of the readiness read. An existing running unit with that proof is a no-op.
 
+A drain receipt comes from `game_admin_issue_host_drain_receipt` (migration
+5200). It binds a committed `node.drain` and a later `world.save_now` to the
+World's closed admission revision and to the running incarnation. Reopening
+admission or replacing the incarnation makes it stale. The supervisor holds
+admission closed in the database until the process has exited. No runtime path
+calls the issuer yet, so an installed host refuses `stop`, `restart` and
+`deploy` with `ADM_PRECONDITION_FAILED`.
+
+A successor launch is the only unused, unrevoked bootstrap authorization that
+supersedes the incarnation of the assigned launch. The owner also stages its
+`launches/<launch_binding>/authorization.json` in the node root. The supervisor
+checks both before it stops a node, then moves its own database assignment.
+
 The local supervisor must supply a private, durable journal directory and a
 dedicated host receipt key. The journal serializes callers with a file lock,
 persists accepted, in-progress and final receipts, and binds each command ID
 to its unsigned request digest and sequence. Lost or ambiguous issuance is
 reconciled to a failed receipt at the last safe point, blocks a fresh start,
-and never automatically repeats the systemd call. The current journal
+and never automatically repeats the effect. While one is open, every other host
+change is refused. `clear-reconciliation` names the failed entry's audit ID as
+`reconciliation_id` and the expected revision of a later status preview as
+`evidence_digest`. It requires a stopped unit or a ready node and keeps the
+failed entry and the sequence. A held or revoked launch must be resolved by the
+deployment owner first. The current journal
 retains up to 1,024 command records and refuses fresh admission at capacity.
 
 ## Installed supervisor
@@ -42,7 +73,7 @@ retains up to 1,024 command records and refuses fresh admission at capacity.
 The socket and service templates dispatch each authenticated connection to
 `oteryn-host-supervisor`. The dedicated relay's configured UID, GID and
 unified cgroup service path must match the socket peer. The socket is
-root-owned and restricted to the relay group. The supervisor starts only
+root-owned and restricted to the relay group. The supervisor controls only
 the fixed game unit and has no IP network path. Configure `postgres_user`
 as a dedicated local PostgreSQL login authenticated through the Unix socket.
 Grant that login `CONNECT` on the configured Game database. Migration 0006
@@ -62,8 +93,12 @@ VALUES (pg_catalog.quote_ident(:'postgres_user')::regrole, :'launch_binding',
         :'world_id'::uuid, :'channel_id'::uuid);
 ```
 
-For the next launch, issue its bootstrap authorization. With the game unit
-quiescent, stop `oteryn-host-supervisor.socket` and let active instances
+`restart`, `deploy` and a `start` after a stop advance this row to the
+successor launch. The installed `launch_binding` is then only the first one.
+With a `node_store`, the supervisor reads the current one from its assignment.
+
+To assign another World or Channel, or to replace a launch without a successor,
+issue its bootstrap authorization. With the game unit quiescent, stop `oteryn-host-supervisor.socket` and let active instances
 finish. As the database owner, update the same login's row using the previous
 binding and the next target's values.
 
@@ -101,6 +136,27 @@ Socket-activated instances connect to PostgreSQL as needed by the request.
 Ordinary status for a stopped or quiescent-failed unit and exact replay of
 journaled receipts work during a PostgreSQL outage.
 
+The optional `node_store` table enables the verbs that use the node root.
+
+```toml
+[node_store]
+root = "/srv/oteryn/node"
+profile_root = "/etc/oteryn/host-profiles"
+rules_abi = "the-rules-abi-of-this-world"
+nodespec_allowed_keys = ["section.key"]
+```
+
+`root` and `profile_root` must be absolute, root-owned and closed to other
+writers. Without `rules_abi` every deploy is refused. An empty
+`nodespec_allowed_keys` refuses every configuration change. The service mounts
+the file system read-only. Grant only the node root in a drop-in for
+`oteryn-host-supervisor@.service`.
+
+```ini
+[Service]
+ReadWritePaths=/srv/oteryn/node
+```
+
 The root-owned `/etc/oteryn/host-lifecycle.toml` names the local `environment`,
 `host_id`, `node_id`, `relay_uid`, `relay_gid`, `relay_cgroup`,
 `receipt_key_id`, `postgres_socket`, `postgres_user`, and
@@ -129,12 +185,12 @@ instances finish before changing the route. Qualify the new route before
 restarting the listener.
 
 The socket/service templates establish the root supervisor path. The
-existing sudoers fragment authorizes only the fixed command for callers
+supervisor calls systemd as root and needs no sudoers entry for any verb. The
+existing sudoers fragment authorizes only the fixed start command for callers
 using the separately installed, restricted local executor account. The
-relay account has no sudo access in either path. Both approved wire
-environments share the narrow start/status execution path. Other verbs are
-refused, and authenticated pre-admission refusals currently close the socket
-and log the refusal code.
+relay account has no sudo access in either path. The unit's `RuntimeMaxSec`
+covers the longest command and stays below the relay's wait. Authenticated
+pre-admission refusals currently close the socket and log the refusal code.
 
 If systemd's enqueue outcome is ambiguous, the database retains the exact
 launch attempt across supervisor exit. Registration retries while the binding
@@ -202,10 +258,50 @@ symlink following and rejects traversal, hard links, writable entries,
 special files and unlisted entries. The switch rechecks the complete
 stage under the active-pointer lock. It atomically replaces
 `activation/current` with a relative link to the verified directory and
-syncs the containing directory. The prior and new digest provide the
-host stage's effect evidence. The full deploy command must also verify
-the signed release, confirm current drain/save evidence and unit exit
-before calling the switch, and await a new runtime readiness attestation.
+syncs the containing directory. The prior and new digest are part of
+the signed evidence.
+
+`deploy` verifies the signed release, the whole stage, the host's `rules_abi`
+and `migration_scope = "none"` before it stops the node. A release that needs
+a migration is refused, because nothing on the host attests an applied one. A
+rollback also needs `rollback_safe` and an earlier selection. A failure after
+the switch leaves the new release selected. The receipt reports a stopped node,
+or the host enters reconciliation when the outcome is unknown. The supervisor
+never switches back by itself. It cannot check `image_digest` for a
+native package.
+
+## Node root
+
+```text
+activation/current      -> ../releases/<package_digest>
+activation/launch       -> ../launches/<launch_binding>
+activation/nodespec     -> ../nodespecs/<nodespec_digest>
+activation/certificate  -> ../certificates/<certificate_digest>
+```
+
+`provision-node` creates the staging directories and the first `nodespec`
+selection from `<profile_root>/<profile_id>/node.toml`. Only the owner installs
+profiles. It creates no host, account, unit or trust pin.
+
+A `nodespec_digest` is the SHA-256 of `node.toml`. A `certificate_digest` is
+the SHA-256 of `chain.pem`, which runs from the leaf to its trust anchor.
+`key.pem` lies beside it, must match the leaf and must be closed to other
+users. The owner stages both. These verbs replace one link and do not signal or
+restart the node, so the game unit reads the new selection at its next start.
+The owner's unit must take its executable, authorization, configuration and
+certificate from `activation`. This directory ships no such game unit.
+
+## Delegation from ADM-01
+
+A command with a non-null `delegation` runs only when `admin_read.host_delegation`
+(migration 5201) returns the same binding. The ADM-01 agent creates that row
+with `game_admin_issue_host_delegation` for its own approved `world.restart` or
+`node.drain`. The row names one verb of `start`, `stop` and `restart`, one node
+and one approval. It expires 30 minutes after the approval. The host journal
+consumes it with the first accepted execution. The supervisor reads the row
+again right before the effect, so a revoked approval stops the command. The
+relay must send `delegation` for a delegated request. The supervisor cannot
+detect a delegated request that was signed as a direct one.
 
 ## Integration remaining
 
@@ -223,7 +319,8 @@ before calling the switch, and await a new runtime readiness attestation.
   cannot establish the current drain generation or saved revision. The
   deferred-stage reader checks the admitted plan, authorization revision and
   current owner without closing or reissuing a Game stage.
-- Stop, restart and deploy remain closed until their current drain/save
-  fence and unit transition are composed. Delegation consumption,
-  reconciliation clearance, host audit export and the other closed verbs
-  also remain pending. Real infrastructure provisioning is outside ADM-03.
+- No runtime issues the drain receipt: `node.drain`, `world.save_now` and
+  `world.restart` are not active node operations yet. `stop`, `restart` and
+  `deploy` stay refused on an installed host until they are.
+- No ADM-01 path issues a host delegation yet. Host audit export also remains
+  pending. Real infrastructure provisioning is outside ADM-03.
