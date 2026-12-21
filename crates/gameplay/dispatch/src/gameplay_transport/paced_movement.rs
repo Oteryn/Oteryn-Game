@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::sync::{Mutex, Weak};
 
 mod autowalk;
+mod blocking;
 mod cave_rope;
 pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
@@ -1399,6 +1400,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         };
         if let Err(error) = outcome {
+            blocking::report(&error, &pvp_blocking, origin, cardinal);
             if hicks
                 && matches!(
                     error,
