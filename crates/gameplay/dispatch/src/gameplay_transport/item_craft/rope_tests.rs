@@ -223,8 +223,8 @@ impl Owner {
             channel,
             |key| {
                 let (id, door) = match key {
-                    "oteryn:item.tibia.i1647" => (4, true),
-                    "oteryn:item.tibia.i1948" => (5, false),
+                    "oteryn:item.tibia.i1647" => (5, true),
+                    "oteryn:item.tibia.i1948" => (6, false),
                     _ => return None,
                 };
                 Some(crate::map::facts::ItemDefinition {

@@ -70,14 +70,13 @@ impl Observer {
             .observe_channel_entities(self.actor)
             .await
             .ok_or("observer scene")?;
-        Ok(self
-            .view
+        self.view
             .refresh(&scene, &mut |entities| {
                 self.items
                     .attach_spatial_handles(entities)
                     .map_err(|_| WorldSpatialError::Malformed)
             })
-            .map_err(debug)?)
+            .map_err(debug)
     }
 
     pub(super) async fn assert_pending(
