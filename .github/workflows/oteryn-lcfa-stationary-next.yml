@@ -1,4 +1,4 @@
-name: Oteryn locked movement equipment proof diagnostic
+name: Oteryn closed admission and disconnect diagnostic
 on:
   push:
     branches: [capacity-session-origin-live-20261221]
@@ -19,8 +19,8 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 7664a6bed2225852cf3a64f1eec9ceccb045e017
-      APPROVED_PREDECESSOR_TREE: f76da3ab3c91025ede57ec12a7b68b8f8f448005
+      APPROVED_PREDECESSOR: 6eb2a9c251b85606e4d997aaf3113c0218f644e3
+      APPROVED_PREDECESSOR_TREE: 1d36d923c41eb1504e71044a69d050dc7daa2c49
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -335,6 +335,20 @@ jobs:
                   "cause": REFUSAL,
               },
               "transport_close": {"outcome": END, "end": END, "served": words("true false")},
+              "serve_end": {
+                  "reason": words("transferred disconnected frame_read_failed command_recovery control_lost logged_out protocol_error"),
+                  "phase": words("frame frame_error held step_due probe server_message party_notice party_icons serene "
+                                 "quest_log chat chat_lines visibility combat combat_unlock chase target_move npc"),
+                  "path": words("liveness_missed updates_timeout server_message_timeout probe_write_timeout"),
+              },
+              "serve_read_failed": {
+                  "phase": words("frame_error"),
+                  "error": words("UnexpectedEof ConnectionReset ConnectionAborted BrokenPipe NotConnected TimedOut InvalidData Other"),
+              },
+              "serve_command_close": {
+                  "stage": words("command"),
+                  "kind": words("OutcomeUnavailable ControlLost UnexpectedEof ConnectionReset ConnectionAborted BrokenPipe NotConnected TimedOut"),
+              },
           }
           MS = (0, 120000)
           CODE = {"reason_code": (1000, 1299), "code": (1000, 1299)}
@@ -365,13 +379,15 @@ jobs:
           
           # Tagged metrics are a subset, not additive to global caller/window counts.
           HOLDER_HEADER = re.compile(
-              r"oteryn-game-server ts=[0-9]{1,20} level=info module=durability "
-              r"event=(holder_window|holder_usage|holder_tag_window)(?: |$)"
+              r"oteryn-game-server ts=[0-9]{1,20} level=(?:info|warn) module=durability "
+              r"event=(holder_window|holder_usage|holder_tag_window|holder_wait|pass_slow)(?: |$)"
           )
           HOLDER_TOTAL = ("passes", "held_ms", "refused")
           HOLDER_NUMBERS = {
               "holder_window": ("window_ms", *HOLDER_TOTAL),
               "holder_usage": HOLDER_TOTAL,
+              "holder_wait": ("waited_ms", "attempts"),
+              "pass_slow": ("held_ms",),
               "holder_tag_window": (*HOLDER_TOTAL, *("""
                   window_ms max_ms wait_for_holder_ms sql_ms sql_count other_await_ms
                   return_ms dispatch_ms work_ms refused_queue_lock refused_older_ticket
@@ -399,6 +415,8 @@ jobs:
               "source_death": "world_event", "premium_fence": "premium",
               "grizzly_boss": "quest", "quest_admission": "quest", "raid_schedule": "raid",
               "familiar_cast": "familiar", "familiar_lifecycle": "familiar",
+              "character_equipment": "equipment", "promotion_login": "promotion",
+              "first_entry": "first_entry", "achievements": "achievement",
           }
           
           
@@ -441,6 +459,16 @@ jobs:
                   row["owner_family"] = owner_family(fields["caller"])
                   if "refused_by" in fields:
                       row["blocker_family"] = owner_family(fields["refused_by"])
+              elif event == "holder_wait":
+                  if not all(key in fields for key in ("waiter", "dominant_owner")):
+                      return None
+                  row["owner_family"] = owner_family(fields["waiter"])
+                  row["blocker_family"] = owner_family(fields["dominant_owner"])
+              elif event == "pass_slow":
+                  if "caller" not in fields or fields.get("deadline_exceeded") not in {"true", "false"}:
+                      return None
+                  row["owner_family"] = owner_family(fields["caller"])
+                  row["deadline_exceeded"] = fields["deadline_exceeded"]
               elif event == "holder_tag_window":
                   tag, sep, suffix = fields.get("tag", "").partition(":")
                   if not sep or not suffix:
@@ -451,6 +479,9 @@ jobs:
               for key in HOLDER_NUMBERS[event]:
                   value = fields.get(key, "")
                   if re.fullmatch(r"[0-9]{1,20}", value) is None or int(value) > (1 << 64) - 1:
+                      return None
+                  maximum = 120000 if event in {"holder_wait", "pass_slow"} else (1 << 64) - 1
+                  if int(value) > maximum or (key == "attempts" and int(value) < 1):
                       return None
                   row[key] = int(value)
               return event, row
@@ -470,13 +501,19 @@ jobs:
                   header = HEADER.match(line)
                   if header is None or header[1] not in VALUES:
                       return None
+                  event = header[1]
                   fields = {}
+                  os_error_seen = False
                   for field in line[header.end():].split():
+                      if event == "serve_read_failed" and field.startswith("os_error="):
+                          if os_error_seen or not re.fullmatch(r"os_error=(?:None|Some\(-?[0-9]{1,10}\))", field):
+                              return None
+                          os_error_seen = True
+                          continue
                       pair = FIELD.fullmatch(field)
                       if pair is None or pair[1] in fields or pair[1] in {"event", "module", "ts", "level"}:
                           return None
                       fields[pair[1]] = pair[2]
-                  event = header[1]
                   row = {key: fields[key] for key, allowed in VALUES[event].items()
                          if fields.get(key) in allowed}
                   for key, (low, high) in NUMBERS.get(event, {}).items():
@@ -486,6 +523,10 @@ jobs:
                   if event == "familiar_login_access_timing" and not all(
                       key in row for key in ("stopped_at", "deadline_check", *FAMILIAR_ACCESS_NUMBERS)
                   ):
+                      return None
+                  if event == "serve_end" and "reason" not in row:
+                      return None
+                  if event == "serve_read_failed" and not row:
                       return None
                   trace = fields.get("trace", "")
                   if TRACE.fullmatch(trace):
@@ -606,7 +647,7 @@ jobs:
             docker image inspect -f 'platform_image={{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA"
             printf 'diagnostic_client=%s\ndiagnostic_client_tree=%s\nqualification=false\n' "$CLIENT_SHA" "$CLIENT_TREE"
             printf 'game_build_profile=release-opt1-lto-off-jobs1\nthroughput_measured=false\n'
-            printf 'admission_telemetry=familiar_timing_promotion_last_owner_initial_leaf_v2\nbase_pair_source=verified-existing-ghcr-pair\ncondition_restore=one_fenced_holder_pass\nequipment_read=existing_locked_character_proof\n'
+            printf 'admission_telemetry=familiar_timing_promotion_last_owner_initial_leaf_v2\nbase_pair_source=verified-existing-ghcr-pair\ncondition_restore=one_fenced_holder_pass\nequipment_read=existing_locked_character_proof\nclosed_diagnostics=serve_end_and_holder_wait_v1\n'
             printf 'base_game_ref=%s\nbase_platform_ref=%s\n' "$GAME_REF" "$PLATFORM_REF"
             printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
           } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
@@ -623,7 +664,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-movement-equipment-alt-profile-diagnostic
+          name: oteryn-closed-disconnect-alt-profile-diagnostic
           path: |
             ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/diagnostic-receipt.json
