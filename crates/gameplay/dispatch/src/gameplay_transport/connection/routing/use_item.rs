@@ -963,7 +963,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }) => {
                 return carried::open_or_use(
                     authority, actor, admitted, command.command_id, handle,
-                    item_view, container_views, issued_unknown,
+                    carried::CarriedViews {
+                        item_view,
+                        container_views,
+                    },
+                    issued_unknown,
                 ).await;
 
             }

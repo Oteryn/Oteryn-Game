@@ -65,14 +65,21 @@ pub(super) async fn plain_backpack_consumable<A: FreshAdmissionAuthority>(
     Ok(Some(outcome))
 }
 
+pub(super) struct CarriedViews<'a> {
+    pub(super) item_view: &'a mut Option<SessionItemView>,
+    pub(super) container_views: &'a mut Option<ContainerViewState>,
+}
+
 pub(super) async fn open_or_use<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
     admitted: &mut AdmittedSession,
     command_id: u64,
     handle: oteryn_protocol_oteryn::item_view::ItemHandle,
-    item_view: &mut Option<SessionItemView>,
-    container_views: &mut Option<ContainerViewState>,
+    CarriedViews {
+        item_view,
+        container_views,
+    }: CarriedViews<'_>,
     issued_unknown: WriteState,
 ) -> Result<Dispatch, WriteState> {
     let not_issued = WriteState::not_issued();
@@ -143,7 +150,7 @@ pub(super) async fn open_or_use<A: FreshAdmissionAuthority>(
                                 actor,
                                 UseCommand {
                                     game_session_id: admitted.game_session_id,
-                                    command_id: command_id,
+                                    command_id,
                                     item_fence: admitted.item_fence,
                                 },
                                 key,
@@ -216,7 +223,7 @@ pub(super) async fn use_world_object<A: FreshAdmissionAuthority>(
                             actor,
                             UseCommand {
                                 game_session_id: admitted.game_session_id,
-                                command_id: command_id,
+                                command_id,
                                 item_fence: admitted.item_fence,
                             },
                             target,

@@ -931,6 +931,4 @@ class PgObserveTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    from test_node_boot_reports import CloudRunSummaryTests, FailureSummaryTests, TimelineTests
-
     unittest.main()
