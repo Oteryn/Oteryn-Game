@@ -1,4 +1,4 @@
-name: Oteryn isolated cold chat speaker PostgreSQL regression
+name: Oteryn fresh-login condition restore PostgreSQL regression
 on:
   push:
     branches: [capacity-session-origin-pg-20261221]
@@ -17,13 +17,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: 9204d89ada4b9339e1aac20e0f8088dbe0fae278
-      HARNESS_PARENT_TREE: 024721628704a1b4e979be65441f6452dd0a9059
-      EXACT_PRODUCT: 0e92ad23fb29afe41bdb55698872f1157182937c
-      EXACT_PRODUCT_TREE: 8ee84157ed2683054334d4c63fbba0a10932b768
-      PRODUCT_PARENT: 7fb890c242d2b778289d9aaba616f183c2eab749
+      HARNESS_PARENT: 68ac0edbc95367787f7e7cf003b435a106336c82
+      HARNESS_PARENT_TREE: f7cdb88816f2bf6f7a035605f573fcaff8f1be6a
+      EXACT_PRODUCT: 6b9a6f94a1a936b035aecdc2efb6ae116bc5b177
+      EXACT_PRODUCT_TREE: f9b584ea6cc0c8d7c63af9b82b1993869402a891
+      PRODUCT_PARENT: 2ff457cd6c41ece9eeeb632fc09b1346c70f2300
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
-      PG_CASE: gameplay_transport::monk_save::postgres_tests::chat_speaker_projection::chat_speaker_projection_matches_durable_name_level_and_mute_postgres
+      PG_CASE: gameplay_transport::monk_save::postgres_tests::native_condition_relogin::native_finite_condition_postgres_relogin_preserves_remaining_ticks
       CARGO_BUILD_JOBS: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 0e92ad23fb29afe41bdb55698872f1157182937c
+          ref: 6b9a6f94a1a936b035aecdc2efb6ae116bc5b177
           path: _product
           fetch-depth: 3
           persist-credentials: false
@@ -51,15 +51,15 @@ jobs:
           test "$(git -C _product rev-parse 'HEAD^{tree}')" = "$EXACT_PRODUCT_TREE"
           test "$(git -C _product show -s --format=%P HEAD)" = "$PRODUCT_PARENT"
           expected="$(printf '%s\n' \
-            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/chat_speaker_projection.rs \
-            crates/gameplay/durability/src/durability/character_chat_name.rs \
-            crates/gameplay/durability/src/durability/character_progression.rs \
-            crates/gameplay/durability/src/durability/chat_public.rs | LC_ALL=C sort)"
+            crates/gameplay/durability/src/durability/character_condition_snapshot.rs \
+            crates/gameplay/durability/src/durability/item_use/gourmet.rs \
+            crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs \
+            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/native_condition_relogin.rs | LC_ALL=C sort)"
           actual="$(git -C _product diff --name-only --no-renames "$PRODUCT_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
       - name: Install only the pinned Rust toolchain for one dispatch test
         run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Run one mounted chat-speaker case on dedicated canonical PostgreSQL
+      - name: Run one mounted condition restore case on dedicated canonical PostgreSQL
         working-directory: _product
         run: |
           set +x
@@ -116,7 +116,7 @@ jobs:
               except OSError:
                   pass
           Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
-          print("Chat speaker PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
+          print("Fresh condition restore PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
           PY
             local receipt_rc=$?
             if [[ "$private" == "$RUNNER_TEMP/training-pg-private."* && -d "$private" ]]; then
@@ -183,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-chat-speaker-postgres-regression-redacted
+          name: oteryn-condition-restore-postgres-regression-redacted
           path: ${{ runner.temp }}/training-pg-redacted/regression.json
           if-no-files-found: warn
           retention-days: 7
