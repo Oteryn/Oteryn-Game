@@ -143,12 +143,17 @@ The optional `node_store` table enables the verbs that use the node root.
 root = "/srv/oteryn/node"
 profile_root = "/etc/oteryn/host-profiles"
 rules_abi = "the-rules-abi-of-this-world"
-nodespec_allowed_keys = ["section.key"]
+nodespec_allowed_keys = [
+  "boot.pass_deadline_ms",
+  "listener.entry_deadline_ms",
+  "listener.max_connections",
+]
 ```
 
 `root` and `profile_root` must be absolute, root-owned and closed to other
 writers. Without `rules_abi` every deploy is refused. An empty
-`nodespec_allowed_keys` refuses every configuration change. The service mounts
+`nodespec_allowed_keys` refuses every configuration change. The three keys above
+are the owner's staging list (2026-12-21). The service mounts
 the file system read-only. Grant only the node root in a drop-in for
 `oteryn-host-supervisor@.service`.
 
@@ -288,8 +293,64 @@ the SHA-256 of `chain.pem`, which runs from the leaf to its trust anchor.
 `key.pem` lies beside it, must match the leaf and must be closed to other
 users. The owner stages both. These verbs replace one link and do not signal or
 restart the node, so the game unit reads the new selection at its next start.
-The owner's unit must take its executable, authorization, configuration and
-certificate from `activation`. This directory ships no such game unit.
+
+## Game unit
+
+`oteryn-game-server.service` takes its executable, authorization, configuration
+and certificate from `activation`. It runs as the system user `oteryn-game` and
+expects the node root at `/srv/oteryn/node`. Edit every path in the unit for
+another root. Install it root-owned and do not enable it: only the supervisor
+starts it.
+
+The node refuses a path that contains a link, and a secret that its own user does
+not own. At each start the unit therefore mounts the selected release and nodespec
+at fixed paths and copies the selected authorization, chain and key for the node.
+A switch while the node runs changes nothing until the next start.
+
+`node.toml` must name these fixed paths. Take every other value from
+`deploy/synology-game/node.toml.template`.
+
+```toml
+[listener]
+certificate_chain_file = "/run/oteryn-game-server/chain.pem"
+private_key_file = "/run/oteryn-game-server/key.pem"
+
+[control]
+socket_path = "/run/oteryn-game-server/control.sock"
+
+[launch]
+authorization_file = "/run/oteryn-game-server/authorization.json"
+
+[world_bundle]
+path = "/run/oteryn-node/release/world/world.otbundle"
+```
+
+Keep durable node state, such as the fence, audit and epoch fence paths, below
+`/var/lib/oteryn-game-server`. The other secrets named in `node.toml` stay outside
+the node root, owned by `oteryn-game` with mode 0600. The first boot of an empty
+S2 store also needs `launch.s2_authorization_file` there.
+
+A release for this unit contains these entries, all listed in `SHA256SUMS`.
+
+| Entry | Source |
+| --- | --- |
+| `bin/oteryn-game-server` | Game build |
+| `gameplay/` | `deploy/synology-game/stage_gameplay.py` |
+| `npc-data/` | `deploy/synology-game/stage_npc_data.py` |
+| `world/world.otbundle` | World bundle build |
+
+The unit refuses to start without the NPC pin. The supervisor checks only the
+manifest and the executable, so a release that lacks another entry fails at start.
+
+No verb makes the first release selection. Before the first `start`, the owner
+stages the release and its launch (`authorization.json` with mode 0600, because
+it holds the launch secret) and links `activation/current` to
+`../releases/<package_digest>`. `start` selects the launch.
+
+`node.toml` also pins the content, map and World bundle revisions, and none of
+those keys is allowlisted. `deploy` therefore fits only a release with the same
+content. A release with new content needs the owner to replace the nodespec
+selection by hand while the unit is stopped.
 
 ## Delegation from ADM-01
 
@@ -307,6 +368,8 @@ detect a delegated request that was signed as a direct one.
 
 - The outbound ADM-03 relay and an end-to-end staging run with systemd
   remain pending. This branch supplies the local supervisor entry point.
+  The game unit has run on systemd 255 in a container with a stand-in executable
+  only, not with the Game server.
 - ADM-G4R at `0ec9c91d46cdfb87b8881492ee904810b899fba4` owns the fenced World
   admission effect. Its head has no drain effect or save receipt issuer.
 - GPO-1 at `182bbb0f21267e5d0848dae57d42b1f2133a5ea7` supplies Channel

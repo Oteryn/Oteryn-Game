@@ -182,6 +182,43 @@ mod tests {
     }
 
     #[test]
+    fn shipped_game_unit_is_controllable_and_starts_from_the_selections() {
+        use super::super::{STOP_BUDGET, pointer};
+        let unit = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../deploy/admin-host-lifecycle/oteryn-game-server.service"
+        ));
+        let values = |key: &str| {
+            unit.lines()
+                .filter_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                .collect::<Vec<_>>()
+        };
+        // `parse_observation` refuses any other value of these two.
+        assert_eq!(values("KillMode"), ["control-group"]);
+        assert_eq!(values("Restart"), ["no"]);
+        let stop = values("TimeoutStopSec")
+            .first()
+            .and_then(|seconds| seconds.parse().ok())
+            .map(Duration::from_secs);
+        assert!(stop.is_some_and(|stop| stop < STOP_BUDGET));
+
+        let mounted = values("BindReadOnlyPaths").join(" ");
+        let copied = values("ExecStartPre").join(" ");
+        for (slot, inputs) in [
+            (pointer::RELEASE, &mounted),
+            (pointer::NODESPEC, &mounted),
+            (pointer::LAUNCH, &copied),
+            (pointer::CERTIFICATE, &copied),
+        ] {
+            assert!(
+                inputs.contains(&format!("/activation/{}", slot.link)),
+                "{} is not read from its selection",
+                slot.link
+            );
+        }
+    }
+
+    #[test]
     fn systemd_observation_requires_loaded_unit_and_a_real_invocation() {
         assert_eq!(
             parse_observation(

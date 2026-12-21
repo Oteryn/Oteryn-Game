@@ -8,7 +8,7 @@ refused with `ADM_FORBIDDEN` for every verb.
 | --- | --- | --- |
 | `status`, `start` | done before; `start` now also takes a staged successor launch | `host_lifecycle/plan.rs`, `host_lifecycle/transition.rs` |
 | `stop`, `restart`, `deploy` | PARTIAL: no runtime path issues the drain receipt | `host_lifecycle.rs`, `transition.rs`, `store.rs` |
-| `apply-nodespec`, `install-cert` | PARTIAL: no shipped game unit reads the selections | `configuration.rs`, `pointer.rs` |
+| `apply-nodespec`, `install-cert` | slice done; the game unit reads the selections; no real host run | `configuration.rs`, `pointer.rs` |
 | `provision-node` | slice done; no real host run | `provision.rs` |
 | `clear-reconciliation` | slice done; no real host run | `plan.rs`, `journal.rs` |
 | ADM-01 delegation | PARTIAL: no ADM-01 path issues one | `delegation.rs` |
@@ -44,8 +44,13 @@ both already workspace dependencies.
 
 ## Follow-up, not implemented
 
-- Decision 3: game unit, `node.toml` template and a run on real systemd, including
-  reads through the activation links.
+- Decision 3 is implemented by `deploy/admin-host-lifecycle/oteryn-game-server.service`
+  and the README. Still open: a run of the real Game server and the supervisor on a
+  staging host.
+- Open owner question: `node.toml` pins the content, map and World bundle revisions,
+  which the allowlist excludes. `deploy` therefore cannot ship new content alone.
+- Outside this lane: `deploy/synology-game/node.toml.template` sets
+  `database.holder_slot` twice, so a filled copy is not valid TOML.
 - Decision 1: runtime drain, save and receipt; the R4 policy and an end-to-end
   `world.restart` at R4; the delegation call.
 - To design with decision 1: how the receipt digest returns to the console and the
@@ -56,15 +61,18 @@ both already workspace dependencies.
 
 - `cargo fmt --all --check`: pass
 - `cargo build --offline --locked -p oteryn-admin-agent`: pass, no warnings
-- `cargo test --offline -p oteryn-admin-agent`: pass, 274 library tests. The PostgreSQL
+- `cargo test --offline -p oteryn-admin-agent`: pass, 275 library tests. The PostgreSQL
   cases return early without a database, so they prove nothing here.
 - `cargo test --offline -p oteryn-admin-contracts`: pass
 - `python3 deploy/admin-host-lifecycle/smoke-postgres-socket.py --dry-run`: pass
 - `python tools/agents/validate_governance.py`: pass
 - `python -m unittest discover -s tools/agents/tests`: 5 failures in the `test_gpo0_*`
   modules, the same 5 on the base commit
+- Game unit in an isolated Ubuntu 24.04 container with systemd 255, with a stand-in
+  executable that uses the node's `secure_file` checks: start, stop and restart with
+  switched selections pass; a missing certificate or NPC pin ends in `failed`
 - Not run: Clippy, the PostgreSQL cases, migrations 5200 and 5201 on a server,
-  the architecture check, any run with a real systemd unit
+  the architecture check, the supervisor or the Game server under systemd
 
 To run on the PC or in CI: the agent library tests with
 `OTERYN_TEST_POSTGRES_ADMIN_URL` and `REQUIRE_ADMIN_PG=1`. The new cases are in
