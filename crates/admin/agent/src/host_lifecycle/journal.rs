@@ -130,6 +130,7 @@ fn validate(entries: &[Entry]) -> Result<(), WireError> {
     }
     let mut ids = BTreeSet::new();
     let mut previous_time = 0;
+    let mut open = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
         let command = &entry.command;
         let accepted = &entry.accepted;
@@ -172,6 +173,17 @@ fn validate(entries: &[Entry]) -> Result<(), WireError> {
                 })
         {
             return Err("host lifecycle journal has an inconsistent stage receipt".into());
+        }
+        match &entry.effect {
+            Some(Effect::IssuedUnknown) => {
+                open.insert(accepted.audit_id.as_str());
+            }
+            Some(Effect::Cleared {
+                reconciliation_id, ..
+            }) if !open.remove(reconciliation_id.as_str()) => {
+                return Err("host lifecycle journal cleared an unknown reconciliation".into());
+            }
+            _ => {}
         }
         previous_time = entry.admitted_at;
     }

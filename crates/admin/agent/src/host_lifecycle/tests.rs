@@ -6,6 +6,8 @@ use std::{cell::Cell, fs, path::Path};
 
 mod deploy;
 mod install;
+mod provision;
+mod reconcile;
 mod transitions;
 
 struct TestDirectory(PathBuf);

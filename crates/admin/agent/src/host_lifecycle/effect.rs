@@ -1,7 +1,9 @@
 //! Durable outcome of one admitted command and the evidence behind it.
 
 use super::{readiness::Readiness, transition::DrainEvidence};
-use oteryn_admin_contracts::{HostError, HostHash, HostReceiptStatus, HostSafePoint, HostState};
+use oteryn_admin_contracts::{
+    HostError, HostHash, HostId, HostReceiptStatus, HostSafePoint, HostState,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -59,6 +61,16 @@ pub(super) enum Effect {
         current: HostHash,
         state: HostState,
     },
+    Provisioned {
+        profile_id: HostId,
+        nodespec: HostHash,
+    },
+    /// The named failure no longer gates the host. Its own entry is unchanged.
+    Cleared {
+        reconciliation_id: HostId,
+        evidence_digest: HostHash,
+        state: HostState,
+    },
 }
 
 impl Effect {
@@ -77,11 +89,11 @@ impl Effect {
                 HostState::Reconciling,
                 Some(HostError::PreconditionFailed),
             ),
-            Self::Observed { state, .. } | Self::Installed { state, .. } => {
-                (succeeded, *state, None)
-            }
+            Self::Observed { state, .. }
+            | Self::Installed { state, .. }
+            | Self::Cleared { state, .. } => (succeeded, *state, None),
             Self::Committed(_) | Self::Transitioned { .. } => (succeeded, HostState::Running, None),
-            Self::Stopped(_) => (succeeded, HostState::Stopped, None),
+            Self::Stopped(_) | Self::Provisioned { .. } => (succeeded, HostState::Stopped, None),
             Self::Halted { error, .. } => (failed, HostState::Stopped, Some(*error)),
         }
     }
@@ -92,6 +104,7 @@ impl Effect {
         match self {
             Self::Stopped(_) => Some(HostSafePoint::AfterSave),
             Self::Transitioned { .. } | Self::Installed { .. } => Some(HostSafePoint::AfterSwitch),
+            Self::Provisioned { .. } | Self::Cleared { .. } => Some(HostSafePoint::Reconciled),
             _ => None,
         }
     }

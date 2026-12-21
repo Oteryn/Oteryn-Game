@@ -5,6 +5,7 @@ use super::{
     effect::{Effect, RunningEvidence, StopEvidence},
     journal,
     machine::Machine,
+    provision::Provision,
     readiness::Launch,
     store::{Inventory, NodeStore},
     systemd::UnitState,
@@ -157,6 +158,13 @@ pub(super) enum Plan {
         installation: Installation,
         state: HostState,
     },
+    Provision(Provision),
+    /// One journal write reopens the host. It has no other effect.
+    Clear {
+        reconciliation_id: HostId,
+        evidence_digest: HostHash,
+        state: HostState,
+    },
 }
 
 /// The active package the deploy replaces, compared again under the lock.
@@ -171,7 +179,7 @@ pub(super) async fn plan(
     command: &HostEnvelope,
     observation: &Observation,
 ) -> Result<Plan, HostError> {
-    let refused = Err(HostError::PreconditionFailed);
+    let refused = || Err(HostError::PreconditionFailed);
     match &command.action {
         HostAction::Status(_) => Ok(Plan::Observe),
         HostAction::Start(_) => match (&observation.unit, &observation.launch) {
@@ -180,7 +188,7 @@ pub(super) async fn plan(
             (unit, _) if unit.is_quiescent() => Ok(Plan::Start {
                 next: Some(staged_launch(machine, observation)?),
             }),
-            _ => refused,
+            _ => refused(),
         },
         HostAction::Stop(_) => Ok(Plan::Stop(stop(observation)?)),
         HostAction::Restart(_) => Ok(Plan::Relaunch {
@@ -209,7 +217,39 @@ pub(super) async fn plan(
             };
             install(machine, observation, installation)
         }
-        _ => refused,
+        HostAction::ProvisionNode(arguments) => {
+            let provision = Provision {
+                profile_id: arguments.profile_id.clone(),
+                nodespec: arguments.nodespec_digest.clone(),
+            };
+            let Some(store) = machine.store() else {
+                return refused();
+            };
+            if !observation.unit.is_quiescent() || provision.verify(store).is_err() {
+                return refused();
+            }
+            Ok(Plan::Provision(provision))
+        }
+        HostAction::ClearReconciliation(arguments) => {
+            // A held or revoked launch may still produce an effect. A running
+            // unit without readiness has not settled.
+            let state = observation.state();
+            let current = observation.revision().map_err(|_| HostError::Internal)?;
+            if observation.launch == Launch::Unavailable
+                || state == HostState::Unknown
+                || current != arguments.evidence_digest
+                || !observation
+                    .reconciliations
+                    .contains(&arguments.reconciliation_id)
+            {
+                return refused();
+            }
+            Ok(Plan::Clear {
+                reconciliation_id: arguments.reconciliation_id.clone(),
+                evidence_digest: arguments.evidence_digest.clone(),
+                state,
+            })
+        }
     }
 }
 

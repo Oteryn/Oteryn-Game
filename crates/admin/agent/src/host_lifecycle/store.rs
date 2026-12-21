@@ -14,7 +14,11 @@ use oteryn_gameplay_node_files::operator_files::{
     LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES,
 };
 use serde::{Deserialize, Serialize};
-use std::{io::Read, path::PathBuf, time::Instant};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 const AUTHORIZATION: &str = "authorization.json";
 
@@ -60,13 +64,22 @@ impl NodeStore {
         }
     }
 
-    fn open(&self) -> Result<(Dir, u32), StagedError> {
+    pub(super) fn open(&self) -> Result<(Dir, u32), StagedError> {
+        self.open_installed(&self.root)
+    }
+
+    pub(super) fn profiles(&self) -> Result<Dir, StagedError> {
+        let path = self.profile_root.as_ref().ok_or(StagedError::Missing)?;
+        Ok(self.open_installed(path)?.0)
+    }
+
+    fn open_installed(&self, path: &Path) -> Result<(Dir, u32), StagedError> {
         #[cfg(test)]
         if let Some(owner) = self.fixture_owner {
-            let root = Dir::open_ambient_dir(&self.root, cap_std::ambient_authority())?;
+            let root = Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
             return Ok((root, owner));
         }
-        Ok((open_root(&self.root)?, 0))
+        Ok((open_root(path)?, 0))
     }
 
     pub(super) fn activation(&self) -> Result<(Dir, Dir, u32), StagedError> {

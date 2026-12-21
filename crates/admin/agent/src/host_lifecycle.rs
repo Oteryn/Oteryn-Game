@@ -9,6 +9,7 @@ mod plan;
 mod pointer;
 mod policy;
 pub mod process_effect;
+mod provision;
 mod readiness;
 pub mod receipts;
 pub mod socket;
@@ -31,6 +32,7 @@ use oteryn_admin_contracts::{
 };
 use plan::{Observation, Plan, RELEASE_BUDGET, ReleaseSwitch, observed, preview_required};
 use process_effect::{StopOutcome, StopRefusal};
+use provision::Provision;
 pub use readiness::RuntimeTarget;
 use readiness::{Launch, ReservationError};
 use sqlx::PgPool;
@@ -348,6 +350,13 @@ impl ExecutorState {
             return Ok((Effect::ReadFailed, None));
         };
         let plan = match plan::plan(machine, &command, &observation).await {
+            Ok(Plan::Clear {
+                reconciliation_id,
+                evidence_digest,
+                ..
+            }) if !self.attested(&reconciliation_id, &evidence_digest) => {
+                return Ok((Effect::NotIssued(HostError::PreconditionFailed), None));
+            }
             Ok(plan) => plan,
             // A direct start preview reports the host even if a start would refuse.
             Err(_) if command.dry_run && matches!(command.action, HostAction::Start(_)) => {
@@ -457,6 +466,19 @@ impl ExecutorState {
                 self.boundary(state, HostSafePoint::BeforeEffect, emit)?;
                 install(machine, installation, state).await
             }
+            Plan::Provision(provision) => {
+                self.boundary(HostState::Stopped, HostSafePoint::BeforeEffect, emit)?;
+                install_profile(machine, provision).await
+            }
+            Plan::Clear {
+                reconciliation_id,
+                evidence_digest,
+                state,
+            } => Effect::Cleared {
+                reconciliation_id,
+                evidence_digest,
+                state,
+            },
         };
         Ok((effect, None))
     }
@@ -533,12 +555,29 @@ impl ExecutorState {
 
     /// Audit IDs of the ambiguous effects that still gate host changes.
     fn open_reconciliations(&self) -> Vec<HostId> {
+        let mut open = Vec::new();
+        for entry in &self.journal.entries {
+            match &entry.effect {
+                Some(Effect::IssuedUnknown) => open.push(entry.accepted.audit_id.clone()),
+                Some(Effect::Cleared {
+                    reconciliation_id, ..
+                }) => open.retain(|id| id != reconciliation_id),
+                _ => {}
+            }
+        }
+        open
+    }
+
+    /// Whether a status preview signed after the named failure reported
+    /// exactly this host revision.
+    fn attested(&self, reconciliation_id: &HostId, evidence: &HostHash) -> bool {
         self.journal
             .entries
             .iter()
-            .filter(|entry| matches!(entry.effect, Some(Effect::IssuedUnknown)))
-            .map(|entry| entry.accepted.audit_id.clone())
-            .collect()
+            .skip_while(|entry| entry.accepted.audit_id != *reconciliation_id)
+            .filter(|entry| matches!(entry.command.action, HostAction::Status(_)))
+            .filter_map(|entry| entry.final_receipt.as_ref()?.impact.as_ref())
+            .any(|impact| impact.expected_revision == *evidence)
     }
 
     fn recover(&mut self) -> Result<(), WireError> {
@@ -586,7 +625,11 @@ fn unix_now() -> Result<u64, WireError> {
 }
 
 fn mutates(command: &HostEnvelope) -> bool {
-    !command.dry_run && !matches!(command.action, HostAction::Status(_))
+    !command.dry_run
+        && !matches!(
+            command.action,
+            HostAction::Status(_) | HostAction::ClearReconciliation(_)
+        )
 }
 
 enum SelectError {
@@ -667,6 +710,26 @@ async fn install(machine: &impl Machine, installation: Installation, state: Host
                 state,
             },
             Err(_) => Effect::IssuedUnknown,
+        },
+        Ok(Err(SelectError::Refused(error))) => Effect::NotIssued(error),
+        Ok(Err(SelectError::Unknown)) | Err(_) => Effect::IssuedUnknown,
+    }
+}
+
+async fn install_profile(machine: &impl Machine, provision: Provision) -> Effect {
+    let Some(store) = machine.store().cloned() else {
+        return Effect::NotIssued(HostError::PreconditionFailed);
+    };
+    let deadline = (Instant::now() + READ_BUDGET).into_std();
+    let Provision {
+        profile_id,
+        nodespec,
+    } = provision.clone();
+    let installed = spawn_blocking(move || provision.install(&store, deadline)).await;
+    match installed.map(|layout| layout.map_err(SelectError::from)) {
+        Ok(Ok(())) => Effect::Provisioned {
+            profile_id,
+            nodespec,
         },
         Ok(Err(SelectError::Refused(error))) => Effect::NotIssued(error),
         Ok(Err(SelectError::Unknown)) | Err(_) => Effect::IssuedUnknown,
