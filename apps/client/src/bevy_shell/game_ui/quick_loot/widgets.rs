@@ -386,11 +386,23 @@ fn gold_pouch_button(
             Some(Action::Destination { fallback, .. }) => Some(*fallback),
             _ => None,
         });
-    if panel.v2_selected
+    if !(panel.v2_selected
         && panel.handles_selected
-        && matches!(category, None | Some(Category::Gold))
-        && let Some(fallback) = fallback
+        && matches!(category, None | Some(Category::Gold)))
     {
+        return;
+    }
+    // An unknown fallback (no saved snapshot and no confirmed destination yet, e.g. a
+    // session without capability 607) is offered as an explicit choice instead of a guess.
+    let choices: &[(bool, &str, f32)] = match fallback {
+        Some(true) => &[(true, "Use Gold Pouch", 140.)],
+        Some(false) => &[(false, "Use Gold Pouch", 140.)],
+        None => &[
+            (true, "Gold Pouch + fallback", 190.),
+            (false, "Gold Pouch, no fallback", 190.),
+        ],
+    };
+    for &(fallback, label, width) in choices {
         button(
             commands,
             skins,
@@ -402,8 +414,8 @@ fn gold_pouch_button(
                 id: None,
                 fallback,
             }),
-            "Use Gold Pouch",
-            140.,
+            label,
+            width,
             panel,
         );
     }
