@@ -17,10 +17,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: 78a13fb992a147dfe6a59661ceae60383a3da4dd
-      HARNESS_PARENT_TREE: 31e15c3267775169b091277bedaf7fb0f80b314e
-      EXACT_PRODUCT: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
-      EXACT_PRODUCT_TREE: db9f7926dff25c73ab98986247a183b07f245e8d
+      HARNESS_PARENT: d2b10d3b11e5232d2a3f2d73ef489c8405ba81b2
+      HARNESS_PARENT_TREE: 021874cd83961c58bfc54765ef73cd0cde8e2ac6
+      EXACT_PRODUCT: ec3f28a9a8215e51a60c51018e95eeadc3a50402
+      EXACT_PRODUCT_TREE: 74a23f62ed20612e9e2f529a834ea6a7f09df177
+      TEST_ONLY_PARENT: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
       PRODUCT_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
       PG_CASE: gameplay_transport::monk_save::postgres_tests::creation_vocation_entry::familiar_login_retries_first_write_checkout_without_replaying_first_entry_postgres
@@ -33,9 +34,9 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
+          ref: ec3f28a9a8215e51a60c51018e95eeadc3a50402
           path: _product
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -49,7 +50,9 @@ jobs:
           test "$(git diff --name-only --no-renames "$HARNESS_PARENT" HEAD)" = .github/workflows/oteryn-familiar-postgres-regression.yml
           test "$(git -C _product rev-parse HEAD)" = "$EXACT_PRODUCT"
           test "$(git -C _product rev-parse 'HEAD^{tree}')" = "$EXACT_PRODUCT_TREE"
-          test "$(git -C _product show -s --format=%P HEAD)" = "$PRODUCT_PARENT"
+          test "$(git -C _product show -s --format=%P HEAD)" = "$TEST_ONLY_PARENT"
+          test "$(git -C _product show -s --format=%P "$TEST_ONLY_PARENT")" = "$PRODUCT_PARENT"
+          test "$(git -C _product diff --name-only --no-renames "$TEST_ONLY_PARENT" HEAD)" = crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs
           expected="$(printf '%s\n' \
             crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs \
             crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs \
@@ -58,7 +61,7 @@ jobs:
           test "$actual" = "$expected"
       - name: Install only the pinned Rust toolchain for one dispatch test
         run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Run one mounted training case on dedicated canonical PostgreSQL
+      - name: Run one mounted Familiar case on dedicated canonical PostgreSQL
         working-directory: _product
         run: |
           set +x
@@ -91,7 +94,7 @@ jobs:
                 rc=1
               fi
             fi
-            python3 - "$rc" "$phase" "$shard" "$pg_version" "$test_status" "$started" "$ran_one" "$noncanonical" "$cleanup_ok" "$pub/regression.json" <<'PY'
+            python3 - "$rc" "$phase" "$shard" "$pg_version" "$test_status" "$started" "$ran_one" "$noncanonical" "$cleanup_ok" "$pub/regression.json" "$private/case.log" <<'PY'
           import json, os, re, sys
           from pathlib import Path
           rc, phase, shard, pg, test_rc, started, ran, skip, clean = sys.argv[1:10]
@@ -106,6 +109,14 @@ jobs:
                     "one_test_passed": ran == "1", "noncanonical_skip": skip == "1", "cleanup_passed": clean == "1",
                     "case": os.environ["PG_CASE"], "product_sha": os.environ["EXACT_PRODUCT"],
                     "product_tree": os.environ["EXACT_PRODUCT_TREE"], "postgres_image": os.environ["PG_IMAGE"]}
+          if test_rc != "0":
+              try:
+                  with Path(sys.argv[11]).open("rb") as log:
+                      log.seek(max(0, log.seek(0, 2) - 131072))
+                      report["rust_error_codes"] = sorted(set(code.decode("ascii") for code in
+                          re.findall(rb"^error\[(E[0-9]{4})\]:", log.read(131072), re.M)))[:16]
+              except OSError:
+                  pass
           Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
           print("Familiar PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
           PY
