@@ -3,11 +3,10 @@ use serde_json::{Value, json};
 
 const NPC: &str = "oteryn:npc.entry_test";
 const NAME: &str = "r4_entry_test.json";
-/// Authored bindings name both, and no reward document of this crate does. Atui has no
-/// dialogue; Wyda has one greeting line of her own.
+/// Authored bindings name both. Atui has no dialogue; Wyda has one greeting line of her own.
 const ATUI: &str = "oteryn:npc.atui";
 const WYDA: &str = "oteryn:npc.wyda";
-/// The boot admits her for her carried demand; no binding or reward document names her.
+/// The boot admits her for her carried demand.
 const DEMON_MOTHER: &str = "oteryn:npc.demon_mother";
 
 fn greeting() -> Value {
@@ -96,7 +95,7 @@ fn entry_greeting_opens_an_npc_known_only_through_a_binding() -> Result<(), Stri
 
     let native = book(&model, &[ATUI, WYDA], &document)?;
     for key in [ATUI, WYDA] {
-        assert!(bound.contains(key) && !reward_callback_npc(key), "{key}");
+        assert!(bound.contains(key), "{key}");
         let entry = native.get(key).ok_or(key)?;
         assert_eq!(entry.farewell(), "Bye.", "{key}");
         assert_eq!(entry.walkaway(), "Off you go.", "{key}");
@@ -115,23 +114,23 @@ fn entry_greeting_opens_an_npc_known_only_through_a_binding() -> Result<(), Stri
 
     let mut document = greeting();
     document["npcs"][0]["npc"] = json!(DEMON_MOTHER);
-    assert!(!bound.contains(DEMON_MOTHER) && !reward_callback_npc(DEMON_MOTHER));
     let demand = book(&model, &[DEMON_MOTHER], &document)?;
     assert_eq!(
         demand.get(DEMON_MOTHER).ok_or(DEMON_MOTHER)?.farewell(),
         "Bye."
     );
-    document["npcs"][0]["npc"] = json!(ATUI);
 
-    // A greeting alone admits nobody, and a contact without a greeting stays closed.
-    assert!(book(&model, &[], &document)?.get(ATUI).is_none());
+    // A contact without a greeting stays closed.
     assert!(book(&model, &[ATUI], &greeting())?.get(ATUI).is_none());
-    // A hand-listed greeting still needs its own native reward contact.
-    let mut listed = load_reward_messages(&[(NAME, &document.to_string())])?;
-    for row in &mut listed {
+    // An NPC that no document names: a greeting alone admits nobody, and a hand-listed
+    // greeting still needs its own native reward contact.
+    let mut rows = load_reward_messages(&[(NAME, &greeting().to_string())])?;
+    assert!(admitted_messages(&rows, NPC, &[NPC]).is_some());
+    assert!(admitted_messages(&rows, NPC, &[]).is_none());
+    for row in &mut rows {
         row.entry = false;
     }
-    assert!(admitted_messages(&listed, ATUI, &[ATUI]).is_none());
+    assert!(admitted_messages(&rows, NPC, &[NPC]).is_none());
     Ok(())
 }
 

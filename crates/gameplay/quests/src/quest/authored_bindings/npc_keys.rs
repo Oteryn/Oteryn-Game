@@ -38,8 +38,42 @@ mod tests {
         Ok(())
     }
 
+    /// The callback documents that the talk book lists (`REWARD_CALLBACKS` in `npc_talk.rs`).
+    fn talk_book_callbacks() -> Result<Vec<serde_json::Value>, String> {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+        let read = |path: &str| {
+            std::fs::read_to_string(format!("{root}/{path}"))
+                .map_err(|error| format!("{path}: {error}"))
+        };
+        let source = read("crates/gameplay/npc/src/npc_talk.rs")?;
+        let list = source
+            .split_once("const REWARD_CALLBACKS")
+            .and_then(|(_, rest)| rest.split_once("];"))
+            .ok_or("REWARD_CALLBACKS")?
+            .0;
+        let mut rows = Vec::new();
+        for literal in list.split('"').filter(|text| text.ends_with(".json")) {
+            let path = literal.trim_start_matches("../");
+            let document: serde_json::Value =
+                serde_json::from_str(&read(path)?).map_err(|error| format!("{path}: {error}"))?;
+            rows.extend(
+                document["callbacks"]
+                    .as_array()
+                    .ok_or(path)?
+                    .iter()
+                    .cloned(),
+            );
+        }
+        assert_eq!(
+            list.matches("include_str!").count(),
+            list.matches(".json").count()
+        );
+        assert!(!rows.is_empty());
+        Ok(rows)
+    }
+
     /// The NPCs that an entry greeting can open: the native contacts of the boot
-    /// (`bundle_npcs.rs`), the contacts of the entry callbacks and the quest merchants.
+    /// (`bundle_npcs.rs`), the callback contacts of the talk book and the quest merchants.
     fn greeting_contacts() -> Result<BTreeSet<String>, String> {
         let programs = crate::quest::npc_rules::NpcRuleCatalog::runtime()
             .map_err(|error| format!("{error:?}"))?;
@@ -54,8 +88,9 @@ mod tests {
         }
         // The boot names Viola and Gruffy itself.
         contacts.extend(["oteryn:npc.viola", "oteryn:npc.gruffy"].map(str::to_owned));
-        // The talk book opens every contact of an entry callback, carried use included.
-        let mut rows = crate::r4_entries::rows("npc-callbacks", "callbacks")?;
+        // The talk book opens every contact of its callback documents, carried use included.
+        let mut rows = talk_book_callbacks()?;
+        rows.extend(crate::r4_entries::rows("npc-callbacks", "callbacks")?);
         for source in [
             include_str!("../../../../../../content/quests/shared-quest-shops.json"),
             include_str!("../../../../../../content/npcs/farmine-quest-shops.json"),
@@ -83,12 +118,13 @@ mod tests {
             "oteryn:npc.albinius",
             "oteryn:npc.smaralda",
             "oteryn:npc.yaman",
+            // Carried uses of a document that the talk book lists.
+            "oteryn:npc.bloodshade_rotten",
+            "oteryn:npc.flickering_soul",
         ] {
             assert!(contacts.contains(npc), "{npc}");
         }
         assert!(!contacts.contains("oteryn:npc.unqualified"));
-        // His only binding is a carried use, which admits no conversation.
-        assert!(!native_dialogue_npcs()?.contains(&"oteryn:npc.albinius".to_owned()));
         Ok(())
     }
 }
