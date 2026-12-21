@@ -19,16 +19,18 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 1fa9102d2705db394438bfe57a3dbf5bb26383b6
-      APPROVED_PREDECESSOR_TREE: 22ac893888e54517038244e9f1cf21f520145a10
+      APPROVED_PREDECESSOR: 6685a80f3439647cc43a6918fcaf42ec860a9478
+      APPROVED_PREDECESSOR_TREE: 5caeae58d1727896561516c7ffdae26431fc4adf
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
-      GAME_FIX_TREE: db9f7926dff25c73ab98986247a183b07f245e8d
+      GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
       THIRD_FIX_PATHS: |
+        crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs
         crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs
         crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs
         crates/gameplay/durability/src/durability/character_equipment.rs
-      GAME_FIX_SHA: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
+        docs/contracts/logging/events/gameplay_transport.json
+      GAME_FIX_SHA: fed8941c852db3b119e5cdc9e862a58e487ab3e8
       SECOND_FIX_PATHS: |
         crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs
         crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs
@@ -50,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 5266d01fa46b1ba0fa7094d8a61aa5c9766c4e5e
+          ref: fed8941c852db3b119e5cdc9e862a58e487ab3e8
           path: _gamefix
           persist-credentials: false
           fetch-depth: 4
@@ -91,6 +93,7 @@ jobs:
           import os, re, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
+              b"tools/qualification/capacity/sanitize_entry_log.py",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
@@ -112,7 +115,7 @@ jobs:
                   ["git", "-C", "_gamefix", "diff", "--name-only", "--no-renames", "-z",
                    base, "HEAD"]).split(b"\0")) - {b""}
           third = {p.encode("ascii") for p in os.environ["THIRD_FIX_PATHS"].splitlines()}
-          if (len(third) != 3 or third & (successor | product_approved)
+          if (len(third) != 5 or third & (successor | product_approved)
                   or product_paths(os.environ["GAME_FIX_PARENT"]) != third
                   or product_paths(os.environ["GAME_LCFA_BASE"]) != successor | third
                   or product_paths(os.environ["ASSETS_SHA"]) != product_approved | successor | third):

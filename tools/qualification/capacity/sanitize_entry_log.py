@@ -49,8 +49,10 @@ VALUES = {
     },
     "join_read_refused": {
         "phase": PHASE, "outcome": REFUSAL, "holder_deadline_set": words("true false"),
+        "holder_deadline_elapsed": words("true false"),
         "leaf": words("source_boss boss_entry receipt_domain quest_log_encode chat_owner guild_chat_encode "
-                      "npc_encode expert_modes combat_encode world_map transfer_recovery"),
+                      "npc_encode expert_modes combat_encode world_map transfer_recovery "
+                      "container_views_encode chat_revision npc_revision expert_revision combat_owner"),
     },
     "join_snapshot_refused": {"phase": PHASE, "cause": PHASE | REFUSAL, "outcome": REFUSAL},
     "join_prepare_failed": {"phase": PHASE, "cause": PHASE | REFUSAL},
