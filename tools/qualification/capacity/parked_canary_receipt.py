@@ -53,7 +53,25 @@ def ints(data, expected):
     return isinstance(data, dict) and all(type(data.get(k)) is int and data[k] == v for k, v in expected.items())
 
 
-def receipt(runner_status, raw, diagnostics, stage_status, approaches):
+SETUP_PHASES = set("""
+entered images edge_dependencies portal_start portal_login_wait gateway_health_wait
+game_start game_assignment_wait game_readiness_wait game_bundle_wait fixture_provision ready
+portal_login_timeout gateway_health_timeout game_assignment_timeout game_readiness_timeout game_bundle_timeout
+""".split())
+
+
+def setup_observation(raw):
+    latest = None
+    for line in raw.splitlines()[:32]:
+        parsed = re.fullmatch(rb"([a-z_]{3,30}) ([0-9]{1,5})", line)
+        if parsed:
+            phase, seconds = parsed[1].decode("ascii"), int(parsed[2])
+            if phase in SETUP_PHASES and seconds <= 21600:
+                latest = {"last_phase": phase, "elapsed_at_phase_seconds": seconds}
+    return latest
+
+
+def receipt(runner_status, raw, diagnostics, stage_status, approaches, setup_raw=b""):
     stages, observed_marks, failures, issued = [], [], {}, {}
     total = sum(approaches) + 2 * len(approaches)
     for line in diagnostics.decode("utf-8", errors="replace").splitlines():
@@ -126,10 +144,16 @@ def receipt(runner_status, raw, diagnostics, stage_status, approaches):
     return {"scenario": "serial_parked_canary", "passed": complete, "runner_exit_code": runner_status,
             "observed_counts": counts, "observed_gates": stages[:8], "live_hold_proofs": observed_marks[:2],
             "failure_counts": failures, "failed_issuance": issued, "measured_gameplay": False,
-            "parking_last_replies": parking_last_replies}
+            "parking_last_replies": parking_last_replies,
+            "setup_observation": setup_observation(setup_raw)}
 
 
 def self_test():
+    assert setup_observation(b'entered 0\nfixture_provision 41\n/path 43\nready 99999\n') == {
+        'last_phase': 'fixture_provision', 'elapsed_at_phase_seconds': 41}
+    assert setup_observation(b'game_assignment_timeout 123\n') == {
+        'last_phase': 'game_assignment_timeout', 'elapsed_at_phase_seconds': 123}
+    assert setup_observation(b'unknown 6\n') is None
     good = {"step_index": 7, "direction": "east", "disposition": "busy",
             "latency_ms": 123, "server_wait_ms": 0, "previous_accepted_wait_ms": 400}
     assert checked_parking_reply(good) == good
@@ -177,7 +201,8 @@ def main():
     approaches = [len(row["approach"]) for row in json.loads(plan_raw)["lanes"][:2]]
     report = receipt(args.runner_status, obj(bounded_file(private / "stage.json", 65536)),
                      bounded_file(private / "stage-diagnostics.txt", 65536),
-                     bounded_file(private / "result.txt", 4096), approaches)
+                     bounded_file(private / "result.txt", 4096), approaches,
+                     bounded_file(private / "setup-phase.txt", 4096))
     report["provenance"] = {name.lower(): os.environ[name] for name in (
         "GITHUB_SHA", "CANARY_PARENT", "GAME_SOURCE_SHA", "GAME_PLATFORM_REF",
         "WORLD_BUNDLE_SHA", "STOCK_ARCHIVE_SHA", "CANARY_BINARY_SHA",

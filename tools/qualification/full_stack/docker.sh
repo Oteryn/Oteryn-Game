@@ -29,6 +29,7 @@ for name in PG_IMAGE ACCOUNT_ID SECOND_ACCOUNT_ID WORLD_ID CHANNEL_ID; do
 done
 export FULL_STACK_PG_IMAGE="$PG_IMAGE"
 
+canonical_fixture_compose=(docker compose --project-name "$COMPOSE_PROJECT_NAME" -f "$here/compose/compose.yml")
 compose_files=(-f "$here/compose/compose.yml")
 case "${FULL_STACK_CAPACITY_PARK_PACING_DIAGNOSTICS:-0}" in
   0) ;;
@@ -53,7 +54,25 @@ fixture() {
   shift
   python3 "$here/compose_fixture.py" "$step" "$FULL_STACK_WORK" "$@"
 }
-fail() { printf 'Full-stack Compose: %s\n' "$*" >&2; return 1; }
+setup_observe() {
+  [[ "${FULL_STACK_CAPACITY_SETUP_RECEIPT:-0}" == 1 ]] || return 0
+  case "$1" in
+    entered|images|edge_dependencies|portal_start|portal_login_wait|gateway_health_wait|game_start|game_assignment_wait|game_readiness_wait|game_bundle_wait|fixture_provision|ready|portal_login_timeout|gateway_health_timeout|game_assignment_timeout|game_readiness_timeout|game_bundle_timeout) ;;
+    *) return 0 ;;
+  esac
+  printf '%s %s\n' "$1" "$SECONDS" >&9 || :
+}
+fail() {
+  case "$1" in
+    'Portal login never became ready') setup_observe portal_login_timeout ;;
+    'Gateway never became ready') setup_observe gateway_health_timeout ;;
+    'Game did not register for assignment') setup_observe game_assignment_timeout ;;
+    'Game never published ready=true') setup_observe game_readiness_timeout ;;
+    'Capacity epoch world bundle did not match the pinned digest') setup_observe game_bundle_timeout ;;
+  esac
+  printf 'Full-stack Compose: %s\n' "$*" >&2
+  return 1
+}
 
 # shellcheck source=game_node.sh
 source "$here/game_node.sh"
@@ -326,7 +345,9 @@ portal_start() {
   gateway_port="$(published portal 18090)"
   [[ -n "$internal_port" && -n "$gateway_port" ]] || fail 'Missing published Portal or Gateway port'
   fixture endpoints "$internal_port" "$gateway_port"
+  setup_observe portal_login_wait
   wait_http "$origin/en/login" || fail 'Portal login never became ready'
+  setup_observe gateway_health_wait
   wait_http "http://127.0.0.1:$gateway_port/health" || fail 'Gateway never became ready'
   ln -s edge/mail.jsonl "$FULL_STACK_WORK/mail.jsonl"
 
@@ -340,6 +361,7 @@ SQL
 }
 
 up() {
+  setup_observe entered
   check_project
   mkdir -m 0700 -- "$FULL_STACK_WORK"
   FULL_STACK_RUN_NONCE="$(openssl rand -hex 16)"
@@ -349,24 +371,32 @@ up() {
   docker create --name "$COMPOSE_PROJECT_NAME-fullstack-lock" --tmpfs /var/lib/postgresql \
     --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
     --label "com.oteryn.fullstack.run=$FULL_STACK_RUN_NONCE" "$FULL_STACK_PG_IMAGE" true >/dev/null
+  setup_observe images
   prepare_images
   check_project
   fixture certificates
+  setup_observe edge_dependencies
   compose up -d --wait platform-pg game-pg edge
+  setup_observe portal_start
   portal_start >"$FULL_STACK_WORK/portal-setup.log" 2>&1
+  setup_observe game_start
   game_node_start >"$FULL_STACK_WORK/game-setup.log" 2>&1
   if [[ -n "${FULL_STACK_CAPACITY_ACCOUNTS:-}" ]]; then
     [[ "$COMPOSE_PROJECT_NAME" == ofs-capacity-* ]] \
       && [[ "${FULL_STACK_IMAGES:-}" == ghcr || "${FULL_STACK_PREBUILT:-0}" == 1 ]] \
       || fail 'Capacity provisioning requires an isolated prebuilt project'
+    setup_observe fixture_provision
+    # Provisioner deliberately accepts only the base Compose argv. No service it
+    # invokes uses the disposable Game serve-only diagnostic overlay.
     python3 "$here/capacity_fixtures.py" --work "$FULL_STACK_WORK" \
       --world-id "$WORLD_ID" --count "$FULL_STACK_CAPACITY_ACCOUNTS" --workers 1 \
-      -- "${compose_command[@]}"
+      -- "${canonical_fixture_compose[@]}"
   fi
   if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
     write_compose_environment
   fi
   touch "$FULL_STACK_WORK/ready"
+  setup_observe ready
   printf 'Full-stack Compose project %s is ready\n' "$COMPOSE_PROJECT_NAME"
 }
 

@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      CANARY_PARENT: 86ba11026fba48dd001566ead9d10fb3f7458817
-      COMPILED_PARENT_TREE: 0ff06ce82b24903c426cb156f089ce301b91e02f
+      CANARY_PARENT: a2dbd9e224c7fa60d5ecef8e7f473f497c2bdbb3
+      COMPILED_PARENT_TREE: 8726d75913f69435e5ac017583351c14e092ab0e
       GAME_SOURCE_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
       GAME_PLATFORM_REF: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       HISTORICAL_ENTRY_SHA: acb09df7e6d3034add3df26df2cd759247f96161
@@ -79,12 +79,8 @@ jobs:
           test "$(git -C _historical-entry rev-parse HEAD)" = "$HISTORICAL_ENTRY_SHA"
           expected="$(printf '%s\n' \
             .github/workflows/oteryn-newhaven-parking-canary.yml \
-            tools/dev-client/examples/capacity_driver.rs \
-            tools/dev-client/src/lib.rs \
             tools/qualification/capacity/run_stage.sh \
-            tools/qualification/capacity/stage.py \
             tools/qualification/full_stack/docker.sh \
-            tools/qualification/full_stack/compose/parking-pacing-diagnostics.yml \
             tools/qualification/capacity/parked_canary_receipt.py | LC_ALL=C sort)"
           actual="$(git diff --name-only --no-renames "$CANARY_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"

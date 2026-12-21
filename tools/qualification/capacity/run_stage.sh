@@ -91,7 +91,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 printf 'phase=setup\nstage=%s\n' "$stage" >"$out/result.txt"
-if ! bash "$harness" up; then
+if ! FULL_STACK_CAPACITY_SETUP_RECEIPT="$canary" bash "$harness" up 9>"$out/setup-phase.txt"; then
   printf 'phase=setup_failed\nstage=%s\n' "$stage" >"$out/result.txt"
   exit 1
 fi
