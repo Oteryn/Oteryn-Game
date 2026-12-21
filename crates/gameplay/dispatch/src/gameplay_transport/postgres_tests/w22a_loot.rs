@@ -12,6 +12,17 @@ use super::kill_reward_e2e_fixtures::{scenario, scenario_thread};
 use super::w22a_loot_fixtures::CASE;
 
 #[test]
+fn w22a_busy_holder_does_not_skip_rat_corpse_settlement() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run("w22a-busy-death", || {
+        CASE.set(Some(Case::BusyDeath));
+        scenario()
+    })
+}
+
+#[test]
 fn w22a_configured_loot_rate_scales_the_table_used_by_death_settlement() -> TestResult {
     // Crystal 201189f8 `data/libs/functions/functions.lua:68-70`: RATE_LOOT multiplies the
     // effective chance. This is the same helper called by kill_reward.rs before PG settlement.

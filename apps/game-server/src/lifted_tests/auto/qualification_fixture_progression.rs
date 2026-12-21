@@ -20,6 +20,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy)]
 enum Case {
     Admitted,
+    BusyHolder,
     Advanced,
     FixtureXpCommitted,
     Vocation,
@@ -474,14 +475,54 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     )
     .await
     };
-    let result = prepare().await;
+    let result = if matches!(case, Case::BusyHolder) {
+        use crate::durability::{CheckoutOutcome, DurabilityRoot};
+        use sqlx::pool::PoolConnectionReturnDisposition;
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let CheckoutOutcome::Acquired(mut held) = h.root.checkout_ready().checkout_outcome() else {
+            return Err("missing ready holder before fixture preparation".into());
+        };
+        let preparation = DurabilityRoot::with_holder_owner(async {
+            let _foreground = h.root.foreground_demand()?;
+            prepare().await
+        });
+        let mut preparation = std::pin::pin!(preparation);
+        poll_fn(|cx| match preparation.as_mut().poll(cx) {
+            Poll::Ready(_) => Poll::Ready(Err("fixture completed while the holder was busy")),
+            Poll::Pending => Poll::Ready(Ok(())),
+        })
+        .await?;
+        assert_eq!(
+            held.return_to_pool_observed().await,
+            PoolConnectionReturnDisposition::ReturnedToIdle
+        );
+        assert!(matches!(
+            h.root
+                .checkout_background_semantic_pass()
+                .checkout_outcome(),
+            CheckoutOutcome::Busy(_)
+        ));
+        let competing =
+            DurabilityRoot::with_holder_owner(async { h.root.checkout_ready().checkout_outcome() })
+                .await;
+        assert!(matches!(competing, CheckoutOutcome::Busy(_)));
+        preparation.await
+    } else {
+        prepare().await
+    };
     if matches!(case, Case::FixtureXpCommitted | Case::BootstrapVocation) && result.is_ok() {
         // The build commit itself can also succeed before its caller loses the reply.
         prepare().await?;
     }
     if matches!(
         case,
-        Case::Admitted | Case::BootstrapOnly | Case::FixtureXpCommitted | Case::BootstrapVocation
+        Case::Admitted
+            | Case::BusyHolder
+            | Case::BootstrapOnly
+            | Case::FixtureXpCommitted
+            | Case::BootstrapVocation
     ) {
         result?;
         let expected_revision = if matches!(case, Case::BootstrapVocation) {
@@ -530,6 +571,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             Case::MismatchedPolicy => "spell fixture progression policy revision mismatch",
             Case::MismatchedReward => "spell fixture progression reward revision mismatch",
             Case::Admitted
+            | Case::BusyHolder
             | Case::BootstrapOnly
             | Case::FixtureXpCommitted
             | Case::BootstrapVocation => {
@@ -553,6 +595,11 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         );
     }
     Ok(())
+}
+
+#[test]
+fn qualification_build_gets_returned_holder_ahead_of_competing_work() -> TestResult {
+    run(Case::BusyHolder, "qfixture_busy_holder")
 }
 
 #[test]

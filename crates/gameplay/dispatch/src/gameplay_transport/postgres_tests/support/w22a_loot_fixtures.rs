@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
 pub(super) enum Case {
+    BusyDeath,
     BusyOpen,
     Large,
     Nested,
@@ -52,7 +53,7 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         .find(|row| row["identity"]["key"] == "oteryn:loot.creature.rat")
         .ok_or("rat table")?;
     match case {
-        Case::BusyOpen => return Ok(None),
+        Case::BusyDeath | Case::BusyOpen => return Ok(None),
         Case::Large => table["entries"] = Value::Array(vec![entry(3031); 20]),
         Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::FlatExhausted | Case::DuplexRetry => {
             table["entries"] = Value::Array(vec![entry(3031); DUPLEX_BASE_ENTRIES]);
@@ -108,6 +109,32 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         }
     }
     Ok(Some(serde_json::to_vec(&section)?))
+}
+
+/// The first drain must preserve the pending kill when it cannot read its fence.
+pub(super) async fn prepare_first_reward_drain(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    session: crate::foundation::GameSessionId,
+    rat: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use crate::gameplay_transport::kill_reward::DrainOutcome;
+
+    if !matches!(CASE.get(), Some(Case::BusyDeath)) {
+        return fail_flat_mint_once(owner, harness, session).await;
+    }
+    let held = owner.root.issue_ready_semantic_pass().await.map_err(debug)?;
+    assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Deferred);
+    assert!(owner.states.attack.lock().await.kills().has_session(session));
+    held.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(debug)?;
+    owner.root.maintain_ready_once().await.map_err(debug)?;
+    assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Drained);
+    let runtime = owner.runtime.lock().await;
+    assert!(runtime.visible_entities().creatures.iter().all(|creature| {
+        creature.actor.placement_identity() != rat.identity
+    }));
+    assert_eq!(runtime.visible_corpses().len(), 1);
+    Ok(())
 }
 
 /// The first spatial USE of a fresh Rat corpse is polled once while a semantic pass
@@ -514,7 +541,7 @@ pub(super) async fn qualify(
         .fetch_one(&h.pool)
         .await?;
     match case {
-        Case::BusyOpen => {}
+        Case::BusyDeath | Case::BusyOpen => {}
         Case::Gut => assert_eq!(nested, 0),
         Case::FlatExhausted => assert_eq!((direct, nested), (0, 0)),
         Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::DuplexRetry => {

@@ -1,9 +1,11 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from encounter_corpse_items import RAT_STAGES
 import native_goal_corpse_items as native
 
 
@@ -30,6 +32,49 @@ class NativeGoalCorpseProof(unittest.TestCase):
         facts = next(row for row in loot['items'] if row['item']['key'] == 'oteryn:item.tibia.i5992')
         self.assertTrue(facts['materializable'])
         self.assertEqual(facts['container_capacity'], 32)
+
+    def test_served_rat_corpse_and_decay_resolve_to_active_item_profiles(self):
+        root = native.ROOT / 'content'
+        manifest = json.loads((root / 'spells.manifest.json').read_bytes())
+
+        def provider(name):
+            pin = manifest[name]
+            raw = (root / pin['path']).read_bytes()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), pin['sha256'])
+            return json.loads(raw)['records']
+
+        rat, = [row['profile'] for row in provider('creature_profiles')
+                if row['profile']['target']['key'] == 'oteryn:creature.rat']
+        corpse = rat['data']['profile']['details']['corpse_item']
+        self.assertEqual(corpse['family'], 'Item')
+        self.assertEqual(corpse['key'], 'oteryn:item.tibia.i5964')
+        profiles = provider('item_profiles')
+        stages = [(5964, 16, 10_000, 3994)]
+        stages.extend((item, capacity, duration, successor)
+                      for item, (capacity, duration, successor, _) in RAT_STAGES.items())
+        for item, capacity, duration, successor in stages:
+            with self.subTest(item=item):
+                record, = [row for row in profiles if row['production_definition'] == {
+                    'family': 'Item', 'production_key': f'oteryn:item.tibia.i{item}',
+                    'revision_ref': corpse['revision'],
+                }]
+                self.assertTrue(record['admission']['materializable'])
+                self.assertEqual(record['admission']['legal_destinations'], ['Ground'])
+                for flag in ('blocks_movement', 'blocks_projectile', 'immovable_block_solid'):
+                    self.assertIs(type(record['attributes'][flag]), bool)
+                semantics = record['semantics']
+                container = semantics['container']
+                if capacity is None:
+                    self.assertEqual(container, {'state': 'NOT_APPLICABLE'})
+                else:
+                    self.assertEqual(container['value']['capacity']['value'], capacity)
+                temporal = semantics['temporal']['value']
+                self.assertEqual(temporal['duration']['value'], duration)
+                self.assertEqual(temporal['decay_target'], {
+                    'state': 'KNOWN', 'value': {
+                        'key': f'oteryn:item.tibia.i{successor}', 'revision': corpse['revision'],
+                    },
+                } if successor is not None else {'state': 'NOT_APPLICABLE'})
 
     def test_portable_native_profiles_remain_exact_and_conflicts_are_atomic(self):
         root = native.ROOT
