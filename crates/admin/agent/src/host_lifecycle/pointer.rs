@@ -22,6 +22,14 @@ pub(super) const LAUNCH: Slot = Slot {
     link: "launch",
     staging: "launches",
 };
+pub(super) const NODESPEC: Slot = Slot {
+    link: "nodespec",
+    staging: "nodespecs",
+};
+pub(super) const CERTIFICATE: Slot = Slot {
+    link: "certificate",
+    staging: "certificates",
+};
 
 #[derive(Debug)]
 pub(super) struct Selection {

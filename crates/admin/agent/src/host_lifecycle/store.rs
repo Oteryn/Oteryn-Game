@@ -2,13 +2,13 @@
 //! descriptors beneath it, so no command can name another location.
 
 use super::{
-    pointer::{self, LAUNCH, RELEASE, Selection, Slot},
+    pointer::{self, CERTIFICATE, LAUNCH, NODESPEC, RELEASE, Selection, Slot},
     staged::{
         StagedError, StagedReleases, SwitchError, SwitchReceipt, open_file, open_root, trusted,
     },
 };
 use cap_fs_ext::DirExt;
-use cap_std::fs::Dir;
+use cap_std::fs::{Dir, Metadata};
 use oteryn_admin_contracts::{HostHash, HostId};
 use oteryn_gameplay_node_files::operator_files::{
     LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES,
@@ -44,6 +44,8 @@ pub struct NodeStore {
 pub(super) struct Inventory {
     pub release: Option<HostHash>,
     pub launch: Option<String>,
+    pub nodespec: Option<HostHash>,
+    pub certificate: Option<HostHash>,
 }
 
 impl NodeStore {
@@ -67,7 +69,7 @@ impl NodeStore {
         Ok((open_root(&self.root)?, 0))
     }
 
-    fn activation(&self) -> Result<(Dir, Dir, u32), StagedError> {
+    pub(super) fn activation(&self) -> Result<(Dir, Dir, u32), StagedError> {
         let (root, owner) = self.open()?;
         let activation = directory(&root, "activation", owner)?;
         Ok((root, activation, owner))
@@ -81,6 +83,8 @@ impl NodeStore {
         Ok(Inventory {
             release: digest(&activation, RELEASE)?,
             launch: pointer::selected(&activation, LAUNCH)?,
+            nodespec: digest(&activation, NODESPEC)?,
+            certificate: digest(&activation, CERTIFICATE)?,
         })
     }
 
@@ -130,26 +134,31 @@ impl NodeStore {
     }
 }
 
-fn digest(activation: &Dir, slot: Slot) -> Result<Option<HostHash>, StagedError> {
+pub(super) fn digest(activation: &Dir, slot: Slot) -> Result<Option<HostHash>, StagedError> {
     pointer::selected(activation, slot)?
         .map(|name| HostHash::try_from(name).map_err(|_| StagedError::UnsafeLayout))
         .transpose()
 }
 
-fn directory(parent: &Dir, name: &str, owner: u32) -> Result<Dir, StagedError> {
+pub(super) fn directory(parent: &Dir, name: &str, owner: u32) -> Result<Dir, StagedError> {
     let child = parent.open_dir_nofollow(name)?;
     trusted(&child.dir_metadata()?, owner)?;
     Ok(child)
 }
 
-fn read(parent: &Dir, name: &str, limit: usize, owner: u32) -> Result<Vec<u8>, StagedError> {
-    let (file, _) = open_file(parent, name.as_ref(), owner)?;
+pub(super) fn read(
+    parent: &Dir,
+    name: &str,
+    limit: usize,
+    owner: u32,
+) -> Result<(Vec<u8>, Metadata), StagedError> {
+    let (file, metadata) = open_file(parent, name.as_ref(), owner)?;
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > limit {
         return Err(StagedError::LimitExceeded);
     }
-    Ok(bytes)
+    Ok((bytes, metadata))
 }
 
 fn launch(root: &Dir, binding: &str, owner: u32) -> Result<(), StagedError> {
@@ -157,7 +166,7 @@ fn launch(root: &Dir, binding: &str, owner: u32) -> Result<(), StagedError> {
         return Err(StagedError::UnsafeLayout);
     }
     let staged = directory(&directory(root, LAUNCH.staging, owner)?, binding, owner)?;
-    let bytes = read(&staged, AUTHORIZATION, MAX_OPERATOR_FILE_BYTES, owner)?;
+    let (bytes, _) = read(&staged, AUTHORIZATION, MAX_OPERATOR_FILE_BYTES, owner)?;
     match LaunchAuthorizationFile::decode(&bytes) {
         Ok(file) if file.launch_binding == binding => Ok(()),
         _ => Err(StagedError::DigestMismatch),

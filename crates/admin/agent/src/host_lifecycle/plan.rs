@@ -1,6 +1,7 @@
 //! One consistent read of the host, and the transition it permits.
 
 use super::{
+    configuration::Installation,
     effect::{Effect, RunningEvidence, StopEvidence},
     journal,
     machine::Machine,
@@ -91,24 +92,33 @@ impl Observation {
     pub fn effect(self) -> Effect {
         observed(self.unit, self.launch, !self.reconciliations.is_empty())
     }
+
+    /// The host state apart from any open reconciliation.
+    fn state(&self) -> HostState {
+        host_state(&self.unit, &self.launch)
+    }
+}
+
+pub(super) fn host_state(unit: &UnitState, launch: &Launch) -> HostState {
+    match (unit, launch) {
+        (UnitState::Running(_), Launch::Ready(_)) => HostState::Running,
+        (UnitState::Stopped | UnitState::Failed, _) => HostState::Stopped,
+        _ => HostState::Unknown,
+    }
 }
 
 pub(super) fn observed(unit: UnitState, launch: Launch, reconciling: bool) -> Effect {
-    let (state, running) = match (unit, launch) {
-        (UnitState::Running(invocation_id), Launch::Ready(readiness)) => (
-            HostState::Running,
-            Some(RunningEvidence {
-                invocation_id,
-                readiness,
-            }),
-        ),
-        (UnitState::Stopped | UnitState::Failed, _) => (HostState::Stopped, None),
-        _ => (HostState::Unknown, None),
-    };
     let state = if reconciling {
         HostState::Reconciling
     } else {
-        state
+        host_state(&unit, &launch)
+    };
+    let running = match (unit, launch) {
+        (UnitState::Running(invocation_id), Launch::Ready(readiness)) => Some(RunningEvidence {
+            invocation_id,
+            readiness,
+        }),
+        _ => None,
     };
     Effect::Observed { state, running }
 }
@@ -141,6 +151,11 @@ pub(super) enum Plan {
         stop: StopEvidence,
         next: String,
         release: Option<ReleaseSwitch>,
+    },
+    /// Replace configuration or transport material and leave the unit alone.
+    Install {
+        installation: Installation,
+        state: HostState,
     },
 }
 
@@ -178,8 +193,39 @@ pub(super) async fn plan(
             next: staged_launch(machine, observation)?,
             release: Some(staged_release(machine, observation, deploy).await?),
         }),
+        HostAction::ApplyNodespec(spec) => {
+            let installation = Installation::Nodespec {
+                expected: spec.expected_revision.clone(),
+                target: spec.nodespec_digest.clone(),
+            };
+            install(machine, observation, installation)
+        }
+        HostAction::InstallCert(certificate) => {
+            let selected = observation.inventory.as_ref();
+            let installation = Installation::Certificate {
+                expected: selected.and_then(|inventory| inventory.certificate.clone()),
+                target: certificate.certificate_digest.clone(),
+                spki: certificate.spki_digest.clone(),
+            };
+            install(machine, observation, installation)
+        }
         _ => refused,
     }
+}
+
+fn install(
+    machine: &impl Machine,
+    observation: &Observation,
+    installation: Installation,
+) -> Result<Plan, HostError> {
+    let store = machine.store().ok_or(HostError::PreconditionFailed)?;
+    installation
+        .verify(store)
+        .map_err(|_| HostError::PreconditionFailed)?;
+    Ok(Plan::Install {
+        installation,
+        state: observation.state(),
+    })
 }
 
 fn stop(observation: &Observation) -> Result<StopEvidence, HostError> {

@@ -5,6 +5,7 @@ use serde_json::json;
 use std::{cell::Cell, fs, path::Path};
 
 mod deploy;
+mod install;
 mod transitions;
 
 struct TestDirectory(PathBuf);

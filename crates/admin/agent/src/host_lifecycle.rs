@@ -1,6 +1,7 @@
 //! ADM-03 host lifecycle execution. The ADM-01 channel has no host operation
 //! registration. An authenticated local supervisor owns the caller.
 
+mod configuration;
 mod effect;
 mod journal;
 mod machine;
@@ -18,6 +19,7 @@ pub mod supervisor;
 mod systemd;
 mod transition;
 
+use configuration::Installation;
 use ed25519_dalek::SigningKey;
 use effect::{Effect, ReleaseEvidence, RunningEvidence, StopEvidence};
 use journal::{Entry, Journal, ReceiptSigner};
@@ -448,6 +450,13 @@ impl ExecutorState {
                     effect => effect,
                 }
             }
+            Plan::Install {
+                installation,
+                state,
+            } => {
+                self.boundary(state, HostSafePoint::BeforeEffect, emit)?;
+                install(machine, installation, state).await
+            }
         };
         Ok((effect, None))
     }
@@ -641,6 +650,27 @@ async fn switch_release(
         previous: receipt.previous,
         current: receipt.current,
     }))
+}
+
+async fn install(machine: &impl Machine, installation: Installation, state: HostState) -> Effect {
+    let Some(store) = machine.store().cloned() else {
+        return Effect::NotIssued(HostError::PreconditionFailed);
+    };
+    let deadline = (Instant::now() + READ_BUDGET).into_std();
+    let current = installation.target().clone();
+    let installed = spawn_blocking(move || installation.install(&store, deadline)).await;
+    match installed.map(|selection| selection.map_err(SelectError::from)) {
+        Ok(Ok(selection)) => match selection.previous.map(HostHash::try_from).transpose() {
+            Ok(previous) => Effect::Installed {
+                previous,
+                current,
+                state,
+            },
+            Err(_) => Effect::IssuedUnknown,
+        },
+        Ok(Err(SelectError::Refused(error))) => Effect::NotIssued(error),
+        Ok(Err(SelectError::Unknown)) | Err(_) => Effect::IssuedUnknown,
+    }
 }
 
 /// Point the stopped unit at the launch it will consume.

@@ -53,6 +53,12 @@ pub(super) enum Effect {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         release: Option<ReleaseEvidence>,
     },
+    /// The selected configuration or certificate, and the host it left alone.
+    Installed {
+        previous: Option<HostHash>,
+        current: HostHash,
+        state: HostState,
+    },
 }
 
 impl Effect {
@@ -71,7 +77,9 @@ impl Effect {
                 HostState::Reconciling,
                 Some(HostError::PreconditionFailed),
             ),
-            Self::Observed { state, .. } => (succeeded, *state, None),
+            Self::Observed { state, .. } | Self::Installed { state, .. } => {
+                (succeeded, *state, None)
+            }
             Self::Committed(_) | Self::Transitioned { .. } => (succeeded, HostState::Running, None),
             Self::Stopped(_) => (succeeded, HostState::Stopped, None),
             Self::Halted { error, .. } => (failed, HostState::Stopped, Some(*error)),
@@ -83,7 +91,7 @@ impl Effect {
     pub fn safe_point(&self) -> Option<HostSafePoint> {
         match self {
             Self::Stopped(_) => Some(HostSafePoint::AfterSave),
-            Self::Transitioned { .. } => Some(HostSafePoint::AfterSwitch),
+            Self::Transitioned { .. } | Self::Installed { .. } => Some(HostSafePoint::AfterSwitch),
             _ => None,
         }
     }
