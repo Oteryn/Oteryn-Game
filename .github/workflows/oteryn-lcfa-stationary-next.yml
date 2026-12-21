@@ -19,8 +19,8 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 3aef3abb5acb6f936279e455105c0b514bf73bcd
-      APPROVED_PREDECESSOR_TREE: 5c4e5dd5950e5c97f9e8c869707f4da0cb543361
+      APPROVED_PREDECESSOR: 62f571079ce1ae8b9bc714d37231fc1b18132431
+      APPROVED_PREDECESSOR_TREE: b5f860596c3f4c949b170cf049cd375ec791b7fd
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -104,6 +104,7 @@ jobs:
           import os, re, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
+              b"tools/qualification/capacity/build_lcfa_overlay.sh",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
@@ -167,6 +168,19 @@ jobs:
       - name: Build patched Game only from exact source over verified assets
         run: |
           set -euo pipefail
+          docker_root=$(timeout 5 docker info --format '{{.DockerRootDir}}' 2>/dev/null || :)
+          sample_build_host() {
+            local elapsed mem avail swap disk oom full
+            read -r elapsed _ </proc/uptime
+            read -r mem avail swap < <(awk '/^MemTotal:/ {a=$2} /^MemAvailable:/ {b=$2} /^SwapFree:/ {c=$2} END {print a+0,b+0,c+0}' /proc/meminfo)
+            disk=na; oom=na; full=na
+            if [[ -d "$docker_root" ]]; then disk=$(df -Pk -- "$docker_root" | awk 'END {print $4+0}'); fi
+            if [[ -r /sys/fs/cgroup/memory.events ]]; then oom=$(awk '/^oom_kill / {n=$2} END {print n+0}' /sys/fs/cgroup/memory.events); fi
+            if [[ -r /proc/pressure/memory ]]; then full=$(awk '/^full / {sub(/^total=/,"",$NF); print $NF}' /proc/pressure/memory); fi
+            printf 'build_host uptime_s=%s cores=%s mem_total_kib=%s mem_available_kib=%s swap_free_kib=%s docker_free_kib=%s root_cgroup_oom_kill=%s memory_psi_full_us=%s\n' "${elapsed%%.*}" "$(nproc)" "$mem" "$avail" "$swap" "$disk" "$oom" "$full"
+          }
+          sample_build_host || :
+          trap 'sample_build_host || :' EXIT
           mkdir -m 700 "$RUNNER_TEMP/lcfa-stationary-report"
           mapfile -d '' -t approved_product_paths < <(git -C _gamefix diff --name-only --no-renames -z "$ASSETS_SHA" HEAD)
           (

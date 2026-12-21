@@ -74,7 +74,16 @@ portal_id=$(docker image inspect -f '{{.Id}}' "$portal")
 
 mkdir "$tmp/src"
 git archive "$candidate" | (umask 022; tar -x -C "$tmp/src")
-cat "$tmp/src/deploy/oracle/game.Dockerfile" > "$tmp/Overlay.Dockerfile"
+python3 - "$tmp/src/deploy/oracle/game.Dockerfile" "$tmp/Overlay.Dockerfile" <<'PYDOCKER'
+import sys
+from pathlib import Path
+src, dst = map(Path, sys.argv[1:])
+raw = src.read_bytes()
+needle = b"\nRUN cargo build --locked --release --jobs 2 -p oteryn-game-server --bins\n"
+if raw.count(needle) != 1:
+    raise SystemExit("unexpected pinned server build command")
+dst.write_bytes(raw.replace(needle, needle.replace(b"--jobs 2", b"--jobs 1")))
+PYDOCKER
 cat >> "$tmp/Overlay.Dockerfile" <<'DOCKERFILE'
 
 # Reuse only the verified baseline runtime filesystem, not the server executables.
