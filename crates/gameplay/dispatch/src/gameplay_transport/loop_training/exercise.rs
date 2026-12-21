@@ -86,6 +86,7 @@ tokio::task_local! {
 }
 
 const EXERCISE_INTERVAL_US: u64 = 2_000_000;
+const MAX_EXERCISE_CATCHUP_TICKS: u32 = 30;
 const EXERCISE_CHECKPOINT_US: u64 = 60_000_000;
 
 fn exercise_interval(fast_exercise: bool) -> u64 {
@@ -95,6 +96,28 @@ fn exercise_interval(fast_exercise: bool) -> u64 {
         EXERCISE_INTERVAL_US
     }
 }
+
+// Crystal exercise_training_weapons.lua:133-142 schedules the delay after each charge.
+fn next_exercise_charge(
+    due: u64,
+    now: u64,
+    unix_now: i64,
+    ticks_left: u32,
+) -> Option<(u64, i64, u32)> {
+    if ticks_left == 0 {
+        return None;
+    }
+    let (tick_at, rates) = exercise_tick_rates(now, unix_now, due)?;
+    Some((
+        due.checked_add(exercise_interval(rates.fast_exercise))?,
+        tick_at,
+        rates.skill,
+    ))
+}
+
+#[cfg(test)]
+#[path = "exercise_cadence_tests.rs"]
+mod exercise_cadence_tests;
 
 // Crystal 201189f exercise_training_weapons.lua:1,200-203,211.
 const EXERCISE_START_EXHAUST_US: u64 = 10_000_000;
@@ -294,7 +317,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<Advance> {
         let unix_now = current_unix_micros();
         // LOOPTRAIN1-RL-CATCHUP-TICKS applies at either cadence.
-        let mut ticks_left = 30;
+        let mut ticks_left = MAX_EXERCISE_CATCHUP_TICKS;
         loop {
             let advance = self
                 .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
@@ -376,8 +399,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // At most one 60-second checkpoint interval is materialized in one cadence.
             while *ticks_left > 0 && now >= run.next_tick && run.spent < run.durable.charges {
-                let (tick_unix_seconds, rates) = exercise_tick_rates(now, unix_now, run.next_tick)?;
-                let rate = rates.skill;
+                let due = run.next_tick;
+                let (next_tick, tick_unix_seconds, rate) =
+                    next_exercise_charge(due, now, unix_now, *ticks_left)?;
                 if run.spent > 0 && run.earned_rate != rate {
                     // Durable receipts record one gain per charge. Bank the earlier
                     // charges before earning the first charge at the new rate.
@@ -388,14 +412,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     run.rate_at_unix_seconds = tick_unix_seconds;
                 }
                 run.earned_rate = rate;
-                let due = run.next_tick;
                 run.spent += 1;
                 *ticks_left -= 1;
-                // Crystal 201189f8 exercise_training_weapons.lua:133-142 halves the delay
-                // when scheduling the next charge after a tick.
-                run.next_tick = run
-                    .next_tick
-                    .checked_add(exercise_interval(rates.fast_exercise))?;
+                run.next_tick = next_tick;
                 let gain = scale_gain(run.base_gain, rate).checked_mul(u64::from(run.spent))?;
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,

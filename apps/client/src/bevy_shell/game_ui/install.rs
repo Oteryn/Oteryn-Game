@@ -163,12 +163,6 @@ enum ToolAction {
         handle: oteryn_session::ItemHandle,
         index: u16,
     },
-    DepotBrowse {
-        box_number: u8,
-        page: u32,
-    },
-    Deposit(oteryn_session::ItemHandle),
-    Withdraw(usize),
     Search(oteryn_client_runtime::cui3::depot_search::Request),
     Sort {
         view: u8,
@@ -267,13 +261,17 @@ fn tool_activate(
         return;
     }
     if let ToolAction::Change(tool) = control.action {
-        owner.request_container_tool(tool, None, None);
+        if owner.request_container_tool(tool, None, None) && tool == ContainerTool::Depot {
+            state.request = None;
+        }
         return;
     }
     let Some(play) = &owner.play else {
         return;
     };
-    let snapshot = ToolSnapshot::read(&play.link, request.tool);
+    let Some(snapshot) = ToolSnapshot::read(&play.link, request.tool) else {
+        return;
+    };
     if play.view.gameplay_input_blocked(&play.link)
         || !snapshot.ready()
         || state.seen.as_ref() != Some(&snapshot)
@@ -314,15 +312,6 @@ fn tool_activate(
                 play.link.browse_field_request(command.payload);
             }
         }
-        (ToolAction::DepotBrowse { box_number, page }, ToolSnapshot::Depot(_)) => play
-            .link
-            .depot_request(oteryn_client_ui::depot::Intent::Browse { box_number, page }),
-        (ToolAction::Deposit(handle), ToolSnapshot::Depot(_)) => play
-            .link
-            .depot_request(oteryn_client_ui::depot::Intent::Deposit(handle)),
-        (ToolAction::Withdraw(row), ToolSnapshot::Depot(_)) => play
-            .link
-            .depot_request(oteryn_client_ui::depot::Intent::Withdraw(row)),
         (ToolAction::Search(request), ToolSnapshot::Search(_)) => {
             if let Ok(payload) = oteryn_client_runtime::cui3::depot_search::encode_request(request)
             {

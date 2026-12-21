@@ -192,7 +192,12 @@ impl GroundDropProof<'_> {
                             return false;
                         }
                         super::super::paced_movement::door_step_out_destination(
-                            admission, &runtime, at.map, self.actor, tile,
+                            admission,
+                            &runtime,
+                            at.map,
+                            self.actor,
+                            tile,
+                            |candidate| candidate == target_tile,
                         ) == Some(target_tile)
                     }
                     SourceItemOrigin::Rope { tile, hole } => {

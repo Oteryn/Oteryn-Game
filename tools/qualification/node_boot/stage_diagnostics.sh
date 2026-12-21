@@ -81,7 +81,7 @@ events = {'serve_end', 'serve_command_end', 'command_guard_failed',
           'session_durability_failed', 'logout_unknown', 'logout_busy',
           'control_loss_reconcile_pending', 'control_loss_result',
           'control_loss_publication', 'control_loss_grace', 'character_authority_check_failed',
-          'appearance_initial_failed', 'appearance_observation_failed',
+          'appearance_initial_failed', 'appearance_observation_failed', 'qualification_fixture_refused',
           'qualification_spawn_refused', 'join_progress', 'fresh_admission_pending',
           'admission_entry_decision'}
 held_join_phases = {'held_unplayable', 'held_no_baseline'}
@@ -120,7 +120,8 @@ labels = {
                       'proficiency_readback', 'proficiency_snapshot', 'pvp_refresh',
                       'release_attempt', 'release_commit', 'release_fence',
                       'release_not_applicable', 'release_not_expired', 'release_retry_lifted',
-                      'release_settle', 'resting_stamina_readback', 'retire', 'retire_session',
+                      'release_settle',
+                      'resting_stamina_readback', 'retire', 'retire_session',
                       'soul_war_source_use', 'spell_reconcile', 'staff_release',
                       'stamina_character', 'stamina_session',
                       'terminal_session', 'training_character', 'training_readback',
@@ -159,6 +160,21 @@ authority_stages = {'recovery_fence', 'offline_training', 'npc_purchase', 'creat
                     'bazaar', 'revision_chain', 'appearance', 'build_chain',
                     'proficiency_history', 'familiar_chain', 'spell_familiar_group',
                     'spell_item_chain', 'audit_payload'}
+provision_steps = {'admission', 'interpretation', 'build', 'inventory', 'backpack_recovery',
+                   'Item_reserve', 'Item_commit'}
+provision_reasons = {'fixture_disabled', 'native_unavailable', 'malformed_request',
+                     'qualification_scope_mismatch', 'qualification_progression_unavailable',
+                     'qualification_interpretation_unavailable', 'qualification_Item_absent',
+                     'qualification_Item_index_missing', 'qualification_backpack_missing_after_recovery',
+                     'qualification_backpack_recovery_was_not_admitted',
+                     'qualification_level_absent_from_the_served_progression_policy',
+                     'spell_fixture_progression_level_or_XP_is_not_initial',
+                     'spell_fixture_vocation_is_set', 'spell_fixture_build_is_not_initial',
+                     'qualification_fixture_XP_checkpoint_has_changed', 'redacted_sensitive_error'}
+provision_error = re.compile(
+    r'(?:Unavailable_)?(RootUnavailable|RootPassDeadlineExceeded|CommitTransactionTimeout|'
+    r'CommitOutcomeUnknown|CommitRejected|AuthorityRejected|InvalidStoredState|'
+    r'InvalidInput|CapacityExceeded|ConflictingCause|ConflictingCandidate|Unavailable)_?')
 numbers = {'ts', 'next_command_id', 'server_sequence', 'command_type', 'command_id',
            'ms', 'connections', 'lifecycles', 'held_ms', 'attempts', 'elapsed_ms'}
 counts = collections.Counter()
@@ -188,6 +204,16 @@ def report(line):
             safe.append((key, fields[key]))
     if event == 'character_authority_check_failed' and fields.get('stage') in authority_stages:
         safe.append(('check_stage', fields['stage']))
+    if event == 'qualification_fixture_refused':
+        reason = fields.get('reason', '')
+        step, separator, detail = reason.partition(':_')
+        if separator and step.removeprefix('qualification_') in provision_steps:
+            safe.append(('provision_step', step.removeprefix('qualification_')))
+            reason = detail
+        error = provision_error.fullmatch(reason)
+        safe.append(('reason', error[1] if error else reason if reason in provision_reasons else 'unclassified'))
+        if fields.get('profile') in {'explorer', 'knight', 'druid', 'paladin', 'sorcerer', 'monk', 'knight-underlevel'}:
+            safe.append(('profile', fields['profile']))
     for key in ('source', 'caller'):
         value = fields.get(key, '')
         if value in {'maintenance', 'none'} or re.fullmatch(
@@ -212,7 +238,9 @@ def report(line):
     # Each terminal phase has at most eight records even after the normal global cap.
     if terminal_join:
         limit = 8
-    if event_counts[bucket] >= limit or (emitted >= 128 and not terminal_join):
+    if event_counts[bucket] >= limit or (
+            emitted >= 128 and not terminal_join and event != "qualification_fixture_refused"
+    ):
         if bucket not in limited:
             print(f'NODE_BOOT_RUNTIME_LIMIT stage={stage} world_bundle={world} '
                   f'event={event} records={event_counts[bucket]}')

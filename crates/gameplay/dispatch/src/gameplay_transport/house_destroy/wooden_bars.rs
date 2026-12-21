@@ -139,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
             .ok()?;
-        let definition = &inventory
+        let Some(source_item) = inventory
             .equipment
             .iter()
             .chain(
@@ -161,8 +161,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             item.definition.revision_ref.as_str(),
                         ))
                 }
-            })?
-            .definition;
+            })
+        else {
+            return Some(UseOutcome::rejected());
+        };
+        let definition = &source_item.definition;
         if !is_destroy_weapon(item_id(definition)?) {
             return None;
         }
@@ -197,6 +200,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || !runtime
                 .player_control_facts(actor, session)
                 .is_ok_and(|f| f.control_loss.is_none())
+            || !self.states.player_trades.permits_nonconsuming_use(
+                session,
+                fence,
+                source_item.item_instance_id,
+            )
             || states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
             || item_ref_admission::pinned_index(&runtime, self.active_generation).is_none()

@@ -10,20 +10,22 @@ import sys
 import tempfile
 import time
 import unittest
+
 from pathlib import Path
 
 from node_boot_test_support import read_runner
 
 # The workflows run this file only; it carries the node boot tool tests with it.
+from test_provisioning_diagnostics import ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
+    TimelineTests,
     KnobTests,
     PgObserveTests,
     ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
     StageDumpTests,
-    TimelineTests,
 )
 
 SOURCE = Path(__file__).resolve().with_name("run.sh")
@@ -809,19 +811,6 @@ class KnownFailRowsTests(unittest.TestCase):
         ]
         self.assertTrue(all(len(row) == 2 and row[0].endswith(".full") for row in rows))
         self.assertEqual(len({row[0] for row in rows}), len(rows))
-
-
-class SoulpitAssignmentTests(unittest.TestCase):
-    def test_soulpit_requires_a_world_with_the_template_region(self):
-        script = function("soulpit_instance_enabled") + """
-NODE_BOOT_WORLD=0 WORLD_REGIONS=126,121
-if soulpit_instance_enabled; then exit 1; fi
-NODE_BOOT_WORLD=1 WORLD_REGIONS=126,1210
-if soulpit_instance_enabled; then exit 1; fi
-WORLD_REGIONS='126,125;126,121;125,122'
-soulpit_instance_enabled
-"""
-        subprocess.run(["bash", "-eu", "-c", script], check=True)
 
 
 class ChristmasFixtureTests(unittest.TestCase):
