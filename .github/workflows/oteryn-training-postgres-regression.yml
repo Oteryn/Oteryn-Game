@@ -1,0 +1,180 @@
+name: Oteryn isolated training PostgreSQL regression
+on:
+  push:
+    branches: [capacity-training-pg-20261221]
+    paths: [.github/workflows/oteryn-training-postgres-regression.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oteryn-training-postgres-regression
+  cancel-in-progress: false
+
+jobs:
+  mounted-dispatch-regression:
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-training-pg-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      HARNESS_PARENT: 644a6779209fde5a423d1ba647d4787d51461fbf
+      HARNESS_PARENT_TREE: 038937665a2687e3b9a68ce4fe83101c67ea2de0
+      EXACT_PRODUCT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+      EXACT_PRODUCT_TREE: 351492c2301b188b0242416f7f9aaf7f86c73a34
+      PRODUCT_PARENT: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
+      PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
+      PG_CASE: gameplay_transport::monk_save::postgres_tests::loop_training::loop_training_postgres_admission_marker_replay_and_restart
+      CARGO_BUILD_JOBS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+          path: _product
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Confirm exact product and one workflow overlay
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$HARNESS_PARENT"
+          test "$(git rev-parse "$HARNESS_PARENT^{tree}")" = "$HARNESS_PARENT_TREE"
+          test "$(git diff --name-only --no-renames "$HARNESS_PARENT" HEAD)" = .github/workflows/oteryn-training-postgres-regression.yml
+          test "$(git -C _product rev-parse HEAD)" = "$EXACT_PRODUCT"
+          test "$(git -C _product rev-parse 'HEAD^{tree}')" = "$EXACT_PRODUCT_TREE"
+          test "$(git -C _product show -s --format=%P HEAD)" = "$PRODUCT_PARENT"
+          expected="$(printf '%s\n' \
+            crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs \
+            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs \
+            crates/gameplay/durability/src/durability/character_build/persistence.rs | LC_ALL=C sort)"
+          actual="$(git -C _product diff --name-only --no-renames "$PRODUCT_PARENT" HEAD | LC_ALL=C sort)"
+          test "$actual" = "$expected"
+      - name: Install only the pinned Rust toolchain for one dispatch test
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Run one mounted training case on dedicated canonical PostgreSQL
+        working-directory: _product
+        run: |
+          set +x
+          set -Eeuo pipefail
+          umask 077
+          pub="$RUNNER_TEMP/training-pg-redacted"
+          private="$(mktemp -d "$RUNNER_TEMP/training-pg-private.XXXXXXXX")"
+          mkdir -m 700 -- "$pub"
+          docker_local() { docker --host unix:///var/run/docker.sock "$@"; }
+          cid=""
+          shard=""
+          owner="training-pg-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          nonce="$(openssl rand -hex 16)"
+          [[ "$owner" =~ ^training-pg-[0-9]+-[0-9]+$ && "$nonce" =~ ^[0-9a-f]{32}$ ]]
+          phase=shard_resolver
+          started=0
+          ran_one=0
+          noncanonical=0
+          cleanup_ok=1
+          pg_version=0
+          test_status=0
+          cleanup() {
+            local rc=$? label
+            trap - EXIT
+            set +e
+            if [[ "$cid" =~ ^[a-f0-9]{64}$ ]]; then
+              label="$(docker_local inspect --type container -f '{{index .Config.Labels "com.oteryn.training-pg.owner"}}|{{index .Config.Labels "com.oteryn.training-pg.nonce"}}' "$cid" 2>/dev/null)"
+              if [[ "$label" != "$owner|$nonce" ]] || ! docker_local rm -fv "$cid" >/dev/null 2>&1; then
+                cleanup_ok=0
+                rc=1
+              fi
+            fi
+            python3 - "$rc" "$phase" "$shard" "$pg_version" "$test_status" "$started" "$ran_one" "$noncanonical" "$cleanup_ok" "$pub/regression.json" <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          rc, phase, shard, pg, test_rc, started, ran, skip, clean = sys.argv[1:10]
+          phases = {"shard_resolver", "pg_pull", "pg_start", "pg_ready", "case_run", "receipt_check", "complete"}
+          if phase not in phases:
+              phase = "unknown"
+          shard = shard if re.fullmatch(r"(?:[1-9]|1[0-9]|2[0-4])/24", shard) else None
+          passed = rc == "0" and phase == "complete" and pg == "180006" and test_rc == "0" and started == ran == clean == "1" and skip == "0"
+          report = {"scope": "one mounted PostgreSQL dispatch regression; not production or a capacity test",
+                    "passed": passed, "phase": phase, "shard": shard, "postgres_version_num": int(pg),
+                    "case_exit": int(test_rc), "case_started_marker": started == "1",
+                    "one_test_passed": ran == "1", "noncanonical_skip": skip == "1", "cleanup_passed": clean == "1",
+                    "case": os.environ["PG_CASE"], "product_sha": os.environ["EXACT_PRODUCT"],
+                    "product_tree": os.environ["EXACT_PRODUCT_TREE"], "postgres_image": os.environ["PG_IMAGE"]}
+          Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
+          print("Training PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
+          PY
+            local receipt_rc=$?
+            if [[ "$private" == "$RUNNER_TEMP/training-pg-private."* && -d "$private" ]]; then
+              rm -rf -- "$private"
+            fi
+            (( receipt_rc == 0 )) || rc=1
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          unset OTERYN_TEST_POSTGRES_ADMIN_URL OTERYN_DISPATCH_PG_UNITS OTERYN_DISPATCH_TEST_ARCHIVE
+          shard="$(timeout 2m python3 tools/repository/check_dispatch_pg_shards.py 24 --test "$PG_CASE" 2>"$private/resolver.log")"
+          [[ "$shard" =~ ^([1-9]|1[0-9]|2[0-4])/24$ ]]
+          phase=pg_pull
+          engine="$(docker_local version --format '{{.Server.Version}}')"
+          [[ "$engine" =~ ^([0-9]{2})\. ]]
+          (( 10#${BASH_REMATCH[1]} >= 28 ))
+          timeout 3m docker --host unix:///var/run/docker.sock pull "$PG_IMAGE" >"$private/pull.log" 2>&1
+          phase=pg_start
+          pass="$(openssl rand -hex 24)"
+          [[ "$pass" =~ ^[a-f0-9]{48}$ ]]
+          printf '::add-mask::%s\n' "$pass"
+          printf 'POSTGRES_USER=oteryn_test_admin\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=postgres\n' "$pass" >"$private/postgres.env"
+          cid="$(docker_local create --pull never --name "$owner" \
+            --label "com.oteryn.training-pg.owner=$owner" --label "com.oteryn.training-pg.nonce=$nonce" \
+            --env-file "$private/postgres.env" --publish 127.0.0.1::5432 "$PG_IMAGE" 2>"$private/pg-start.log")"
+          [[ "$cid" =~ ^[a-f0-9]{64}$ ]]
+          rm -f -- "$private/postgres.env"
+          docker_local start "$cid" >>"$private/pg-start.log" 2>&1
+          endpoint="$(docker_local port "$cid" 5432/tcp)"
+          [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]{1,5}$ ]]
+          port="${endpoint##*:}"
+          (( 10#$port >= 1 && 10#$port <= 65535 ))
+          phase=pg_ready
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker_local exec "$cid" pg_isready -h 127.0.0.1 -U oteryn_test_admin -d postgres >"$private/pg-ready.log" 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          observed_version="$(docker_local exec "$cid" psql -XqAt -v ON_ERROR_STOP=1 -U oteryn_test_admin -d postgres \
+            -c 'SHOW server_version_num' 2>"$private/pg-version.log")"
+          [[ "$observed_version" =~ ^[0-9]{6}$ ]]
+          pg_version="$observed_version"
+          test "$pg_version" = 180006
+          admin="postgresql://oteryn_test_admin:$pass@127.0.0.1:$port/postgres"
+          printf '::add-mask::%s\n' "$admin"
+          phase=case_run
+          OTERYN_TEST_POSTGRES_ADMIN_URL="$admin" OTERYN_DISPATCH_PG_SHARD="$shard" \
+            timeout --signal=TERM --kill-after=30s 70m cargo +1.100.1 test --locked \
+            -p oteryn-gameplay-dispatch --lib "$PG_CASE" -- --exact --nocapture \
+            >"$private/case.log" 2>&1 || test_status=$?
+          unset admin pass
+          phase=receipt_check
+          if [[ "$(grep -cF 'POSTGRES_STARTED LOOP-TRAIN-1' "$private/case.log" || :)" == 1 ]]; then started=1; fi
+          if grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$private/case.log"; then ran_one=1; fi
+          if grep -Fq 'NONCANONICAL' "$private/case.log"; then noncanonical=1; fi
+          [[ "$test_status" == 0 && "$started" == 1 && "$ran_one" == 1 && "$noncanonical" == 0 ]]
+          phase=complete
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: oteryn-training-postgres-regression-redacted
+          path: ${{ runner.temp }}/training-pg-redacted/regression.json
+          if-no-files-found: warn
+          retention-days: 7
