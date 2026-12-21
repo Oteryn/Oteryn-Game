@@ -32,6 +32,11 @@ pub(super) struct PendingItemEffect {
     pub death: Option<super::actor_spell::PlayerDeath>,
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static NOVELTY_PROBE_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
 pub(super) fn is_watch(key: &str) -> bool {
     key.strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse().ok())
@@ -204,19 +209,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
         // have retired. No current inventory or target read may precede this probe.
-        let replay = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                true,
-            )
-            .await;
+        let replay = self.root.consume_transform_detailed(
+            &permit,
+            self.character,
+            self.holder,
+            fence,
+            request.clone(),
+            native,
+            &content,
+            true,
+        );
+        #[cfg(test)]
+        let replay = async {
+            if let Ok(armed) = NOVELTY_PROBE_COMMIT_LOSS.try_with(Clone::clone) {
+                crate::durability::with_commit_transport_loss(armed, replay).await
+            } else {
+                replay.await
+            }
+        };
+        let replay = replay.await;
         let replay = match replay {
             Ok(replay) => replay,
             Err(_) if pending_source.is_some() => return Err(()),
