@@ -46,6 +46,15 @@ require explicit content/source evidence and also leave the suite incomplete.
 and F4–F7 groups run without those indexed rows when selected explicitly.
 Leaving `NODE_BOOT_E2E_ONLY` unset runs every group as before.
 
+E01.client (index 112) replays shop and bank activity across two recorded
+native sessions. Node boot runs the mounted dispatch PostgreSQL case
+`e01_npc_shop_and_bank_persist_after_fresh_login` for the selected row with
+captures enabled and its disposable PostgreSQL administrator. The case
+checks durable receipts and ledgers through logout and fresh admission.
+The replay checks both recordings against the server oracle and verifies
+Sam's dagger quotes against Crystal `201189f8`
+(`data-global/npc/sam.lua:180`).
+
 S16a.client (index 209) uses an isolated vocationless Character in the
 authored Oressa room. Node boot runs the PostgreSQL dispatch capture and native
 session replay before starting Platform and the node. The isolated row can
