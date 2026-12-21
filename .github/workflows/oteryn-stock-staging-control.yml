@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      BASE: 2099b9d4fc2d76c6148533d848c81428be4e362b
+      BASE: 564ad10332442c4d7e475dfd53b73843374e277d
       GAME_SOURCE_SHA: 9101ad615b2c6912cd3660f564e107f08b6304f0
       GAME_TREE: bbf01eef8126d9a7b7fe41a8c5c25eee71fa4eda
       GAME_PLATFORM_REF: b010d04170e6e6797aded020d8e69fa2519449dc

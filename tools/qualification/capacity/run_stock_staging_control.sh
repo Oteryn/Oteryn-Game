@@ -33,10 +33,13 @@ for unchanged in "$npc_pin" "$epoch_sql"; do
        "$(git -C "$stock" rev-parse "$GAME_SOURCE_SHA:$unchanged")"
 done
 git -C "$client" archive "$CLIENT_SHA" \
-  tools/qualification/full_stack tools/qualification/node_boot "$npc_pin" | \
+  tools/qualification/full_stack tools/qualification/node_boot \
+  tools/qualification/game_platform "$npc_pin" | \
   tar -x -C "$fixture_tree"
 for script in tools/qualification/full_stack/docker.sh tools/qualification/full_stack/game_node.sh \
-              tools/qualification/full_stack/capacity_fixtures.py "$npc_pin" "$epoch_sql"; do
+              tools/qualification/full_stack/capacity_fixtures.py \
+              tools/qualification/game_platform/composition.py \
+              tools/qualification/game_platform/prepare.py "$npc_pin" "$epoch_sql"; do
   test "$(git hash-object "$fixture_tree/$script")" = "$(git -C "$client" rev-parse "$CLIENT_SHA:$script")"
 done
 mkdir -p -- "$fixture_tree/content/world/pins"
@@ -49,6 +52,19 @@ with open(sys.argv[1]) as file:
 assert pin["digest"] == "ebd49bdf87a4c9adb74a8c242faf95dd2382595fbccb2ec7211d64ea9d9c220a"
 assert pin["schema"] == "OTERYN_WORLD_PIN/v2" and pin["production"] is False
 PY_WORLD
+# Certificates imports these helpers before creating any credentials. Exercise
+# that import closure on the derived tree before opening a Compose project.
+PYTHONDONTWRITEBYTECODE=1 python3 -IB - "$fixture_tree" <<'PY_IMPORTS'
+import sys
+from pathlib import Path
+qualification = (Path(sys.argv[1]) / "tools/qualification").resolve()
+sys.path.insert(0, str(qualification / "full_stack"))
+import compose_fixture
+assert Path(compose_fixture.__file__).resolve().is_relative_to(qualification / "full_stack")
+for module, sibling in (("composition", "game_platform"), ("prepare", "game_platform"),
+                        ("world_config", "node_boot")):
+    assert Path(sys.modules[module].__file__).resolve().is_relative_to(qualification / sibling)
+PY_IMPORTS
 chmod -R go-rwx "$fixture_tree"
 harness="$fixture_tree/tools/qualification/full_stack/docker.sh"
 stage_python="$client/tools/qualification/capacity/stage.py"
