@@ -1,26 +1,26 @@
-name: Oteryn LCFA successor (smoke and stationary ten)
+name: Oteryn native admission diagnostic (ten attempts, not qualification)
 on:
   push:
-    branches: [capacity-lcfa-stationary-next-20261221]
+    branches: [capacity-native-diag-ten-20261221]
     paths: [.github/workflows/oteryn-lcfa-stationary-next.yml]
 
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: oteryn-lcfa-stationary-next
+  group: oteryn-native-diag-ten
   cancel-in-progress: false
 
 jobs:
   repaired-game:
-    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-lcfa-stationary-next-20261221'
+    if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-native-diag-ten-20261221'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 6685a80f3439647cc43a6918fcaf42ec860a9478
-      APPROVED_PREDECESSOR_TREE: 5caeae58d1727896561516c7ffdae26431fc4adf
+      APPROVED_PREDECESSOR: 5dd08d191c3a9881dcd5e3b658abe4c88fa27db5
+      APPROVED_PREDECESSOR_TREE: b353f0799a14a8ed7f91ce5c8222ee0b6db30fcd
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -35,8 +35,8 @@ jobs:
         crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs
         crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs
         crates/gameplay/durability/src/durability/character_build/persistence.rs
-      CLIENT_SHA: c41368162f17278a4b1772696ddf7d50c6dc1b0b
-      CLIENT_TREE: 0990db5717b4874b4ef7a040ff81593f04f594ef
+      CLIENT_SHA: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
+      CLIENT_TREE: 9ea5f3f5efeed50dc2d983fe5781fa4ecc14e33a
       FULL_STACK_PREBUILT: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -58,9 +58,10 @@ jobs:
           fetch-depth: 4
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: c41368162f17278a4b1772696ddf7d50c6dc1b0b
+          ref: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
           path: _stationary_client
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
         with:
           node-version: '22'
@@ -70,13 +71,14 @@ jobs:
       - name: Validate exact diagnostic-only successor
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/capacity-lcfa-stationary-next-20261221
+          test "$GITHUB_REF" = refs/heads/capacity-native-diag-ten-20261221
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P HEAD)" = "$APPROVED_PREDECESSOR"
           test "$(git rev-parse "$APPROVED_PREDECESSOR^{tree}")" = "$APPROVED_PREDECESSOR_TREE"
           test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
           [[ "$GAME_FIX_SHA" =~ ^[0-9a-f]{40}$ && "$GAME_FIX_SHA" != "$GITHUB_SHA" ]]
           test "$(git -C _stationary_client rev-parse HEAD)" = "$CLIENT_SHA"
+          test "$(git -C _stationary_client show -s --format=%P HEAD)" = c41368162f17278a4b1772696ddf7d50c6dc1b0b
           test "$(git -C _stationary_client rev-parse 'HEAD^{tree}')" = "$CLIENT_TREE"
           test "$(git -C _stationary_client rev-parse HEAD:tools/qualification/node_boot/world_epoch.sql)" = e786f4c6d680e50fae82cc6e0b53df66ccea2770
           test "$(git -C _stationary_client rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
@@ -93,13 +95,18 @@ jobs:
           import os, re, subprocess
           approved = {
               b".github/workflows/oteryn-lcfa-stationary-next.yml",
-              b"tools/qualification/capacity/sanitize_entry_log.py",
+              b"tools/qualification/capacity/run_lcfa_smoke_then_hold.sh",
           }
           changed = set(subprocess.check_output(
               ["git", "diff", "--name-only", "--no-renames", "-z",
                os.environ["APPROVED_PREDECESSOR"], "HEAD"]).split(b"\0")) - {b""}
           if changed != approved:
               raise SystemExit("unexpected paths in isolated LCFA test harness")
+          client_changed = set(subprocess.check_output(
+              ["git", "-C", "_stationary_client", "diff", "--name-only", "--no-renames", "-z",
+               "HEAD^", "HEAD"]).split(b"\0")) - {b""}
+          if client_changed != {b"tools/dev-client/examples/capacity_driver.rs", b"tools/qualification/capacity/stage.py"}:
+              raise SystemExit("unexpected paths in isolated diagnostic client")
           product_approved = {
               b"apps/game-server/tests/character_authority_postgres.rs",
               b"crates/gameplay/durability/src/durability/account_characters_projection.rs",
@@ -140,6 +147,12 @@ jobs:
           run-id: "50648438774"
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/lcfa-images
+      - name: Build the pinned headless client only
+        working-directory: _stationary_client
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
       - name: Build patched Game only from exact source over verified assets
         run: |
           set -euo pipefail
@@ -155,19 +168,15 @@ jobs:
             printf 'patched_game=%s\nworld_inputs=%s\narchived_platform=%s\n' "$GAME_FIX_SHA" "$ASSETS_SHA" "$PLATFORM_SHA"
             docker image inspect -f 'game_image={{.Id}}' "oteryn-full-stack-game:$GAME_FIX_SHA"
             docker image inspect -f 'platform_image={{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA"
+            printf 'diagnostic_client=%s\ndiagnostic_client_tree=%s\nqualification=false\n' "$CLIENT_SHA" "$CLIENT_TREE"
             printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
           } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
-      - name: Build the pinned headless client only
-        working-directory: _stationary_client
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.100.1 --profile minimal
-          cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
-      - name: Run real single-player smoke then stationary ten on the same images
+      - name: Attempt all ten native admissions without qualification
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ env.PLATFORM_SHA }}
           GAME_SOURCE_SHA: ${{ env.GAME_FIX_SHA }}
+          CAPACITY_NATIVE_DIAGNOSTIC_ONLY: "1"
         run: |
           set -euo pipefail
           bash tools/qualification/capacity/run_lcfa_smoke_then_hold.sh \
@@ -175,16 +184,12 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-lcfa-successor-smoke-stationary-ten
+          name: oteryn-native-admission-diagnostic-ten
           path: |
             ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
-            ${{ runner.temp }}/lcfa-stationary-report/smoke/receipt.json
-            ${{ runner.temp }}/lcfa-stationary-report/smoke/lcfa-aggregate.txt
-            ${{ runner.temp }}/lcfa-stationary-report/smoke/game-event-counts.json
-            ${{ runner.temp }}/lcfa-stationary-report/smoke/game-phases.txt
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/receipt.json
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/lcfa-aggregate.txt
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-event-counts.json
-            ${{ runner.temp }}/lcfa-stationary-report/stationary-ten/game-phases.txt
+            ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/diagnostic-receipt.json
+            ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/lcfa-aggregate.txt
+            ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/game-event-counts.json
+            ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/game-phases.txt
           if-no-files-found: warn
           retention-days: 7

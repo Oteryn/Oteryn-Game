@@ -5,7 +5,7 @@ set -Eeuo pipefail
 umask 077
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="${1:?missing restricted report directory}"
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/capacity-lcfa-stationary-next-20261221 ]]
+[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/capacity-native-diag-ten-20261221 ]]
 [[ "$out" == "$RUNNER_TEMP/lcfa-stationary-report" && -d "$out" ]]
 [[ "$GAME_SOURCE_SHA" == "$GAME_FIX_SHA" && "$GAME_PLATFORM_REF" == "$PLATFORM_SHA" ]]
 [[ "${FULL_STACK_PREBUILT:-0}" == 1 && "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
@@ -36,6 +36,7 @@ run_case() (
   case "$role" in
     smoke) count=1; budget=164; scenario=(--measured-seconds 20) ;;
     stationary-ten) count=10; budget=290; scenario=(--native-ramp --ramp-hold-seconds 30) ;;
+    diagnostic-ten) count=10; budget=290; scenario=(--native-admission-diagnostic --ramp-hold-seconds 30) ;;
     *) return 2 ;;
   esac
   test "$(image_id "$game")" = "$game_image"
@@ -105,7 +106,18 @@ run_case() (
   else
     status=$?
   fi
+  if [[ "$role" == diagnostic-ten ]]; then
+    # Stage output has already passed closed per-ordinal sanitization. Keep the
+    # diagnostic receipt separate from either qualification receipt.
+    if [[ "$status" == 0 && "$lcfa_ok" == 1 ]]; then
+      install -m 0600 "$private/stage.json" "$report/diagnostic-receipt.json"
+    else
+      printf '%s\n' '{"scenario":"native_admission_diagnostic","qualification":false,"passed":false,"status":"diagnostic_incomplete"}' >"$report/diagnostic-receipt.json"
+      return 1
+    fi
+    return 0
+  fi
   python3 "$here/lcfa_smoke_hold_receipt.py" "$role" "$status" "$lcfa_ok" "$private" "$report/receipt.json"
 )
-run_case smoke
-run_case stationary-ten
+test "${CAPACITY_NATIVE_DIAGNOSTIC_ONLY:-0}" = 1
+run_case diagnostic-ten
