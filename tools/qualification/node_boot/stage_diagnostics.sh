@@ -302,7 +302,7 @@ PY_RUNTIME_DIAGNOSTICS
   fi
 }
 # Scenario ids of the e2e rows with the given status in a stage log, one per line.
-stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's/e2e_all scenario=([^ ]+) .*/\1/' | sort -u || true; }
+stage_rows() { local event=e2e_all; [[ $2 != CAPTURED ]] || event='e2e_(all|capture)'; grep -oE "$event scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's/e2e_(all|capture) scenario=([^ ]+) .*/\2/' | sort -u || true; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 

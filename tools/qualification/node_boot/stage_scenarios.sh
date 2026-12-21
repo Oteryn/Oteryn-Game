@@ -194,19 +194,32 @@ node_complete_assignment() {
 
 control_socket_peer() {
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
-    python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
+    timeout 30s python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
 import json
 import socket
 import sys
+import time
 
-with socket.socket(socket.AF_UNIX) as peer:
-    peer.settimeout(5)
-    peer.connect(sys.argv[1])
-    peer.sendall(b"health\n")
-    peer.shutdown(socket.SHUT_WR)
-    with peer.makefile("rb") as response:
-        if json.load(response).get("readiness") is not True:
-            raise SystemExit("qualification peer did not receive ready health")
+deadline = time.monotonic() + 25
+while True:
+    with socket.socket(socket.AF_UNIX) as peer:
+        peer.settimeout(3)
+        peer.connect(sys.argv[1])
+        peer.sendall(b"health\n")
+        peer.shutdown(socket.SHUT_WR)
+        with peer.makefile("rb") as response:
+            line = response.readline(65537)
+    if len(line) > 65536 or not line.endswith(b"\n"):
+        raise SystemExit("qualification peer received an incomplete health response")
+    health = json.loads(line)
+    if not isinstance(health, dict) or type(health.get("readiness")) is not bool:
+        raise SystemExit("qualification peer received invalid readiness")
+    if health["readiness"]:
+        break
+    # The pool can briefly have no idle connections while the node is ready.
+    if time.monotonic() >= deadline:
+        raise SystemExit("qualification peer did not receive ready health")
+    time.sleep(0.05)
 PY_PEER
     evidence "control_socket current_uid_peer=accepted service_user_isolation=unverified"
     return 0

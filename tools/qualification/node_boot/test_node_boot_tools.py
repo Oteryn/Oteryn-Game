@@ -20,6 +20,36 @@ from node_boot_test_support import HERE, RUN_SH, RUN_TEXT, bash, function, load,
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
+class ControlSocketPeerTests(unittest.TestCase):
+    def test_current_uid_peer_retries_until_ready(self):
+        script = (
+            function("control_socket_peer")
+            + '\nBASE=$1; NODE_BOOT_UNPRIVILEGED=1\n'
+            + 'evidence() { printf "%s\\n" "$1"; }\ncontrol_socket_peer\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server:
+            run = Path(tmp, "run")
+            run.mkdir()
+            server.bind(str(run / "control.sock"))
+            server.listen()
+            server.settimeout(5)
+            with subprocess.Popen(
+                ["bash", "-c", script, "peer-test", tmp],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            ) as process:
+                for ready in (b"false", b"true"):
+                    peer, _ = server.accept()
+                    with peer, peer.makefile("rb") as request:
+                        peer.settimeout(5)
+                        self.assertEqual(request.read(8), b"health\n")
+                        peer.sendall(b'{"readiness":' + ready + b"}\n")
+                stdout, stderr = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 0, stderr)
+            self.assertIn("current_uid_peer=accepted", stdout)
+
+
 class ReadyActivationTests(unittest.TestCase):
     local_query = """
 import os
