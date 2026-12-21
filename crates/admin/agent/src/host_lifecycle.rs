@@ -303,20 +303,25 @@ impl ExecutorState {
         if mutates(&command) && !self.open_reconciliations().is_empty() {
             return Err(Refusal::Host(HostError::PreconditionFailed));
         }
-        let preview = if preview_required(&command) {
+        let observation = if preview_required(&command) {
             let deadline = Instant::now() + READ_BUDGET;
-            let observation =
+            Some(
                 Observation::read(machine, &command, self.open_reconciliations(), deadline)
                     .await
-                    .map_err(|()| Refusal::Host(HostError::TargetUnavailable))?;
-            self.current_preview(&command, &observation, received_at)?
+                    .map_err(|()| Refusal::Host(HostError::TargetUnavailable))?,
+            )
         } else {
             None
         };
+        // The host reads take time, so the preview must still be live now.
         let now = now()?;
         if now < received_at {
             return Err(Refusal::Host(HostError::Internal));
         }
+        let preview = match &observation {
+            Some(observation) => self.current_preview(&command, observation, now)?,
+            None => None,
+        };
         context.now = now;
         context.preview_digest = preview.as_ref();
         verify_host_command(&command, &context).map_err(Refusal::Host)?;
@@ -447,7 +452,7 @@ impl ExecutorState {
                 self.boundary(HostState::Running, HostSafePoint::AfterSave, emit)?;
                 match exit(machine, &stop).await {
                     Ok(()) => Effect::Stopped(stop),
-                    Err(effect) => effect,
+                    Err(effect) => *effect,
                 }
             }
             Plan::Relaunch {
@@ -457,7 +462,7 @@ impl ExecutorState {
             } => {
                 self.boundary(HostState::Running, HostSafePoint::AfterSave, emit)?;
                 if let Err(effect) = exit(machine, &stop).await {
-                    return Ok((effect, None));
+                    return Ok((*effect, None));
                 }
                 let release = match switch_release(machine, release).await {
                     Ok(release) => release,
@@ -706,24 +711,25 @@ impl From<SwitchError> for SelectError {
 }
 
 /// Confirm that the drained process exited.
-async fn exit(machine: &impl Machine, stop: &StopEvidence) -> Result<(), Effect> {
+async fn exit(machine: &impl Machine, stop: &StopEvidence) -> Result<(), Box<Effect>> {
     let deadline = Instant::now() + STOP_BUDGET;
-    match machine
+    let effect = match machine
         .stop(&stop.stopped_invocation, &stop.drain, deadline)
         .await
     {
         StopOutcome::Committed { stopped_invocation }
             if stopped_invocation == stop.stopped_invocation =>
         {
-            Ok(())
+            return Ok(());
         }
         StopOutcome::NotIssued(StopRefusal::Deadline | StopRefusal::SupervisorUnavailable) => {
-            Err(Effect::NotIssued(HostError::TargetUnavailable))
+            Effect::NotIssued(HostError::TargetUnavailable)
         }
-        StopOutcome::NotIssued(_) => Err(Effect::NotIssued(HostError::PreconditionFailed)),
-        StopOutcome::ReadFailed => Err(Effect::ReadFailed),
-        StopOutcome::Committed { .. } | StopOutcome::IssuedUnknown => Err(Effect::IssuedUnknown),
-    }
+        StopOutcome::NotIssued(_) => Effect::NotIssued(HostError::PreconditionFailed),
+        StopOutcome::ReadFailed => Effect::ReadFailed,
+        StopOutcome::Committed { .. } | StopOutcome::IssuedUnknown => Effect::IssuedUnknown,
+    };
+    Err(Box::new(effect))
 }
 
 /// Verify the package again and select it with its configuration while the unit

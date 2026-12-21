@@ -36,6 +36,11 @@ pub(super) struct Selection {
     pub previous: Option<String>,
 }
 
+/// One directory entry. A launch binding may start with a dot.
+pub(super) fn is_entry(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains('/')
+}
+
 pub(super) fn selected(activation: &Dir, slot: Slot) -> Result<Option<String>, StagedError> {
     let link = match activation.read_link_contents(slot.link) {
         Ok(link) => link,
@@ -50,7 +55,7 @@ pub(super) fn selected(activation: &Dir, slot: Slot) -> Result<Option<String>, S
         .and_then(|path| path.strip_prefix("../"))
         .and_then(|path| path.strip_prefix(slot.staging))
         .and_then(|path| path.strip_prefix('/'))
-        .filter(|name| !name.is_empty() && !name.starts_with('.') && !name.contains('/'))
+        .filter(|name| is_entry(name))
         .ok_or(StagedError::UnsafeLayout)?;
     Ok(Some(name.into()))
 }

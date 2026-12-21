@@ -15,7 +15,7 @@ use cap_fs_ext::DirExt;
 use cap_std::fs::{Dir, Metadata};
 use oteryn_admin_contracts::{HostHash, HostId};
 use oteryn_gameplay_node_files::operator_files::{
-    LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES,
+    LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES, hex_bytes,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -212,14 +212,18 @@ pub(super) fn read(
     Ok((bytes, metadata))
 }
 
+/// Accept only what the node accepts at boot. A name still being staged is
+/// refused because its authorization carries another binding.
 fn launch(root: &Dir, binding: &str, owner: u32) -> Result<(), StagedError> {
-    if binding.starts_with('.') || binding.contains('/') {
+    if !pointer::is_entry(binding) {
         return Err(StagedError::UnsafeLayout);
     }
     let staged = directory(&directory(root, LAUNCH.staging, owner)?, binding, owner)?;
     let (bytes, _) = read(&staged, AUTHORIZATION, MAX_OPERATOR_FILE_BYTES, owner)?;
     match LaunchAuthorizationFile::decode(&bytes) {
-        Ok(file) if file.launch_binding == binding => Ok(()),
+        Ok(file) if file.launch_binding == binding && hex_bytes::<32>(&file.secret).is_ok() => {
+            Ok(())
+        }
         _ => Err(StagedError::DigestMismatch),
     }
 }

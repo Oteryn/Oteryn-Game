@@ -9,14 +9,13 @@ CREATE TABLE public.admin_host_drain_receipts (
     registration_revision numeric(20, 0) NOT NULL,
     ownership_generation numeric(20, 0) NOT NULL,
     admission_revision uuid NOT NULL,
-    drain_operation_id uuid NOT NULL REFERENCES public.admin_node_receipts (operation_id),
+    drain_operation_id uuid NOT NULL UNIQUE REFERENCES public.admin_node_receipts (operation_id),
     save_operation_id uuid NOT NULL REFERENCES public.admin_node_receipts (operation_id),
     saved_revision uuid NOT NULL,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX admin_host_drain_receipts_world ON public.admin_host_drain_receipts (world_id);
 CREATE INDEX admin_host_drain_receipts_node ON public.admin_host_drain_receipts (node_id);
-CREATE INDEX admin_host_drain_receipts_drain ON public.admin_host_drain_receipts (drain_operation_id);
 CREATE INDEX admin_host_drain_receipts_save ON public.admin_host_drain_receipts (save_operation_id);
 CREATE INDEX game_node_bootstrap_authorizations_supersedes
     ON public.game_node_bootstrap_authorizations (supersedes_node_id)
@@ -24,8 +23,9 @@ CREATE INDEX game_node_bootstrap_authorizations_supersedes
 REVOKE ALL ON public.admin_host_drain_receipts FROM PUBLIC;
 
 -- The owning runtime calls this after both effects committed. NULL means the
--- evidence is incomplete or no longer current. The digest is deterministic,
--- so a retry returns the same receipt.
+-- evidence is incomplete or no longer current. The drain and the save must
+-- follow the closing of the current admission revision. The digest is
+-- deterministic, so a retry returns the same receipt. One drain has one receipt.
 CREATE FUNCTION public.game_admin_issue_host_drain_receipt(
     p_world uuid, p_channel uuid, p_drain_operation uuid, p_save_operation uuid
 ) RETURNS text
@@ -77,7 +77,10 @@ BEGIN
        AND drained.receipt #>> '{result,result,gameplay_sealed}' = 'true'
        AND drained.receipt #>> '{result,result,sessions_remaining}' = '0'
        AND saved.receipt #>> '{result,operation}' = 'world.save_now'
-       AND (saved.receipt ->> 'completed_at')::timestamptz >= (drained.receipt ->> 'completed_at')::timestamptz;
+       AND (saved.receipt ->> 'completed_at')::timestamptz >= (drained.receipt ->> 'completed_at')::timestamptz
+       AND (saved.receipt #>> '{result,result,saved_at}')::timestamptz
+           >= (drained.receipt ->> 'completed_at')::timestamptz
+       AND uuid_extract_timestamp(v_admission) <= (drained.receipt ->> 'completed_at')::timestamptz;
     IF v_saved IS NULL THEN
         RETURN NULL;
     END IF;
@@ -94,8 +97,10 @@ BEGIN
     ) VALUES (
         v_digest, p_world, p_channel, v_node, v_registration, v_generation,
         v_admission, p_drain_operation, p_save_operation, v_saved
-    ) ON CONFLICT (receipt_digest) DO NOTHING;
-    RETURN v_digest;
+    ) ON CONFLICT DO NOTHING;
+    -- Another receipt may already hold this drain.
+    RETURN (SELECT r.receipt_digest FROM public.admin_host_drain_receipts AS r
+             WHERE r.receipt_digest = v_digest);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.game_admin_issue_host_drain_receipt(uuid, uuid, uuid, uuid) FROM PUBLIC;

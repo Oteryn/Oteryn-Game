@@ -44,7 +44,8 @@ of the readiness read. An existing running unit with that proof is a no-op.
 
 A drain receipt comes from `game_admin_issue_host_drain_receipt` (migration
 5200). It binds a committed `node.drain` and a later `world.save_now` to the
-World's closed admission revision and to the running incarnation. Reopening
+World's closed admission revision and to the running incarnation. Both effects
+must follow the closing, and one drain has one receipt. Reopening
 admission or replacing the incarnation makes it stale. The supervisor holds
 admission closed in the database until the process has exited. No runtime path
 calls the issuer yet, so an installed host refuses `stop`, `restart` and
@@ -263,8 +264,8 @@ symlink following and rejects traversal, hard links, writable entries,
 special files and unlisted entries. The switch rechecks the complete
 stage under the active-pointer lock. It atomically replaces
 `activation/current` with a relative link to the verified directory and
-syncs the containing directory. The prior and new digest are part of
-the signed evidence.
+syncs the containing directory. The host journal records the prior and new
+digest. The signed receipt does not carry them.
 
 `deploy` verifies the signed release, the whole stage, the host's `rules_abi`
 and `migration_scope = "none"` before it stops the node. A release that needs
@@ -272,8 +273,15 @@ a migration is refused, because nothing on the host attests an applied one. A
 rollback also needs `rollback_safe` and an earlier selection. A failure after
 the switch leaves the new release selected. The receipt reports a stopped node,
 or the host enters reconciliation when the outcome is unknown. The supervisor
-never switches back by itself. It cannot check `image_digest` for a
-native package.
+never switches back by itself. It cannot check `image_digest` for a native
+package.
+
+`deploy` needs a running, drained node in both modes, `forward` and `rollback`.
+When a new release does not start, no command can roll the host back. The owner
+recovers it while the unit is stopped: link `activation/current` and
+`activation/nodespec` to the earlier pair, stage a successor launch if the failed
+start consumed the last one, and clear any open reconciliation before the next
+`start`.
 
 Each release carries `nodespec/content.toml` with the pins of its content.
 

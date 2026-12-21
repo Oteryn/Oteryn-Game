@@ -215,9 +215,13 @@ impl NodeRoot {
     fn launch(&self, directory: &str, binding: &str) -> Result<(), WireError> {
         let path = self.path("launches").join(directory);
         fs::create_dir(&path)?;
+        self.authorize(&path, binding, "0".repeat(64))
+    }
+
+    fn authorize(&self, path: &Path, binding: &str, secret: String) -> Result<(), WireError> {
         let file = LaunchAuthorizationFile {
             version: 1,
-            secret: "0".repeat(64),
+            secret,
             launch_binding: binding.into(),
             supersedes: None,
         };
@@ -625,6 +629,99 @@ async fn transitions_refuse_without_current_drain_evidence_or_a_next_launch()
         assert!(receipt.impact.is_none(), "{case}");
         assert!(host.effects().is_empty(), "{case}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_launch_secret_the_node_rejects_refuses_before_the_node_stops() -> Result<(), WireError> {
+    for (case, secret) in [
+        ("empty", String::new()),
+        ("short", "0".repeat(62)),
+        ("long", "0".repeat(66)),
+        ("uppercase", "A".repeat(64)),
+        ("not hexadecimal", "g".repeat(64)),
+    ] {
+        let bench = Bench::new()?;
+        let root = NodeRoot::new(&["launch-1", "launch-2"])?;
+        let host = Host::running(root.store()?);
+        let mut state = bench.open()?;
+        let wire = bench
+            .previewed(&mut state, &host, "restart", drained())
+            .await?;
+        root.authorize(&root.path("launches/launch-2"), "launch-2", secret)?;
+        for wire in [Some(wire), None] {
+            let wire = match wire {
+                Some(wire) => wire,
+                None => bench.sign(bench.draft(&state, "restart", drained(), true)?)?,
+            };
+            let receipt = result(bench.send(&mut state, &host, &wire).await)?;
+            assert_eq!(
+                (receipt.status, receipt.error),
+                (
+                    HostReceiptStatus::Failed,
+                    Some(HostError::PreconditionFailed)
+                ),
+                "{case}"
+            );
+        }
+        assert!(host.effects().is_empty(), "{case}");
+        assert!(matches!(&*host.unit.borrow(), UnitState::Running(_)));
+        assert_eq!(
+            root.selected("launch")?,
+            Path::new("../launches/launch-1"),
+            "{case}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_launch_name_may_start_with_a_dot_but_must_be_one_directory() -> Result<(), WireError> {
+    let bench = Bench::new()?;
+    let root = NodeRoot::new(&["launch-1", ".node-a"])?;
+    let host = Host::running(root.store()?);
+    host.next.replace(Some(".node-a".into()));
+    let mut state = bench.open()?;
+    let wire = bench
+        .previewed(&mut state, &host, "restart", drained())
+        .await?;
+    let receipt = result(bench.send(&mut state, &host, &wire).await)?;
+    assert_eq!(receipt.state, HostState::Running, "{:?}", receipt.error);
+    assert_eq!(root.selected("launch")?, Path::new("../launches/.node-a"));
+    let store = root.configured()?;
+    let launch = || store.inventory().map(|inventory| inventory.launch);
+    assert!(matches!(launch(), Ok(Some(name)) if name == ".node-a"));
+
+    // Each of these paths holds an authorization for the name that reaches it.
+    let launches = root.path("launches");
+    for (name, directory) in [
+        ("", launches.clone()),
+        (".", launches.clone()),
+        ("..", root.0.0.clone()),
+        ("launch-1/nested", launches.join("launch-1/nested")),
+    ] {
+        fs::create_dir_all(&directory)?;
+        root.authorize(&directory, name, "0".repeat(64))?;
+        assert!(store.verify_launch(name).is_err(), "{name:?}");
+        fs::remove_file(root.path("activation/launch"))?;
+        symlink(
+            format!("../launches/{name}"),
+            root.path("activation/launch"),
+        )?;
+        assert!(launch().is_err(), "{name:?}");
+    }
+
+    // A copy still in progress carries the authorization of its final name.
+    let pending = format!(".{}", Uuid::now_v7());
+    root.launch(&pending, "launch-3")?;
+    assert!(store.verify_launch(&pending).is_err());
+    fs::remove_file(root.path("activation/launch"))?;
+    assert!(matches!(launch(), Ok(None)));
+    symlink(
+        format!("../nodespecs/{pending}"),
+        root.path("activation/nodespec"),
+    )?;
+    assert!(launch().is_err(), "pending nodespec");
     Ok(())
 }
 

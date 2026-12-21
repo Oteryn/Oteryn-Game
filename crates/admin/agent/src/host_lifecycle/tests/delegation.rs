@@ -287,6 +287,56 @@ async fn an_authorization_lost_after_admission_stops_before_the_effect() -> Resu
     Ok(())
 }
 
+#[tokio::test]
+async fn a_preview_that_expires_during_the_host_read_admits_nothing() -> Result<(), WireError> {
+    let delegated = Delegated::new("stop")?;
+    let (bench, host) = (&delegated.bench, &delegated.host);
+    let mut state = bench.open()?;
+    let mut value = delegated.previewed(&mut state, "stop", drained()).await?;
+    let expiry = last(&state)?
+        .final_receipt
+        .as_ref()
+        .and_then(|receipt| receipt.impact.as_ref())
+        .ok_or("no preview")?
+        .expires_at
+        .get();
+    value["not_before"] = json!(expiry - 1);
+    value["expires_at"] = json!(expiry + 59);
+    let wire = bench.sign(value)?;
+    let journal = fs::read(bench.directory.0.join("journal.json"))?;
+    let entries = state.journal.entries.len();
+    let reads = host.reads.get();
+    let outcome = state
+        .execute_emitting_at(
+            &wire,
+            bench.authority.context(),
+            host,
+            |_| {},
+            || {
+                Ok(if host.reads.get() == reads {
+                    expiry - 1
+                } else {
+                    expiry
+                })
+            },
+        )
+        .await;
+    assert!(
+        matches!(outcome, Err(Refusal::Host(HostError::PreviewStale))),
+        "{outcome:?}"
+    );
+    assert!(host.reads.get() > reads, "the host was read");
+    assert_eq!(state.journal.entries.len(), entries);
+    assert_eq!(fs::read(bench.directory.0.join("journal.json"))?, journal);
+    assert!(host.effects().is_empty());
+
+    // The same authorization still serves a command with a fresh preview.
+    let value = delegated.previewed(&mut state, "stop", drained()).await?;
+    let receipt = result(bench.send(&mut state, host, &bench.sign(value)?).await)?;
+    assert_eq!(receipt.state, HostState::Stopped);
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_crashed_delegated_command_stays_consumed() -> Result<(), WireError> {
     let delegated = Delegated::new("stop")?;

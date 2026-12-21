@@ -45,6 +45,12 @@ both already workspace dependencies.
    with the release. The package carries them in `nodespec/content.toml`; the
    allowlist of decision 3 is unchanged. Implemented.
 
+## Open owner decision
+
+May a `rollback` run from a proven stopped unit without a drain receipt? Today
+every `deploy` needs a running, drained node, so the owner recovers a host whose
+new release does not start by hand. The contract does not answer this.
+
 ## Follow-up, not implemented
 
 - Decision 3 is implemented by `deploy/admin-host-lifecycle/oteryn-game-server.service`
@@ -63,7 +69,7 @@ both already workspace dependencies.
 
 - `cargo fmt --all --check`: pass
 - `cargo build --offline --locked -p oteryn-admin-agent`: pass, no warnings
-- `cargo test --offline -p oteryn-admin-agent`: pass, 277 library tests. The PostgreSQL
+- `cargo test --offline -p oteryn-admin-agent`: pass, 280 library tests. The PostgreSQL
   cases return early without a database, so they prove nothing here.
 - `cargo test --offline -p oteryn-admin-contracts`: pass
 - `python3 deploy/admin-host-lifecycle/smoke-postgres-socket.py --dry-run`: pass

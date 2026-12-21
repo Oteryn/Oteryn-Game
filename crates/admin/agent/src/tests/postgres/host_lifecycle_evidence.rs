@@ -1,4 +1,5 @@
 //! ADM-03 stop, relaunch and delegation evidence (migrations 5200 and 5201).
+#![cfg(target_os = "linux")]
 
 use super::host_start_enqueue::{assert_denied, seed_launch, with_supervisor};
 use super::*;
@@ -96,15 +97,35 @@ impl Launch {
         Ok(())
     }
 
-    /// One committed node effect with its receipt.
     async fn commit(&self, pool: &sqlx::PgPool, operation: &str, result: Value) -> Result<Uuid, WireError> {
+        self.commit_at(pool, operation, result, OffsetDateTime::now_utc()).await
+    }
+
+    /// Change the state and keep the revision.
+    async fn admission_state(&self, pool: &sqlx::PgPool, state: &str) -> Result<(), WireError> {
+        sqlx::query("UPDATE admin_world_admission SET state = $2 WHERE world_id = $1")
+            .bind(self.world)
+            .bind(state)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    /// One committed node effect with its receipt.
+    async fn commit_at(
+        &self,
+        pool: &sqlx::PgPool,
+        operation: &str,
+        result: Value,
+        completed_at: OffsetDateTime,
+    ) -> Result<Uuid, WireError> {
         let (id, request) = (Uuid::now_v7(), Uuid::now_v7());
         let envelope = json!({
             "kind": "command", "operation": operation, "dry_run": false,
             "target": { "world_id": self.world, "node_id": self.node },
         });
         let receipt = json!({
-            "completed_at": OffsetDateTime::now_utc().format(&Rfc3339)?,
+            "completed_at": completed_at.format(&Rfc3339)?,
             "result": { "operation": operation, "result": result },
         });
         let mut tx = seed(pool).await?;
@@ -202,25 +223,51 @@ fn drained(sessions: u32) -> Value {
     json!({ "admission_closed": true, "gameplay_sealed": true, "sessions_remaining": sessions })
 }
 
+fn saved(revision: Uuid, at: OffsetDateTime) -> Result<Value, WireError> {
+    Ok(json!({ "save_receipt_id": revision, "saved_at": at.format(&Rfc3339)? }))
+}
+
 #[test]
 fn postgres_host_drain_receipt_is_current_only_while_admission_stays_closed() -> Result<(), WireError> {
     run_optional(async |pool| {
         crate::read::database::MIGRATOR.run(pool).await?;
         let launch = Launch::new(pool).await?;
         launch.run_node(pool, Uuid::now_v7()).await?;
-        let saved = Uuid::now_v7();
-        let early = launch.commit(pool, "world.save_now", json!({ "save_receipt_id": saved })).await?;
+        let revision = Uuid::now_v7();
+        let now = OffsetDateTime::now_utc;
+        let before = now() - Duration::seconds(5);
+        let open_drain = launch.commit_at(pool, "node.drain", drained(0), before).await?;
+        launch.admission(pool, "closed").await?;
+        let early = launch.commit(pool, "world.save_now", saved(revision, now())?).await?;
         let busy = launch.commit(pool, "node.drain", drained(1)).await?;
         let drain = launch.commit(pool, "node.drain", drained(0)).await?;
-        let save = launch.commit(pool, "world.save_now", json!({ "save_receipt_id": saved })).await?;
+        let save = launch.commit(pool, "world.save_now", saved(revision, now())?).await?;
+        let undated = json!({ "save_receipt_id": revision });
+        let undated = launch.commit(pool, "world.save_now", undated).await?;
+        let unused = launch.commit(pool, "node.drain", drained(0)).await?;
+        let last = launch.commit(pool, "world.save_now", saved(revision, now())?).await?;
+        let stale = launch.commit(pool, "world.save_now", saved(revision, before)?).await?;
 
+        // Only the admission state differs from the receipt that is issued below.
+        launch.admission_state(pool, "open").await?;
         assert_eq!(launch.receipt(pool, drain, save).await?, None, "admission is open");
-        launch.admission(pool, "closed").await?;
+        launch.admission_state(pool, "closed").await?;
+        assert_eq!(launch.receipt(pool, open_drain, save).await?, None, "drained before the closing");
+        assert_eq!(launch.receipt(pool, drain, undated).await?, None, "no save time");
+        assert_eq!(launch.receipt(pool, drain, stale).await?, None, "saved before the drain completed");
         assert_eq!(launch.receipt(pool, busy, save).await?, None, "sessions remain");
         assert_eq!(launch.receipt(pool, drain, early).await?, None, "saved before the drain");
         assert_eq!(launch.receipt(pool, save, drain).await?, None, "swapped operations");
         let digest = launch.receipt(pool, drain, save).await?.ok_or("no drain receipt")?;
         assert_eq!(launch.receipt(pool, drain, save).await?.as_ref(), Some(&digest));
+        assert_eq!(launch.receipt(pool, drain, last).await?, None, "one receipt for each drain");
+        let recorded: Vec<String> = sqlx::query_scalar(
+            "SELECT receipt_digest FROM admin_host_drain_receipts WHERE world_id = $1",
+        )
+        .bind(launch.world)
+        .fetch_all(pool)
+        .await?;
+        assert_eq!(recorded, [digest.clone()]);
 
         let other = Launch {
             binding: "host-other".into(),
@@ -243,7 +290,7 @@ fn postgres_host_drain_receipt_is_current_only_while_admission_stays_closed() ->
             let target = launch.target()?;
             assert_eq!(
                 evidence::drained(&target, &supervisor, &digest).await?,
-                Some((launch.node, saved))
+                Some((launch.node, revision))
             );
             assert_eq!(evidence::drained(&target, &supervisor, &"0".repeat(64)).await?, None);
 
@@ -265,6 +312,16 @@ fn postgres_host_drain_receipt_is_current_only_while_admission_stays_closed() ->
             assert_eq!(evidence::drained(&target, &supervisor, &digest).await?, None);
             launch.admission(pool, "closed").await?;
             assert_eq!(evidence::drained(&target, &supervisor, &digest).await?, None);
+            assert_eq!(launch.receipt(pool, drain, save).await?, None, "issued before the reopening");
+            assert_eq!(launch.receipt(pool, unused, last).await?, None, "drained before the reopening");
+
+            // A revision without a time cannot prove the order.
+            sqlx::query("UPDATE admin_world_admission SET revision = $2 WHERE world_id = $1")
+                .bind(launch.world)
+                .bind(Uuid::nil())
+                .execute(pool)
+                .await?;
+            assert_eq!(launch.receipt(pool, unused, last).await?, None, "untimed admission");
             Ok(())
         })
         .await
