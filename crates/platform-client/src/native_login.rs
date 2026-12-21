@@ -12,11 +12,14 @@ mod challenge;
 pub mod coin_purchase;
 mod gateway_refusal;
 mod gateway_request;
-pub use challenge::{ChallengeProof, LoginChallenge, TokenExchange};
+mod login_success;
 mod owner_characters;
 pub mod premium;
 mod protocol3;
+#[cfg(test)]
+mod tests;
 mod ticket;
+pub use challenge::{ChallengeProof, LoginChallenge, TokenExchange};
 use gateway_refusal::maintenance_deadline;
 #[cfg(test)]
 use gateway_refusal::{GATEWAY_ERROR_ROWS, maintenance_delay};
@@ -24,6 +27,8 @@ pub use gateway_refusal::{
     GatewayErrorCode, GatewayRefusal, Progression, PublicClass, UpdatePointer,
     parse_gateway_refusal, parse_login_error,
 };
+pub use login_success::parse_login_success;
+use login_success::{LoginEndpoint, LoginGrant, LoginSuccess, checked_grant};
 pub use owner_characters::{CharacterAvailability, GatewayLogin, OwnerCharacter};
 pub use protocol3::{
     ChannelSelection, GatewayChannel, Protocol3Login, RecoveryAttempt, RecoveryGrant,
@@ -38,7 +43,6 @@ use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Debug, Display, Formatter};
-use std::net::IpAddr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -813,129 +817,6 @@ pub(crate) async fn read_bounded(
     Ok(body)
 }
 
-/// Exactly `{"protocol_version":2,"attempt_ref",...}` of N4-P §3.2. Unknown, duplicate, missing
-/// and `null` members are rejected by the derived decoders.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LoginSuccess {
-    protocol_version: u64,
-    attempt_ref: String,
-    world_id: String,
-    channel_id: String,
-    endpoint: LoginEndpoint,
-    grant: LoginGrant,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LoginEndpoint {
-    host: String,
-    port: u16,
-    tls_server_name: String,
-    alpn: String,
-    protocol_major: u64,
-    transport_profile: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LoginGrant {
-    profile: String,
-    token: String,
-    valid_for_seconds: u64,
-}
-
-/// Decodes and validates a `200` Gateway body.
-pub fn parse_login_success(
-    body: &[u8],
-    attempt_ref: &AttemptRef,
-    received: Instant,
-) -> Result<NativeLoginGrant, PlatformClientError> {
-    if body.len() > MAX_LOGIN_RESPONSE_BYTES {
-        return Err(PlatformClientError::ResponseTooLarge);
-    }
-    let success: LoginSuccess =
-        serde_json::from_slice(body).map_err(|_error| PlatformClientError::InvalidPayload)?;
-    checked_grant(
-        success,
-        attempt_ref,
-        GATEWAY_PROTOCOL_VERSION,
-        GRANT_PROFILE,
-        received,
-    )
-}
-
-fn checked_grant(
-    success: LoginSuccess,
-    attempt_ref: &AttemptRef,
-    protocol_version: u64,
-    profile: &str,
-    received: Instant,
-) -> Result<NativeLoginGrant, PlatformClientError> {
-    let endpoint = success.endpoint;
-    let grant = success.grant;
-    let valid = success.protocol_version == protocol_version
-        && success.attempt_ref == attempt_ref.as_str()
-        && parse_uuid_v7(&success.world_id).is_some()
-        && parse_uuid_v7(&success.channel_id).is_some()
-        && is_host(&endpoint.host)
-        && endpoint.port != 0
-        && is_host(&endpoint.tls_server_name)
-        && endpoint.alpn == GAME_ALPN
-        && endpoint.protocol_major == 1
-        && endpoint.transport_profile == 1
-        && grant.profile == profile
-        && is_jws_compact(&grant.token)
-        && grant.valid_for_seconds >= 1;
-    if !valid {
-        return Err(PlatformClientError::InvalidPayload);
-    }
-    Ok(NativeLoginGrant {
-        world_id: success.world_id,
-        channel_id: success.channel_id,
-        endpoint: GameEndpoint {
-            host: endpoint.host,
-            port: endpoint.port,
-            tls_server_name: endpoint.tls_server_name,
-        },
-        grant: SecretText(grant.token),
-        usable_until: received + Duration::from_secs(grant.valid_for_seconds.min(3600)),
-    })
-}
-
 fn is_visible_ascii(value: &str, max_bytes: usize) -> bool {
     !value.is_empty() && value.len() <= max_bytes && value.bytes().all(|b| b.is_ascii_graphic())
 }
-
-/// A DNS name (1..253 bytes, LDH labels of 1..63) or an IP literal.
-fn is_host(value: &str) -> bool {
-    if value.parse::<IpAddr>().is_ok() {
-        return true;
-    }
-    !value.is_empty()
-        && value.len() <= 253
-        && value.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        })
-}
-
-/// JWS compact serialization: three base64url segments, at most 4096 bytes.
-fn is_jws_compact(value: &str) -> bool {
-    value.len() <= MAX_GRANT_TOKEN_BYTES
-        && value.split('.').count() == 3
-        && value.split('.').all(|segment| {
-            !segment.is_empty()
-                && segment
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        })
-}
-
-#[cfg(test)]
-mod tests;

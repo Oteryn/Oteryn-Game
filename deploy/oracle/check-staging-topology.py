@@ -5,13 +5,13 @@ import argparse
 import os
 import re
 import ssl
+import subprocess
 import uuid
 from ipaddress import ip_address
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
 import tomllib
-
 
 MAX_PEM_BYTES = 64 * 1024
 PEM_CERTIFICATE = re.compile(
@@ -92,7 +92,11 @@ def local_path(value, field):
     return os.path.realpath(path, strict=False)
 
 
-def check_node_certificate(path, identity, key):
+def openssl(*args):
+    return subprocess.run(["openssl", *args], check=False, capture_output=True)
+
+
+def check_node_certificate(path, identity, key, platform_ca):
     path = Path(path)
     require(path.is_absolute(), f"{key}: report certificate path must be absolute")
     field = f"{key}: invalid report certificate PEM chain"
@@ -106,6 +110,7 @@ def check_node_certificate(path, identity, key):
     leaf = None
     with TemporaryDirectory() as directory:
         block_path = Path(directory) / "certificate.pem"
+        leaf_path = Path(directory) / "leaf.pem"
         while pem:
             block = PEM_CERTIFICATE.match(pem)
             require(block, field)
@@ -116,16 +121,47 @@ def check_node_certificate(path, identity, key):
                 raise ValueError(field) from error
             if leaf is None:
                 leaf = certificate
-            pem = pem[block.end():].lstrip()
+                leaf_path.write_bytes(block[0] + b"\n")
+            pem = pem[block.end() :].lstrip()
 
-    dns_names = [name for kind, name in leaf.get("subjectAltName", ()) if kind == "DNS"]
-    require(
-        dns_names == [identity],
-        f"{key}: certificate DNS SAN differs from its node identity",
-    )
+        dns_names = [
+            name for kind, name in leaf.get("subjectAltName", ()) if kind == "DNS"
+        ]
+        require(
+            dns_names == [identity],
+            f"{key}: certificate DNS SAN differs from its node identity",
+        )
+        expiry = openssl("x509", "-in", leaf_path, "-noout", "-checkend", "0")
+        require(expiry.returncode == 0, f"{key}: report certificate expired")
+        issuer = openssl(
+            "x509", "-in", leaf_path, "-noout", "-issuer", "-nameopt", "RFC2253"
+        )
+        subject = openssl(
+            "x509", "-in", platform_ca, "-noout", "-subject", "-nameopt", "RFC2253"
+        )
+        require(subject.returncode == 0, f"{key}: invalid Platform CA certificate")
+        require(
+            issuer.returncode == 0
+            and issuer.stdout.removeprefix(b"issuer=")
+            == subject.stdout.removeprefix(b"subject="),
+            f"{key}: report certificate issuer differs from the Platform CA subject",
+        )
+        verified = openssl(
+            "verify",
+            "-CAfile",
+            platform_ca,
+            "-no-CApath",
+            "-no-CAstore",
+            "-partial_chain",
+            leaf_path,
+        )
+        require(
+            verified.returncode == 0,
+            f"{key}: report certificate failed Platform CA verification",
+        )
 
 
-def check(topology, published, root):
+def check(topology, published, root, existing_node_config, platform_ca):
     world = canonical_id(topology["world_id"])
     plan = topology["channel"]
     routes = published["route"]
@@ -133,6 +169,7 @@ def check(topology, published, root):
     existing_key = topology["existing_channel_key"]
     require(
         len(plan) == len(planned_keys) == 3
+        and existing_key not in planned_keys
         and set(routes) == planned_keys | {existing_key},
         "expected three staged routes and the existing route",
     )
@@ -173,21 +210,15 @@ def check(topology, published, root):
     sockets = set()
     launch_files = set()
     reporting_files = set()
-    slots = {0}
-    for item in plan:
+    slots = set()
+    existing = {
+        "key": existing_key,
+        "node_config": existing_node_config,
+        "holder_slot": 0,
+    }
+    for item in (existing, *plan):
         key = item["key"]
-        route = routes[key]
         node = load(root / item["node_config"])
-        report = load(root / item["report_config"])
-        scope = {"world_id": world, "channel_id": route["channel_id"]}
-        require(
-            all(node["scope"][field] == value for field, value in scope.items()),
-            f"{key}: node scope differs from its Registry receipt",
-        )
-        require(
-            node["readiness"]["route_revision"] == route["route_revision"],
-            f"{key}: readiness route revision differs from its publication receipt",
-        )
         listener = parse_listener(node["listener"]["address"], key)
         require(
             not any(listeners_overlap(listener, other) for other in listeners),
@@ -219,8 +250,36 @@ def check(topology, published, root):
         launch_files.add(launch_file)
 
         platform = node["platform"]
+        for descriptor in (
+            platform,
+            platform.get("runtime_status"),
+            platform.get("recovery_locator"),
+        ):
+            if descriptor is not None:
+                for field in ("client_certificate_file", "client_key_file"):
+                    path = local_path(
+                        descriptor[field], f"{key}: reporting certificate or key path"
+                    )
+                    require(
+                        path not in reporting_files,
+                        f"{key}: reporting certificate or key path is shared",
+                    )
+                    reporting_files.add(path)
+
+        if key == existing_key:
+            continue
+        route = routes[key]
+        report = load(root / item["report_config"])
+        scope = {"world_id": world, "channel_id": route["channel_id"]}
+        require(
+            all(node["scope"][field] == value for field, value in scope.items()),
+            f"{key}: node scope differs from its Registry receipt",
+        )
+        require(
+            node["readiness"]["route_revision"] == route["route_revision"],
+            f"{key}: readiness route revision differs from its publication receipt",
+        )
         status = platform["runtime_status"]
-        locator = platform["recovery_locator"]
         epoch = status["assignment_epoch"]
         require(
             type(epoch) is int
@@ -245,25 +304,40 @@ def check(topology, published, root):
             f"{key}: assignment reporting identity or scope is wrong or shared",
         )
         check_node_certificate(
-            report["node_certificate_files"][names[0]], names[0], key
+            report["node_certificate_files"][names[0]], names[0], key, platform_ca
         )
         identities.add(names[0])
-        for descriptor in (platform, status, locator):
-            for field in ("client_certificate_file", "client_key_file"):
-                path = PurePosixPath(descriptor[field])
-                require(path.is_absolute() and path not in reporting_files,
-                        f"{key}: reporting certificate or key path is relative or shared")
-                reporting_files.add(path)
+        require("recovery_locator" in platform, f"{key}: missing recovery locator")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path, help="staging Game config directory on oteryn-vps")
-    parser.add_argument("published_routes", type=Path, help="operator inventory from Platform receipts")
+    parser.add_argument(
+        "root", type=Path, help="staging Game config directory on oteryn-vps"
+    )
+    parser.add_argument(
+        "published_routes", type=Path, help="operator inventory from Platform receipts"
+    )
+    parser.add_argument(
+        "existing_node_config",
+        type=Path,
+        help="oteryn-staging-1 node TOML (absolute or relative to root)",
+    )
+    parser.add_argument(
+        "platform_ca",
+        type=Path,
+        help="Platform CA certificate that directly issued the node reporting certificates",
+    )
     args = parser.parse_args()
     topology = Path(__file__).with_name("staging-topology.toml")
     try:
-        check(load(topology), load(args.published_routes), args.root)
+        check(
+            load(topology),
+            load(args.published_routes),
+            args.root,
+            args.existing_node_config,
+            args.platform_ca,
+        )
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"staging topology refused ({error})\n")
     print("Staging topology verified for Antica, Obscura and Pythera")

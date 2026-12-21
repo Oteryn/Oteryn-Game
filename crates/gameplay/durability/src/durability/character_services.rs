@@ -264,10 +264,11 @@ impl DurabilityRoot {
             let now = trusted_now(&mut tx, Some(&account)).await?;
             // Any unseen intent issued before effective_at has expired by
             // this point. A timely intent already recorded under these locks wins.
+            // The migration 4250 CHECK allows recorded cancels at effective_at.
             if root.try_get::<i16,_>("lifecycle")? != 3
                 || now - (MAX_INTENT_TTL_SECONDS as i64) < effective_at
                 || schedule.try_get::<Option<i64>, _>("pending_cancel_issued_at")?
-                    .is_some_and(|issued| issued < effective_at)
+                    .is_some_and(|issued| issued <= effective_at)
             {
                 return Ok(false);
             }
@@ -550,7 +551,7 @@ async fn decide(
                         if root.try_get::<String, _>("account_id")? != account {
                             "CHAR_CMD_OWNER_MISMATCH"
                         } else {
-                            execute(durability, tx, intent, root, now, &mut facts).await?
+                            execute(durability, tx, intent, root, now, retained, &mut facts).await?
                         }
                     } else {
                         "CHAR_CMD_CHARACTER_NOT_FOUND"
@@ -630,6 +631,7 @@ async fn execute(
     intent: &CharacterCommandIntentV2,
     root: &sqlx::postgres::PgRow,
     now: i64,
+    retained: bool,
     facts: &mut Vec<(String, Value)>,
 ) -> Result<&'static str, DurabilityError> {
     let command = text(intent, "command")?;
@@ -722,7 +724,8 @@ async fn execute(
                 .map_err(|_| DurabilityError::Unavailable)?;
             // The intent's authenticated submission time determines which side
             // of the deadline it belongs to. The deciding clock still enforces TTL.
-            if issued_at >= deletion.try_get::<i64, _>("effective_at")? as u64 {
+            let effective_at = deletion.try_get::<i64, _>("effective_at")? as u64;
+            if issued_at > effective_at || (issued_at == effective_at && !retained) {
                 return Ok("CHAR_CMD_DELETION_WINDOW_CLOSED");
             }
             sqlx::query("DELETE FROM game_character_service_deletions WHERE character_id=$1::uuid")

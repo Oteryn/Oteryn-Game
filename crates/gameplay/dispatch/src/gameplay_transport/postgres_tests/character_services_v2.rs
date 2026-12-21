@@ -469,6 +469,10 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let boundary_result=h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",boundary_entry,Input::Intent(&boundary_cancel)).await;
             rejected(boundary_result.clone(),"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
             let finalization_time = deadline + MAX_INTENT_TTL_SECONDS as i64;
+            sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time-1).execute(&h.pool).await?;
+            sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(finalization_time-1).execute(&h.pool).await?;
+            super::HOST_NOW.replace(Some(finalization_time-1));
+            assert!(!finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
             sqlx::query("UPDATE service_test_clock SET value=$1").bind(finalization_time).execute(&h.pool).await?;
             sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(finalization_time).execute(&h.pool).await?;
             super::HOST_NOW.replace(Some(finalization_time));

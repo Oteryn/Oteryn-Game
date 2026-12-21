@@ -3880,13 +3880,13 @@ async fn sanction_qualification_refusals_are_signed_and_bound_to_each_delivery()
             crate::policy::OperationPolicy {
                 min_risk_class: operation.minimum(),
                 allowed_permissions: [operation.permission().into()].into(),
-                worlds: agent.config.worlds.iter().cloned().collect(),
+                worlds: Default::default(),
             },
         );
         let delivery = uuid::Uuid::now_v7();
         request.request_id = delivery.to_string();
         request.nonce = URL_SAFE_NO_PAD.encode(delivery.as_bytes());
-        request.actor.permission = Operation::AdminPolicyGet.permission().into();
+        request.actor.permission = operation.permission().into();
         resign(request)?;
         agent
             .deliver(json!([&*request]))

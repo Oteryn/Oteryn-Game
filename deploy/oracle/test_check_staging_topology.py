@@ -18,6 +18,8 @@ class StagingTopologyTest(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        self.platform_ca = self.root / "platform-ca.crt"
+        self.create_ca(self.platform_ca, "Platform CA")
         world = "01890f4c-3b2a-7c01-8d11-9a321b7c0000"
         existing = "oteryn-staging-1"
         self.topology = {
@@ -40,20 +42,20 @@ class StagingTopologyTest(unittest.TestCase):
             }
             if key == existing:
                 self.topology["existing_channel_id"] = channel
-                continue
             node_dir = self.root / key
             node_dir.mkdir()
             identity = f"{key}.nodes.example"
             certificate = node_dir / "status.crt"
             self.issue_certificate(certificate, f"DNS:{identity}")
-            self.topology["channel"].append(
-                {
-                    "key": key,
-                    "node_config": f"{key}/node.toml",
-                    "report_config": f"{key}/report.toml",
-                    "holder_slot": slot,
-                }
-            )
+            if key != existing:
+                self.topology["channel"].append(
+                    {
+                        "key": key,
+                        "node_config": f"{key}/node.toml",
+                        "report_config": f"{key}/report.toml",
+                        "holder_slot": slot,
+                    }
+                )
             scope = f'world_id = "{world}"\nchannel_id = "{channel}"'
             platform = 'peer_name = "platform.example"\nendpoint = "127.0.0.1:7443"'
             (node_dir / "node.toml").write_text(
@@ -95,31 +97,101 @@ node_identities = ["{identity}"]
                 encoding="utf-8",
             )
 
-    def issue_certificate(self, path, san):
+    def openssl(self, *args):
         subprocess.run(
-            [
-                "openssl",
-                "req",
-                "-x509",
-                "-newkey",
-                "ec",
-                "-pkeyopt",
-                "ec_paramgen_curve:P-256",
-                "-noenc",
-                "-days",
-                "1",
-                "-subj",
-                "/CN=staging topology test",
-                "-addext",
-                f"subjectAltName={san}",
-                "-keyout",
-                str(path.with_suffix(".key")),
-                "-out",
-                str(path),
-            ],
+            ["openssl", *args],
             check=True,
             capture_output=True,
         )
+
+    def create_ca(self, path, name):
+        self.openssl(
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-noenc",
+            "-days",
+            "1",
+            "-subj",
+            f"/CN={name}",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-keyout",
+            path.with_suffix(".key"),
+            "-out",
+            path,
+        )
+
+    def issue_certificate(self, path, san, *, ca=None, expired=False):
+        ca = ca or self.platform_ca
+        request = path.with_suffix(".csr")
+        self.openssl(
+            "req",
+            "-new",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-noenc",
+            "-subj",
+            "/CN=staging topology test",
+            "-addext",
+            f"subjectAltName={san}",
+            "-keyout",
+            path.with_suffix(".key"),
+            "-out",
+            request,
+        )
+        if expired:
+            config = self.root / "ca.cnf"
+            database = self.root / "index.txt"
+            database.touch()
+            config.write_text(
+                f"[ca]\ndefault_ca = issuer\n[issuer]\ndatabase = {database}\n"
+                f"new_certs_dir = {self.root}\nserial = {self.root / 'serial'}\ndefault_md = sha256\n"
+                "policy = names\ncopy_extensions = copy\n[names]\ncommonName = supplied\n",
+                encoding="utf-8",
+            )
+            self.openssl(
+                "ca",
+                "-config",
+                config,
+                "-batch",
+                "-notext",
+                "-rand_serial",
+                "-startdate",
+                "20000101000000Z",
+                "-enddate",
+                "20000102000000Z",
+                "-cert",
+                ca,
+                "-keyfile",
+                ca.with_suffix(".key"),
+                "-in",
+                request,
+                "-out",
+                path,
+            )
+        else:
+            self.openssl(
+                "x509",
+                "-req",
+                "-in",
+                request,
+                "-copy_extensions",
+                "copy",
+                "-days",
+                "1",
+                "-CA",
+                ca,
+                "-CAkey",
+                ca.with_suffix(".key"),
+                "-out",
+                path,
+            )
 
     def replace(self, filename, old, new):
         path = self.root / filename
@@ -128,7 +200,13 @@ node_identities = ["{identity}"]
         path.write_text(document.replace(old, new), encoding="utf-8")
 
     def check(self):
-        validator.check(self.topology, self.published, self.root)
+        validator.check(
+            self.topology,
+            self.published,
+            self.root,
+            "oteryn-staging-1/node.toml",
+            self.platform_ca,
+        )
 
     def test_accepts_valid_topology(self):
         self.check()
@@ -141,6 +219,17 @@ node_identities = ["{identity}"]
         self.replace("obscura/node.toml", "127.0.0.1:8173", "127.0.0.1:8172")
         with self.assertRaisesRegex(ValueError, "gameplay listener"):
             self.check()
+
+    def test_rejects_resources_shared_with_existing_node(self):
+        for field, new, existing in (
+            ("gameplay listener", "127.0.0.1:8172", "127.0.0.1:8171"),
+            ("control socket", "antica.sock", "oteryn-staging-1.sock"),
+        ):
+            with self.subTest(field=field):
+                self.replace("antica/node.toml", new, existing)
+                with self.assertRaisesRegex(ValueError, field):
+                    self.check()
+                self.replace("antica/node.toml", existing, new)
 
     def test_rejects_aliased_socket_path(self):
         self.replace(
@@ -156,9 +245,11 @@ node_identities = ["{identity}"]
         for address in ("0.0.0.0:8172", "[::]:8172"):
             self.replace("obscura/node.toml", previous, address)
             previous = address
-            with self.subTest(address=address):
-                with self.assertRaisesRegex(ValueError, "gameplay listener"):
-                    self.check()
+            with (
+                self.subTest(address=address),
+                self.assertRaisesRegex(ValueError, "gameplay listener"),
+            ):
+                self.check()
 
     def test_rejects_unsafe_local_paths(self):
         real = self.root / "run"
@@ -176,14 +267,18 @@ node_identities = ["{identity}"]
             filename = Path(antica).name
             self.replace("antica/node.toml", antica, str(real / filename))
             self.replace("obscura/node.toml", obscura, str(alias / filename))
-            with self.subTest(field=field, path="symlink"):
-                with self.assertRaisesRegex(ValueError, "path is shared"):
-                    self.check()
+            with (
+                self.subTest(field=field, path="symlink"),
+                self.assertRaisesRegex(ValueError, "path is shared"),
+            ):
+                self.check()
             parent_path = f"{real}/../{filename}"
             self.replace("obscura/node.toml", str(alias / filename), parent_path)
-            with self.subTest(field=field, path="parent"):
-                with self.assertRaisesRegex(ValueError, field):
-                    self.check()
+            with (
+                self.subTest(field=field, path="parent"),
+                self.assertRaisesRegex(ValueError, field),
+            ):
+                self.check()
             self.replace("obscura/node.toml", parent_path, obscura)
 
     def test_rejects_invalid_gameplay_listener_syntax(self):
@@ -199,17 +294,21 @@ node_identities = ["{identity}"]
         ):
             self.replace("antica/node.toml", previous, address)
             previous = address
-            with self.subTest(address=address):
-                with self.assertRaisesRegex(ValueError, "gameplay listener"):
-                    self.check()
+            with (
+                self.subTest(address=address),
+                self.assertRaisesRegex(ValueError, "gameplay listener"),
+            ):
+                self.check()
 
     def test_rejects_invalid_report_certificate_file(self):
         certificate = self.root / "antica/status.crt"
         relative = os.path.relpath(certificate)
         self.replace("antica/report.toml", str(certificate), relative)
-        with self.subTest(path="relative"):
-            with self.assertRaisesRegex(ValueError, "certificate.*absolute"):
-                self.check()
+        with (
+            self.subTest(path="relative"),
+            self.assertRaisesRegex(ValueError, "certificate.*absolute"),
+        ):
+            self.check()
         self.replace("antica/report.toml", relative, str(certificate))
 
         leaf = certificate.read_bytes()
@@ -269,6 +368,22 @@ node_identities = ["{identity}"]
             str(self.root / "obscura/status.crt"),
         )
         with self.assertRaisesRegex(ValueError, "certificate DNS SAN"):
+            self.check()
+
+    def test_rejects_expired_certificate(self):
+        self.issue_certificate(
+            self.root / "antica/status.crt", "DNS:antica.nodes.example", expired=True
+        )
+        with self.assertRaisesRegex(ValueError, "certificate.*expired"):
+            self.check()
+
+    def test_rejects_wrong_ca_certificate(self):
+        wrong_ca = self.root / "wrong-ca.crt"
+        self.create_ca(wrong_ca, "Different CA")
+        self.issue_certificate(
+            self.root / "antica/status.crt", "DNS:antica.nodes.example", ca=wrong_ca
+        )
+        with self.assertRaisesRegex(ValueError, "certificate.*issuer"):
             self.check()
 
 

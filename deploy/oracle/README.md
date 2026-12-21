@@ -104,7 +104,9 @@ path under the staging configuration directory.
    `oteryn-game-ops assignment assign` for the exact scope and registered node
    incarnation, using the existing durable launch-authorization path.
 3. Before activation, run
-   `python3 deploy/oracle/check-staging-topology.py STAGING_CONFIG_DIR PUBLISHED_ROUTES_TOML`.
+   `python3 deploy/oracle/check-staging-topology.py STAGING_CONFIG_DIR PUBLISHED_ROUTES_TOML EXISTING_NODE_CONFIG PLATFORM_CA_PEM`.
+   Supply the active `oteryn-staging-1` node TOML and the Platform CA certificate
+   that directly issued the node reporting certificates. The check requires OpenSSL.
    The check compares every staged node and report config to the supplied
    receipts and checks that the existing route is still represented. The
    operator supplies the real receipts, edge mapping and certificate paths.
