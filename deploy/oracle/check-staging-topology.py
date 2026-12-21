@@ -2,14 +2,23 @@
 """Check N4P-4 Game scope configuration against the operator's Platform receipts."""
 
 import argparse
-import posixpath
+import os
 import re
 import ssl
 import uuid
 from ipaddress import ip_address
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 
 import tomllib
+
+
+MAX_PEM_BYTES = 64 * 1024
+PEM_CERTIFICATE = re.compile(
+    rb"-----BEGIN CERTIFICATE-----\r?\n"
+    rb"[A-Za-z0-9+/\r\n]+={0,2}\r?\n"
+    rb"-----END CERTIFICATE-----(?=\r?\n|$)"
+)
 
 
 def load(path):
@@ -44,16 +53,71 @@ def route_host(value):
         return host
 
 
+def parse_listener(value, key):
+    field = f"{key}: invalid gameplay listener"
+    match = re.fullmatch(
+        r"(?:([0-9.]+)|\[([0-9a-fA-F:.]+)(?:%([0-9]+))?\]):([0-9]+)", value
+    )
+    require(match, field)
+    ipv4, ipv6, scope, port = match.groups()
+    try:
+        address = ip_address(ipv4 or ipv6)
+    except ValueError as error:
+        raise ValueError(field) from error
+    require(address.version == (4 if ipv4 else 6), field)
+    if scope is not None:
+        scope = scope.lstrip("0") or "0"
+        require(len(scope) <= 10 and int(scope) <= 0xFFFFFFFF, field)
+    port = port.lstrip("0") or "0"
+    require(len(port) <= 5 and int(port) <= 65535, field)
+    return address, int(port)
+
+
+def listeners_overlap(left, right):
+    host, port = left
+    other_host, other_port = right
+    if port != other_port:
+        return False
+    if host.version == other_host.version:
+        return host == other_host or host.is_unspecified or other_host.is_unspecified
+    # Linux's IPv6 wildcard also binds IPv4 on the same port.
+    ipv6 = host if host.version == 6 else other_host
+    return ipv6.is_unspecified
+
+
 def local_path(value, field):
     path = PurePosixPath(value)
     require(path.is_absolute(), f"{field} must be absolute")
-    # Linux treats a double leading slash as the same root.
-    return posixpath.normpath("/" + str(path).lstrip("/"))
+    require(".." not in path.parts, f"{field} must not contain '..'")
+    return os.path.realpath(path, strict=False)
 
 
 def check_node_certificate(path, identity, key):
-    # CPython's OpenSSL decoder reads the first PEM certificate in the chain.
-    leaf = ssl._ssl._test_decode_cert(path)
+    path = Path(path)
+    require(path.is_absolute(), f"{key}: report certificate path must be absolute")
+    field = f"{key}: invalid report certificate PEM chain"
+    with path.open("rb") as source:
+        pem = source.read(MAX_PEM_BYTES + 1)
+    require(len(pem) <= MAX_PEM_BYTES, field)
+    pem = pem.lstrip()
+    require(pem, field)
+
+    # The OpenSSL decoder reads one certificate per call.
+    leaf = None
+    with TemporaryDirectory() as directory:
+        block_path = Path(directory) / "certificate.pem"
+        while pem:
+            block = PEM_CERTIFICATE.match(pem)
+            require(block, field)
+            block_path.write_bytes(block[0] + b"\n")
+            try:
+                certificate = ssl._ssl._test_decode_cert(str(block_path))
+            except (ssl.SSLError, ValueError) as error:
+                raise ValueError(field) from error
+            if leaf is None:
+                leaf = certificate
+            pem = pem[block.end():].lstrip()
+
     dns_names = [name for kind, name in leaf.get("subjectAltName", ()) if kind == "DNS"]
     require(
         dns_names == [identity],
@@ -124,9 +188,11 @@ def check(topology, published, root):
             node["readiness"]["route_revision"] == route["route_revision"],
             f"{key}: readiness route revision differs from its publication receipt",
         )
-        host, _, port = node["listener"]["address"].rpartition(":")
-        listener = (ip_address(host.removeprefix("[").removesuffix("]")), int(port))
-        require(listener not in listeners, f"{key}: gameplay listener is shared")
+        listener = parse_listener(node["listener"]["address"], key)
+        require(
+            not any(listeners_overlap(listener, other) for other in listeners),
+            f"{key}: gameplay listener is shared",
+        )
         listeners.add(listener)
 
         slot = item["holder_slot"]

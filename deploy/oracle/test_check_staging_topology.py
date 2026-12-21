@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -131,6 +132,10 @@ node_identities = ["{identity}"]
 
     def test_accepts_valid_topology(self):
         self.check()
+        certificate = self.root / "antica/status.crt"
+        issuer = self.root / "obscura/status.crt"
+        certificate.write_bytes(certificate.read_bytes() + issuer.read_bytes())
+        self.check()
 
     def test_rejects_shared_gameplay_listener(self):
         self.replace("obscura/node.toml", "127.0.0.1:8173", "127.0.0.1:8172")
@@ -145,6 +150,79 @@ node_identities = ["{identity}"]
         )
         with self.assertRaisesRegex(ValueError, "control socket"):
             self.check()
+
+    def test_rejects_overlapping_gameplay_listener(self):
+        previous = "127.0.0.1:8173"
+        for address in ("0.0.0.0:8172", "[::]:8172"):
+            self.replace("obscura/node.toml", previous, address)
+            previous = address
+            with self.subTest(address=address):
+                with self.assertRaisesRegex(ValueError, "gameplay listener"):
+                    self.check()
+
+    def test_rejects_unsafe_local_paths(self):
+        real = self.root / "run"
+        real.mkdir()
+        alias = self.root / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        for field, antica, obscura in (
+            ("control socket", "/run/oteryn/antica.sock", "/run/oteryn/obscura.sock"),
+            (
+                "launch authorization",
+                "/var/lib/oteryn/antica.json",
+                "/var/lib/oteryn/obscura.json",
+            ),
+        ):
+            filename = Path(antica).name
+            self.replace("antica/node.toml", antica, str(real / filename))
+            self.replace("obscura/node.toml", obscura, str(alias / filename))
+            with self.subTest(field=field, path="symlink"):
+                with self.assertRaisesRegex(ValueError, "path is shared"):
+                    self.check()
+            parent_path = f"{real}/../{filename}"
+            self.replace("obscura/node.toml", str(alias / filename), parent_path)
+            with self.subTest(field=field, path="parent"):
+                with self.assertRaisesRegex(ValueError, field):
+                    self.check()
+            self.replace("obscura/node.toml", parent_path, obscura)
+
+    def test_rejects_invalid_gameplay_listener_syntax(self):
+        previous = "127.0.0.1:8172"
+        for address in (
+            "127.0.0.1:70000",
+            "::1:8172",
+            "[::1:8172",
+            "::1]:8172",
+            "[127.0.0.1]:8172",
+            "127.0.0.1:+8172",
+            "127.0.0.1: 8172",
+        ):
+            self.replace("antica/node.toml", previous, address)
+            previous = address
+            with self.subTest(address=address):
+                with self.assertRaisesRegex(ValueError, "gameplay listener"):
+                    self.check()
+
+    def test_rejects_invalid_report_certificate_file(self):
+        certificate = self.root / "antica/status.crt"
+        relative = os.path.relpath(certificate)
+        self.replace("antica/report.toml", str(certificate), relative)
+        with self.subTest(path="relative"):
+            with self.assertRaisesRegex(ValueError, "certificate.*absolute"):
+                self.check()
+        self.replace("antica/report.toml", relative, str(certificate))
+
+        leaf = certificate.read_bytes()
+        for trailing in (
+            b"unexpected text\n",
+            b"-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n",
+            b"-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----\n",
+            b" " * (64 * 1024),
+        ):
+            with self.subTest(trailing=trailing[:80]):
+                certificate.write_bytes(leaf + trailing)
+                with self.assertRaisesRegex(ValueError, "certificate.*PEM"):
+                    self.check()
 
     def test_rejects_boolean_holder_slot(self):
         with self.subTest(config="node"):
