@@ -7,10 +7,14 @@ use crate::foundation::{
     CommandRef, ExactActorRef, GameSessionId, GameSessionState, RuntimeScopeRefV1,
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::AdmittedSession;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
+use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority};
 use oteryn_protocol_oteryn::activity_scope::ActivityScope;
 use oteryn_protocol_oteryn::attack::{ChaseMode, FightMode, FightModes};
 use oteryn_protocol_oteryn::boss_encounter::BossActivityReply;
+use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
@@ -121,6 +125,20 @@ pub(super) async fn assert_entry_and_timeout_return(
 ) -> TestResult {
     assert_attack(instance, *admitted, &expected).await?;
     let source = *admitted;
+    let mut capacity_admitted = source;
+    capacity_admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[4, 6, CAPABILITY_INVENTORY_CAPACITY_V1],
+    )
+    .ok_or("capacity capability")?;
+    assert!(
+        origin
+            .observe_inventory_capacity(capacity_admitted)
+            .await
+            .is_some_and(|capacity| capacity.capacity > 0),
+        "the activity's own runtime must prove the capacity observation"
+    );
+
     let instance_actor = source.runtime_actor.ok_or("Instance resting actor")?;
     let stored_position = || async {
         sqlx::query_scalar::<_, Option<serde_json::Value>>(
