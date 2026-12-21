@@ -12,6 +12,8 @@ import time
 import unittest
 from pathlib import Path
 
+from node_boot_test_support import read_runner
+
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
@@ -25,10 +27,9 @@ from test_node_boot_tools import (  # noqa: F401
 )
 
 SOURCE = Path(__file__).resolve().with_name("run.sh")
-# An explicit source path also runs the same fixture against a saved baseline.
 if len(sys.argv) > 1 and sys.argv[1].endswith("run.sh"):
     SOURCE = Path(sys.argv.pop(1))
-TEXT = SOURCE.read_text()
+TEXT = read_runner(SOURCE)
 
 
 def function(name):
@@ -100,6 +101,10 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
             "oteryn-game-server event=logout_unknown stage=pvp_refresh kind=unknown",
             "oteryn-game-server event=session_durability_failed stage=secret kind=secret",
         ]
+        cube_stages = (
+            "drome_cube_commit", "drome_cube_inventory", "drome_cube_receipt", "drome_cube_reconcile",
+        )
+        lines.extend(f"oteryn-game-server event=session_durability_failed stage={stage} kind=holder_busy" for stage in cube_stages)
         script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
         result = subprocess.run(
             [sys.executable, "-c", script, "unused", "test", "1", "0"],
@@ -114,6 +119,8 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         self.assertIn(
             "event=logout_unknown kind=unknown failure_stage=pvp_refresh", result.stdout
         )
+        for stage in cube_stages:
+            self.assertIn(f"event=session_durability_failed kind=holder_busy failure_stage={stage}", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
     def test_loss_blockers_keep_closed_stages_without_sensitive_fields(self):

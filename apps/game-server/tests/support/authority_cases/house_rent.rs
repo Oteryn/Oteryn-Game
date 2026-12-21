@@ -25,6 +25,43 @@ async fn seed_due_rent(h: &Harness, hours_overdue: i32) -> TestResult {
 }
 
 #[test]
+fn house_rent_after_outage_delivers_readable_notice_before_eviction() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_rent_outage").await?;
+        seed_due_rent(&h, 192).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+        let noticed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_house_rent_inbox_letters l
+                JOIN game_item_texts t ON t.item_instance_id=l.letter_id
+                JOIN game_item_character_inbox_locations i ON i.item_instance_id=l.letter_id
+                JOIN game_house_rent_state s ON (s.world_id,s.house_key)=(l.world_id,l.house_key)
+                WHERE l.house_key=$1 AND i.character_id=l.owner_character_id
+                 AND s.grace_until=t.written_at+interval '168 hours'
+                 AND t.text LIKE '%Have it within 7 days or you will lose this house.')
+             AND NOT EXISTS(SELECT 1 FROM game_house_dispositions WHERE house_key=$1)",
+        )
+        .bind(HOUSE)
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(
+            noticed,
+            "an outage must lead to readable notice and a future deadline"
+        );
+        assert!(!h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        println!("PG_MARKER rent notice after outage");
+        Ok(())
+    })
+}
+
+#[test]
 fn house_rent_after_released_eviction_reaches_current_tenure() -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
@@ -320,6 +357,59 @@ fn rent_payment_warning_and_grace_expiry_moves_items_to_inbox() -> TestResult {
         drop(authority);
         drop(seal);
         h.cleanup().await
+    })
+}
+
+#[test]
+fn house_rent_retries_daily_for_each_paid_rent_period() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    let started = std::time::Instant::now();
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_rent_daily_retry").await?;
+        sqlx::query(include_str!("../owned_house_fixture.sql"))
+            .bind(id(WORLD).as_slice())
+            .bind(HOUSE)
+            .bind(id(41).as_slice())
+            .execute(&h.pool)
+            .await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        for (period, hours_overdue) in [("weekly", 1_i32), ("monthly", 2), ("yearly", 3)] {
+            sqlx::query("UPDATE game_house_rent_config SET rent_period=$1")
+                .bind(period)
+                .execute(&h.pool)
+                .await?;
+            sqlx::query(
+                "UPDATE game_house_properties SET rent_gold=100,revision=revision+1,
+                 paid_until=statement_timestamp()-make_interval(hours => $2) WHERE house_key=$1",
+            )
+            .bind(HOUSE)
+            .bind(hours_overdue)
+            .execute(&h.pool)
+            .await?;
+            sqlx::query("DELETE FROM game_house_rent_state WHERE house_key=$1")
+                .bind(HOUSE)
+                .execute(&h.pool)
+                .await?;
+            assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+            let retries_daily: bool = sqlx::query_scalar(
+                "SELECT s.next_rent_at = t.written_at + interval '24 hours'
+                 FROM game_house_rent_state s JOIN game_house_rent_inbox_letters l USING(world_id,house_key)
+                 JOIN game_item_texts t ON t.item_instance_id=l.letter_id
+                 WHERE s.house_key=$1 ORDER BY l.delivered_at DESC LIMIT 1",
+            )
+            .bind(HOUSE)
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(retries_daily, "{period} rent must be retried the next day");
+        }
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        println!("PG_MARKER house rent daily retries elapsed={:?}", started.elapsed());
+        Ok(())
     })
 }
 
