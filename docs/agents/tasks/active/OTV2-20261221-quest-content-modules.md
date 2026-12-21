@@ -123,4 +123,7 @@ the existing accessors, whose signatures do not change. `npc_talk` is read by
 - Needed before landing, outside the owned paths:
   `tools/content-schema/world-authoring/banner_survey_room.py` names
   `world-callbacks/windward-survey.json`, and its test matches `windward-survey`. Both
-  need the new file name; with that change its 16 tests pass, without it 8 fail.
+  need the new file name; with that change its 16 tests pass, without it they fail.
+- Also outside the owned paths: `docs/reference/quest-journey-coverage.md` must be
+  regenerated with `quest_journey_coverage.py`. Its test runs in the Quest authoring
+  workflow and is already red on the base (shifted test lines).
