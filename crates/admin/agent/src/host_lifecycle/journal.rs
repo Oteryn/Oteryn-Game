@@ -1,4 +1,4 @@
-use super::Effect;
+use super::effect::Effect;
 use ed25519_dalek::SigningKey;
 use oteryn_admin_contracts::{
     HostEnvelope, HostError, HostHash, HostId, HostImpact, HostNumber, HostReceipt,
@@ -35,7 +35,22 @@ pub(super) struct Entry {
     pub admitted_at: u64,
     pub final_receipt: Option<HostReceipt>,
     pub in_progress: Option<HostReceipt>,
+    /// In-progress receipts for each later safe point, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boundaries: Vec<HostReceipt>,
     pub effect: Option<Effect>,
+}
+
+impl Entry {
+    pub fn progress(&self) -> impl DoubleEndedIterator<Item = &HostReceipt> {
+        self.in_progress.iter().chain(&self.boundaries)
+    }
+
+    pub fn safe_point(&self) -> HostSafePoint {
+        self.progress()
+            .next_back()
+            .map_or(HostSafePoint::BeforeEffect, |receipt| receipt.safe_point)
+    }
 }
 
 pub(super) struct Journal {
@@ -141,16 +156,20 @@ fn validate(entries: &[Entry]) -> Result<(), WireError> {
                 && receipt.node_id == command.node_id
                 && receipt.request_digest == accepted.request_digest
         };
-        if entry.in_progress.as_ref().is_some_and(|receipt| {
-            receipt.status != HostReceiptStatus::InProgress || !linked(receipt)
-        }) || entry
-            .final_receipt
-            .as_ref()
-            .zip(entry.effect.as_ref())
-            .is_some_and(|(receipt, effect)| {
-                !linked(receipt)
-                    || (receipt.status, receipt.state, receipt.error) != effect.receipt()
-            })
+        if (entry.in_progress.is_none() && !entry.boundaries.is_empty())
+            || entry
+                .progress()
+                .any(|receipt| receipt.status != HostReceiptStatus::InProgress || !linked(receipt))
+            || entry
+                .final_receipt
+                .as_ref()
+                .zip(entry.effect.as_ref())
+                .is_some_and(|(receipt, effect)| {
+                    !linked(receipt)
+                        || (receipt.status, receipt.state, receipt.error) != effect.receipt()
+                        || receipt.safe_point
+                            != effect.safe_point().unwrap_or_else(|| entry.safe_point())
+                })
         {
             return Err("host lifecycle journal has an inconsistent stage receipt".into());
         }
@@ -165,11 +184,14 @@ pub(super) struct ReceiptSigner {
 }
 
 impl ReceiptSigner {
+    // The receipt's closed fields, not options that could be grouped.
+    #[allow(clippy::too_many_arguments)]
     pub fn receipt(
         &self,
         command: &HostEnvelope,
         digest: &HostHash,
         stage: (HostReceiptStatus, HostState, Option<HostError>),
+        safe_point: HostSafePoint,
         audit_id: &HostId,
         impact: Option<HostImpact>,
         now: u64,
@@ -184,7 +206,7 @@ impl ReceiptSigner {
             "request_digest": digest,
             "status": status,
             "state": state,
-            "safe_point": HostSafePoint::BeforeEffect,
+            "safe_point": safe_point,
             "error": error,
             "audit_id": audit_id,
             "impact": impact,
@@ -201,7 +223,7 @@ pub(super) fn impact(
     revision: HostHash,
     world_id: HostId,
     active_sessions: u64,
-    now: u64,
+    expires_at: u64,
 ) -> Result<HostImpact, WireError> {
     let mut impact = json!({
         "command_id": command.command_id,
@@ -213,7 +235,7 @@ pub(super) fn impact(
         "expected_revision": revision,
         "affected_world_id": world_id,
         "active_sessions": HostNumber::try_from(active_sessions)?,
-        "expires_at": HostNumber::try_from(now.checked_add(120).ok_or("preview expiry overflow")?)?,
+        "expires_at": HostNumber::try_from(expires_at)?,
     });
     impact["digest"] = serde_json::to_value(hash(&canonical(&impact)?)?)?;
     Ok(serde_json::from_value(impact)?)

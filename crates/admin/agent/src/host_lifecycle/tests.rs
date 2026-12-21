@@ -4,6 +4,8 @@ use oteryn_admin_contracts::{HostHash, sign};
 use serde_json::json;
 use std::{cell::Cell, fs, path::Path};
 
+mod transitions;
+
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {
@@ -451,6 +453,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         &command,
         &digest,
         (HostReceiptStatus::Accepted, HostState::Unknown, None),
+        HostSafePoint::BeforeEffect,
         &audit_id,
         None,
         now,
@@ -459,6 +462,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         &command,
         &digest,
         (HostReceiptStatus::InProgress, HostState::Stopped, None),
+        HostSafePoint::BeforeEffect,
         &audit_id,
         None,
         now,
@@ -469,6 +473,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         admitted_at: now,
         final_receipt: None,
         in_progress: Some(in_progress),
+        boundaries: Vec::new(),
         effect: None,
     });
     executor.journal.persist(&directory.0)?;
@@ -904,6 +909,7 @@ pub(crate) async fn postgres_start(
             target,
             read_pool,
             use_sudo: false,
+            store: None,
         },
         event,
         reads: Cell::new(0),

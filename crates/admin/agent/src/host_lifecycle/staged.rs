@@ -3,10 +3,11 @@
 //! Callers issue a switch only after host authorization, fenced drain/save
 //! evidence, and confirmed unit exit. This module never obtains release bytes.
 
+use super::pointer;
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::{
     ambient_authority,
-    fs::{Dir, File, Metadata, MetadataExt, OpenOptions, OpenOptionsExt},
+    fs::{Dir, File, Metadata, MetadataExt, OpenOptions},
 };
 use oteryn_admin_contracts::HostHash;
 use sha2::{Digest, Sha256};
@@ -16,11 +17,9 @@ use std::{
     path::{Component, Path},
     time::Instant,
 };
-use uuid::Uuid;
 
 const MANIFEST: &str = "SHA256SUMS";
 const GAME_BINARY: &str = "bin/oteryn-game-server";
-const CURRENT: &str = "current";
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
 const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -60,6 +59,23 @@ pub struct SwitchReceipt {
     pub changed: bool,
 }
 
+/// Open an installed, root-owned node directory without following a link.
+pub(super) fn open_root(node_root: &Path) -> Result<Dir, StagedError> {
+    let mut components = node_root.components();
+    if components.next() != Some(Component::RootDir) || node_root == Path::new("/") {
+        return Err(StagedError::UnsafeLayout);
+    }
+    let mut root = Dir::open_ambient_dir("/", ambient_authority())?;
+    for component in components {
+        let Component::Normal(name) = component else {
+            return Err(StagedError::UnsafeLayout);
+        };
+        root = root.open_dir_nofollow(name)?;
+        trusted(&root.dir_metadata()?, 0)?;
+    }
+    Ok(root)
+}
+
 /// A root-provisioned local store. The release publisher leaves a complete,
 /// immutable build directory in `releases/<package_digest>`. The supervisor
 /// alone owns the `activation` directory and its active symlink.
@@ -71,22 +87,10 @@ pub struct StagedReleases {
 
 impl StagedReleases {
     pub fn open(node_root: &Path) -> Result<Self, StagedError> {
-        let mut components = node_root.components();
-        if components.next() != Some(Component::RootDir) || node_root == Path::new("/") {
-            return Err(StagedError::UnsafeLayout);
-        }
-        let mut root = Dir::open_ambient_dir("/", ambient_authority())?;
-        for component in components {
-            let Component::Normal(name) = component else {
-                return Err(StagedError::UnsafeLayout);
-            };
-            root = root.open_dir_nofollow(name)?;
-            trusted(&root.dir_metadata()?, 0)?;
-        }
-        Self::open_at(&root, 0)
+        Self::open_at(&open_root(node_root)?, 0)
     }
 
-    fn open_at(root: &Dir, owner: u32) -> Result<Self, StagedError> {
+    pub(super) fn open_at(root: &Dir, owner: u32) -> Result<Self, StagedError> {
         let activation = root.open_dir_nofollow("activation")?;
         let releases = root.open_dir_nofollow("releases")?;
         trusted(&activation.dir_metadata()?, owner)?;
@@ -103,7 +107,7 @@ impl StagedReleases {
     /// ADM-03 admission. Run this filesystem operation on a blocking worker.
     pub fn verify(&self, package: &HostHash, deadline: Instant) -> Result<(), StagedError> {
         check_deadline(deadline)?;
-        let release = self.releases.open_dir_nofollow(digest_text(package)?)?;
+        let release = self.releases.open_dir_nofollow(package.as_str())?;
         trusted(&release.dir_metadata()?, self.owner)?;
         let (manifest, metadata) = open_file(&release, MANIFEST.as_ref(), self.owner)?;
         if metadata.len() > MAX_MANIFEST_BYTES {
@@ -138,21 +142,9 @@ impl StagedReleases {
     }
 
     pub fn current(&self) -> Result<Option<HostHash>, StagedError> {
-        let pointer = match self.activation.read_link_contents(CURRENT) {
-            Ok(pointer) => pointer,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
-                return Err(StagedError::UnsafeLayout);
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let path = pointer.to_str().ok_or(StagedError::UnsafeLayout)?;
-        let package = path
-            .strip_prefix("../releases/")
-            .ok_or(StagedError::UnsafeLayout)?;
-        Ok(Some(
-            HostHash::try_from(package.to_owned()).map_err(|_| StagedError::UnsafeLayout)?,
-        ))
+        pointer::selected(&self.activation, pointer::RELEASE)?
+            .map(|package| HostHash::try_from(package).map_err(|_| StagedError::UnsafeLayout))
+            .transpose()
     }
 
     /// Verify again immediately before switching and compare the active digest
@@ -164,77 +156,43 @@ impl StagedReleases {
         package: &HostHash,
         deadline: Instant,
     ) -> Result<SwitchReceipt, SwitchError> {
-        let precondition = |error: io::Error| switch_precondition(error.into());
-        let lock = self
-            .activation
-            .open_with(
-                ".switch.lock",
-                OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create(true)
-                    .mode(0o600)
-                    .follow(FollowSymlinks::No)
-                    .nonblock(true),
-            )
-            .map_err(precondition)?
-            .into_std();
-        lock.try_lock().map_err(|error| match error {
-            std::fs::TryLockError::WouldBlock => SwitchError::Busy,
-            std::fs::TryLockError::Error(error) => precondition(error),
-        })?;
-        let previous = self.current().map_err(switch_precondition)?;
-        if previous.as_ref() != expected {
-            return Err(SwitchError::ActiveChanged);
-        }
-        self.verify(package, deadline)
-            .map_err(switch_precondition)?;
-        check_deadline(deadline).map_err(switch_precondition)?;
-        let changed = previous.as_ref() != Some(package);
-        if changed {
-            let pending = format!(".current-{}", Uuid::now_v7());
-            let target = format!(
-                "../releases/{}",
-                digest_text(package).map_err(switch_precondition)?
-            );
-            self.activation
-                .symlink_contents(target, &pending)
-                .map_err(precondition)?;
-            if let Err(error) = check_deadline(deadline) {
-                let _ = self.activation.remove_file(&pending);
-                return Err(SwitchError::NotIssued(error));
-            }
-            self.activation
-                .rename(&pending, &self.activation, CURRENT)
-                .map_err(SwitchError::IssuedUnknown)?;
-            self.activation
-                .open(".")
-                .and_then(|dir| dir.sync_all())
-                .map_err(SwitchError::IssuedUnknown)?;
-        }
+        let selection = pointer::select(
+            &self.activation,
+            pointer::RELEASE,
+            expected.map(HostHash::as_str),
+            package.as_str(),
+            deadline,
+            || self.verify(package, deadline),
+        )?;
         Ok(SwitchReceipt {
-            previous,
+            previous: expected.cloned(),
             current: package.clone(),
-            changed,
+            changed: selection.changed,
         })
     }
 }
 
-fn switch_precondition(error: StagedError) -> SwitchError {
-    match error {
-        StagedError::ReadFailed(error) => SwitchError::ReadFailed(error),
-        error => SwitchError::NotIssued(error),
+impl From<StagedError> for SwitchError {
+    fn from(error: StagedError) -> Self {
+        match error {
+            StagedError::ReadFailed(error) => Self::ReadFailed(error),
+            error => Self::NotIssued(error),
+        }
     }
 }
 
-fn trusted(metadata: &Metadata, owner: u32) -> Result<(), StagedError> {
+pub(super) fn trusted(metadata: &Metadata, owner: u32) -> Result<(), StagedError> {
     if metadata.uid() != owner || metadata.mode() & 0o6022 != 0 {
         return Err(StagedError::UnsafeLayout);
     }
     Ok(())
 }
 
-fn open_file(directory: &Dir, name: &Path, owner: u32) -> Result<(File, Metadata), StagedError> {
+pub(super) fn open_file(
+    directory: &Dir,
+    name: &Path,
+    owner: u32,
+) -> Result<(File, Metadata), StagedError> {
     let metadata = directory.symlink_metadata(name)?;
     if !metadata.is_file() || metadata.nlink() != 1 {
         return Err(StagedError::UnsafeLayout);
@@ -259,14 +217,7 @@ fn open_file(directory: &Dir, name: &Path, owner: u32) -> Result<(File, Metadata
     Ok((file, opened))
 }
 
-fn digest_text(digest: &HostHash) -> Result<String, StagedError> {
-    match serde_json::to_value(digest) {
-        Ok(serde_json::Value::String(text)) => Ok(text),
-        _ => Err(StagedError::UnsafeLayout),
-    }
-}
-
-fn digest(bytes: &[u8]) -> Result<HostHash, StagedError> {
+pub(super) fn digest(bytes: &[u8]) -> Result<HostHash, StagedError> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(64);
     for byte in bytes {
@@ -308,7 +259,7 @@ fn manifest_paths(bytes: &[u8]) -> Result<BTreeMap<&str, HostHash>, StagedError>
     Ok(files)
 }
 
-fn check_deadline(deadline: Instant) -> Result<(), StagedError> {
+pub(super) fn check_deadline(deadline: Instant) -> Result<(), StagedError> {
     if Instant::now() >= deadline {
         return Err(StagedError::Deadline);
     }

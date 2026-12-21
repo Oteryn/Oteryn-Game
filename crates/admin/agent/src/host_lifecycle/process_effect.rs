@@ -1,6 +1,6 @@
-//! The local process stop effect. The orchestration owner binds the current
-//! drain/save receipts to the expected invocation and journals issuance
-//! before calling this module. Restart uses this stop boundary before a
+//! The local process stop effect. The executor binds the current drain/save
+//! receipt to the expected invocation, fences it and journals issuance before
+//! calling this module. Restart uses this stop boundary before a
 //! separate start and readiness check.
 
 use super::systemd::{self, UnitCall, UnitState, UnitVerb};
@@ -16,6 +16,7 @@ pub enum StopOutcome {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StopRefusal {
+    EvidenceChanged,
     InvocationChanged,
     Deadline,
     SupervisorUnavailable,
@@ -24,12 +25,16 @@ pub enum StopRefusal {
 /// Stop a drain-and-save-authorized unit incarnation through the installed
 /// restricted local helper. This lower-level effect never authorizes an ADM
 /// request and does not start or kill a replacement process.
-pub async fn stop_saved_invocation(expected_invocation: &str, deadline: Instant) -> StopOutcome {
+pub(super) async fn stop_saved_invocation(
+    expected_invocation: &str,
+    deadline: Instant,
+    use_sudo: bool,
+) -> StopOutcome {
     stop_with(
         expected_invocation,
         deadline,
         systemd::observe,
-        |deadline| systemd::invoke(UnitVerb::Stop, deadline, true),
+        |deadline| systemd::invoke(UnitVerb::Stop, deadline, use_sudo),
     )
     .await
 }

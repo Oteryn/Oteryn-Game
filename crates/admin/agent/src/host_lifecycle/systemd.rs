@@ -1,3 +1,4 @@
+use serde::Serialize;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::{
@@ -25,7 +26,7 @@ impl UnitVerb {
 }
 const QUERY_BUDGET: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) enum UnitState {
     Stopped,
     Failed,
