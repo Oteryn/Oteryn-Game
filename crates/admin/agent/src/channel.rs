@@ -349,6 +349,21 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let advertised_pairs = || {
             self.operation_pairs()
                 .filter(|pair| pair.operation != Operation::CharacterRescueTeleport.name())
+                .filter(|pair| {
+                    let Some(op) = Operation::parse(&pair.operation) else {
+                        return false;
+                    };
+                    // Retain the account-ban catalogue entry for historical receipts.
+                    !op.is_sanction_write()
+                        || op.is_staff_write()
+                        || op == Operation::SanctionBanAccount
+                        || self.policy.operations.get(op.name()).is_some_and(|rule| {
+                            self.config
+                                .worlds
+                                .iter()
+                                .any(|world| rule.worlds.contains(world))
+                        })
+                })
         };
         let legacy = WireVersions {
             operations: advertised_pairs()
