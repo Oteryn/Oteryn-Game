@@ -98,6 +98,14 @@ def derive(role, rc, lcfa, raw, stderr, setup):
                                    "warmup_accepted_steps", "native_accepted_before_failure"}.__contains__)
     if type(raw.get("measured_seconds")) is int and raw["measured_seconds"] in (0, 20):
         counts["measured_seconds"] = raw["measured_seconds"]
+    if role == "smoke":
+        # The closed driver report exposes accepted Moved replies, not attempts
+        # or all replies; missing/malformed observations are not zero.
+        counts["measured_accepted_steps"] = (
+            accepted[0] if raw.get("scenario") == "movement" and isinstance(accepted, list)
+            and len(accepted) == 1 and type(accepted[0]) is int and 0 <= accepted[0] <= 10000
+            else None
+        )
     return {"scenario": "one_player_join_movement_smoke" if role == "smoke" else "stationary_native_ten",
             "throughput_measured": False, "passed": passed, "lcfa_prepost_valid": lcfa,
             "runner_exit_code": rc, "last_setup": phases[-1] if phases else None, "observed_counts": counts,
@@ -188,7 +196,11 @@ def main():
         assert not derive("stationary-ten", 0, True, dict(raw, warmup_accepted_steps=1), event, b"ready 73")["passed"]
         smoke = dict(raw, target=1, admitted=1, min_concurrent_admitted=1, measured_seconds=20,
                      scenario="movement", accepted_steps_by_player=[15])
-        assert derive("smoke", 0, True, smoke, b"", b"ready 73")["passed"]
+        smoke_receipt = derive("smoke", 0, True, smoke, b"", b"ready 73")
+        assert smoke_receipt["passed"] and smoke_receipt["observed_counts"]["measured_accepted_steps"] == 15
+        failed_receipt = derive("smoke", 1, True, dict(smoke, accepted_steps_by_player=[0]), b"", b"ready 73")
+        assert not failed_receipt["passed"] and failed_receipt["observed_counts"]["measured_accepted_steps"] == 0
+        assert derive("smoke", 1, True, {}, b"", b"ready 73")["observed_counts"]["measured_accepted_steps"] is None
         assert not derive("smoke", 0, False, smoke, b"", b"ready 73")["passed"]
         assert not derive("smoke", 0, True, dict(smoke, accepted_steps_by_player=[0]), b"", b"ready 73")["passed"]
         assert fixture_observation(b"capacity_fixtures_failed: Game character bootstrap failed (exit 6)\n") == {

@@ -36,7 +36,54 @@ REFUSAL = words("""
     refused_unavailable deadline join_deadline_elapsed holder_busy root_not_ready missing_root
     rejected disconnected queued classified
 """)
+# Closed post-admission fields from 9101ad61's existing operator events.
+SERVE_PHASE = words("""
+    prepare frame frame_error held step_due probe server_message party_notice party_icons
+    serene quest_log chat chat_lines visibility combat combat_unlock chase target_move npc
+""")
+READ_ERROR = words("""
+    UnexpectedEof ConnectionReset ConnectionAborted BrokenPipe InvalidData TimedOut
+    WouldBlock InvalidInput Interrupted NotConnected Other
+""")
+SERVE_VALUES = {
+    "serve_end": {
+        "reason": words("transferred disconnected frame_read_failed command_recovery "
+                        "control_lost logged_out protocol_error"),
+        "phase": SERVE_PHASE,
+        "path": words("command_receipt_unresolved liveness_missed"),
+    },
+    "serve_command_close": {
+        "kind": READ_ERROR | words("OutcomeUnavailable ControlLost none unresolved"),
+        "command": words("1 unknown"),
+    },
+    "serve_read_failed": {"phase": SERVE_PHASE, "error": READ_ERROR},
+    "visibility_refresh_refused": {
+        "step": words("entity_names cyclopedia_tracker sounds inventory_pending newhaven_inventory "
+                      "player_trade container_views party_skull world_map world_map_write "
+                      "cyclopedia_tracker_write world_clock weather appearances"),
+    },
+}
+SERVE_REQUIRED = {
+    "serve_end": ("reason",),
+    "serve_command_close": ("kind", "command", "stage_family"),
+    "serve_read_failed": ("phase", "error"),
+    "visibility_refresh_refused": ("step",),
+}
+SERVE_STAGE_FAMILIES = {
+    "command": "command",
+    "command_receipt_unresolved": "receipt_unresolved",
+    "command.execute.receipt_read": "receipt_read",
+    "command.execute.buffer_step": "step_buffer",
+    "command.execute.quest_callback": "quest_callback",
+    "refresh.visibility_inner.world_map_update": "map_update",
+    "refresh.visibility_inner.write_world_map": "map_write",
+    "liveness_missed": "liveness_missed",
+}
+SERVE_COUNT = (0, 999999)
+SERVE_MAX_ROWS = 64
+
 VALUES = {
+    **SERVE_VALUES,
     "admission_refused": {"kind": REFUSAL | words(
         "channel_full channel_cooldown channel_combat channel_skull channel_transition "
         "channel_locked recovery_capability"
@@ -70,6 +117,9 @@ VALUES = {
 MS = (0, 120000)
 CODE = {"reason_code": (1000, 1299), "code": (1000, 1299)}
 NUMBERS = {
+    "serve_end": {"next_command_id": SERVE_COUNT, "server_sequence": SERVE_COUNT},
+    "serve_command_close": {"next_command_id": SERVE_COUNT},
+    "serve_read_failed": {"command_id": SERVE_COUNT},
     "admission_refused": CODE | {"wait_ms": MS},
     "admission_entry_decision": {"attempts": (1, 64), "elapsed_ms": MS, "held_ms": MS},
     "familiar_login_failure": {"attempt": (1, 64)},
@@ -120,6 +170,12 @@ class Redactor:
             value = fields.get(key, "")
             if DECIMAL.fullmatch(value) and low <= int(value) <= high:
                 row[key] = int(value)
+        if event == "serve_command_close":
+            stage_family = SERVE_STAGE_FAMILIES.get(fields.get("stage"))
+            if stage_family is not None:
+                row["stage_family"] = stage_family
+        if event in SERVE_REQUIRED and not all(key in row for key in SERVE_REQUIRED[event]):
+            return None
         trace = fields.get("trace", "")
         if TRACE.fullmatch(trace):
             if trace not in self.ordinals and len(self.ordinals) < MAX_TRACES:
@@ -144,6 +200,7 @@ def main():
     redactor = Redactor()
     counts = Counter()
     emitted = 0
+    serve_emitted = 0
     for raw in sys.stdin.buffer:
         parsed = redactor.parse(raw.decode("ascii", errors="replace"))
         if parsed is None:
@@ -151,6 +208,13 @@ def main():
         event, row = parsed
         key = legacy_key(event, row)
         counts[key if len(counts) < 127 or key in counts else "overflow"] += 1
+        if event in SERVE_REQUIRED:
+            if serve_emitted < SERVE_MAX_ROWS:
+                print(" ".join((event, *(f"{k}={v}" for k, v in row.items()))))
+                serve_emitted += 1
+            else:
+                counts["serve_rows_truncated"] += 1
+            continue
         if emitted < MAX_ROWS:
             print(" ".join((event, *(f"{k}={v}" for k, v in row.items()))))
             emitted += 1
