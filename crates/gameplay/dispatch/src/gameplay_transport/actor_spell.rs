@@ -64,6 +64,8 @@ mod familiar_defense;
 pub(in crate::gameplay_transport) mod field_step_ingress;
 #[path = "native_combat_cast.rs"]
 pub(in crate::gameplay_transport) mod native_combat_cast;
+#[path = "actor_spell_non_player_field_contact.rs"]
+mod non_player_field_contact;
 #[path = "parameter_cast.rs"]
 mod parameter_cast;
 #[cfg(test)]
@@ -3752,90 +3754,6 @@ impl ChannelSpellStates {
         )?;
         self.publish_non_player_field_contact(runtime, actor, session, result.0.position(), field);
         Ok(result)
-    }
-
-    pub(in crate::gameplay_transport) fn prepare_non_player_field_contact(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now_us: u64,
-        destination: crate::foundation::MovementLocalPosition,
-        contact: NonPlayerFieldContact,
-    ) -> Result<PreparedNonPlayerFieldContact, crate::movement::MovementError> {
-        if contact.content != runtime.content_pin().server_artifact_digest()
-            || runtime.assert_actor_spell_unreserved(actor).is_err()
-        {
-            return Err(crate::movement::MovementError::NotQualified);
-        }
-        let index = self
-            .index(actor, session)
-            .ok_or(crate::movement::MovementError::NotQualified)?;
-        let before = self
-            .get(runtime, actor, session)
-            .ok_or(crate::movement::MovementError::NotQualified)?;
-        let protected = runtime
-            .current_player_reentry_protection(actor, session, now_us)
-            .map_err(crate::movement::MovementError::Actor)?;
-        let root = GameplayDecisionRoot::from_bytes(contact.content);
-        let mut occurrence_bytes = [0; 16];
-        let digest = Sha256::digest(contact.source.as_bytes());
-        occurrence_bytes.copy_from_slice(&digest[..16]);
-        let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
-            now: now_us,
-            base_speed: 1,
-            mana_shield_capacity: 0,
-            target_reentry_protected: protected,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &root,
-            occurrence: DecisionOccurrenceId::from_bytes(occurrence_bytes),
-        };
-        let stage_hit = |state: &PlayerSpellState, amount, element, now| {
-            crate::spell::actor_conditions::stage_typed_hit_at_position(
-                runtime,
-                actor,
-                destination,
-                state,
-                amount,
-                crate::player_lethal::PlayerHitKind::from_dot(element),
-                now,
-            )
-            .ok()
-        };
-        let staged = match contact.origin {
-            NonPlayerFieldOrigin::Creature => before.stage_creature_field_contact(
-                contact.source,
-                &contact.definition,
-                &facts,
-                contact.element,
-                stage_hit,
-            ),
-            NonPlayerFieldOrigin::Environment => before.stage_environment_field_contact(
-                contact.source,
-                &contact.definition,
-                &facts,
-                contact.element,
-                stage_hit,
-            ),
-        };
-        let (next, _damage) = staged.ok_or(crate::movement::MovementError::NotQualified)?;
-        let changed = next != *before;
-        let death = if next.vitals().health == 0 {
-            self.deaths
-                .try_reserve(1)
-                .map_err(|_| crate::movement::MovementError::NotQualified)?;
-            Some((self.mint_death)().ok_or(crate::movement::MovementError::NotQualified)?)
-        } else {
-            None
-        };
-        Ok(PreparedNonPlayerFieldContact {
-            index,
-            next,
-            changed,
-            death,
-            origin: contact.origin,
-        })
     }
 
     pub(in crate::gameplay_transport) fn publish_non_player_field_contact(

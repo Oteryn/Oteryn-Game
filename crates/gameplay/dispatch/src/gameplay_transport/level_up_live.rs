@@ -136,6 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || runtime.binding().runtime_scope() != current.runtime_scope
             || runtime.binding().scope_generation() != current.scope_ownership_generation
             || states.has_pending_spell_commit(actor, session)
+            || runtime.actor_spell_reserved(actor)
         {
             return;
         }
