@@ -117,8 +117,8 @@ class ProvisioningTests(unittest.TestCase):
 
 class StagingTests(unittest.TestCase):
     def test_node_boot_stages_every_file_the_canonical_manifest_pins(self):
-        run_sh = (ROOT / 'tools/qualification/node_boot/run.sh').read_text()
-        script = run_sh.split("<<'PY_STAGE'\n", 1)[1].split('\nPY_STAGE', 1)[0]
+        provision_stack = (ROOT / 'tools/qualification/node_boot/provision_stack.sh').read_text()
+        script = provision_stack.split("<<'PY_STAGE'\n", 1)[1].split('\nPY_STAGE', 1)[0]
         manifest = ROOT / 'content/spells.manifest.json'
         document = json.loads(manifest.read_bytes())
         pinned = {k: v for k, v in document.items() if isinstance(v, dict) and 'sha256' in v}
@@ -143,8 +143,8 @@ class StagingTests(unittest.TestCase):
                         (source, descriptor['source_manifest']['sha256'])]
         dependencies += [(source.parent / pin['path'], pin['sha256'])
                          for pin in json.loads(source.read_bytes())['files']]
-        run_sh = (ROOT / 'tools/qualification/node_boot/run.sh').read_text()
-        script = run_sh.split("<<'PY_STAGE'\n", 1)[1].split('\nPY_STAGE', 1)[0]
+        provision_stack = (ROOT / 'tools/qualification/node_boot/provision_stack.sh').read_text()
+        script = provision_stack.split("<<'PY_STAGE'\n", 1)[1].split('\nPY_STAGE', 1)[0]
         for consumer in ('node_boot', 'deployment'):
             with self.subTest(consumer=consumer), tempfile.TemporaryDirectory() as temp:
                 staged = Path(temp) / 'staged'
@@ -204,8 +204,8 @@ class StagingTests(unittest.TestCase):
         stage = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stage)
         self.assertEqual(set(stage.FIELDS), set(PINS))
-        run_sh = (ROOT / 'tools/qualification/node_boot/run.sh').read_text()
-        fields = run_sh.split('fields = {', 1)[1].split('}', 1)[0]
+        provision_stack = (ROOT / 'tools/qualification/node_boot/provision_stack.sh').read_text()
+        fields = provision_stack.split('fields = {', 1)[1].split('}', 1)[0]
         self.assertEqual({name.strip().strip('"') for name in fields.split(',') if name.strip()},
                          set(stage.FIELDS))
         with tempfile.TemporaryDirectory() as temp:

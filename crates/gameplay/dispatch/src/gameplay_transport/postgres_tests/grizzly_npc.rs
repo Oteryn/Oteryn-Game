@@ -10,6 +10,11 @@ pub(super) mod questpc8_campaign;
 
 
 #[test]
+fn grizzly_two_lethal_spell_targets_only_advance_the_tracker() -> TestResult {
+    postgres_case(9)
+}
+
+#[test]
 fn grizzly_npc_wire_join_choose_cancel_complete_replay_and_journal() -> TestResult {
     postgres_case(0)
 }
@@ -72,6 +77,7 @@ fn postgres_case(case: u8) -> TestResult {
         3 => || scenario(3),
         4 => || scenario(4),
         7 => || scenario(7),
+        9 => || scenario(9),
         _ => || scenario(0),
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run("grizzly-npc", runner)

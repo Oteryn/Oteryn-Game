@@ -43,6 +43,9 @@ mod progression;
 #[path = "grizzly_npc/questpc8_campaign.rs"]
 pub(super) mod questpc8_campaign;
 
+#[path = "grizzly_npc/spell_batch_notice.rs"]
+mod spell_batch_notice;
+
 #[path = "grizzly_npc/wire.rs"]
 pub(super) mod wire;
 
@@ -190,9 +193,13 @@ pub(super) fn scenario(case: u8) -> TestResult {
             channel_pin,
             crate::content::qualify_native_entry_room(world).map_err(debug)?,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
-            // The campaign can retain seven defeated boss actors alongside the
-            // hunter, NPC and next hunt target.
-            if case == 5 { 12 } else { 2 },
+            match case {
+                // The campaign retains defeated bosses alongside the hunter, NPC and next target.
+                5 => 12,
+                // The spell batch needs two live targets alongside the hunter and NPC.
+                9 => 4,
+                _ => 2,
+            },
         )?;
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -414,6 +421,12 @@ pub(super) fn scenario(case: u8) -> TestResult {
         }
         let capabilities: &[u32] = if case == 8 {
             &[3, 4, 6, 16, 508]
+        } else if case == 9 {
+            &[
+                3,
+                16,
+                oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            ]
         } else {
             &[3, 16]
         };
@@ -458,6 +471,15 @@ pub(super) fn scenario(case: u8) -> TestResult {
         owner.admit_premium(id(40), admitted.game_session_id);
         if case == 8 {
             progression::step_capacity(&mut owner, &mut admitted, npc, &h).await?;
+        } else if case == 9 {
+            wire::talk(
+                &mut owner,
+                &mut admitted,
+                npc,
+                &[(3, "hi"), (4, "crocodiles"), (5, "yes")],
+            )
+            .await?;
+            spell_batch_notice::spell_batch_notice(&owner, &admitted, &authority).await?;
         } else if case == 7 {
             rank_achievements(&mut owner, &mut admitted, npc, &h, &authority).await?;
         } else if case == 6 {

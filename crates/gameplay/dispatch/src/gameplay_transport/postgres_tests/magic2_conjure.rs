@@ -23,10 +23,13 @@ use oteryn_protocol_oteryn::presentation as cooldown_wire;
 
 #[path = "magic2_conjure/relog.rs"]
 mod relog;
+#[path = "magic2_conjure/wand_wire.rs"]
+mod wand_wire;
 
 const BLANK: &str = "oteryn:item.tibia.i3147";
 const LIGHT_MISSILE: &str = "oteryn:item.tibia.i3174";
 const MISSILE: &str = "oteryn:item.tibia.i3198";
+const WAND: &str = "oteryn:item.tibia.i25760";
 const SIMPLE_ARROW: &str = "oteryn:item.tibia.i21470";
 // Tibia's spell library lists Amount and Mana separately for Arrow Call.
 const ARROW_CALL_COUNT: u32 = 30;
@@ -123,6 +126,16 @@ fn c10_conjure_cooldown_probe_crossing_expiry_does_not_debit_postgres() -> TestR
 }
 
 #[test]
+fn conjure_publishes_spell_and_group_cooldown_cue() -> TestResult {
+    large_stack(|| scenarios(&[ConjureCase::WandWire { cooldowns: true }]))
+}
+
+#[test]
+fn conjure_wand_publishes_one_inventory_delta_and_debits_mana_once() -> TestResult {
+    large_stack(|| scenarios(&[ConjureCase::WandWire { cooldowns: false }]))
+}
+
+#[test]
 fn w09_conjure_relog_round_trips_first_spell_and_vitals_frames() -> TestResult {
     large_stack(|| scenarios(&[
         ConjureCase::Relog { expired: false },
@@ -144,6 +157,7 @@ enum ConjureCase {
     MissingReagent,
     MissingBackpack,
     CooldownProbe,
+    WandWire { cooldowns: bool },
     Relog { expired: bool },
 }
 
@@ -264,7 +278,7 @@ async fn scenario(
     let vocation = match case {
         ConjureCase::FullBag | ConjureCase::MissingReagent => "druid",
         ConjureCase::MissingBackpack => "paladin",
-        ConjureCase::CooldownProbe | ConjureCase::Relog { .. } => "sorcerer",
+        ConjureCase::CooldownProbe | ConjureCase::Relog { .. } | ConjureCase::WandWire { .. } => "sorcerer",
     };
     let build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
     h.root
@@ -315,7 +329,7 @@ async fn scenario(
         entries.extend(std::iter::repeat_n(("oteryn:item.tibia.i3607", 1), 18));
         seed_main_backpack(&h, &entries).await?;
     }
-    if missing_reagent {
+    if missing_reagent || matches!(case, ConjureCase::WandWire { .. }) {
         seed_main_backpack(&h, &[]).await?;
     }
     if cooldown_probe {
@@ -346,7 +360,7 @@ async fn scenario(
         ConjureCase::FullBag | ConjureCase::MissingReagent => 3198,
         ConjureCase::MissingBackpack => 3447,
         ConjureCase::CooldownProbe => 3174,
-        ConjureCase::Relog { .. } => 25760,
+        ConjureCase::Relog { .. } | ConjureCase::WandWire { .. } => 25760,
     })?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &h.root)
@@ -356,6 +370,41 @@ async fn scenario(
     );
     if combat_room_only {
         owner.rooms = SeamRooms::new(None, Some(room));
+    }
+    if let ConjureCase::WandWire { cooldowns } = case {
+        let (consumer, clock, activation, _) =
+            crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
+        let premium =
+            crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            );
+        owner.premium_coordinator = Some(&premium);
+        let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(session)
+            .await?
+            .0;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+        admitted.item_fence =
+            Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
+        let wand = native
+            .item_index()
+            .ok_or("item index")?
+            .definition_ref("Item", WAND, "definition-r1")
+            .ok_or("wand definition")?;
+        assert_eq!(quantity(&h, WAND).await?, 0);
+        assert_eq!(receipt_count(&h).await?, 0);
+        wand_wire::assert_wand_on_wire(&owner, admitted, intent, wand, cooldowns).await?;
+        assert_eq!(quantity(&h, WAND).await?, 1);
+        assert_eq!(receipt_count(&h).await?, 1);
+        eprintln!("POSTGRES_CASE_COMPLETED conjure_wand_wire cooldowns={cooldowns}");
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
     }
     if let ConjureCase::Relog { expired } = case {
         let (consumer, clock, activation, _) =
