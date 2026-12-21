@@ -25,7 +25,7 @@ impl<'a> ResetContent<'a> {
 
 impl DurabilityRoot {
     /// Complete a sealed reset only with the exact qualified old/new content and
-    /// proven absence of Houses. None means the fresh-generation drain must wait.
+    /// qualified House custody. None means the fresh-generation drain must wait.
     /// An unknown commit is retried with this same binding; historical replay
     /// returns the epoch without acquiring new runtime authority.
     pub async fn finish_world_reset(
@@ -37,16 +37,18 @@ impl DurabilityRoot {
         target: &QualifiedNativeEntryRoom,
     ) -> std::result::Result<Option<u64>, DecayRetireError> {
         if reset.target != target.compiled().server_digest()
-            || [source, target].iter().any(|room| {
-                let cells = room.movement_cells();
-                cells.scope().world_id != reset.world || !cells.house_tiles().is_known_empty()
-            })
+            || [source, target]
+                .iter()
+                .any(|room| room.movement_cells().scope().world_id != reset.world)
         {
             return Err(DurabilityError::InvalidStoredState.into());
         }
+        let known_empty = [source, target]
+            .iter()
+            .all(|room| room.movement_cells().house_tiles().is_known_empty());
         let source = ResetContent::new(source, source.movement_cells().scope().map_revision.as_str());
         let target = ResetContent::new(target, target.movement_cells().scope().map_revision.as_str());
-        self.finish_qualified_reset(authority, node, reset, (source, target), &[])
+        self.finish_qualified_reset(authority, node, reset, (source, target), None, known_empty)
             .await
     }
 
@@ -72,7 +74,7 @@ impl DurabilityRoot {
         }
         let source = ResetContent::new(source, &catalogue.map_revision);
         let target = ResetContent::new(target, &catalogue.map_revision);
-        self.finish_qualified_reset(authority, node, reset, (source, target), catalogue.tiles())
+        self.finish_qualified_reset(authority, node, reset, (source, target), Some(catalogue.tiles()), false)
             .await
     }
 
@@ -82,9 +84,10 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         reset: &RetiringWorldReset,
         (source, target): (ResetContent<'_>, ResetContent<'_>),
-        house_tiles: &[bundle_houses::HouseTile],
+        house_tiles: Option<&[bundle_houses::HouseTile]>,
+        known_empty: bool,
     ) -> std::result::Result<Option<u64>, DecayRetireError> {
-        content_preflight::check(self, *reset, &source, &target, house_tiles).await?;
+        content_preflight::check(self, *reset, &source, &target, house_tiles, known_empty).await?;
         // Reconcile a completed commit first; historical evidence grants no
         // current authority. Empty resets can finish in this same transaction.
         if let Some(epoch) = activate(self, node, *reset, &target).await? {

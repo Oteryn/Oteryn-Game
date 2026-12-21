@@ -116,13 +116,17 @@ pub(super) async fn exchange_for_receipt(
                         == oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
                     {
                         let inventory =
-                            oteryn_protocol_oteryn::item_view::decode_character_inventory(
+                            oteryn_protocol_oteryn::item_view::decode_character_inventory_with_equip_drop(
                                 domain.payload,
+                                admitted.continuity.selected_capabilities.contains(
+                                    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+                                ),
                             )
                             .map_err(debug)?;
                         source = inventory
                             .entries
                             .iter()
+                            .chain(inventory.equipment.iter().map(|entry| &entry.item))
                             .filter(|entry| Some(entry.item_definition_ref) == current_source)
                             .nth(source_offset)
                             .map(|entry| entry.handle);
@@ -181,6 +185,7 @@ pub(super) async fn exchange_for_receipt(
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
             if envelope.message_type() == crate::foundation::MessageType::ProtocolError {
                 use oteryn_protocol_oteryn::{MessageType, ProtocolDisposition};
+                assert_eq!(envelope.server_sequence(), 0);
                 let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())?;
                 assert_eq!(error.related_command_id, command_id);
                 assert_eq!(error.disposition, ProtocolDisposition::ResyncRequired);

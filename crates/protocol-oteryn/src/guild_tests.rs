@@ -239,3 +239,27 @@ fn a_roster_member_carries_its_current_channel_and_a_bad_channel_fails_closed()
     assert!(encode_guild_query_result(&roster(member)).is_err());
     Ok(())
 }
+
+#[test]
+fn guild_message_codec_preserves_empty_edits_and_enforces_the_utf8_byte_limit()
+-> Result<(), GuildWireError> {
+    let mut intent = GuildTextIntent {
+        guild: id(1),
+        expected_revision: u64::MAX,
+        edit: GuildTextEdit::Message(format!("{}x", "é".repeat(127))),
+    };
+    let longest = encode_guild_text_intent(&intent)?;
+    assert_eq!(longest.len(), 1 + 16 + 8 + 255);
+    assert_eq!(decode_guild_text_intent(&longest)?, intent);
+
+    intent.edit = GuildTextEdit::Message(String::new());
+    let clear = encode_guild_text_intent(&intent)?;
+    assert_eq!(decode_guild_text_intent(&clear)?, intent);
+    assert!(decode_guild_text_intent(&clear[..clear.len() - 2]).is_err());
+
+    for invalid in ["é".repeat(128), " \u{a0}".into(), "n\u{7f}o".into()] {
+        intent.edit = GuildTextEdit::Message(invalid);
+        assert!(encode_guild_text_intent(&intent).is_err());
+    }
+    Ok(())
+}

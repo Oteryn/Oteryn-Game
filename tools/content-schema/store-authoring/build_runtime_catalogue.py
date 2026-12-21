@@ -93,6 +93,9 @@ CHARACTER_SERVICES = (
 # Crystal 201189f8, gamestore.lua:6536.
 PREY_WILDCARD_PACKS = ((5, 25), (20, 100))
 
+# Crystal gamestore/init.lua ExpBoostValues, with the offer from gamestore.lua:6485.
+XP_BOOST_PRICES = (30, 45, 90, 180, 360)
+
 
 def with_character_services(catalogue: dict) -> dict:
     services = [
@@ -118,6 +121,18 @@ def with_character_services(catalogue: dict) -> dict:
             "service": {"kind": "prey_wildcards", "count": count},
         }
         for count, price in PREY_WILDCARD_PACKS
+    )
+    services.extend(
+        {
+            "key": f"store:xp-boost-{tier}",
+            "category": "boosts",
+            "title": "XP Boost",
+            "price": price,
+            "currency": "TIBIA_COIN",
+            "source_line": 6485,
+            "service": {"kind": "xp_boost", "tier": tier},
+        }
+        for tier, price in enumerate(XP_BOOST_PRICES, start=1)
     )
     keys = {row["key"] for row in services}
     offers = [row for row in catalogue["offers"] if row["key"] not in keys]

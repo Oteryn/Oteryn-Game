@@ -7,18 +7,27 @@
 
 use super::*;
 
+const SELECTED: &[u32] = &[
+    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+    CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+    item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+];
+
 #[test]
 fn c20b_inventory_loss_snapshot_replays_and_invalid_payload_is_atomic() -> Result<(), BoxError> {
     block_on(async {
         let (payload, expected) = fixture()?;
         let expected = parse_expected(&expected)?;
-        let inventory = item_view::decode_character_inventory(&payload)
-            .map_err(|error| format!("C20b inventory decode: {error:?}"))?;
+        let inventory =
+            item_view::decode_character_inventory_with_appearances(&payload, true, true)
+                .map_err(|error| format!("C20b inventory decode: {error:?}"))?;
         assert_eq!(usize::from(inventory.main_backpack.is_some()), expected.1);
         assert_eq!(inventory.entries.len(), expected.2);
         assert_eq!(inventory.equipment.len(), expected.3);
 
-        let (client, peer) = item_peer(
+        let (client, peer) = item_peer_with_selected(
+            SELECTED,
             item_snapshot(vec![])?,
             vec![(
                 STATE_DOMAIN_CHARACTER_INVENTORY,
@@ -30,10 +39,16 @@ fn c20b_inventory_loss_snapshot_replays_and_invalid_payload_is_atomic() -> Resul
         );
         let session = Session::admit(client, item_admission()?).await?;
         assert_eq!(session.inventory(), Some(&inventory));
+        let (sequence, revision, raw) = session
+            .raw_inventory_snapshot()
+            .ok_or("missing raw inventory snapshot")?;
+        assert_eq!(sequence, 40);
+        assert_eq!(revision, expected.0);
+        assert_eq!(raw, payload);
         drop(session);
         peer.await??;
 
-        let mut invalid = payload;
+        let mut invalid = payload.clone();
         invalid.push(0xff);
         let invalid_delta = encode_state_delta(
             1,
@@ -44,14 +59,14 @@ fn c20b_inventory_loss_snapshot_replays_and_invalid_payload_is_atomic() -> Resul
             item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
             &invalid,
         )?;
-        let (client, peer) = item_peer(
+        let (client, peer) = item_peer_with_selected(
+            SELECTED,
             item_snapshot(vec![])?,
             vec![(
                 STATE_DOMAIN_CHARACTER_INVENTORY,
                 expected.0,
                 item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
-                item_view::encode_character_inventory(&inventory)
-                    .map_err(|error| format!("C20b before-invalid encode: {error:?}"))?,
+                payload,
             )],
             vec![ItemStep::Send(Step::Send(invalid_delta))],
         );
@@ -78,7 +93,7 @@ fn fixture() -> Result<(Vec<u8>, String), BoxError> {
     }
     let inventory = CharacterInventory::default();
     Ok((
-        item_view::encode_character_inventory(&inventory)
+        item_view::encode_character_inventory_with_appearances(&inventory, true, true)
             .map_err(|error| format!("C20b fixture encode: {error:?}"))?,
         "revision=7\nbackpack=0\nentries=0\nequipment=0\n".into(),
     ))

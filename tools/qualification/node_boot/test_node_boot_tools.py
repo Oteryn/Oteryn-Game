@@ -525,7 +525,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 23), ('W11.full', 24)):
+        for w11_rows, count in (('', 29), ('W11.full', 30)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -533,7 +533,9 @@ WORK=.
                 accounts = result.stdout.splitlines()
                 self.assertEqual(len(accounts), count)
                 self.assertEqual(len(set(accounts)), count)
-                for row in ("C06_CASTER_ACCOUNT", "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT"):
+                for row in ("C05_EXIVA_ACCOUNT", "C05_TARGET_ACCOUNT", "C06_CASTER_ACCOUNT",
+                            "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT", "C20D_ACCOUNT",
+                            "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT"):
                     account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
                     self.assertIn(account, accounts)
 
@@ -1139,6 +1141,25 @@ class CloudRunSummaryTests(unittest.TestCase):
                                  calls)
                 if capture:
                     self.assertEqual((external / 's18-say.bin').read_text(), 'fresh')
+
+    def test_c20b_replay_distinguishes_empty_inventory_from_missing_capture(self):
+        replay = load('client_replay')
+        inventory = 'c20b-inventory.bin'
+        expected = 'c20b-expected.txt'
+        with tempfile.TemporaryDirectory() as directory:
+            captures = Path(directory)
+            (captures / expected).write_text('revision=7\nbackpack=0\nentries=0\nequipment=0\n')
+
+            def cause():
+                return replay.replay_cause(
+                    'C20b', None, None, {inventory, expected}, captures, None, None,
+                )
+
+            self.assertEqual(cause(), 'capture-missing')
+            (captures / inventory).touch()
+            self.assertEqual(cause(), 'replay-not-run')
+            (captures / expected).write_bytes(b'')
+            self.assertEqual(cause(), 'capture-missing')
 
     def test_client_replay_verdicts(self):
         cases = [

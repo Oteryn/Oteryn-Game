@@ -575,6 +575,17 @@ def test_callback_proof_refresh_preserves_reviewed_snapshots() -> None:
         assert json.loads(first[0]) == approval
         assert json.loads(first[1]) == receipt
 
+        snapshot = root / directory / "compiler-baseline/world-callbacks.json"
+        snapshot.parent.mkdir()
+        snapshot.write_bytes((root / callback).read_bytes())
+        write(root, callback, {"schema": 1, "callbacks": [{"key": "live-only"}]})
+        with patch.object(rc, "ROOT", root):
+            rc.refresh_quest_callback_proof()
+            assert first == [path.read_bytes() for path in paths]
+            snapshot.write_bytes(snapshot.read_bytes() + b" ")
+            with unittest.TestCase().assertRaisesRegex(ValueError, "input/proof/compiler SHA mismatch"):
+                rc.refresh_quest_callback_proof()
+
 
 def test_unstaged_binary_conflict_does_not_require_text_decoding() -> None:
     with tempfile.TemporaryDirectory() as temp:

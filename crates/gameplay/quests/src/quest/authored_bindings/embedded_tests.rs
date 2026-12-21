@@ -726,7 +726,8 @@ mod main_native_contract {
         // Berserker Treasure white pearls.
         // The Nightmare pledges read the authored entrance and follower-report tracks.
         // q116 adds three secret-service package tracks and the Krailos flask clock track.
-        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2 + 4);
+        // The Orc King greeting adds oteryn:quest-progress/orc-fortress/king-greeted.
+        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2 + 4 + 1);
         let dreamer_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7";
         assert_eq!(
             before.tracks.get(dreamer_report),

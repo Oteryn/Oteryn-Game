@@ -7,7 +7,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-) -> Option<Dispatch> {
+) -> Result<Dispatch, &'static str> {
     if matches!(
         command.command_type,
         oteryn_protocol_oteryn::boss_encounter::COMMAND_TYPE_BOSS_LEVER
@@ -22,9 +22,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 command.payload,
             )
             .await
-            .map(|(status, payload)| Dispatch::Reply(status, payload));
+             .map(|(status, payload)| Dispatch::Reply(status, payload))
+            .ok_or("boss_activity");
     }
-    Some(
+    Ok(
         match authority
             .boss_cooldowns_command(
                 *admitted,
@@ -38,7 +39,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 Dispatch::Reply(crate::foundation::CommandStatus::Accepted, bytes)
             }
             GuildReply::Rejected => Dispatch::Unregistered,
-            GuildReply::Unavailable => return None,
+            GuildReply::Unavailable => return Err("boss_cooldowns"),
         },
     )
 }

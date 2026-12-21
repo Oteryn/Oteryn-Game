@@ -835,7 +835,7 @@ def expected_files(root, include_registration=False):
     # SOURCE selection and core digests were verified by attach() above.
     from quest_data_reconcile import apply as reconcile_data, SCHEMA_PATH, TOOLS
     import quest_native_witness
-    from source_fix_guard import frozen_compiler_path
+    from source_fix_guard import WORLD_CALLBACKS, frozen_compiler_path
     reconciliation_inputs = reconcile_data(root, records)
     witness_inputs = quest_native_witness.apply(root, records, claims)
     reconcile_beregar_backpack(records, claims)
@@ -871,7 +871,7 @@ def expected_files(root, include_registration=False):
             OUTLAW_OVERLAY, CALLBACK_COVERAGE,
             'tools/content-schema/quest-authoring/quest_item_keys.py',
             'tools/content-schema/quest-authoring/quest_item_keys.schema.json',
-            'content/quests/world-callbacks.json',
+            frozen_compiler_path(root, WORLD_CALLBACKS),
             NATIVE_CLAIM_ALIASES,
             'tools/content-schema/quest-authoring/quest_donor_attachment.py',
             'tools/content-schema/quest-authoring/quest_donor_attachment.schema.json',
@@ -960,6 +960,8 @@ def expected_files(root, include_registration=False):
         index['authoring_sources'].extend({'path': path, 'sha256': digest(root, path)} for path in active_paths)
         index['authoring_sources'].extend(reconciliation_inputs)
         index['authoring_sources'].extend(witness_inputs)
+    if frozen_compiler_path(root, WORLD_CALLBACKS) != WORLD_CALLBACKS:
+        index['authoring_sources'].append({'path': WORLD_CALLBACKS, 'sha256': digest(root, WORLD_CALLBACKS)})
     if witness_inputs:
         index['native_witnesses'] = dict(sorted(Counter(
             witness['status'] for row in records

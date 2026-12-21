@@ -47,7 +47,27 @@ fn item_inscription_read_returns_carried_text_and_refuses_foreign_items_postgres
             // Model that negotiated offer explicitly instead of silently dropping 511.
             admitted.continuity.selected_capabilities=SelectedCapabilities::select(crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,&[4,6,115,511]).ok_or("inscription offer")?;
             assert!(admitted.continuity.selected_capabilities.contains(511));
-            assert_eq!(read(admitted,id(72)).await,Some(Some(Reply{text:String::new(),max_length:1_999,writable:true,writer_name:None,written_at_unix_ms:None})));
+            let blank = Some(Some(Reply {
+                text: String::new(),
+                max_length: 1_999,
+                writable: true,
+                writer_name: None,
+                written_at_unix_ms: None,
+            }));
+            assert_eq!(read(admitted, id(72)).await, blank);
+            {
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+                let mut during_checkout = std::pin::pin!(
+                    crate::durability::DurabilityRoot::with_holder_owner(read(admitted, id(72)))
+                );
+                let first = std::future::poll_fn(|cx| {
+                    use std::future::Future;
+                    std::task::Poll::Ready(during_checkout.as_mut().poll(cx))
+                }).await;
+                assert!(first.is_pending(), "carried inscription must wait for the holder: {first:?}");
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                assert_eq!(during_checkout.as_mut().await, blank);
+            }
             let payload=encode_intent(&MailIntent::WriteText{item_handle:1,text:"One inscription: żółw 🐢".into()}).map_err(debug)?;
             assert_eq!(owner.mail_command(deps.actor,admitted,1,&payload,Some(ItemKey::Instance(id(72))),None).await,Some(MailOutcome::TextWritten));
             assert_eq!(read(admitted,id(72)).await,Some(Some(Reply{text:"One inscription: żółw 🐢".into(),max_length:1_999,writable:true,writer_name:None,written_at_unix_ms:None})),"the owned item's stored text");

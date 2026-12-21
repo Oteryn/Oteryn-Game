@@ -275,6 +275,16 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
             assert_eq!(count, 1);
+            let balance: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(sum(balance),0)::bigint FROM game_account_bank_balances",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(balance, 20);
+            let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_bank_entries")
+                .fetch_one(&h.pool)
+                .await?;
+            assert_eq!(entries, 1);
             drop(owner);
             drop(authority);
             drop(seal);

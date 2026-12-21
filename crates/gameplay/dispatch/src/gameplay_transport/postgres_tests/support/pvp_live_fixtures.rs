@@ -42,6 +42,9 @@ mod bundle_fixture;
 #[path = "pvp_live/expert_cases.rs"]
 mod expert_cases;
 
+#[path = "pvp_live/melee_presentation.rs"]
+mod melee_presentation;
+
 #[path = "pvp_live/amulet_io.rs"]
 mod amulet_io;
 
@@ -131,6 +134,16 @@ async fn command(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
+    command_observing(client, id, kind, payload, |_| Ok(())).await
+}
+
+async fn command_observing(
+    client: &mut LiveClient,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    mut observe: impl FnMut(oteryn_protocol_oteryn::WireEnvelopeView<'_>) -> TestResult,
+) -> TestResult<Vec<u8>> {
     write_frame(&mut client.stream, &test_command(id, kind, payload)).await?;
     loop {
         let frame = client.read_frame().await?;
@@ -138,6 +151,7 @@ async fn command(
         if env.message_type() == MessageType::LivenessProbe {
             ack(client, env.payload()).await?;
         }
+        observe(env)?;
         if env.message_type() == MessageType::CommandResult {
             let result = decode_command_result(env.payload()).map_err(debug)?;
             assert_eq!(result.command_id, id);
@@ -699,6 +713,7 @@ pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
 pub(super) const CHANGE_IMPACT_MODES: i16 = 29;
 // A retried paid impact leaves an unrelated Soul War source read in place.
 pub(super) const SOUL_WAR_PEER: i16 = 30;
+pub(super) const EXPERT_CONTEXT_RETRY: i16 = 61;
 
 async fn selection_with_unrelated_guild_write(
     h: &Harness,
@@ -753,6 +768,14 @@ async fn selection_with_unrelated_guild_write(
 }
 
 pub(super) fn scenario(mode: i16) -> TestResult {
+    scenario_with_presentation(mode, None)
+}
+
+pub(super) fn melee_presentation(selected: bool) -> TestResult {
+    scenario_with_presentation(6, Some(selected))
+}
+
+fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
     static CASES: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _case = CASES
@@ -1029,7 +1052,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             owner.offered_capabilities(),
             if mode == 9 {
                 &[6, 17, 21][..]
-            } else if mode == 10 {
+            } else if matches!(mode, 10 | EXPERT_CONTEXT_RETRY) {
                 use oteryn_protocol_oteryn::refusal_detail::{
                     CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
                 };
@@ -1158,6 +1181,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 if env.message_type() == MessageType::SnapshotCommit {
                     break;
                 }
+            }
+            if mode == EXPERT_CONTEXT_RETRY {
+                expert_cases::context_retry(&mut client, &owner, &h.pool, actor, session).await?;
+                client.stream.shutdown().await?;
+                return Ok(());
             }
             if (7..17).contains(&mode) || matches!(mode, 27 | 28) {
                 let domains =
@@ -1342,6 +1370,13 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             client
                 .wait_for(wait_for_login_protection_to_expire(&h.pool, session))
                 .await?;
+            if let Some(selected) = presentation {
+                melee_presentation::drive(
+                    &mut client, &owner, admitted, target_admitted, &payload, selected,
+                ).await?;
+                client.stream.shutdown().await?;
+                return Ok(());
+            }
             use crate::gameplay_transport::pvp_live::faults::Point;
             melee_fault(&mut client, &owner, 3, &payload, Point::BeforeCommit).await?;
             assert_eq!(health(&owner, target).await?, original_health);

@@ -4,6 +4,9 @@ pub(super) mod packet;
 #[path = "item_cosmetics/stock.rs"]
 pub(super) mod stock;
 
+#[path = "item_cosmetics/stock_drop.rs"]
+mod stock_drop;
+
 use super::fixture::{Harness, debug, id, run};
 
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -20,6 +23,10 @@ use oteryn_protocol_oteryn::world_object::{
 
 pub(super) fn run_all(ground: bool, afflicted: bool, case: Option<positive::Case>) -> TestResult {
     run_configuration(ground, afflicted, case, false, None)
+}
+
+pub(super) fn run_doll_drop() -> TestResult {
+    run_configuration(false, false, Some(positive::Case::DollDrop), true, None)
 }
 
 pub(super) fn run_stock_random_outfit() -> TestResult {

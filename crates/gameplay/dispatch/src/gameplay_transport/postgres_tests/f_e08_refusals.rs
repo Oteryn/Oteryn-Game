@@ -16,6 +16,8 @@ enum Case {
     Unavailable,
     Full,
     LostReply,
+    StashReplay,
+    StashDeadline,
     Mixed,
     Parity,
     Superseded,
@@ -74,6 +76,22 @@ fn depot_search_replays_dropped_batch_reply_without_moving_twice() -> TestResult
     scenario(
         Case::LostReply,
         "depot_search_replays_dropped_batch_reply_without_moving_twice",
+    )
+}
+
+#[test]
+fn depot_search_stash_replays_after_balance_reaches_zero() -> TestResult {
+    scenario(
+        Case::StashReplay,
+        "depot_search_stash_replays_after_balance_reaches_zero",
+    )
+}
+
+#[test]
+fn depot_search_stash_replays_after_committed_withdrawal_deadline() -> TestResult {
+    scenario(
+        Case::StashDeadline,
+        "depot_search_stash_replays_after_committed_withdrawal_deadline",
     )
 }
 
@@ -289,13 +307,20 @@ async fn check_case(
     case: Case,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("depot search actor")?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
-        .execute(&h.pool)
-        .await?;
+    sqlx::query(
+        "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING",
+    )
+    .execute(&h.pool)
+    .await?;
     seed_depot(h).await?;
     if matches!(
         case,
-        Case::Full | Case::LostReply | Case::Mixed | Case::Parity
+        Case::Full
+            | Case::LostReply
+            | Case::StashReplay
+            | Case::StashDeadline
+            | Case::Mixed
+            | Case::Parity
     ) {
         seed_inbox(h, u8::from(matches!(case, Case::Parity))).await?;
     }
@@ -322,7 +347,10 @@ async fn check_case(
         assert_eq!((row.depot, row.stash, row.inbox), (3, 0, 2));
         eprintln!("E08_CAPACITY_SEARCH {bytes:?}");
     }
-    if matches!(case, Case::Mixed | Case::Parity) {
+    if matches!(
+        case,
+        Case::StashReplay | Case::StashDeadline | Case::Mixed | Case::Parity
+    ) {
         seed_stash(h, owner, admitted).await?;
         let found = command(
             owner,
@@ -335,8 +363,11 @@ async fn check_case(
         let row = &found.results[0];
         assert_eq!((row.depot, row.stash, row.inbox), (3, 4, 2));
     }
-    if matches!(case, Case::LostReply) {
-        lost_reply(h, owner, admitted).await?;
+    if matches!(
+        case,
+        Case::LostReply | Case::StashReplay | Case::StashDeadline
+    ) {
+        lost_reply(h, owner, admitted, case).await?;
         return Ok(());
     }
     if matches!(case, Case::Mixed) {
@@ -758,11 +789,18 @@ async fn lost_reply(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    case: Case,
 ) -> TestResult {
     use crate::foundation::{MessageType, decode_wire_envelope};
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::stash::commit_fault::CommitFault;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+    let stash = matches!(case, Case::StashReplay | Case::StashDeadline);
+    let quantity = if stash { 4 } else { 5 };
+    let expected_custody = if stash { (3, 4, 0, 2) } else { (0, 5, 2, 0) };
+    let deadline = matches!(case, Case::StashDeadline);
+    let fault = std::sync::Arc::new(CommitFault::default());
     let payload = wire::encode_request(wire::Request::Retrieve {
         client_id: 37109,
         all: true,
@@ -770,7 +808,12 @@ async fn lost_reply(
     .map_err(debug)?;
     let command_id = admitted.continuity.next_command_id;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let server_task = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    if deadline {
+        fault.arm(command_id);
+    }
+    let server_task = fault.scope(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS));
+    let client_fault = &fault;
+    let session = admitted.game_session_id;
     let payload_ref = payload.as_slice();
     let client_task = async move {
         loop {
@@ -791,24 +834,64 @@ async fn lost_reply(
         )
         .map_err(debug)?;
         write_frame(&mut client, &frame).await?;
-        // Observe durable commit without consuming the command result, then drop the connection.
-        loop {
-            let retained: Option<i64> = sqlx::query_scalar(
-                "SELECT retrieved FROM game_depot_search_retrieve_receipts
-                 WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
-            )
-            .bind(admitted.game_session_id.as_bytes().as_slice())
-            .bind(command_id.to_string())
-            .fetch_optional(&h.pool)
-            .await?;
-            if let Some(retained) = retained {
-                assert_eq!(retained, 5);
-                break;
+        let received = async {
+            if deadline {
+                client_fault.reached().await.map_err(|_| "stash commit fault was not reached")?;
             }
-            tokio::task::yield_now().await;
-        }
+            // Observe durable commit without consuming the command result, then drop the connection.
+            loop {
+                let receipt = if stash {
+                    use oteryn_protocol_oteryn::stash::{StashAction, decode_stash_intent};
+                    let intent: Option<Vec<u8>> = sqlx::query_scalar(
+                        "SELECT o.intent FROM game_character_stash_operations o
+                         JOIN game_character_stash_entries e USING(transaction_id)
+                         WHERE o.game_session_id=encode($1,'hex')::uuid AND o.command_id=$2::text::numeric
+                           AND o.command_type=$3 AND o.wire_intent=$4
+                           AND o.batch_ordinal=0 AND o.container_ordinal=0
+                           AND o.created_xact_id=e.created_xact_id AND e.quantity_after=0",
+                    )
+                    .bind(session.as_bytes().as_slice())
+                    .bind(command_id.to_string())
+                    .bind(i64::from(wire::COMMAND_TYPE_DEPOT_SEARCH))
+                    .bind(payload_ref)
+                    .fetch_optional(&h.pool)
+                    .await?;
+                    if let Some(intent) = intent {
+                        let StashAction::Withdraw { amount, .. } =
+                            decode_stash_intent(&intent).map_err(debug)?.action
+                        else {
+                            return Err("depot receipt did not withdraw from stash".into());
+                        };
+                        Some(i64::from(amount))
+                    } else {
+                        None
+                    }
+                } else {
+                    sqlx::query_scalar::<_, i64>(
+                        "SELECT retrieved FROM game_depot_search_retrieve_receipts
+                         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+                    )
+                    .bind(session.as_bytes().as_slice())
+                    .bind(command_id.to_string())
+                    .fetch_optional(&h.pool)
+                    .await?
+                };
+                if let Some(retained) = receipt {
+                    assert_eq!(retained, i64::from(quantity));
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            if deadline {
+                super::maintain_ready(owner.root).await?;
+            }
+            Ok::<(), Box<dyn std::error::Error>>(())
+        }.await;
         drop(client);
-        Ok::<(), Box<dyn std::error::Error>>(())
+        if deadline {
+            client_fault.release();
+        }
+        received
     };
     let (ended, client_result) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
@@ -819,7 +902,7 @@ async fn lost_reply(
     let ConnectionEnd::AdmittedThenDisconnected(mut resumed) = ended else {
         return Err(format!("retrieval did not end in disconnect: {ended:?}").into());
     };
-    assert_eq!(custody(h).await?, (0, 5, 2, 0));
+    assert_eq!(custody(h).await?, expected_custody);
     let retained = owner
         .replay_or_fence(
             admitted,
@@ -836,7 +919,7 @@ async fn lost_reply(
     };
     assert_eq!(
         wire::decode_reply(&retained).map_err(debug)?,
-        empty_reply(wire::Outcome::Retrieved, 5),
+        empty_reply(wire::Outcome::Retrieved, quantity),
     );
     let (status, bytes) = super::cyclopedia_fixtures::support::exchange(
         owner,
@@ -849,8 +932,39 @@ async fn lost_reply(
     assert_eq!(status, CommandStatus::DuplicateReplay);
     assert_eq!(
         wire::decode_reply(&bytes).map_err(debug)?,
-        empty_reply(wire::Outcome::Retrieved, 5)
+        empty_reply(wire::Outcome::Retrieved, quantity)
     );
-    assert_eq!(custody(h).await?, (0, 5, 2, 0));
+    assert_eq!(custody(h).await?, expected_custody);
+    if stash {
+        assert_eq!(stash_quantity(h).await?, 0);
+        use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
+        use crate::foundation::{CommandId, CommandRef};
+        let fence = admitted.item_fence.ok_or("original item fence")?;
+        for (client_id, all) in [(37109, false), (3031, true)] {
+            let changed =
+                wire::encode_request(wire::Request::Retrieve { client_id, all }).map_err(debug)?;
+            let receipt = owner
+                .root
+                .probe_stash_receipt(
+                    ReceiptKey {
+                        command: CommandRef::new(session, CommandId::new(command_id)?),
+                        command_type: wire::COMMAND_TYPE_DEPOT_SEARCH,
+                        payload: &changed,
+                    },
+                    fence,
+                )
+                .await?;
+            assert!(matches!(receipt, Some(CommandReceipt::Stale)));
+        }
+        let (operations, depot_receipts, loop_children): (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM game_character_stash_operations
+                       WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric),
+                    (SELECT count(*) FROM game_depot_search_retrieve_receipts),
+                    (SELECT count(*) FROM game_item_loop_move_receipts WHERE quick_loot_ordinal>0)",
+        )
+        .bind(session.as_bytes().as_slice()).bind(command_id.to_string())
+        .fetch_one(&h.pool).await?;
+        assert_eq!((operations, depot_receipts, loop_children), (1, 0, 0));
+    }
     Ok(())
 }

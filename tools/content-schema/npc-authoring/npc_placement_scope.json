@@ -152,8 +152,10 @@
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.brodrosch",
     "oteryn:npc.broken_servant_sentry",
+    "oteryn:npc.brom",
     "oteryn:npc.bron",
     "oteryn:npc.bruce",
+    "oteryn:npc.brutus",
     "oteryn:npc.buddel",
     "oteryn:npc.buddel_helheim",
     "oteryn:npc.buddel_okolnir",
@@ -670,6 +672,7 @@
     "oteryn:npc.phillip",
     "oteryn:npc.pig",
     "oteryn:npc.pino",
+    "oteryn:npc.plunderpurse",
     "oteryn:npc.polly",
     "oteryn:npc.pompan",
     "oteryn:npc.prezil",
@@ -718,6 +721,7 @@
     "oteryn:npc.roswitha",
     "oteryn:npc.rotem_valos",
     "oteryn:npc.rottin_wood",
+    "oteryn:npc.roughington",
     "oteryn:npc.rowenna",
     "oteryn:npc.rudolph",
     "oteryn:npc.ruprecht",
@@ -739,6 +743,7 @@
     "oteryn:npc.servant_sentry",
     "oteryn:npc.sessek",
     "oteryn:npc.seymour",
+    "oteryn:npc.shadowpunch",
     "oteryn:npc.shalmar",
     "oteryn:npc.shanar",
     "oteryn:npc.sharai",
@@ -865,6 +870,7 @@
     "oteryn:npc.vascalir",
     "oteryn:npc.velvet",
     "oteryn:npc.vescu",
+    "oteryn:npc.victor",
     "oteryn:npc.vincent",
     "oteryn:npc.viola",
     "oteryn:npc.virgil",
@@ -2749,6 +2755,25 @@
         "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
       }
     },
+    "oteryn:npc.brom": {
+      "source": {
+        "origin": "crystal",
+        "path": "data-global/world/world-npc.xml",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "basis": "Crystal Global NPC XML registration Brom.",
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 32703,
+            "y": 31832,
+            "z": 12
+          }
+        }
+      ]
+    },
     "oteryn:npc.bruce": {
       "source": {
         "origin": "crystal",
@@ -2764,6 +2789,25 @@
             "x": 32740,
             "y": 31113,
             "z": 7
+          }
+        }
+      ]
+    },
+    "oteryn:npc.brutus": {
+      "source": {
+        "origin": "crystal",
+        "path": "data-global/world/world-npc.xml",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "basis": "Crystal Global NPC XML registration Brutus.",
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 33153,
+            "y": 32984,
+            "z": 8
           }
         }
       ]
@@ -7683,6 +7727,25 @@
         }
       ]
     },
+    "oteryn:npc.plunderpurse": {
+      "source": {
+        "origin": "crystal",
+        "path": "data-global/world/world-npc.xml",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "basis": "Crystal Global NPC XML registration Plunderpurse.",
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 32071,
+            "y": 31882,
+            "z": 5
+          }
+        }
+      ]
+    },
     "oteryn:npc.polly": {
       "basis": "Liberty Bay region. Crystal world-npc.xml line(s) 2967. The source cell is the spawn center plus its child offsets. Explicit XML facing takes precedence over the north default.",
       "source": {
@@ -8197,6 +8260,25 @@
         }
       ]
     },
+    "oteryn:npc.roughington": {
+      "source": {
+        "origin": "crystal",
+        "path": "data-global/world/world-npc.xml",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "basis": "Crystal Global NPC XML registration Roughington.",
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 33535,
+            "y": 31832,
+            "z": 9
+          }
+        }
+      ]
+    },
     "oteryn:npc.rudolph": {
       "basis": "Edron region. Crystal world-npc.xml line(s) 631. The source cell is the spawn center plus its child offsets. Explicit XML facing takes precedence over the north default.",
       "source": {
@@ -8440,6 +8522,25 @@
             "x": 33741,
             "y": 32769,
             "z": 5
+          }
+        }
+      ]
+    },
+    "oteryn:npc.shadowpunch": {
+      "source": {
+        "origin": "crystal",
+        "path": "data-global/world/world-npc.xml",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "basis": "Crystal Global NPC XML registration Shadowpunch.",
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 33377,
+            "y": 31832,
+            "z": 9
           }
         }
       ]
@@ -9740,6 +9841,25 @@
             "z": 7
           },
           "direction": "NORTH"
+        }
+      ]
+    },
+    "oteryn:npc.victor": {
+      "source": {
+        "origin": "crystal",
+        "path": "data-global/world/world-npc.xml",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "basis": "Crystal Global NPC XML registration Victor.",
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 32255,
+            "y": 32216,
+            "z": 8
+          }
         }
       ]
     },

@@ -71,3 +71,9 @@ the immutable baseline, and requires the reviewed annotation to match the callba
 compiler. The receipt pins the evidence, callback input, amendment tool, compiler
 and negative tests. Regenerate downstream Quest artifacts with their authoring
 commands, then run `run_checks.py --part checks` and `--part unit-tests`.
+
+The cumulative SOURCE receipt binds the historical callback inventory in
+`compiler-baseline/world-callbacks.json`, captured from staging
+`ca4a171c35e4e3715a3048a95e7ea4a5ac605b92`. The quest tree also records the
+current callback inventory. This lets live callback changes preserve the
+published recipe provenance and save identities of unrelated quests.

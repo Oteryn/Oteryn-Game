@@ -31,11 +31,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         let access = self.refresh_spell_access(actor, session).await;
-        if matches!(
-            self.reconcile_pending_native_for_control_loss(actor, session, &access)
-                .await,
-            Some(actor_spell::NativeCastDispatch::Pending)
-        ) {
+        let retained_rune = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .pending_native
+            .iter()
+            .any(|marker| marker.is_for(actor, session) && marker.intent.3.is_some());
+        let reconcile_native = async || {
+            !matches!(
+                self.reconcile_pending_native_for_control_loss(actor, session, &access)
+                    .await,
+                Some(actor_spell::NativeCastDispatch::Pending)
+            )
+        };
+        let native_settled = if retained_rune {
+            AdmissionRetryBudget::for_command(self.root)
+                .retry_until(reconcile_native)
+                .await
+        } else {
+            reconcile_native().await
+        };
+        if !native_settled {
             operator_event("event=control_loss_reconcile_pending stage=native_cast");
             return false;
         }

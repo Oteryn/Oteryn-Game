@@ -1,5 +1,6 @@
 //! Starter-backpack, temple-respawn and first-vocation journeys on the ordinary Character.
 //! No provisioning: all assertions consume native admission, command or delta frames.
+use super::client_row_c20b::custody;
 use super::starter_inventory::{check_starter, newhaven_loadout};
 use super::*;
 use oteryn_dev_client::client_runtime::inventory;
@@ -52,10 +53,6 @@ impl Row {
         self.0.pass(action, format_args!("observed={observed:?}"));
     }
 
-    #[allow(
-        dead_code,
-        reason = "Only the function-local row test reads completeness; the shared verdict decides PASS."
-    )]
     fn complete(&self) -> bool {
         self.0.complete()
     }
@@ -83,7 +80,7 @@ pub(super) async fn run(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
-) {
+) -> (bool, bool) {
     use verdict::Need::Row as After;
     // Own a connection per row: an error/timeout cannot prevent the next row's verdict.
     let mut temple = Row::new("C20d", TEMPLE).needs(&[character_release_need(clients, 1)]);
@@ -123,29 +120,9 @@ pub(super) async fn run(
         other => loss.finish(other.map(|_| ())),
     }
 
-    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
-    let watch = custody.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(850),
-            "item-loss journey deadline; remaining actions unproven",
-            item_loss(&mut custody, clients, world, spawns, npcs),
-        )
-        .await;
-    custody.finish(result);
-
+    let loss_verified = run_item_loss(clients, world, spawns, npcs).await;
     run_blessing_services(clients, world, spawns, npcs).await;
-
-    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[character_release_need(clients, 0), character_release_need(clients, 1)]);
-    let watch = consumption.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(1500),
-            "blessing consumption journey deadline; remaining actions unproven",
-            blessing_death(&mut consumption, clients, world, spawns, npcs),
-        )
-        .await;
-    finish_blessing_row(consumption, result);
+    let death_verified = run_blessing_death(clients, world, spawns, npcs).await;
 
     let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
     let watch = resting.0.watch();
@@ -157,6 +134,67 @@ pub(super) async fn run(
         )
         .await;
     finish_resting_row(resting, result);
+    (loss_verified, death_verified)
+}
+
+pub(super) async fn run_dedicated_item_loss(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult<bool> {
+    // The unprotected death leaves slot 1 without a backpack. Isolate it from
+    // the shared slot used by the C20c fallback to earn carried gold.
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_C20B_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let verified = run_item_loss(&clients, world, spawns, npcs).await;
+    wait_character_released(&clients, 1).await?;
+    Ok(verified)
+}
+
+pub(super) async fn run_item_loss(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> bool {
+    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
+    let watch = custody.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(850),
+            "item-loss journey deadline; remaining actions unproven",
+            item_loss(&mut custody, clients, world, spawns, npcs),
+        )
+        .await;
+    let verified = result.is_ok() && custody.complete();
+    custody.finish(result);
+    verified
+}
+
+pub(super) async fn run_blessing_death(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> bool {
+    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[character_release_need(clients, 0), character_release_need(clients, 1)]);
+    let watch = consumption.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(1500),
+            "blessing consumption journey deadline; remaining actions unproven",
+            blessing_death(&mut consumption, clients, world, spawns, npcs),
+        )
+        .await;
+    let verified = result.is_ok() && consumption.complete();
+    finish_blessing_row(consumption, result);
+    verified
 }
 
 pub(super) async fn run_blessing_services(
@@ -1442,31 +1480,6 @@ fn death_frame(payload: &[u8]) -> TestResult<Vec<(i64, String)>> {
     Ok(entries)
 }
 
-// Handles are admission-local. Compare exact definitions/counts/subtypes and slots.
-fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32)> {
-    let item = |slot, entry: &items::ItemEntry| {
-        (
-            slot,
-            entry.item_definition_ref.get(),
-            entry.count.get(),
-            entry.sub_type,
-        )
-    };
-    let mut result = Vec::new();
-    if let Some(bag) = &inventory.main_backpack {
-        result.push(item(0, bag));
-    }
-    result.extend(inventory.entries.iter().map(|entry| item(255, entry)));
-    result.extend(
-        inventory
-            .equipment
-            .iter()
-            .map(|entry| item(entry.slot as u8, &entry.item)),
-    );
-    result.sort();
-    result
-}
-
 async fn wait_inventory(
     client: &mut DevClientSession,
     matches: impl Fn(&CharacterInventory) -> bool,
@@ -1926,6 +1939,7 @@ async fn buy_amulet(
     npc: oteryn_dev_client::EntityRef,
     definition: NonZeroU32,
 ) -> TestResult {
+    use super::client_row_c20b::{AMULET_PRICE, require_amulet_price};
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
     service_talk(client, npc, "hi").await?;
@@ -1953,8 +1967,16 @@ async fn buy_amulet(
         .open
         .filter(|(actor, _)| *actor == npc)
         .ok_or("Amulet of Loss shop did not open for approached NPC")?;
-    let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get())
-        .ok_or("Amulet of Loss prerequisite blocked: Eremo's real trade window has no oteryn:item.tibia.i3057 buy offer")?;
+    let mut offers = window.offers.iter().enumerate().filter(|(_, offer)| {
+        offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get()
+    });
+    let (offer_index, offer) = offers.next().ok_or(
+        "Amulet of Loss prerequisite blocked: Eremo's real trade window has no oteryn:item.tibia.i3057 buy offer",
+    )?;
+    if offers.next().is_some() {
+        return Err("Eremo published duplicate Amulet of Loss buy offers".into());
+    }
+    require_amulet_price(offer.unit_price)?;
     let disposition = npc_shop::buy(
         client.session_mut(),
         &wire::NpcTradeIntent {
@@ -1963,7 +1985,7 @@ async fn buy_amulet(
             offer_index: u32::try_from(offer_index)?,
             side: offer.side,
             quantity: 1,
-            expected_unit_price: offer.unit_price,
+            expected_unit_price: AMULET_PRICE,
         },
     )
     .await?;
@@ -2040,6 +2062,7 @@ async fn item_loss(
         relog(&mut client, clients, 0xc5).await?;
         if custody(client.inventory().ok_or("unprotected relog inventory absent")?) != saved { return Err("unprotected death custody differs after fresh admission".into()); }
         row.pass("unprotected-relog-custody", &saved);
+        client_row_c20b::capture(&mut client)?;
         let destination = tile(encounter)?;
         let path = route(world, tile(client.world_spatial().actor_position)?, |at| at == destination)
             .ok_or("no real return route to death ground")?;
@@ -2659,14 +2682,26 @@ async fn blessing_death(
         let mut attacker = connect_character(clients, 0xa5, 0).await?;
         let fight: TestResult = async {
             earn_death_prerequisites(&mut attacker, world, spawns, 8, 0).await?;
+            let (prior, _, _) = client_row_c20c::read_protection(&mut client).await?;
+            let prior = prior.0.ok_or("Twist PvP prerequisite has no preceding PvE death receipt")?;
             let (before, after) = observed_pvp_death(&mut client, &mut attacker, world, spawns).await?;
             let regular = vec![WISDOM.2.to_owned()];
             if after.0 >= before.0 || blessings(&mut client).await? != regular {
                 return Err(format!("Twist PvP must lose XP, consume only Twist and retain Wisdom: before={before:?} after={after:?}").into());
             }
+            let (protection, _, _) = client_row_c20c::read_protection(&mut client).await?;
+            let receipt = protection.0.as_ref().ok_or("Twist PvP protection receipt missing")?;
+            if receipt.occurrence == prior.occurrence || receipt.consumed != [TWIST.2] {
+                return Err(format!("Twist PvP did not produce a new Twist-only receipt: {receipt:?}").into());
+            }
             row.pass("twist-pvp-consumes-only-twist", (&regular, before, after));
             saved_blessings(&mut client, clients, 1, 0xa6, &regular, after).await?;
+            let (fresh, result, frame) = client_row_c20c::read_protection(&mut client).await?;
+            if fresh != protection {
+                return Err("fresh admission did not retain the exact Twist PvP protection receipt".into());
+            }
             row.pass("twist-relog", (&regular, after));
+            client_row_c20c::capture(&client, &result, &frame, TWIST.2)?;
             Ok(())
         }.await;
         let cleanup = release_fighter(&mut attacker).await;
@@ -2840,50 +2875,6 @@ mod tests {
         assert!(death_frame(&trailing).is_err());
         assert_eq!(death_frame(&[2, 0, 0])?, []);
         assert!(death_frame(&[2, 51, 0]).is_err());
-        Ok(())
-    }
-
-    #[test]
-    #[allow(
-        dead_code,
-        reason = "Function-local mount requires the isolated helper unit-test harness."
-    )]
-    fn custody_ignores_only_admission_handles_and_entry_order() -> TestResult {
-        let first = items::ItemEntry {
-            appearance_id: 0,
-            handle: std::num::NonZeroU64::new(1).ok_or("handle")?,
-            item_definition_ref: NonZeroU32::new(1).ok_or("definition")?,
-            count: NonZeroU32::new(3).ok_or("count")?,
-            sub_type: 0,
-        };
-        let second = items::ItemEntry {
-            item_definition_ref: NonZeroU32::new(2).ok_or("other definition")?,
-            ..first
-        };
-        let before = CharacterInventory {
-            main_backpack: Some(first),
-            entries: vec![first, second],
-            ..Default::default()
-        };
-        let mut after = before.clone();
-        after.entries.reverse();
-        after.entries[0].handle = std::num::NonZeroU64::new(5).ok_or("new handle")?;
-        assert_eq!(custody(&before), custody(&after));
-        after.entries[0].count = NonZeroU32::new(2).ok_or("changed count")?;
-        assert_ne!(custody(&before), custody(&after));
-        after = before.clone();
-        after.main_backpack = None;
-        assert_ne!(custody(&before), custody(&after));
-        after = before.clone();
-        after.entries[0].sub_type = 1;
-        assert_ne!(custody(&before), custody(&after));
-        after = before.clone();
-        after.entries.remove(0);
-        after.equipment.push(items::EquippedItem {
-            slot: items::EquipmentSlot::Necklace,
-            item: first,
-        });
-        assert_ne!(custody(&before), custody(&after));
         Ok(())
     }
 

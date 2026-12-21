@@ -51,8 +51,9 @@ pub(super) async fn exercise(
     let [npc] = install(owner, admitted, ["oteryn:npc.vascalir"]).await?;
     eprintln!("POSTGRES_STARTED Q115_ROOKIE_MISSION02 {case}");
     talk(owner, admitted, npc, 101, "hi").await?;
+    let opening = if case == "opening_yes" { "yes" } else { "mission" };
     assert!(offers_mission(
-        &talk(owner, admitted, npc, 102, "mission").await?
+        &talk(owner, admitted, npc, 102, opening).await?
     ));
     if case == "level" {
         // The offer was made at level five; level six refuses the confirmation and
@@ -85,7 +86,7 @@ pub(super) async fn exercise(
     }
     talk(owner, admitted, npc, 103, "yes").await?;
     assert_eq!(stage(h).await?, 1);
-    if case == "opening" {
+    if matches!(case, "opening" | "opening_yes") {
         return Ok(());
     }
     if case == "report" {
@@ -157,6 +158,36 @@ pub(super) async fn exercise(
         drop(lane);
         drop(slot);
         use_pile.await
+    } else if case == "snapshot_wait" {
+        use crate::gameplay_transport::quest_callbacks::ROOKIE_SNAPSHOT_WAIT;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let pause = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        *owner
+            .states
+            .quest_callbacks
+            .before_commit
+            .lock()
+            .map_err(|_| "Rookie commit probe")? = Some(Arc::clone(&pause));
+        let snapshot = Arc::new(tokio::sync::Notify::new());
+        let use_pile = ROOKIE_SNAPSHOT_WAIT.scope(Arc::clone(&snapshot), use_pile);
+        let probe = async {
+            tokio::time::timeout(Duration::from_secs(5), pause.0.notified()).await?;
+            let attack = owner.states.attack.lock().await;
+            pause.1.notify_one();
+            tokio::time::timeout(Duration::from_secs(5), snapshot.notified()).await?;
+            assert_eq!(stage(h).await?, 2);
+            assert!(
+                owner.runtime.try_lock().is_ok(),
+                "snapshot wait held the Channel runtime"
+            );
+            drop(attack);
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (outcome, probe) = tokio::join!(use_pile, probe);
+        probe?;
+        outcome
     } else {
         use_pile.await
     };

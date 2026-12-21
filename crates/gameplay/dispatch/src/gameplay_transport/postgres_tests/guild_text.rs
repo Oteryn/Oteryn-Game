@@ -20,6 +20,7 @@ const RANKS: &[u8] = b"\x03\x06Leader\x0bVice Leader\x06Ranger\x07Visitor";
 #[derive(Clone, Copy, Debug)]
 enum Case {
     Main,
+    Message,
     DisbandedReplay,
     BusyReplay,
     PrivateRefusals,
@@ -49,6 +50,11 @@ fn guild_text_postgres_applies_chat_rules_to_titles() -> TestResult {
 #[test]
 fn guild_text_postgres_real_dispatch() -> TestResult {
     run_case(Case::Main)
+}
+
+#[test]
+fn guild_text_postgres_leader_clears_message_and_replays() -> TestResult {
+    run_case(Case::Message)
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -143,6 +149,16 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         }
     }
     seed::guard(&h.pool).await?;
+    if matches!(case, Case::Message) {
+        // The historical Guild seed rebuilds the original tables and guards.
+        // Restore the installed MOTD migration before exercising a clear.
+        sqlx::raw_sql(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../apps/game-server/migrations/4245_guild_motd.sql"
+        )))
+        .execute(&h.pool)
+        .await?;
+    }
 
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -182,14 +198,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     leader.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, &[wire::CAPABILITY_GUILD_V1])
             .ok_or("legacy guild selection")?;
-    if !matches!(case, Case::Main) {
+    if !matches!(case, Case::Main | Case::Message) {
         leader.continuity.selected_capabilities = selected;
         return match case {
             Case::DisbandedReplay => disbanded_replay(&deps, h, &owner, leader, guild).await,
             Case::BusyReplay => busy_replay(&owner, leader, guild).await,
             Case::PrivateRefusals => private_refusals(&owner, leader).await,
             Case::TitleText => title_text(h, &owner, leader, guild).await,
-            Case::Main => Ok(()),
+            Case::Main | Case::Message => Ok(()),
         };
     }
     let motd = request(1, guild, 1, b"Meet at the guildhall.");
@@ -238,9 +254,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut vice = sessions[0];
     let mut member = sessions[1];
     edit(&owner, &mut member, &motd, (2, None)).await?;
-    edit(&owner, &mut vice, &motd, (1, Some(2))).await?;
+    edit(&owner, &mut vice, &motd, (2, None)).await?;
+    edit(&owner, &mut leader, &motd, (1, Some(2))).await?;
+    edit(&owner, &mut leader, &motd, (13, Some(2))).await?;
 
-    edit(&owner, &mut vice, &motd, (13, Some(2))).await?;
+    if matches!(case, Case::Message) {
+        return clear_message(h, &owner, leader, guild).await;
+    }
 
     let mut title_body = seed::sid(91, 1).to_vec();
     title_body.extend_from_slice(b"Trail Scout");
@@ -318,7 +338,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     )
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(receipts, [(0, 3), (1, 3), (12, 3)]);
+    assert_eq!(receipts, [(0, 3), (1, 4), (12, 3)]);
 
     // A new transport reads the persisted guild summary through the existing query.
     let query_id = member.continuity.next_command_id;
@@ -344,6 +364,37 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         summary.ranks,
         ["Leader", "Vice Leader", "Ranger", "Visitor"]
     );
+    Ok(())
+}
+
+async fn clear_message(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut leader: AdmittedSession,
+    guild: GuildId,
+) -> TestResult {
+    let clear = request(1, guild, 2, b"");
+    let command = leader.continuity.next_command_id;
+    let receipt = edit(owner, &mut leader, &clear, (1, Some(3))).await?;
+    assert_eq!(
+        exchange(owner, &mut leader, command, EDIT, &clear).await?,
+        (CommandStatus::DuplicateReplay, receipt)
+    );
+    let stored: (String, String) =
+        sqlx::query_as("SELECT motd, revision::text FROM game_guilds WHERE guild_id=$1::uuid")
+            .bind(seed::uuid(*guild.as_bytes()))
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(stored, (String::new(), "3".into()));
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_guild_operations o
+         JOIN game_guild_event_outbox e USING (occurrence)
+         WHERE o.guild_id=$1::uuid AND o.action=8 AND o.revision=3",
+    )
+    .bind(seed::uuid(*guild.as_bytes()))
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(rows, 1);
     Ok(())
 }
 

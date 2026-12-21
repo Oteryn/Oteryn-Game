@@ -1129,6 +1129,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quarry-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/windward-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/orc-king-greeting.json"),
     include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
     include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
@@ -4060,6 +4061,31 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn orc_king_greeting_catalogue_arms_only_the_first_visit() -> Result<(), String> {
+        let loaded = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::resolved_callbacks(loaded.catalogue())?;
+        let first = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/orc-fortress/king-greeted")
+            .ok_or("first Orc King greeting callback")?;
+        assert_eq!(first.keywords, ["hi", "hello", "hail"]);
+        assert_eq!(first.greeting_encounter.len(), 8);
+        assert_eq!(first.storage.len(), 1);
+        assert_eq!(
+            (
+                first.storage[0].minimum,
+                first.storage[0].maximum,
+                first.storage[0].set
+            ),
+            (0, 0, 1)
+        );
+
+        assert!(!first.storage[0].preserve);
+        Ok(())
+    }
+
     #[test]
     fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
         let callbacks = super::embedded_callbacks()?;
@@ -7364,6 +7390,67 @@ fn too_hot_intake_and_white_gem_require_earned_crypt_progress() -> Result<(), St
 
 #[cfg(test)]
 #[test]
+fn unnatural_selection_materials_and_crystal_lead_to_firewater() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = load_for(catalogue)?;
+    let prefix = "oteryn:quest-progress/quest/u8_54/unnatural_selection/";
+    let questline = format!("{prefix}questline");
+    let mut tracks = BTreeMap::from([(questline.clone(), 7)]);
+    let report = catalogue
+        .transition("oteryn:quest-reward/unnatural-selection/crystal-report")
+        .ok_or("Fasuon report")?;
+
+    for (step, stage, mission, progress) in [
+        ("sacrifice-start", 8, "mission04", 1),
+        ("sacrifice-return", 9, "mission04", 2),
+        ("crystal-start", 10, "mission05", 1),
+        ("ray-of-light", 11, "mission05", 2),
+        ("crystal-report", 12, "mission05", 3),
+        ("firewater-handoff", 13, "mission06", 1),
+    ] {
+        let key = if step == "ray-of-light" {
+            assert_eq!(
+                catalogue.evaluate(report, &tracks, 0),
+                Err(super::QuestRefusal::StageMismatch)
+            );
+            "oteryn:quest-callback/unnatural-selection-ray-of-light".to_owned()
+        } else {
+            let key = format!("oteryn:quest-reward/unnatural-selection/{step}");
+            let row = callbacks.iter().find(|row| row.key == key).ok_or(&key)?;
+            assert_eq!(row.npc, "oteryn:npc.ulala");
+            if step == "sacrifice-return" {
+                assert_eq!(
+                    row.take
+                        .iter()
+                        .map(|item| (item.item.as_str(), item.count))
+                        .collect::<Vec<_>>(),
+                    [
+                        ("oteryn:item.tibia.i10196", 5),
+                        ("oteryn:item.tibia.i5878", 5),
+                        ("oteryn:item.tibia.i5876", 5),
+                    ]
+                );
+                assert!(!row.failure_reply.is_empty());
+            }
+            key
+        };
+        let transition = catalogue.transition(&key).ok_or(&key)?;
+        for change in catalogue
+            .evaluate(transition, &tracks, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+        assert_eq!(tracks.get(&questline), Some(&stage));
+        assert_eq!(tracks.get(&format!("{prefix}{mission}")), Some(&progress));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
 fn firewater_typed_hand_in_is_admitted() -> Result<(), String> {
     let loaded = super::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
@@ -7375,6 +7462,25 @@ fn firewater_typed_hand_in_is_admitted() -> Result<(), String> {
     assert_eq!(callback.take.len(), 1);
     assert_eq!(callback.take[0].fluid_subtype, Some(3));
     assert!(callback.completes);
+    let crest = callback.give.as_ref().ok_or("Firewater Tribal Crest")?;
+    assert_eq!(
+        (crest.item.as_str(), crest.count),
+        ("oteryn:item.tibia.i10198", 1)
+    );
+    let exchange = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/l1-warmaster-tribal")
+        .ok_or("Cael Tribal Crest exchange")?;
+    assert_eq!(exchange.npc, "oteryn:npc.cael");
+    let [debit] = exchange.take.as_slice() else {
+        return Err("expected one Tribal Crest debit".into());
+    };
+    assert_eq!((&debit.item, debit.count), (&crest.item, crest.count));
+    let addon = exchange.outfit.as_ref().ok_or("Warmaster addon")?;
+    assert_eq!(
+        (addon.outfit.as_str(), addon.addons),
+        ("oteryn:outfit.warmaster", 2)
+    );
     let mut invalid = serde_json::from_str::<serde_json::Value>(include_str!(
         "../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"
     ))

@@ -11,6 +11,8 @@ use oteryn_protocol_oteryn::{encode_state_delta, item_view};
 const SELECTED: &[u32] = &[
     item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
     CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+    item_view::CAPABILITY_ITEM_APPEARANCE_V1,
 ];
 
 struct Capture {
@@ -72,9 +74,13 @@ fn fixture() -> Result<Capture, BoxError> {
         let inventory = CharacterInventory {
             main_backpack: Some(entry(2, 2854, 1)?),
             entries,
-            ..CharacterInventory::default()
+            equipment: vec![item_view::EquippedItem {
+                slot: item_view::EquipmentSlot::RightHand,
+                item: entry(5, 100, 1)?,
+            }],
         };
-        item_view::encode_character_inventory(&inventory).map_err(|e| format!("{e:?}").into())
+        item_view::encode_character_inventory_with_appearances(&inventory, true, true)
+            .map_err(|e| format!("{e:?}").into())
     };
     Ok(Capture {
         before: encode(vec![entry(3, 31, 100)?])?,
@@ -131,6 +137,11 @@ fn e03_coin_inventory_replay() -> Result<(), BoxError> {
             }
         };
         assert_eq!(units(session.inventory()), capture.before_units);
+        let equipment = session
+            .inventory()
+            .ok_or("E03 inventory missing")?
+            .equipment
+            .clone();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while units(session.inventory()) != capture.after_units {
             if tokio::time::Instant::now() >= deadline {
@@ -140,6 +151,13 @@ fn e03_coin_inventory_replay() -> Result<(), BoxError> {
         }
         assert_eq!(units(session.inventory()), capture.after_units);
         assert_ne!(capture.before_units, capture.after_units);
+        assert_eq!(
+            session
+                .inventory()
+                .ok_or("E03 converted inventory missing")?
+                .equipment,
+            equipment,
+        );
 
         // A malformed inventory delta is rejected and leaves the converted coins unchanged.
         let kept = session.inventory().cloned();

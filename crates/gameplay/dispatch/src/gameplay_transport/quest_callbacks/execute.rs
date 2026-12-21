@@ -2774,7 +2774,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)]
             if matches!(
                 callback.key.as_str(),
-                "oteryn:quest-callback/qc-twenty-miles-pile-1"
+                "oteryn:quest-callback/rookie-stone-pile-1"
+                    | "oteryn:quest-callback/qc-twenty-miles-pile-1"
                     | "oteryn:quest-callback/qc-twenty-miles-hoard-1"
                     | "oteryn:quest-callback/authored-top-of-the-city-dig"
                     | oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
@@ -2850,6 +2851,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
                     .flatten()
                     .is_some_and(|current| current.item_fence() == fence.item_fence());
+            #[cfg(test)]
+            if callback.key == "oteryn:quest-callback/rookie-stone-pile-1" {
+                let _ = super::ROOKIE_SNAPSHOT_WAIT.try_with(|ready| ready.notify_one());
+            }
             let kill_queue = self.states.attack.lock().await.kills().clone();
             if callback.key == super::timira::FIGHT && shared_entry.is_some() {
                 shared_room_kills = Some(kill_queue.clone());

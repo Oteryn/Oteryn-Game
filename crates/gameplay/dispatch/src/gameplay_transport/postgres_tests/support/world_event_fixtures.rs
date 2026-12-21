@@ -74,7 +74,18 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
         } else if clock.is_some() {
             // Fixture clock set before the real reset writer creates its epoch;
             // admission, publication and mutation guards remain enabled.
-            if clock == Some("A Piece of Cake") {
+            if clock == Some("Flower Month") {
+                sqlx::query(
+                    "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
+                     BEGIN
+                         NEW.activated_at=game_server_save_at(DATE '2026-06-29' + NEW.reset_epoch::integer);
+                         NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM');
+                         RETURN NEW;
+                     END $$",
+                )
+                .execute(&h.pool)
+                .await?;
+            } else if clock == Some("A Piece of Cake") {
                 // Business clock matches the historical epoch fixture. T94's
                 // actual observation clock remains current: terminal native
                 // evidence must not claim a future decision (native.rs:483-484).
@@ -137,6 +148,23 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             )
             .await?;
         event_fixture::reset_epochs(&h, &authority, room, world, channel, epochs).await?;
+        if seasonal == Some("Flower Month") {
+            assert_eq!(h.root.world_change_calendar(world, 2).await?, (7, 1));
+            let decisions: Vec<(i16, i16, bool)> = sqlx::query_as(
+                "SELECT c.month, c.day,
+                        (convert_from(o.decision, 'UTF8')::jsonb #>> '{native,flower_month}')::boolean
+                 FROM game_world_change_occurrences o JOIN game_world_change_calendar c USING (world_id, reset_epoch)
+                 WHERE o.world_id=encode($1,'hex')::uuid ORDER BY o.reset_epoch",
+            )
+            .bind(world.as_bytes().as_slice())
+            .fetch_all(&h.pool)
+            .await?;
+            assert_eq!(decisions, [(6, 30, true), (7, 1, false)]);
+            assert_eq!(h.root.active_world_event_epoch(world).await?, Some(2));
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(seasonal, Some("The Lightbearer" | "Fafnar")) {
             use oteryn_gameplay_quests::quest::lightbearer::{BASINS, EVENT};
             let (start, end, deadlines): (i64, i64, Vec<i64>) = sqlx::query_as(

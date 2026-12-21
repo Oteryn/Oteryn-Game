@@ -124,7 +124,8 @@ pub fn deposit_items(p: &DepotPanel) -> Vec<ItemEntry> {
 
 pub fn apply_result(p: &mut DepotPanel, reply: Option<DepotReply>) {
     p.pending = false;
-    let Some(reply) = reply else {
+    let Some(mut reply) = reply else {
+        p.cross_town_active = false;
         p.reply = None;
         p.feedback = tr!("The server refused the depot request");
         return;
@@ -140,6 +141,14 @@ pub fn apply_result(p: &mut DepotPanel, reply: Option<DepotReply>) {
         DepotOutcome::Unsupported => tr!("This item cannot be moved through the depot"),
         DepotOutcome::Rejected => tr!("The server refused the depot move"),
     };
+    if p.cross_town_active && matches!(reply.outcome, DepotOutcome::Stale | DepotOutcome::Rejected)
+    {
+        p.cross_town_active = false;
+        p.held = None;
+        reply.town = None;
+        reply.total = 0;
+        reply.entries.clear();
+    }
     p.reply = Some(reply);
 }
 

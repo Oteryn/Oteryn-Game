@@ -5,13 +5,11 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::character_info_panel as info;
 
-fn capture(name: &str, bytes: &[u8]) {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
-    };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P12A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
+    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        std::fs::write(Path::new(&root).join(name), bytes)?;
     }
+    Ok(())
 }
 
 async fn send(
@@ -59,7 +57,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if query.status != CommandStatus::Accepted {
         return Err(format!("QuerySelf status={:?}", query.status).into());
     }
-    capture("p12a-query.bin", &query.payload);
+    capture("p12a-query.bin", &query.payload)?;
     let before = summary(&query.payload)?;
     let earned: Vec<u8> = before
         .lines()
@@ -76,26 +74,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if refused.status != CommandStatus::Rejected {
         return Err(format!("unearned Select was not rejected: {refused:?}").into());
     }
-    if !refused.payload.is_empty() {
-        capture("p12a-refused.bin", &refused.payload);
+    if info::decode_ineligible_title(&refused.payload) != Some(unearned) {
+        return Err(
+            format!("unearned Select did not name the ineligible title: {refused:?}").into(),
+        );
     }
+    capture("p12a-refused.bin", &refused.payload)?;
     let after = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     if after.status != CommandStatus::Accepted || after.payload != query.payload {
         return Err("unearned Select changed the earned or selected title".into());
     }
-    capture("p12a-query-after.bin", &after.payload);
+    capture("p12a-query-after.bin", &after.payload)?;
     let expected = format!(
         "{before}refused_title={}\nrefused_status=Rejected\n",
         unearned.id()
     );
-    capture("p12a-expected.txt", expected.as_bytes());
+    capture("p12a-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
-            "e2e_all scenario=P12a.client status=CAPTURED evidence={expected}"
+            "e2e_capture scenario=P12a.client status=CAPTURED evidence={expected}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=P12a.client status=FAIL evidence={error}"

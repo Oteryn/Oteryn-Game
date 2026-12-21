@@ -183,6 +183,26 @@ pub(super) async fn execute(
         let Ok(command_id) = CommandId::new(command) else {
             return Ok(rejected());
         };
+        let reference = CommandRef::new(admitted.game_session_id, command_id);
+        // A committed withdrawal can exhaust the stash and leave only depot stock.
+        // Resolve its original receipt before choosing the current custody owner.
+        if let Some(payload) = wire {
+            let key = ReceiptKey {
+                command: reference,
+                command_type: oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+                payload,
+            };
+            match super::AdmissionRetryBudget::for_command(owner.root)
+                .retry_command_guard(async || owner.root.probe_stash_receipt(key, fence).await)
+                .await?
+            {
+                Some(CommandReceipt::DepotStash(outcome, amount)) => {
+                    return Ok(stash_retrieval(outcome, amount));
+                }
+                Some(_) => return Ok(rejected()),
+                None => {}
+            }
+        }
         let Some(native) = owner.active_generation.and_then(|g| g.native_gameplay()) else {
             return Ok(rejected());
         };
@@ -203,12 +223,12 @@ pub(super) async fn execute(
                 let retrieval = async { match wire {
                     Some(wire) => owner.root.commit_depot_search_wire_retrieval(
                         &_permit, owner.character, owner.holder, fence,
-                        CommandRef::new(admitted.game_session_id, command_id),
+                        reference,
                         &NativeItemWeights(native).for_admission(owner), client_id, all, wire,
                     ).await,
                     None => owner.root.commit_depot_search_retrieval(
                         &_permit, owner.character, owner.holder, fence,
-                        CommandRef::new(admitted.game_session_id, command_id),
+                        reference,
                         &NativeItemWeights(native).for_admission(owner), client_id, all,
                     ).await,
                 } };
@@ -226,7 +246,8 @@ pub(super) async fn execute(
         let Some(amount) = retrieval_amount(row.quantity, all) else {
             return Ok(rejected());
         };
-        let receipt = owner
+        let weights = NativeItemWeights(native).for_admission(owner);
+        let conversion = owner
             .root
             .stash_conversion(
                 &_permit,
@@ -234,7 +255,7 @@ pub(super) async fn execute(
                 owner.holder,
                 fence,
                 StashRequest {
-                    command: CommandRef::new(admitted.game_session_id, command_id),
+                    command: reference,
                     intent: StashIntent {
                         action: StashAction::Withdraw {
                             row: row.handle,
@@ -250,10 +271,11 @@ pub(super) async fn execute(
                     access_refusal: None,
                 },
                 native,
-                &NativeItemWeights(native).for_admission(owner),
-            )
-            .await;
-        return match receipt {
+                &weights,
+            );
+        #[cfg(test)]
+        let conversion = super::stash::commit_fault::observe(command, conversion);
+        return match conversion.await {
             Ok(receipt) => Ok(stash_retrieval(receipt.outcome, amount)),
             Err(error @ (DurabilityError::CommitOutcomeUnknown
                         | DurabilityError::CommitTransactionTimeout)) => Err(error),

@@ -9,3 +9,8 @@ fn nrwicked_arbaziloth_death_records_first_clear() -> TestResult {
         "arbaziloth",
     )
 }
+
+#[test]
+fn nrwicked_arbaziloth_first_clear_retries_after_outfit_receipt_failure() -> TestResult {
+    super::srvenc_source_deaths_fixtures::scenario("nrwicked_arbaziloth_outfit_fault", "arbaziloth")
+}

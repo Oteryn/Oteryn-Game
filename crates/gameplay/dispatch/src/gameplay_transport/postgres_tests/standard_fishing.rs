@@ -1302,6 +1302,9 @@ fn gathering_scenario(
         let sewer = in_sewers
             && tool == 9306
             && oteryn_gameplay_items::fishing::MECHANICAL_FISHING_WATER.contains(&target_id);
+        let baitless_dirty_loot = oteryn_gameplay_items::fishing::WaterFishing::classify(
+            tool, target_id, desert, sewer,
+        ) == Some(oteryn_gameplay_items::fishing::WaterFishing::DirtyLoot);
         let bait_key = if sewer {
             oteryn_gameplay_items::fishing::NAIL
         } else {
@@ -1984,12 +1987,31 @@ fn gathering_scenario(
                     _ => {}
                 }
                 if setup == SculptureSetup::AuthoredDesert {
-                    return oteryn_gameplay_items::fishing::authored_desert_catch(
+                    let attempt = oteryn_gameplay_items::fishing::authored_desert_catch(
                         tool, target_id, 10, catch_roll, roll,
-                    )
-                    .is_some_and(|p| p.after == after && p.yield_item == yield_item);
+                    );
+                    if !committed {
+                        return oteryn_gameplay_items::fishing::catches(10, catch_roll)
+                            && roll > 96_000
+                            && attempt.is_none();
+                    }
+                    return attempt.is_some_and(|p| p.after == after && p.yield_item == yield_item);
                 }
                 use oteryn_gameplay_items::fishing::{self, WaterFishing};
+                if baitless_dirty_loot {
+                    return crate::gameplay_transport::item_craft::dirty_loot_roll(
+                        native.source_digest(),
+                        session,
+                        command_id,
+                        &actual,
+                    )
+                    .and_then(|roll| WaterFishing::DirtyLoot.catch(target_id, roll))
+                    .is_some_and(|attempt| {
+                        attempt.after == after
+                            && attempt.yield_item == yield_item
+                            && !attempt.consumes_bait
+                    });
+                }
                 let attempt = if !sewer
                     && WaterFishing::classify(tool, target_id, false, false)
                         == Some(WaterFishing::MechanicalWater)
@@ -2244,6 +2266,15 @@ fn gathering_scenario(
         let live_yield: Option<i64> = sqlx::query_scalar("SELECT sum(quantity)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
             .bind(format!("oteryn:item.tibia.i{}", yield_item.unwrap_or(5878))).fetch_one(&harness.pool).await?;
         assert_eq!(live_yield, yield_item.map(|_| 1));
+        if baitless_dirty_loot || setup == SculptureSetup::AuthoredDesert {
+            let outputs: i64 = sqlx::query_scalar(
+                "SELECT coalesce(sum(jsonb_array_length(outputs)), 0)::bigint
+                 FROM game_item_craft_records",
+            )
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(outputs, i64::from(yield_item.is_some()));
+        }
         if yield_item == Some(12557) {
             assert_catch(&harness, tool == 3483).await?;
         }
@@ -2315,7 +2346,7 @@ fn gathering_scenario(
             bait,
             if item_target {
                 0
-            } else if matches!(tool, 3483 | 9306) && committed {
+            } else if matches!(tool, 3483 | 9306) && committed && !baitless_dirty_loot {
                 2
             } else {
                 3
@@ -2994,6 +3025,19 @@ fn fishing_sources_mechanical_shallows_and_drain_replay_the_exact_spent_appearan
 }
 
 #[test]
+fn fishing_sources_dirty_loot_uses_the_weighted_table_without_bait() -> TestResult {
+    run_gathering_at(
+        3483,
+        12560,
+        Some(12560),
+        Some(3578),
+        true,
+        false,
+        SculptureSetup::Base,
+    )
+}
+
+#[test]
 fn fishing_sources_desert_water_yields_sandfish_on_the_four_percent_tier() -> TestResult {
     run_gathering_at(
         3483,
@@ -3001,6 +3045,19 @@ fn fishing_sources_desert_water_yields_sandfish_on_the_four_percent_tier() -> Te
         Some(13989),
         Some(13992),
         true,
+        false,
+        SculptureSetup::AuthoredDesert,
+    )
+}
+
+#[test]
+fn fishing_sources_spent_desert_water_cannot_yield_fish() -> TestResult {
+    run_gathering_at(
+        3483,
+        13989,
+        Some(13989),
+        None,
+        false,
         false,
         SculptureSetup::AuthoredDesert,
     )

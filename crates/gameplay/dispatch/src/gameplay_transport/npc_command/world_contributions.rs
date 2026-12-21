@@ -232,8 +232,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(fence.character_id)
         .await;
-    let Ok(Some(current)) = admission.current_quest_fence(command.game_session_id).await else {
-        return rejected();
+    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(admission.root);
+    let current = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(current) => current,
+        Err(error) => return error.reply(&intent, command, "world_contribution_fence"),
     };
     if current.item_fence() != fence {
         return rejected();

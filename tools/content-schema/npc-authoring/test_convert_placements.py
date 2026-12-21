@@ -110,10 +110,16 @@ class ConvertPlacementsTest(unittest.TestCase):
 
     def test_s2_npc_sweep_contacts_use_the_pinned_crystal_global_cells(self):
         expected = {
+            "oteryn:npc.brom": {"x": 32703, "y": 31832, "floor": 12},
+            "oteryn:npc.brutus": {"x": 33153, "y": 32984, "floor": 8},
             "oteryn:npc.elgar": {"x": 32070, "y": 32335, "floor": 7},
             "oteryn:npc.fitzmaurice": {"x": 32411, "y": 32486, "floor": 7},
             "oteryn:npc.innkeeper_alphonse": {"x": 32417, "y": 32501, "floor": 7},
             "oteryn:npc.jehan_the_baker": {"x": 32390, "y": 32459, "floor": 6},
+            "oteryn:npc.plunderpurse": {"x": 32071, "y": 31882, "floor": 5},
+            "oteryn:npc.roughington": {"x": 33535, "y": 31832, "floor": 9},
+            "oteryn:npc.shadowpunch": {"x": 33377, "y": 31832, "floor": 9},
+            "oteryn:npc.victor": {"x": 32255, "y": 32216, "floor": 8},
         }
         actual = [r["declaration"] for r in self.records if r["declaration"]["npc"] in expected]
         self.assertEqual({r["npc"]: r["cell"] for r in actual}, expected)

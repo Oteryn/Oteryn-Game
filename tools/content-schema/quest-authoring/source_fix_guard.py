@@ -13,11 +13,13 @@ RECEIPT = DIRECTORY + 'source-fix-receipt.json'
 APPROVAL = DIRECTORY + 'source-fix-approval.json'
 COUNTERS = {'interactions_with_gaps', 'unresolved_items'}
 COMPILER_BASELINE = DIRECTORY + 'compiler-baseline/'
+WORLD_CALLBACKS = 'content/quests/world-callbacks.json'
 COMPILER_SNAPSHOTS = {
     'tools/content-schema/quest-authoring/' + name: COMPILER_BASELINE + name + '.txt'
     for name in ('quest_tree_authoring.py', 'source_fix_guard.py', 'test_source_fix_guard.py',
                  'authored_quest_authoring.py')
 }
+COMPILER_SNAPSHOTS[WORLD_CALLBACKS] = COMPILER_BASELINE + 'world-callbacks.json'
 
 
 def canonical(value):
@@ -49,7 +51,7 @@ def read_json(path):
 
 
 def frozen_compiler_path(root, relative):
-    """Locate historical compiler bytes for the files shared with canonical reconciliation."""
+    """Locate historical inputs shared with the live quest compiler."""
     snapshot = COMPILER_SNAPSHOTS.get(relative)
     return snapshot if snapshot and (root / snapshot).is_file() else relative
 
@@ -59,7 +61,7 @@ def verify_file(root, descriptor, *, compiler_input=False):
     relative = Path(descriptor['path'])
     if relative.is_absolute() or '..' in relative.parts:
         raise ValueError('input path must stay in repository')
-    if compiler_input:
+    if compiler_input or relative.as_posix() == WORLD_CALLBACKS:
         relative = Path(frozen_compiler_path(root, relative.as_posix()))
     path = (root / relative).resolve()
     if not path.is_relative_to(root.resolve()):
