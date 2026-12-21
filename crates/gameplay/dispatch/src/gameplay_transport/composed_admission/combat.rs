@@ -70,6 +70,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Ok(None)
         };
+        if let Err(error) = &equipment
+            && let Some(busy) = super::checkout_outcome(error)
+        {
+            // Retry the original with a fresh equipment snapshot after the holder returns.
+            super::flag_busy(busy);
+            return Err(RefusalDetail::Busy);
+        }
         #[cfg(test)]
         super::super::pvp_live::faults::equipment_read(
             super::super::pvp_live::faults::EquipmentCheckpoint::Selection,
