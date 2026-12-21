@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::super::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
-use crate::quest::QuestStateCatalogue;
+use crate::quest::{QuestStateCatalogue, QuestTrack};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,23 +72,22 @@ pub(super) fn append(
             if journals.iter().any(|journal| journal.key == row.key) {
                 return Err(format!("{name}: duplicate journal {}", row.key));
             }
-            for track in std::iter::once(&row.start.track)
-                .chain(row.missions.iter().map(|mission| &mission.track))
-            {
-                if state
-                    .track(track)
-                    .is_none_or(|admitted| admitted.quest != row.key)
-                {
-                    return Err(format!(
-                        "{name}: unknown journal track {track} for {}",
-                        row.key
-                    ));
-                }
+            let start = admitted(state, &row.start.track, &row.key)
+                .map_err(|error| format!("{name}: {error}"))?;
+            if !(start.min..=start.max).contains(&row.start.at_least) {
+                return Err(format!(
+                    "{name}: journal start outside track {}",
+                    row.start.track
+                ));
             }
             let missions = row
                 .missions
                 .into_iter()
-                .map(|mission| lower_mission(mission).map_err(|error| format!("{name}: {error}")))
+                .map(|mission| {
+                    admitted(state, &mission.track, &row.key)
+                        .and_then(|track| lower_mission(mission, track))
+                        .map_err(|error| format!("{name}: {error}"))
+                })
                 .collect::<Result<Vec<_>, String>>()?;
             journals.push(QuestLogQuest {
                 key: row.key,
@@ -108,14 +107,35 @@ pub(super) fn append(
     Ok(())
 }
 
-fn lower_mission(mission: Mission) -> Result<QuestLogMission, String> {
+fn admitted<'a>(
+    state: &'a QuestStateCatalogue,
+    track: &str,
+    quest: &str,
+) -> Result<&'a QuestTrack, String> {
+    state
+        .track(track)
+        .filter(|admitted| admitted.quest == quest)
+        .ok_or_else(|| format!("unknown journal track {track} for {quest}"))
+}
+
+/// Every value of the range needs a text: the log shows a value without one as a blank mission.
+fn lower_mission(mission: Mission, track: &QuestTrack) -> Result<QuestLogMission, String> {
+    if mission.start_value < track.min || mission.end_value > track.max {
+        return Err(format!("journal range outside track {}", mission.track));
+    }
     let mut stages = BTreeMap::new();
     for Stage { value, text } in mission.stages {
-        if !(mission.start_value..=mission.end_value).contains(&value)
+        if text.trim().is_empty()
+            || !(mission.start_value..=mission.end_value).contains(&value)
             || stages.insert(value, JournalText::Text(text)).is_some()
         {
             return Err(format!("invalid journal stage {value} of {}", mission.name));
         }
+    }
+    // The stages are distinct and inside the range, so their number proves the coverage.
+    let covered = stages.len().checked_sub(1).map(u64::try_from);
+    if covered != Some(Ok(mission.end_value.abs_diff(mission.start_value))) {
+        return Err(format!("missing journal stage of {}", mission.name));
     }
     Ok(QuestLogMission {
         name: mission.name,

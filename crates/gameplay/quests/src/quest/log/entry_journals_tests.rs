@@ -1,5 +1,4 @@
 use super::*;
-use crate::quest::QuestTrack;
 use serde_json::{Value, json};
 
 const QUEST: &str = "oteryn:quest.authored.entry_test";
@@ -107,6 +106,41 @@ fn invalid_journal_entries_are_refused_with_their_file_name() -> Result<(), Stri
             json!(3),
             "invalid journal stage",
         ),
+        (
+            "/journals/0/missions/0/stages/1/text",
+            json!(" "),
+            "invalid journal stage",
+        ),
+        (
+            "/journals/0/missions/0/stages",
+            json!([{"value": 2, "text": "Seen."}]),
+            "missing journal stage",
+        ),
+        (
+            "/journals/0/missions/0/stages",
+            json!([]),
+            "missing journal stage",
+        ),
+        (
+            "/journals/0/missions/0/start_value",
+            json!(-1),
+            "journal range outside track",
+        ),
+        (
+            "/journals/0/missions/0/end_value",
+            json!(i64::MAX),
+            "journal range outside track",
+        ),
+        (
+            "/journals/0/start/at_least",
+            json!(3),
+            "journal start outside track",
+        ),
+        (
+            "/journals/0/start/at_least",
+            json!(-1),
+            "journal start outside track",
+        ),
     ] {
         let mut bad = document();
         *bad.pointer_mut(pointer).ok_or(pointer)? = value;
@@ -127,5 +161,24 @@ fn invalid_journal_entries_are_refused_with_their_file_name() -> Result<(), Stri
     let mut journals = Vec::new();
     append(&[(NAME, &document().to_string())], &state, &mut journals)?;
     refused(&document(), &mut journals, "duplicate journal");
+    Ok(())
+}
+
+#[test]
+fn embedded_journal_entries_load() -> Result<(), String> {
+    let state = crate::quest::loader::load_embedded_quest_state("entry-journals")
+        .map_err(|error| format!("{error:?}"))?;
+    let mut journals = Vec::new();
+    append(
+        crate::r4_entries::R4_JOURNALS,
+        state.catalogue(),
+        &mut journals,
+    )?;
+    for key in [
+        "oteryn:quest.authored.quarry_survey",
+        "oteryn:quest.authored.windward_survey",
+    ] {
+        assert!(journals.iter().any(|journal| journal.key == key), "{key}");
+    }
     Ok(())
 }

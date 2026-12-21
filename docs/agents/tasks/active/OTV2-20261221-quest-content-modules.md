@@ -16,7 +16,7 @@ final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-21T21:45:47Z
+updated_at: 2026-12-21T22:08:51Z
 execution_policy: continuous_progress
 owned_paths:
   - crates/gameplay/quests/
@@ -24,6 +24,11 @@ owned_paths:
   - content/quests/
   - content/dialogues/quests/
   - docs/agents/tasks/active/OTV2-20261221-quest-content-modules.md
+  - docs/reference/quest-journey-coverage.md
+  - tools/content-schema/cosmetics-authoring/s06_population.py
+  - tools/content-schema/quest-authoring/test_reward_greeting_ownership.py
+  - tools/content-schema/world-authoring/banner_survey_room.py
+  - tools/content-schema/world-authoring/test_banner_survey_room.py
 public_contracts: []
 depends_on: []
 blocks: []
@@ -40,36 +45,65 @@ change be a new Content revision. No ADR changes here.
 
 ## Evidence (base SHA above)
 
-- #3788 added one small Quest: three JSON files plus edits to five production Rust
-  files: `quest/loader.rs`, `quest/log/loader.rs`, `quest/reward_callbacks.rs`,
-  `quest/world_callbacks.rs` and `quest/admission_binding/resolved_world.rs`. In
-  `quest/loader.rs` and `resolved_world.rs` the edit is in their test modules.
-- PC measurement of the `dispatch` lib test build: cold 694 s, one test edit 571 s,
-  one Quest JSON edit 672 s. Another session shared the CPU, so the absolute times
-  are inflated. With `CARGO_INCREMENTAL=1` rustc was OOM-killed at about 47 GB.
+- #3788 added one small Quest: three JSON files and eight Rust files. Three are
+  production edits: `quest/log/loader.rs`, `quest/reward_callbacks.rs` and
+  `quest/world_callbacks.rs`. Five are tests or fixtures: `quest/loader.rs`,
+  `resolved_world.rs`, `embedded_tests.rs` and two `dispatch` files.
+- PC measurements of the `dispatch` lib test build. Another session shared the CPU
+  during part of the run, so absolute times may be inflated.
+
+  | build | `CARGO_INCREMENTAL=0` | `CARGO_INCREMENTAL=1` |
+  |---|---|---|
+  | full, cold | 694 s | rustc OOM at about 47 GB |
+  | full, one test edit | 571 s | - |
+  | full, one Quest JSON edit | 672 s | - |
+  | shard 1/6, one Quest JSON edit | 346 s | 75 s (fill 319 s) |
+  | `cargo check`, one Quest JSON edit | - | 32 s |
+
 - Per-entry registration exists: `generate_r4_entries`
   (`crates/gameplay/quests/build_authored_bindings.rs`) embeds every
-  `r4_<name>.json` of a listed directory in sorted order. Nine files use it.
+  `r4_<name>.json` of a listed directory in sorted order. Nine files used it on the
+  base. `quests` packs World, NPC and native reward callbacks, bindings, claim sets,
+  counterparts and native deaths; `dispatch` packs only `npc-offers`.
 
-## What still forces a Rust edit for a new Quest
+## What forced a Rust edit for a new Quest on the base
 
-1. World callbacks: entries parse with donor provenance only. An Oteryn-authored
-   Quest needs `parse_with_provenance(.., true)`, reachable only from the hand list.
-2. Journal: an authored Quest needs a Rust function in `quest/log/loader.rs`.
+1. World callbacks: entries parse in the donor mode, which also admits canonical
+   and some qualified native sources. A purely Oteryn-authored row needs `parse_with_provenance(.., true)`, reachable only from the hand list.
+2. Journal: a survey-style Quest needs a Rust function in `quest/log/loader.rs`. Only
+   some families, such as the World-change journals, already come from data.
 3. NPC talk: `crates/gameplay/npc/src/npc_talk.rs` keeps its own hand lists
    `REWARD_CALLBACKS` and `REWARD_GREETINGS` and does not read entries.
 4. Unit tests assert whole-registry totals, so each Quest edits them.
 
 ## Step 1: an ordinary Quest touches no Rust source file
 
+In step 1 an ordinary Quest is made of World callbacks, NPC callbacks with their
+tracks, NPC offers, plain greetings, journals, authored bindings, claim sets, native
+counterparts, native deaths and native reward callbacks, each in an entry file. These still need Rust:
+
+- a new original definition shard: `ORIGINAL_SHARDS`
+  (`quest/authored_bindings/embedded.rs:10`), checked against its index;
+- a new `DeathObjective` document: list in `quest/death_objectives.rs:279`;
+- standalone lowered state: one embedded `missions/quest-state.json`
+  (`quest/loader.rs:30`);
+- supplemental NPC rules: list and program filter in `quest/npc_rules.rs:560`;
+- a conditional greeting: selector in `npc/src/quest_greetings.rs:109`;
+- a native counterpart on a World row with only `oteryn-authored:` sources:
+  `quest/world_callbacks/counterparts.rs:92` parses the row again in the donor mode,
+  which refuses those sources;
+- a changed definition of a published Quest: its predecessor pin.
+
 1. The World entry loader accepts an optional top-level `"provenance": "authored"`
    and then applies the existing authored rules. The hand-listed source documents
    refuse the field, so authored rows cannot enter the pinned source registry.
 2. New directory `content/quests/journals/`: `r4_<name>.json` holds typed journal
    rows (key, title, kind, start, missions, per-stage text). A row must name an
-   admitted track; a key that already has a journal is refused with the file name.
+   admitted track of its own Quest and stay inside its bounds, and every value of a
+   mission's range needs a text. A key that already has a journal is refused. Errors
+   name the file.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
-   `content/dialogues/quests/`, through the shared generator, as `dispatch` does.
+   `content/dialogues/quests/`, through the shared generator, as `quests` does.
 4. Registry totals become the exact existing total plus the count of entry rows
    parsed independently from the entry files. No assertion is loosened.
 5. Pilot: move Windward Survey and Quarry Survey to entries and delete their Rust
@@ -85,7 +119,12 @@ are not re-sorted here.
   must be identical before and after. A changed hash stops the task.
 - The composed callbacks, reward callbacks, tracks, journals and NPC greetings must
   be equal before and after the pilot move, order included where order is observed.
-- Any digest over the NPC source lists must not change while entries are empty.
+- Moved reward rows go to the tail: entries follow the hand lists. World rows are
+  sorted by key, so they do not move. No other registered row shares an event with
+  the four moved NPC rows, so selection is the same.
+- Any digest over the NPC source lists must not change while entries are empty. The
+  pilot changes the NPC `catalogue_revision` once, on purpose: its two NPC documents
+  were in no `npc` list before. No conversation line changes.
 - Red then green: a test that builds the registries from entry documents only
   (authored World row, NPC reward, journal, greeting). It fails on the base.
 - Negative: duplicate key, unknown field, unknown track and authored provenance in
@@ -99,10 +138,32 @@ are not re-sorted here.
 the existing accessors, whose signatures do not change. `npc_talk` is read by
 `dispatch`. S5 owns both edited crates.
 
+## Known gaps
+
+- **Overlap with bound callbacks.** Entry rows are checked for a shared event against
+  the embedded rows only (`reward_callbacks.rs:1789`, `world_callbacks.rs:1574`).
+  Rows of `authored-bindings` are added later and only the keys are compared
+  (`reward_callbacks.rs:1486`, `authored_bindings.rs:699`). An entry for Neris Vale
+  with topic 0 and `survey` loads beside Drift Watch; when both are eligible neither
+  is selected (`accepts_npc_match`, `unique_eligible`). The gap existed before. It
+  must be closed before step 3 mass-authors Quests.
+- **A changed served Content revision strands existing Characters.** The operator sets
+  `readiness.content_revision` in `node.toml`; it is not derived from content. The boot
+  loads the Quests under it (`channel_boot.rs:293`) with no earlier journal revision
+  (`log/loader.rs:595`). A Quest stores the revision it started under
+  (`quest_state/writer.rs:1946`, `:3142`), so after a change an unfinished Quest leaves
+  the log (`log.rs:488`). Progress stops too: the writer refuses a Character whose own
+  revision differs (`writer.rs:1727`), and the database keeps that revision immutable
+  (`0022_character_name.sql:77`). Step 1 does not change the value. The preproduction
+  manifest derives it from the Game commit (`preprod-topology.toml:45`), so a release
+  that renders it again hits this today.
+
 ## Later steps (not authorised here)
 
 2. Load Quest data at boot from a digest-verified pack, fail closed, with the
    published hashes as data. This is what removes the compile time; step 1 does not.
+   Mandatory: a new Content revision must keep existing Characters playable, with
+   unfinished Quests visible and able to finish (see *Known gaps*).
 3. Ordinary journeys as scenario data under ADR-0007; rollback and fault tests stay
    in Rust.
 4. The same route for Creatures and Items.
@@ -118,12 +179,9 @@ the existing accessors, whose signatures do not change. `npc_talk` is read by
   `quest_entry_pilot` tests are red until `tests/fixtures/quest_entry_pilot.txt`
   (`quests`) and `tests/fixtures/npc_entry_pilot.txt` (`npc`) are captured on the base
   with `OTERYN_QUEST_CAPTURE`.
-- The `npc` catalogue revision covers entry texts. It is unchanged without entries, so
-  it changes once with the pilot's two NPC entries, as with any NPC content change.
-- Needed before landing, outside the owned paths:
-  `tools/content-schema/world-authoring/banner_survey_room.py` names
-  `world-callbacks/windward-survey.json`, and its test matches `windward-survey`. Both
-  need the new file name; with that change its 16 tests pass, without it they fail.
-- Also outside the owned paths: `docs/reference/quest-journey-coverage.md` must be
-  regenerated with `quest_journey_coverage.py`. Its test runs in the Quest authoring
-  workflow and is already red on the base (shifted test lines).
+- `banner_survey_room.py`, its test and `quest-journey-coverage.md` follow the renamed
+  files. The coverage test was already red on the base.
+- `test_reward_greeting_ownership.py` and `s06_population.py` read the Rust lists and now
+  also read the entry files. The output of `s06_population.py` is the same either way,
+  but its committed manifest is stale on the base, so `test_s06_population` is red
+  there too. No workflow runs it, and it is not refreshed here.
