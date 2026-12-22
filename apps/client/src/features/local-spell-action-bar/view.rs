@@ -42,7 +42,6 @@ pub(crate) struct SlotSnapshot {
     cast_index: Option<std::num::NonZeroU32>,
 }
 
-#[cfg(bevy_shell)]
 /// Whether an action-bar assignment, alone or in a multiaction, already casts `cast_index`.
 fn saved_spell(mailbox: &crate::play::mailbox::Mailbox, cast_index: u32) -> bool {
     use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
@@ -63,6 +62,7 @@ fn saved_spell(mailbox: &crate::play::mailbox::Mailbox, cast_index: u32) -> bool
         })
 }
 
+#[cfg(bevy_shell)]
 impl crate::play::PlayLink {
     pub(crate) fn slot_snapshot(&self, slot: usize) -> Option<SlotSnapshot> {
         if slot >= oteryn_client_runtime::spell::ACTION_BAR_SLOTS {

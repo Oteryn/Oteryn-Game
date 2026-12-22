@@ -484,6 +484,7 @@ fn multiaction_without_a_cursor_falls_through_to_the_next_action()
     })
 }
 
+#[cfg(bevy_shell)]
 #[test]
 fn a_refused_slot_press_raises_a_notice() -> Result<(), Box<dyn std::error::Error>> {
     on_rune_scenario_stack(|| {
