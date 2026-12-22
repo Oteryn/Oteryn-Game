@@ -145,7 +145,7 @@ async fn fight_and_return(admin: &str, fight: &Fight) -> TestResult {
         );
     } else {
         owner.admit_quest_session(&admitted).await;
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
         let actor = admitted.runtime_actor.ok_or("player for access dialogue")?;

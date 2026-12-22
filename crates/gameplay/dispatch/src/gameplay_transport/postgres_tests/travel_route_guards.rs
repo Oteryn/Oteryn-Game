@@ -327,7 +327,7 @@ async fn seed_cheese(h: &Harness) -> TestResult {
     )
     .await?;
     let mut tx = h.pool.begin().await?;
-    sqlx::raw_sql("SET LOCAL session_replication_role=replica; INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::raw_sql("SET LOCAL session_replication_role=replica; INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&mut *tx).await?;
     sqlx::query("WITH cheese AS (DELETE FROM game_item_container_entries WHERE item_instance_id=$1 RETURNING *)
         INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)

@@ -75,7 +75,7 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     };
     let mut seed = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
-    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,1)")
+    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,2)")
         .bind(f::id(f::CHARACTER).as_slice()).bind(&mission.track).bind(&probe.quest).bind(mission.minimum)
         .execute(&mut *seed).await?;
     for (id, key) in [(91, "oteryn:item.tibia.i1988"), (92, &calibration.item), (93, &deployment.item), (94, &deployment.item)] {

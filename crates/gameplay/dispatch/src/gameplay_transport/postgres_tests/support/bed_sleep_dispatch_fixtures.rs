@@ -175,18 +175,45 @@ pub(super) async fn guildhall(h: &super::fixture::Harness, house: &str, rank: i1
     .execute(&mut *seed)
     .await?;
     seed.commit().await?;
-    sqlx::query(
-        "WITH property AS (
-           INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest,
-               owner_guild_id,acquisition_receipt_ref,paid_until)
-           VALUES(encode($1,'hex')::uuid,$2,'guildhall',3,0,decode(repeat('07',32),'hex'),
-               encode($3,'hex')::uuid,game_character_uuid_v7(),statement_timestamp()+interval '30 days')
+    // Content activation already registered the key as a vacant property with
+    // its anchor. First reclassify it (a metadata-only refresh of a vacant
+    // property), then take it over as an exact successor. Both rows must exist.
+    let mut property = h.pool.begin().await?;
+    let classified = sqlx::query(
+        "UPDATE game_house_properties
+         SET kind='guildhall',rent_gold=0,content_digest=decode(repeat('07',32),'hex')
+         WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND state=1
+           AND owner_character_id IS NULL AND owner_guild_id IS NULL",
+    )
+    .bind(id(42).as_slice())
+    .bind(house)
+    .execute(&mut *property)
+    .await?;
+    assert_eq!(classified.rows_affected(), 1, "registered vacant House");
+    let anchored = sqlx::query(
+        "WITH taken AS (
+           UPDATE game_house_properties
+           SET state=3,owner_guild_id=encode($3,'hex')::uuid,
+               ownership_generation=ownership_generation+1,revision=revision+1,
+               acquisition_receipt_ref=game_character_uuid_v7(),
+               paid_until=statement_timestamp()+interval '30 days'
+           WHERE world_id=encode($1,'hex')::uuid AND house_key=$2
            RETURNING *
          )
-         INSERT INTO game_house_ownership(world_id,house_key,owner_guild_id,ownership_revision,acquisition_receipt_ref)
-         SELECT world_id,house_key,owner_guild_id,ownership_generation,acquisition_receipt_ref FROM property",
+         UPDATE game_house_ownership AS anchor
+         SET owner_guild_id=taken.owner_guild_id,
+             ownership_revision=taken.ownership_generation,
+             acquisition_receipt_ref=taken.acquisition_receipt_ref
+         FROM taken
+         WHERE anchor.world_id=taken.world_id AND anchor.house_key=taken.house_key",
     )
-    .bind(id(42).as_slice()).bind(house).bind(id(90).as_slice()).execute(&h.pool).await?;
+    .bind(id(42).as_slice())
+    .bind(house)
+    .bind(id(90).as_slice())
+    .execute(&mut *property)
+    .await?;
+    assert_eq!(anchored.rows_affected(), 1, "registered House anchor");
+    property.commit().await?;
     Ok(())
 }
 

@@ -279,7 +279,7 @@ async fn seed(
         .execute(&mut *tx)
         .await?;
     for (track, value) in tracks {
-        assert_eq!(sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value")
+        assert_eq!(sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,GREATEST(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value")
             .bind(fence.character_id.as_bytes().as_slice()).bind(format!("{prefix}{track}")).bind(quest).bind(value)
             .execute(&mut *tx).await?.rows_affected(), 1);
     }
