@@ -94,9 +94,14 @@ fn listed(panel: &MarketPanel, offer: &MarketRow) -> bool {
         && panel.definition == offer.definition
         && panel.rows.contains(offer)
 }
-/// The live panel, while the confirmed offer is still listed exactly as quoted.
-fn valid(owner: &HostOwner, quote: &Quote) -> Option<MarketPanel> {
-    if !available(owner) || owner.generation() != quote.key.generation {
+/// The live panel, while the confirmed offer is still listed exactly as quoted. A redraw only
+/// moves the key's revision; another session's market window ends the consent.
+fn valid(owner: &HostOwner, market: &State, quote: &Quote) -> Option<MarketPanel> {
+    let generation = quote.key.generation;
+    if !available(owner)
+        || owner.generation() != generation
+        || market.key.is_none_or(|key| key.generation != generation)
+    {
         return None;
     }
     let panel = owner.play.as_ref()?.link.market_panel();
@@ -186,6 +191,7 @@ fn activate(
     controls: Query<&Control>,
     fields: Query<(Entity, &EditableText), With<Quantity>>,
     owner: NonSend<HostOwner>,
+    market: Res<State>,
     mut state: ResMut<PurchaseState>,
     guard: ModalGuard,
 ) {
@@ -202,7 +208,7 @@ fn activate(
     let Some((quote, panel)) = state
         .quote
         .as_ref()
-        .and_then(|quote| Some((quote, valid(&owner, quote)?)))
+        .and_then(|quote| Some((quote, valid(&owner, &market, quote)?)))
     else {
         state.clear();
         return;
@@ -236,6 +242,7 @@ fn activate(
 }
 fn finish(
     owner: NonSend<HostOwner>,
+    market: Res<State>,
     mut state: ResMut<PurchaseState>,
     fields: Query<&EditableText, With<Quantity>>,
     controls: Query<&Control>,
@@ -253,7 +260,7 @@ fn finish(
         || state
             .quote
             .as_ref()
-            .and_then(|quote| valid(&owner, quote))
+            .and_then(|quote| valid(&owner, &market, quote))
             .is_none()
     {
         return;
@@ -270,6 +277,7 @@ fn finish(
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
+    market: Res<State>,
     skin: Res<Skins>,
     mut state: ResMut<PurchaseState>,
     mut focus: ResMut<InputFocus>,
@@ -278,7 +286,7 @@ fn project(
     if state
         .quote
         .as_ref()
-        .is_some_and(|quote| valid(&owner, quote).is_none())
+        .is_some_and(|quote| valid(&owner, &market, quote).is_none())
     {
         state.clear();
     }

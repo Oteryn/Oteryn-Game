@@ -5,7 +5,7 @@ use oteryn_session::player_typing::COMMAND_TYPE_PLAYER_TYPING;
 #[test]
 fn a_typing_start_in_flight_is_confirmed_and_can_be_stopped() -> Result<(), WireError> {
     wire_test(async {
-        let (link, mut peer) = fixture(&[233]).await?;
+        let (link, mut peer) = fixture(&[7, 233]).await?;
         link.chat_composer(true, "hello".into());
         let (id, _) = peer.request(COMMAND_TYPE_PLAYER_TYPING).await?;
         interrupt(&link, &mut peer, id, &[]).await?;

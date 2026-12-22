@@ -350,7 +350,8 @@ fn vip_failed_refresh_and_empty_stash_refusal_keep_play_usable()
                 })
                 .await?;
                 let panel = link.vip_panel();
-                assert_eq!(panel.revision, 0);
+                // The account receipt carries no list revision; the shown page keeps its own.
+                assert_eq!(panel.revision, 7);
                 assert_eq!(panel.view.as_deref(), Some(PAGE));
                 assert_eq!(
                     panel.feedback.as_deref(),

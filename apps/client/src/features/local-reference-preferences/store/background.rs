@@ -373,6 +373,7 @@ fn a_record_reset_made_during_a_transfer_is_not_lost() -> Result<(), Box<dyn std
 #[test]
 fn a_failed_options_load_does_not_claim_the_options_were_applied()
 -> Result<(), Box<dyn std::error::Error>> {
+    bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
     let folder = tempfile::tempdir()?;
     let base = folder.path().join("settings.json");
     let character = PreferenceStore::character_path(&base, [2; 16]);

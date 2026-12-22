@@ -214,7 +214,12 @@ fn pc06_party_skull_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    assert!(link.party_skull_panel().feedback.contains("refused"));
+                    // The open window keeps its own feedback; the icon poll reports apart.
+                    assert!(
+                        link.party_skull_panel()
+                            .icon_query_error
+                            .is_some_and(|error| error.contains("refused"))
+                    );
                     assert_eq!(link.party_skull_panel().summary, summary);
                     send(
                         &link,
@@ -227,7 +232,11 @@ fn pc06_party_skull_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    assert!(link.party_skull_panel().feedback.contains("Invalid"));
+                    assert!(
+                        link.party_skull_panel()
+                            .icon_query_error
+                            .is_some_and(|error| error.contains("Invalid"))
+                    );
                     assert_eq!(link.party_skull_panel().summary, summary);
                     send(
                         &link,

@@ -743,6 +743,7 @@ fn t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::target_move::WalkDisposition;
+    const STEP_MS: u32 = 500;
     let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
     let (link, mut commands, outbox) = play_channel();
     outbox.target_walk_initialize(true);
@@ -751,14 +752,18 @@ fn t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls()
     assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
     walk_reply(&outbox, WalkDisposition::Accepted);
     // Two steps merged into one update keep the walk: the server reports a step time.
-    outbox.hotkey_own_actor(Some(own_stepping(102, 500)));
+    outbox.hotkey_own_actor(Some(own_stepping(102, STEP_MS)));
     own_at(&outbox, 1, 102);
     assert_eq!(view.tick(&link), Ok(()));
     assert!(commands.try_recv().is_err());
     assert_eq!(link.target_walk_state().goal, Some(GOAL));
-    // The server dropped the walk without a notice; no step has arrived for the stall window.
+    // The server dropped the walk without a notice; no step has arrived for the stall window
+    // beyond the reported step time.
     let stalled = std::time::Instant::now()
-        .checked_sub(oteryn_client_ui::target_move::WALK_STALL)
+        .checked_sub(
+            oteryn_client_ui::target_move::WALK_STALL
+                + std::time::Duration::from_millis(u64::from(STEP_MS)),
+        )
         .ok_or("clock")?;
     super::super::mailbox::lock(&outbox.0)
         .target_walk
