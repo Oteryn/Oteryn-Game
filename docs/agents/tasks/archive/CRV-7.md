@@ -62,6 +62,14 @@ PC runs (focused; the lead runs the full tests and clippy on all branches togeth
 Changed existing tests: the Cyclopedia history fixtures hold a full page of 20 rows, the analyser
 caption reads "Highest heal", and the Bosstiary modal fixture registers the removal resource.
 
+Round 2 (independent review of 1dcf5c59b3; b2f08284ef, cases in 31ddc213bf): a forge tab opened
+while nothing is editable takes its operation before any quote or submit; Bestiary and Bosstiary
+scroll positions are kept per page; a removal question is withdrawn on session, window or fee
+change; Session, Loot and Supply copy text leaves out window feedback; an invalid search page keeps
+its cursor. These changes and cases were never compiled or run on the PC (red or green); they are
+tested by GitHub CI on the combined CRV pull request. The report text case no longer expects
+feedback once in the panel text: the window appends it itself.
+
 ## Review and merge
 
 The Bosstiary and delivery confirm paths were checked for a bypass. The Codex review and the merge
