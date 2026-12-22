@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.windward_survey",
+      "title": "Windward Survey",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/windward-survey/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Check the survey room floor",
+          "track": "oteryn:quest-progress/windward-survey/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Enter the Windward Survey Room and check the floor one pace north of the entrance."
+            },
+            {
+              "value": 2,
+              "text": "Use the middle tile of the north wall to return and say windward report to Onfroi during the day."
+            },
+            {
+              "value": 3,
+              "text": "Onfroi logged the floor check in the survey ledger."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

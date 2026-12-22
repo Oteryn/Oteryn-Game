@@ -24,7 +24,7 @@ class DependencyScanTests(unittest.TestCase):
         self.assertIn("state=all", workflow)
         self.assertNotIn("--slurp", workflow)
         self.assertNotIn("mapfile", workflow)
-        self.assertIn("cfdb7ed4ccc7c7dce37759eae89dc5674b469b39", workflow)
+        self.assertIn("501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c", workflow)
 
     def test_version_classification(self):
         self.assertEqual(classify_version("1.2.3", "1.2.3"), "current")

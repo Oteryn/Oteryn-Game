@@ -585,6 +585,27 @@ mod main_native_contract {
         Ok(())
     }
 
+    /// The lowered tracks that no entry document names, one key per line. A capture of the
+    /// loader, so a hand-listed track is added there as one sorted line. With
+    /// `OTERYN_QUEST_CAPTURE` set to a directory the file is written there instead.
+    fn listed_tracks(
+        lowered: &std::collections::BTreeSet<String>,
+        entries: &std::collections::BTreeSet<String>,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        const NAME: &str = "embedded_tracks.txt";
+        if let Some(directory) = std::env::var_os("OTERYN_QUEST_CAPTURE") {
+            let listed: std::collections::BTreeSet<_> =
+                lowered.difference(entries).cloned().collect();
+            let text: String = listed.iter().map(|key| format!("{key}\n")).collect();
+            std::fs::write(std::path::Path::new(&directory).join(NAME), text)
+                .map_err(|error| error.to_string())?;
+            return Ok(listed);
+        }
+        let path = format!("{}/tests/fixtures/{NAME}", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+        Ok(text.lines().map(str::to_owned).collect())
+    }
+
     #[test]
     fn explicit_empty_native_bindings_preserve_the_legacy_catalogue() -> Result<(), String> {
         use crate::quest::{QuestTrack, arena_completion, completion_sets, native_kills};
@@ -653,6 +674,17 @@ mod main_native_contract {
                 track(&format!("oteryn:quest-progress/{marker}/claimed"), quest, 1)?;
             }
         }
+        let mut entry_claims = 0;
+        for (name, text) in crate::r4_entries::documents("claim-sets")? {
+            let claims: std::collections::BTreeMap<String, completion_sets::CompletionSet> =
+                serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))?;
+            for (quest, rule) in &claims {
+                for marker in rule.groups.iter().flatten() {
+                    track(&format!("oteryn:quest-progress/{marker}/claimed"), quest, 1)?;
+                    entry_claims += 1;
+                }
+            }
+        }
         for stage in arena.stages {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
@@ -668,7 +700,7 @@ mod main_native_contract {
         // vintage its production track.
         // The four cave journeys add five native chest claim tracks, and the
         // Minotaur Leather journey its `kv/minotaurleatherquest` claim marker.
-        assert_eq!(additions.len(), 85 + 5 + 1);
+        assert_eq!(additions.len(), 85 + 5 + 1 + entry_claims);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -681,11 +713,6 @@ mod main_native_contract {
         assert_eq!(baseline.counts(), explicit.counts());
         let before = baseline.catalogue();
         let after = explicit.catalogue();
-        // Lowering includes the new Feaster of Souls kill flags (Dread Maiden, Fear Feaster,
-        // Pale Worm, Unwelcome) and Liquid Black kill flags (Jaul, Obujos, Tanjis).
-        // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
-        // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
-        // Cradle adds the battle cooldown and The Monster's defeat tracks.
         let quarry_stage = "oteryn:quest-progress/quarry-survey/stage";
         assert_eq!(
             before.tracks.get(quarry_stage),
@@ -708,26 +735,28 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        // Q03 adds the Insectoid costume claims track.
-        // Poacher Caves adds three journal tracks, the Oramond survey two and the
-        // Horse Station its rental start.
-        // Kilmaresh adds three investigation tracks; the q115 batches add their own.
-        // Lightbearer adds the mission and first deed claim tracks.
-        // Against origin/staging (2_692) the q115 train 2 merge adds 23: six Frosty
-        // Percht Sleigh and six Nightmare Isles tracks, two each for Annual Autumn
-        // Vintage and Bewitched, and one each for Insectoid Outfits, Between the Lines,
-        // Machinery of War, No Rest for the Wicked, Primal Ordeal, the Ice Islands and
-        // Threatened Dreams.
-        // q115 train 3 merged with origin/staging 1ba2acf1cc (2_715) measures 2_766; every
-        // origin/staging track remains. q115 train 4 adds one Rookie Guard track; the Tyrsung
-        // and Hero Cave entry callbacks add six tracks in base lowering. q115 train 5 adds
-        // the New Frontier Mission 7 hidden note track. q115 train 6 adds eight claim tracks:
-        // two Stealth Ring and four Steel Helmet markers, the Strong Potions reward and the
-        // Berserker Treasure white pearls.
-        // The Nightmare pledges read the authored entrance and follower-report tracks.
-        // q116 adds three secret-service package tracks and the Krailos flask clock track.
-        // The Orc King greeting adds oteryn:quest-progress/orc-fortress/king-greeted.
-        assert_eq!(before.tracks.len(), 2_767 + 6 + 1 + 8 + 2 + 4 + 1);
+        // The exact lowered inventory: the hand-listed keys and those the entries register.
+        let lowered: std::collections::BTreeSet<_> = before.tracks.keys().cloned().collect();
+        let mut expected = std::collections::BTreeSet::new();
+        for directory in [
+            "native-death-bindings",
+            "native-reward-callbacks",
+            "npc-callbacks",
+            "world-callbacks",
+        ] {
+            for (name, text) in crate::r4_entries::documents(directory)? {
+                let document =
+                    serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))?;
+                expected.extend(crate::r4_entries::document_tracks(&document));
+            }
+        }
+        expected.extend(listed_tracks(&lowered, &expected)?);
+        let unlisted: Vec<_> = lowered.difference(&expected).collect();
+        let absent: Vec<_> = expected.difference(&lowered).collect();
+        assert!(
+            unlisted.is_empty() && absent.is_empty(),
+            "unlisted tracks {unlisted:?}, absent tracks {absent:?}"
+        );
         let dreamer_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7";
         assert_eq!(
             before.tracks.get(dreamer_report),
