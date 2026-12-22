@@ -1,5 +1,6 @@
 use super::super::{
-    client_e2e_runtime as support, death_ml_loss_composed_fixtures::current_fence,
+    client_e2e_runtime as support, client_e2e_wait::checkpoint_positions,
+    death_ml_loss_composed_fixtures::current_fence,
     srx3_native_source_cast_fixtures::NativeOwnerClock,
 };
 use super::{
@@ -87,7 +88,7 @@ pub(super) async fn exercise(
         assert_eq!(own_light(&peer), LIGHT_APPEARANCE);
         let after = peer.actor_vitals().ok_or("paid light")?.mana;
         assert_eq!(before - after, 20);
-        assert_eq!(owner.write_due_last_positions(true).await, 0);
+        checkpoint_positions(owner, &mut peer).await?;
         assert_eq!(
             stored_mana().fetch_one(&h.pool).await?,
             i32::try_from(after)?
@@ -105,7 +106,7 @@ pub(super) async fn exercise(
             peer.actor_vitals().ok_or("caster after refusal")?.mana,
             after
         );
-        assert_eq!(owner.write_due_last_positions(true).await, 0);
+        checkpoint_positions(owner, &mut peer).await?;
         assert_eq!(
             stored_mana().fetch_one(&h.pool).await?,
             i32::try_from(after)?

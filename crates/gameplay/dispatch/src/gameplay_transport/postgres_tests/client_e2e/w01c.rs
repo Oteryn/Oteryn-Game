@@ -3,16 +3,16 @@ use std::time::Duration;
 use super::super::{
     AdmittedSession,
     client_e2e_runtime::play_selected,
+    client_e2e_wait::checkpoint_positions,
     srx3_native_source_cast_fixtures::{NativeOwnerClock, settle_monster_melee_at},
 };
 use super::{
     AttackCase, ComposedFreshAdmission, ExactActorRef, Harness, TestResult, assert_distant,
     debug, player_health, run_case, saved_vitals,
 };
-use crate::durability::observe_checkout_refusal;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::presentation::PresentationEventKind;
-use oteryn_session::{Session, SessionEvent};
+use oteryn_session::SessionEvent;
 
 #[test]
 fn client_e2e_w01c_hunter_arrow_damage_and_duplicate_turn_suppression() -> TestResult {
@@ -120,31 +120,4 @@ pub(super) async fn exercise(
     })
     .await?;
     Ok(())
-}
-
-async fn checkpoint_positions(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    peer: &mut Session<tokio::io::DuplexStream>,
-) -> TestResult {
-    // A failed batch stays due. Retry only when that attempt observed a refused checkout,
-    // since the live connection can take the holder between the fence read and the write.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let (failed, busy) =
-                observe_checkout_refusal(owner.write_due_last_positions(true)).await;
-            if failed == 0 || busy.is_none() {
-                assert_eq!(failed, 0, "Hunter position checkpoint");
-                return Ok(());
-            }
-
-            peer.service_liveness(Duration::from_millis(50)).await?;
-            if let Err(error) = owner.root.await_ready().await
-                && !error.is_holder_unavailable()
-            {
-                return Err(error.into());
-            }
-        }
-    })
-    .await
-    .map_err(|_| "timed out waiting for the Hunter position checkpoint")?
 }
