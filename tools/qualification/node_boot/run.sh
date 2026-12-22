@@ -251,6 +251,26 @@ case "${NODE_BOOT_SOULPIT:-0}" in
 esac
 node_boot_groups="${NODE_BOOT_E2E_ONLY:-}"
 node_boot_groups=${node_boot_groups//[[:space:]]/}
+# The Open PvP World is a second full node on the same runner. Start it only for a
+# selection with a row that connects to it: the mp group, S02.full or P12c.full.
+node_boot_needs_pvp_world() {
+  local group row
+  [[ -n "$node_boot_groups" ]] || return 0
+  for group in ${node_boot_groups//,/ }; do
+    case "$group" in
+      c19a|core|creature_sweep|f4|f5|f6|f7add|f7clock|f7cont|f7forge|f7run|interaction_sweep|npc_sweep|p16|quest_sweep) ;;
+      rows)
+        for row in S02.full P12c.full; do
+          [[ "$(NODE_BOOT_E2E_ONLY="$node_boot_groups" python3 \
+            "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" "$row")" == 0 ]] || return 0
+        done ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+pvp_world=1
+node_boot_needs_pvp_world || pvp_world=0
 # The NPC sweep uses authored placement cells in addition to the normal profile.
 # Retain the town entry and existing qualification facts in the same bundle.
 if [[ "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]]; then
@@ -504,7 +524,7 @@ if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
   stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
 else
   stage character_bootstrap node_assigned_ready -- character_bootstrap
-  if [[ "$NODE_BOOT_WORLD" == 1 && "$node_boot_groups" != npc_sweep ]]; then
+  if [[ "$NODE_BOOT_WORLD" == 1 && "$pvp_world" == 1 ]]; then
     # MP01's PvP rows report this World's absence themselves, so the seam stage does not need it.
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
@@ -513,7 +533,7 @@ else
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
-if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 && "$node_boot_groups" != npc_sweep ]]; then
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 && "$pvp_world" == 1 ]]; then
   stage pvp_world_shutdown pvp_world_ready -- pvp_world_shutdown
 fi
 stage graceful_shutdown node_assigned_ready -- graceful_shutdown

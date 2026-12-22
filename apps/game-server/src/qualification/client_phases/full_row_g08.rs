@@ -8,9 +8,8 @@
 //!    followed by the state delta: the account appearance unlock row for the rule's grant key
 //!    (read-only SQL), one unit of the item consumed, and the unlock still present after logout
 //!    and a fresh admission.
-//! 3. A reply of `NothingToUse` means the character carries none of the items; no player route
-//!    in the run supplies them (they are quest/loot/store rewards), so the row ends FAIL naming
-//!    the carried-item precondition. It never mints items.
+//! 3. No player route in the run supplies these items (they are quest/loot/store rewards), so
+//!    the fixture grants one of each before the first USE. The mount itself is never granted.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::world_object::{self, UseDisposition, UseIntent, UseTarget};
@@ -96,7 +95,18 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let index = provisioning::item_index()?;
     let rules = crate::content::native_gameplay::mount_taming::rules();
-    let mut client = connect_world(clients, 0xcb).await?;
+    let granted: Vec<_> = rules
+        .iter()
+        .filter(|rule| rule.target_item_key.as_deref() == Some(rule.item_key.as_str()))
+        .filter_map(|rule| native_id(&rule.item_key))
+        .map(|id| (id, 1))
+        .collect();
+    character_prep::declare_seeded(
+        "G08.full",
+        &format!("carried self-use taming items {granted:?}"),
+        "no player route in the run supplies a taming item",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xcb, &granted).await?;
     let mut tried = 0_u32;
     let mut observed = String::new();
     for rule in rules {

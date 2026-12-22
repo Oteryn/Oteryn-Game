@@ -448,19 +448,30 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
-    def test_npc_only_selection_omits_secondary_world_stages(self):
+    def test_selection_without_a_pvp_row_omits_secondary_world_stages(self):
+        needs = section('node_boot_needs_pvp_world() {', '# The NPC sweep')
+        secondary = ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']
         stages = section('stage node_assigned_ready "$assignment_needs"', 'stage graceful_shutdown')
-        for groups, expected in (
-            ('npc_sweep', []),
-            ('npc_sweep,mp01', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
-            ('', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+        for groups, batch, expected in (
+            ('npc_sweep', '', []),
+            ('core,f4', '', []),
+            ('npc_sweep,mp', '', secondary),
+            ('future_group', '', secondary),
+            ('', '', secondary),
+            ('rows', '0:10', []),
+            ('rows', '44:1', secondary),
+            ('rows', '45:7', []),
+            ('rows', '52:1', secondary),
+            ('core,rows', '40:10', secondary),
+            ('rows', 'all', secondary),
         ):
-            with self.subTest(groups=groups):
+            with self.subTest(groups=groups, batch=batch):
                 result = bash(
-                    'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
+                    needs + 'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
                     + stages + 'fi\n',
                     {'NODE_BOOT_WORLD': '1', 'NODE_BOOT_D150_LEGACY': '0',
                      'NODE_BOOT_KEEP_STACK': '0', 'NODE_BOOT_REUSE_STACK': '0',
+                     'GAME_SOURCE': str(HERE.parents[2]), 'OTERYN_E2E_ROW_BATCH': batch,
                      'node_boot_groups': groups},
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -588,6 +599,7 @@ class ReuseTests(unittest.TestCase):
             WP5_DB_PASSWORD=a; WP5_DB_ROOT_PASSWORD=b; WP5_APP_KEY=c; PG_PORT=15433
             PG_ADMIN_PASSWORD=d; CONTROL_PASSWORD=e; RUNTIME_PASSWORD=f
             ADMIN_URL='postgresql://x:y@127.0.0.1:15433/oteryn_node_boot'
+            TEST_ADMIN_URL='postgresql://x:y@127.0.0.1:15433/postgres'
             FRESH_SEED_HEX=00; RECOVERY_SEED_HEX=11; MAP_REVISION=digest; NODE_PID=4242
             NODE_CLOCK_FEATURES=(--features qualification-clock)
             NODE_SPAWN_FEATURES=(--features qualification-spawn)
