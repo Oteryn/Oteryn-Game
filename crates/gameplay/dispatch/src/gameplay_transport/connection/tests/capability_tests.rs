@@ -304,6 +304,12 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
             .await
             .ok_or("fully composed bundle selection exceeded capacity")?;
         assert!(selected.contains(CAPABILITY_HOUSE_PODIUM_V1));
+        // The shipped client must be able to log in to the fully composed bundle.
+        let shipped =
+            fresh_capability_selection(&FullBundle, oteryn_session::CLIENT_SUPPORTED_CAPABILITIES)
+                .await
+                .ok_or("the shipped client's selection exceeded capacity")?;
+        assert!(shipped.contains(CAPABILITY_HOUSE_PODIUM_V1));
         let boot_subset =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, selected.as_slice())
                 .ok_or("boot selection exceeded capacity")?;
