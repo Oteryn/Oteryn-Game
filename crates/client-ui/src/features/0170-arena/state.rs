@@ -22,7 +22,10 @@ pub struct ArenaPanel {
 impl ArenaPanel {
     /// The request was dropped unanswered; every click that waited for it goes with it.
     pub fn request_dropped(&mut self) -> bool {
-        self.pending.take().is_some()
+        let open = self.pending.take().is_some();
+        let polled = std::mem::take(&mut self.polling);
+        let clicked = self.queued.take().is_some();
+        clicked || (open && !polled)
     }
 
     pub fn end(&mut self) {

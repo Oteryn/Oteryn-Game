@@ -3,6 +3,9 @@ use super::*;
 #[path = "self_origin_tests.rs"]
 mod self_origin_tests;
 
+#[path = "draft_tests.rs"]
+mod draft_tests;
+
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) fn control(
@@ -985,26 +988,5 @@ fn unchanged_chat_on_binding_preserves_chat_off_shortcut() -> TestResult {
         }
         assert!(commands.try_recv().is_err());
     }
-    Ok(())
-}
-
-#[test]
-fn an_aim_button_during_a_draft_aims_the_drafted_spell() -> TestResult {
-    use crate::play::{BarAction, SpellAim};
-    let (mut app, _) = super::super::tests::fixture()?;
-    let mut draft = Some(vec![BarAction::Spell {
-        name: "Mending".into(),
-        words: "exura".into(),
-        aim: SpellAim::Target,
-    }]);
-    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    super::assign::apply(&mut owner, 0, Edit::AimSelfOrigin, &[], &mut draft);
-    assert!(matches!(
-        draft.as_deref(),
-        Some([BarAction::Spell {
-            aim: SpellAim::SelfOrigin,
-            ..
-        }])
-    ));
     Ok(())
 }
