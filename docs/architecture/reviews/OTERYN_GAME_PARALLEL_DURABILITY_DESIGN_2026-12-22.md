@@ -1,10 +1,9 @@
 # Oteryn Game: parallel database work and simultaneous logins
 
 - Date: 2026-12-22
-- Status: **REVISION 3 REVIEWED. DECISIONS 1, 2, 3, 5 AND 6 APPROVED BY THE OWNER ON 2026-12-22;
-  DECISION 4 IS OPEN** (chapter 9). The part of 3.2 that rests on decision 4 is not built before the owner
-  confirms it. Chapter 11 answers each point of both reviews. Corrections made while building a stage are
-  marked in place.
+- Status: **REVISION 3 REVIEWED. ALL SIX DECISIONS APPROVED BY THE OWNER ON 2026-12-22** (chapter 9).
+  Chapter 11 answers each point of both reviews. Corrections made while building a stage are marked in
+  place.
 - Base read: `staging` at `a4f44a9a`.
 - Reopens: `WP3-V2-ROOT-OWNED-BOUNDED-PGPOOL-V1`
   (`OTERYN_GAME_WP3_V2_SUPERSEDING_ARCHITECTURE_DECISION_2026-09-12.md`), criteria 1 and 2.
@@ -732,6 +731,10 @@ T needs the character queue of stage 2 first. Today the single listener task kee
 character in order by accident. With one task per connection only the queue does. M depends on no other
 stage.
 
+**Known cost of stage 1a alone.** Until 3.1b (stage 3) every login still brings its own trust. Accepting
+it now takes the `EXCLUSIVE` admission relation lock, and the login then publishes again. A measurement
+of 1a alone therefore does not show the final effect.
+
 **What proves each stage.** The pass count of one login. Then a real burst: all logins released at the
 same moment, with 10, 50, 100 and 200 players; the report gives admitted, refused, and the time at 50%
 and 95%. No stage is called done on the count alone.
@@ -781,7 +784,7 @@ of the view. Step 1 also helps a login burst, because every new player makes its
 | 1 Limits | **approved** | 32 evidence slots and a queue of 200 for the first target, the higher values of 3.3 for 500 and 1000, a separate limit for players online |
 | 2 Platform budget | **approved** | 600 per minute now, a wider maximum before the test with 1000; done by the Platform lane |
 | 3 One trust read per node | **approved** | refresh about every 2 s; a revocation may be seen up to 5 s late |
-| 4 Evidence in one pass without checkpoint slots | **open** | belongs to stage 3; not built before the owner confirms it |
+| 4 Evidence in one pass without checkpoint slots | **approved** | stage 3; if the server dies during the check, no trace of the unfinished check remains and the player logs in again; the slot table is kept so that stage 3 can be reverted |
 | 5 Newer trust that says the same | **approved** | with the old key for up to 5 s after a key change |
 | 6 Read pool and several write connections | **approved** | about 10 connections, in the stages of chapter 6, new memory budget, rollback floor from stage 5 |
 
@@ -835,7 +838,7 @@ The review of `ef2191a3` ended with "approve with changes". Each point was check
 | M3 3.1a names too few places | **Changed.** All places in a table; accept and publish in one transaction in the same packet; a lower revision uses the newer row | 3.1a |
 | M4 one floor row for the key set | **Changed.** Newest observation per key, floor as revision of the set | 3.1a |
 | M5 do not change the stored operation | **Changed.** Its own table and not a column, because an older binary refuses a receipt with an extra column | 3.1a |
-| M6 stage 5 cannot be reverted alone | **Changed.** Stage 4b, rollback floor, drain order. The migration for stage 3 is **declined** as long as decision 4 is accepted: the slot table is then kept and no longer written, so its check is no obstacle. Without decision 4 it is needed | 3.2, 5.8, 6 |
+| M6 stage 5 cannot be reverted alone | **Changed.** Stage 4b, rollback floor, drain order. The migration for stage 3 is **declined** (decision 4 is approved): the slot table is then kept and no longer written, so its check is no obstacle | 3.2, 5.8, 6 |
 | M7 triggers and foreign keys | **Changed.** `FOR NO KEY UPDATE`, scan per module, channel before items, repeat on `40P01` | 5.3, 5.4 |
 | M8 converted reads take no conflicting lock | **Changed.** `ROW EXCLUSIVE` always and first; no raising | 5.2 |
 | M9 pooled reads decide writes | **Changed.** One snapshot per login **and** a check of the revisions afterwards; blocked keys also stop pooled reads | 4.2, 4.3 |
