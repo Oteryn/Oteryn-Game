@@ -204,7 +204,11 @@ async fn journey(
     let mut client = connect_character(clients, 0x14, CHARACTER).await?;
     let admitted = tokio::time::Instant::now();
     let actual = tile(client.world_spatial().actor_position)?;
-    ensure(actual == placement, "fixture-admission-position", actual)?;
+    ensure(
+        actual == placement,
+        "fixture-admission-position",
+        format_args!("{actual:?};expected={placement:?}"),
+    )?;
     let (monster, own) = actors(&client)?;
     let mut panel = BattlePanel::default();
     project(&client, &mut panel)?;
