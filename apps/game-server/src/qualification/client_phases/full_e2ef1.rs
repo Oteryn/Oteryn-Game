@@ -632,9 +632,11 @@ mod e2ef1 {
         use oteryn_dev_client::client_runtime::inventory::MoveRequest;
         use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
         use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+        // M07 needs the carried rope, which a failed pick-up here would lose.
+        let rope = provisioning::item_reference(&provisioning::item_index()?, 3003)?;
         let item = client
             .inventory()
-            .and_then(|i| i.entries.first())
+            .and_then(|i| i.entries.iter().find(|e| e.item_definition_ref != rope))
             .copied()
             .ok_or(
                 "FAIL: no ordinarily acquired backpack item for far MOVE; no fixture mint allowed",

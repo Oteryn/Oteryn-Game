@@ -877,6 +877,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, groups: &verdict::Grou
 async fn clock_packet(clients: &SeamClients<'_>) {
     let mut row = ClockRow::default();
     let mut client = None;
+    // The budget covers the clock cycle, not an earlier row's release of this character
+    // (up to 160s). A failure is printed there and fails the first admission below.
+    let _ = release_unless_blocked(clients, 1).await;
     let watch = row.verdict.watch();
     let result = watch
         .bound(
