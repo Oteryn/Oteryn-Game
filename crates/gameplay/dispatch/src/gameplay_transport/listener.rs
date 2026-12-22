@@ -550,8 +550,6 @@ where
     // The owning authority's decision is never cancelled midway.
     if cast_observer::ingress(&frame) {
         if let Some(node) = authority.cast_node() {
-            // A viewer stays as long as a player does.
-            past_admission.set(true);
             let _ = cast_observer::serve(stream, &frame, node, shutdown, unit).await;
         }
         observer.ended(ConnectionEnd::AdmissionRefused(

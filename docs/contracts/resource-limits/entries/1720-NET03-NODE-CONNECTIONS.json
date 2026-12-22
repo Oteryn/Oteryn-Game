@@ -1,7 +1,7 @@
 {
   "id": "NET03-NODE-CONNECTIONS",
   "owner_contract": "../architecture/reviews/OTERYN_GAME_NEXT_WAVE_FIRST_SLICE_LIMITS_DECISION_2026-08-25.md",
-  "resource": "all open gameplay connections of one node, the players online and the cast viewers included",
+  "resource": "all open gameplay connections of one node, the players online included",
   "unit": "connections",
   "hard_maximum": 512,
   "configurable_range": {
