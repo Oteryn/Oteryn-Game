@@ -130,72 +130,6 @@ fn formal_dress_journal(title: String) -> QuestLogQuest {
     }
 }
 
-fn magic_sword_journal() -> QuestLogQuest {
-    use super::JournalText;
-
-    const CHOSEN: &str = "oteryn:quest-progress/chosen/magic_sword";
-    const AUTHORED: &str = "oteryn:quest-progress/authored/magic_sword_quest";
-    let mission = |name: &str, track: String, start_value, end_value, text: &str| QuestLogMission {
-        name: name.into(),
-        track,
-        start_value,
-        end_value,
-        journal: QuestJournal::Fixed(JournalText::Text(text.into())),
-    };
-    QuestLogQuest {
-        key: "oteryn:quest.authored.magic_sword_quest".into(),
-        title: "Magic Sword Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((format!("{CHOSEN}/stage"), 1)),
-        hide_when_completed: false,
-        missions: vec![
-            mission(
-                "Mintwallin Vault",
-                format!("{CHOSEN}/entry"),
-                1,
-                1,
-                "Find the southern Mintwallin vault entrance.",
-            ),
-            mission(
-                "Upper Chamber",
-                format!("{CHOSEN}/upper"),
-                0,
-                2,
-                "Defeat the two Demons in the upper chamber.",
-            ),
-            mission(
-                "Fire Corridor",
-                format!("{CHOSEN}/passage"),
-                1,
-                1,
-                "Descend through the western hole and open the fire corridor.",
-            ),
-            mission(
-                "Lower Vault",
-                format!("{CHOSEN}/lower"),
-                0,
-                4,
-                "Defeat the four Demons guarding the lower vault.",
-            ),
-            mission(
-                "Northern Chest",
-                format!("{AUTHORED}/s5"),
-                0,
-                1,
-                "Open the northern chest for the wand and first armour set.",
-            ),
-            mission(
-                "Southern Chest",
-                format!("{AUTHORED}/s6"),
-                0,
-                1,
-                "Open the southern chest for the sword and second armour set.",
-            ),
-        ],
-    }
-}
-
 fn parse(
     quests: &str,
     texts: &str,
@@ -396,10 +330,6 @@ fn parse(
             missions: sea_serpent_missions,
         });
     }
-    if let Some(journal) = child_of_destiny_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
     entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
     entries.push(super::super::monk_shrines::journal());
     if let Some(journal) = drift_watch_journal(lowered) {
@@ -546,13 +476,6 @@ fn parse(
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
-    if lowered
-        .catalogue()
-        .track("oteryn:quest-progress/chosen/magic_sword/entry")
-        .is_some()
-    {
-        entries.push(magic_sword_journal());
-    }
     if let Some(journal) = braindeath_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
@@ -595,47 +518,6 @@ fn parse(
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
-    })
-}
-
-fn child_of_destiny_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::JournalText;
-
-    let key = "oteryn:quest.authored.child_of_destiny_quest";
-    let phase = "oteryn:quest-progress/engenc/child/phase";
-    lowered.catalogue().track(phase)?;
-    Some(QuestLogQuest {
-        key: key.into(),
-        title: "Child of Destiny Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((phase.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Combat Training".into(),
-            track: phase.into(),
-            start_value: 1,
-            end_value: 6,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "Defeat a Party Skeleton to finish Neill's first lesson."),
-                    (2, "Hit a Party Skeleton with a Mean Paladin Spear."),
-                    (
-                        3,
-                        "Hit a Party Skeleton with a Lightest Magic Missile Rune.",
-                    ),
-                    (4, "Speak to Salbra about training."),
-                    (5, "Speak to the Destiny Seer about the festival."),
-                    (
-                        6,
-                        "You completed your training and received the Seer's provisions.",
-                    ),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
     })
 }
 
