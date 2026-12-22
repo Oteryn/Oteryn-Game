@@ -207,6 +207,23 @@ fn hotkey_use_with_crosshair_arms_mode()
     assert!(
         matches!(commands.try_recv()?, PlayCommand::ServerMechanic(command) if command.capability == 179 && command.command_type == 348 && command.payload == 900u32.to_be_bytes())
     );
+    // The server refuses the equip: the custom hotkey reports it like an action-bar slot.
+    crate::play::mailbox::lock(&link.mailbox)
+        .window_notices
+        .clear();
+    outbox.hotkey_equip_result(&oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: vec![],
+    });
+    #[cfg(bevy_shell)]
+    assert!(
+        !crate::play::mailbox::lock(&link.mailbox)
+            .window_notices
+            .iter()
+            .any(|notice| notice.text.contains("refused the equip"))
+    );
     use oteryn_session::spell_catalog::{SpellCatalogEntry, encode_catalog};
     let entry = SpellCatalogEntry {
         cast_index: 19,

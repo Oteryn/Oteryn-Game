@@ -325,6 +325,8 @@ fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
 pub(in crate::play) fn activate(link: &PlayLink, slot: NonZeroU32) -> bool {
     let (handled, insert) = {
         let mut mailbox = lock(&link.mailbox);
+        // Only an insert made by this press opens chat, not an earlier one.
+        mailbox.custom_chat_paste = None;
         let handled = activate_shared(&mut mailbox, &link.commands, slot);
         (handled, mailbox.custom_chat_paste.is_some())
     };
@@ -348,6 +350,26 @@ pub(super) fn activate_without_item_read(
     activate_inner(mailbox, commands, slot, false)
 }
 fn activate_inner(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+    slot: NonZeroU32,
+    read_items: bool,
+) -> bool {
+    // Nothing draws `spell_bar.feedback`: what this press reports goes to the notices.
+    let before = std::mem::take(&mut mailbox.spell_bar.feedback);
+    let handled = activate_slot(mailbox, commands, slot, read_items);
+    let feedback = mailbox.spell_bar.feedback.clone();
+    if feedback.is_empty() {
+        mailbox.spell_bar.feedback = before;
+    } else {
+        mailbox.window_notice(
+            crate::play::feature_local_text_messages::view::NoticeKind::System,
+            feedback,
+        );
+    }
+    handled
+}
+fn activate_slot(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     slot: NonZeroU32,

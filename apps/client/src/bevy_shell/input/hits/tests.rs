@@ -462,3 +462,224 @@ fn native_touch_on_world_joystick_emits_a_paced_step() -> TestResult {
     );
     Ok(())
 }
+
+fn cursor(app: &mut App, x: f64, y: f64) {
+    app.world_mut().write_message(RawWinitWindowEvent {
+        window_id: WindowId::dummy(),
+        event: WindowEvent::CursorMoved {
+            device_id: DeviceId::dummy(),
+            position: PhysicalPosition::new(x, y),
+        },
+    });
+}
+/// The pointer location picking publishes after the whole frame was applied.
+fn final_pointer(f: &mut Fixture, point: Vec2) -> TestResult {
+    f.app
+        .world_mut()
+        .get_mut::<PointerLocation>(f.pointer)
+        .ok_or("pointer")?
+        .location
+        .as_mut()
+        .ok_or("location")?
+        .position = point;
+    Ok(())
+}
+fn key(code: u16, pressed: bool, repeat: bool) -> TestEvent {
+    Ok(oteryn_input_actions::NormalizedInputEvent::Key {
+        code: oteryn_input_actions::KeyCode::new(code)?,
+        state: if pressed {
+            oteryn_input_actions::ButtonState::Pressed
+        } else {
+            oteryn_input_actions::ButtonState::Released
+        },
+        modifiers: oteryn_input_actions::Modifiers::NONE,
+        repeat,
+    })
+}
+type TestEvent =
+    Result<oteryn_input_actions::NormalizedInputEvent, oteryn_input_actions::InputError>;
+fn press_key(f: &mut Fixture, event: TestEvent) -> TestResult {
+    let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
+    super::super::route_keyboard(&mut owner, event?, false, None);
+    Ok(())
+}
+/// Moves the mouse onto a panel covering the world.
+fn mouse_over_panel(f: &mut Fixture) -> TestResult {
+    let panel = f.editor;
+    let window = f.window;
+    let mut hover = f.app.world_mut().resource_mut::<HoverMap>();
+    let map = hover.entry(PointerId::Mouse).or_default();
+    map.clear();
+    map.insert(panel, HitData::new(window, 0., None, None));
+    final_pointer(f, Vec2::splat(96.))?;
+    cursor(&mut f.app, 96., 96.);
+    f.app.update();
+    Ok(())
+}
+fn next_step(f: &mut Fixture) -> Result<Option<crate::input::StepDir>, Box<dyn std::error::Error>> {
+    let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
+    Ok(owner.play.as_mut().ok_or("play")?.view.next_step())
+}
+fn diagonal(
+    outbox: &crate::play::Outbox,
+    _: &crate::play::PlayLink,
+    _: &mut PlayView,
+) -> TestResult {
+    crate::play::feature_0013_paced_movement::protocol::bevy_diagonal_fixture(outbox);
+    Ok(())
+}
+#[test]
+fn moving_the_mouse_over_a_panel_keeps_a_held_diagonal() -> TestResult {
+    const UP: u16 = 82;
+    const RIGHT: u16 = 79;
+    let mut f = fixture_with(1., false, false, diagonal)?;
+    press_key(&mut f, key(UP, true, false))?;
+    press_key(&mut f, key(RIGHT, true, false))?;
+    mouse_over_panel(&mut f)?;
+    press_key(&mut f, key(RIGHT, true, true))?;
+    assert_eq!(next_step(&mut f)?, Some(crate::input::StepDir::NorthEast));
+    Ok(())
+}
+#[test]
+fn moving_the_mouse_over_a_panel_keeps_a_held_key_repeating_after_the_delay() -> TestResult {
+    const UP: u16 = 82;
+    const DOWN: u16 = 81;
+    let mut f = fixture(1., false)?;
+    f.app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .controls
+        .keyboard_delay_ms = 1;
+    press_key(&mut f, key(UP, true, false))?;
+    press_key(&mut f, key(DOWN, true, false))?;
+    press_key(&mut f, key(DOWN, false, false))?;
+    mouse_over_panel(&mut f)?;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    press_key(&mut f, key(UP, true, true))?;
+    assert_eq!(next_step(&mut f)?, Some(crate::input::StepDir::North));
+    Ok(())
+}
+#[test]
+fn a_world_press_followed_by_a_move_in_the_same_frame_still_acts() -> TestResult {
+    let mut f = fixture(1., false)?;
+    f.app.world_mut().entity_mut(f.world).insert((
+        ComputedNode {
+            size: Vec2::splat(1000.),
+            ..default()
+        },
+        bevy::ui::UiGlobalTransform::from_translation(Vec2::splat(64.)),
+        InheritedVisibility::VISIBLE,
+    ));
+    f.app.insert_resource(bevy::ui::UiStack {
+        partition: std::iter::once(0..1).collect(),
+        uinodes: vec![f.world],
+    });
+    final_pointer(&mut f, Vec2::splat(65.))?;
+    mouse(&mut f.app, Vec2::splat(64.));
+    cursor(&mut f.app, 65., 65.);
+    f.app.update();
+    let PlayCommand::ServerMechanic(command) = f.commands.try_recv()? else {
+        return Err("world action absent".into());
+    };
+    assert_eq!((command.capability, command.command_type), (98, 114));
+    Ok(())
+}
+
+fn touch_start(hits: WorldPointerHits, p: Res<Probe>) -> bool {
+    hits.allows_pointer_start(PointerId::Touch(7), p.world, p.point)
+}
+/// A floated window is a root of its own, so bevy_ui gives it its own stack partition.
+#[test]
+fn a_press_on_a_window_in_another_stack_partition_does_not_reach_the_world() -> TestResult {
+    let mut f = fixture(1., false)?;
+    let panel = f.app.world_mut().spawn(Node::default()).id();
+    for node in [f.world, panel] {
+        f.app.world_mut().entity_mut(node).insert((
+            ComputedNode {
+                size: Vec2::splat(1000.),
+                ..default()
+            },
+            bevy::ui::UiGlobalTransform::from_translation(Vec2::splat(64.)),
+            InheritedVisibility::VISIBLE,
+        ));
+    }
+    f.app.insert_resource(bevy::ui::UiStack {
+        partition: [0..1, 1..2].into_iter().collect(),
+        uinodes: vec![f.world, panel],
+    });
+    final_pointer(&mut f, Vec2::splat(65.))?;
+    let target = f
+        .app
+        .world()
+        .get::<PointerLocation>(f.pointer)
+        .and_then(|pointer| pointer.location())
+        .ok_or("location")?
+        .target
+        .clone();
+    f.app.world_mut().spawn((
+        PointerId::Touch(7),
+        PointerLocation::new(Location {
+            target,
+            position: Vec2::splat(65.),
+        }),
+    ));
+    f.app.insert_resource(Probe {
+        world: f.world,
+        point: Vec2::splat(64.),
+    });
+    let touched = f
+        .app
+        .world_mut()
+        .run_system_once(touch_start)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(!touched, "touch passed through the window");
+    mouse(&mut f.app, Vec2::splat(64.));
+    cursor(&mut f.app, 65., 65.);
+    f.app.update();
+    assert!(
+        f.commands.try_recv().is_err(),
+        "click passed through the window"
+    );
+    Ok(())
+}
+
+fn bound_spell(
+    _: &crate::play::Outbox,
+    link: &crate::play::PlayLink,
+    _: &mut PlayView,
+) -> TestResult {
+    let bound = link.spell_bar_bind(&["71", "", "", ""].map(str::to_owned));
+    if !bound {
+        return Err("spell not bound".into());
+    }
+    Ok(())
+}
+#[test]
+fn a_release_over_a_panel_does_not_leave_the_mouse_in_the_next_chord() -> TestResult {
+    let mut f = fixture_with(1., false, false, bound_spell)?;
+    mouse(&mut f.app, Vec2::splat(64.));
+    f.app.update();
+    mouse_over_panel(&mut f)?;
+    f.app.world_mut().write_message(RawWinitWindowEvent {
+        window_id: WindowId::dummy(),
+        event: WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Released,
+            button: MouseButton::Right,
+        },
+    });
+    f.app.update();
+    while f.commands.try_recv().is_ok() {}
+    press_key(&mut f, key(30, true, false))?;
+    let mut cast = false;
+    while let Ok(command) = f.commands.try_recv() {
+        cast |= matches!(
+            command,
+            PlayCommand::Combat(crate::combat_input::CombatCommand::Cast(id)) if id.get() == 71
+        );
+    }
+    assert!(cast, "the released button still joins the chord");
+    Ok(())
+}

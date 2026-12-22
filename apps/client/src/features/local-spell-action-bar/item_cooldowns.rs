@@ -82,6 +82,9 @@ pub(super) fn begin(
             } else {
                 mailbox.bar_actions.deferred_item_read = Some(request);
             }
+        } else if activate && pending.slot != slot {
+            // A second press waits for the first one's cooldown read instead of being dropped.
+            mailbox.bar_actions.deferred_item_read = Some(request);
         }
     } else {
         send(mailbox, commands, request);

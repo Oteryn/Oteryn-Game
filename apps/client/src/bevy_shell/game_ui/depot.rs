@@ -20,6 +20,9 @@ struct Control {
 }
 #[derive(Component)]
 struct TownField;
+/// The dialog's scroll areas in the order they are built.
+#[derive(Component)]
+struct Scroll(usize);
 
 #[derive(Resource, Default)]
 struct State {
@@ -27,6 +30,9 @@ struct State {
     revision: u64,
     panel: Option<DepotPanel>,
     root: Option<Entity>,
+    /// The typed Town ID and the scroll offsets carried over a rebuild.
+    draft: Option<String>,
+    scrolls: Vec<Vec2>,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -38,6 +44,8 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
+    towns: Query<&EditableText, With<TownField>>,
+    scrolls: Query<(&Scroll, &ScrollPosition)>,
 ) {
     let panel = owner
         .play
@@ -48,6 +56,24 @@ fn project(
     if state.generation == owner.generation() && state.panel == panel {
         return;
     }
+    let town = |panel: &Option<DepotPanel>| {
+        panel
+            .as_ref()
+            .and_then(|panel| panel.reply.as_ref())
+            .and_then(|reply| reply.town)
+    };
+    // The offsets and typed town belong to this session and the same confirmed town.
+    let retained = state.root.is_some()
+        && state.generation == owner.generation()
+        && town(&state.panel) == town(&panel);
+    state.draft = towns
+        .single()
+        .ok()
+        .filter(|_| retained)
+        .map(|field| field.value().to_string());
+    let mut offsets: Vec<_> = scrolls.iter().filter(|_| retained).collect();
+    offsets.sort_by_key(|(scroll, _)| scroll.0);
+    state.scrolls = offsets.into_iter().map(|(_, offset)| offset.0).collect();
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
     }

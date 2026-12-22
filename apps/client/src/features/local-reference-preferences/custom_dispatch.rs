@@ -310,6 +310,8 @@ impl PlayLink {
                         panel.pending = false;
                         return false;
                     }
+                    // A refused equip reports through the same notice as an action-bar slot.
+                    mailbox.bar_actions.equip_pending = true;
                     return true;
                 }
                 let Some(definition_id) = std::num::NonZeroU32::new(*definition) else {

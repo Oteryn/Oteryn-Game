@@ -145,16 +145,29 @@ pub(super) fn apply(
     let link = &play.link;
     let assign_passive = |ability| link.assign_bar_action(slot, BarAction::Passive { ability });
     let saved = match action {
-        Edit::AimTarget | Edit::AimFacing | Edit::AimCursor | Edit::AimSelfOrigin => link
-            .bar_gesture(BarGesture::Aim {
-                slot,
-                aim: match action {
-                    Edit::AimTarget => crate::play::SpellAim::Target,
-                    Edit::AimFacing => crate::play::SpellAim::Facing,
-                    Edit::AimSelfOrigin => crate::play::SpellAim::SelfOrigin,
-                    _ => crate::play::SpellAim::Cursor,
-                },
-            }),
+        Edit::AimTarget | Edit::AimFacing | Edit::AimCursor | Edit::AimSelfOrigin => {
+            let aim = match action {
+                Edit::AimTarget => crate::play::SpellAim::Target,
+                Edit::AimFacing => crate::play::SpellAim::Facing,
+                Edit::AimSelfOrigin => crate::play::SpellAim::SelfOrigin,
+                _ => crate::play::SpellAim::Cursor,
+            };
+            // While a draft is open the aim is the last drafted spell's, not the saved slot's.
+            if let Some(actions) = draft {
+                let drafted = actions.iter_mut().rev().find_map(|action| match action {
+                    BarAction::Spell { aim, .. } => Some(aim),
+                    _ => None,
+                });
+                return match drafted {
+                    Some(drafted) => {
+                        *drafted = aim;
+                        multi_message(actions)
+                    }
+                    None => REFUSED.into(),
+                };
+            }
+            link.bar_gesture(BarGesture::Aim { slot, aim })
+        }
         Edit::Key => {
             owner.settings.sync_bar_actions(link);
             let mut prefs = owner.settings.preferences.clone();

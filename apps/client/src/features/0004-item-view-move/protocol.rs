@@ -64,6 +64,8 @@ impl ExchangeProjection for Move {
         }
         mailbox.connection.move_reservation = Some(id);
         mailbox.item_movement.pending = true;
+        // An older container refusal would otherwise hide this move's result.
+        mailbox.containers.feedback = None;
         true
     }
 

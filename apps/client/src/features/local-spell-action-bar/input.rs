@@ -21,7 +21,23 @@ pub(in crate::play) fn send_cast(link: &crate::play::PlayLink, spell: NonZeroU32
     let bound = {
         let mut mailbox = lock(&link.mailbox);
         crate::play::feature_0287_actor_spell_catalog::view::resolve_archive_bindings(&mut mailbox);
-        mailbox.spell_bar.bar.spell(spell)
+        let bound = mailbox.spell_bar.bar.spell(spell);
+        if let Some(index) = bound
+            && !mailbox.world_input_blocked()
+            && mailbox
+                .spell_catalog
+                .catalog
+                .entries()
+                .iter()
+                .find(|entry| entry.cast_index == index.get())
+                .is_some_and(|entry| {
+                    super::protocol::parameterless_cast_selected(&mailbox, &entry.words)
+                })
+        {
+            super::protocol::send_parameter_cast(&mut mailbox, &link.commands, index, None);
+            return;
+        }
+        bound
     };
     if let Some(bound) = bound {
         link.request_combat(crate::combat_input::CombatCommand::Cast(bound));
