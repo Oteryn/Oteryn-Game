@@ -171,35 +171,48 @@ fn note_holder_contention(contended: bool) {
 }
 
 /// Limit holder waits of this owner to its remaining budget.
-pub async fn with_holder_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
-    HOLDER_DEADLINE
-        .scope(
-            Some(holder_deadline().map_or(deadline, |outer| outer.min(deadline))),
-            future,
-        )
-        .await
+///
+/// Each wrapper here moves its operation to the heap first. An `async fn` that takes the
+/// operation by value stores it again in every wrapper it passes through, so nested deadlines
+/// multiplied a 0.5 MiB operation into poll frames that overflowed the 64 MiB node stack.
+pub fn with_holder_deadline<F: Future>(
+    deadline: TokioInstant,
+    future: F,
+) -> impl Future<Output = F::Output> {
+    let future = Box::pin(future);
+    async move {
+        HOLDER_DEADLINE
+            .scope(
+                Some(holder_deadline().map_or(deadline, |outer| outer.min(deadline))),
+                future,
+            )
+            .await
+    }
 }
 
 /// Lifecycle compensation has its own budget after the original holder deadline.
-pub async fn outside_holder_deadline<F: Future>(future: F) -> F::Output {
-    HOLDER_DEADLINE.scope(None, future).await
+pub fn outside_holder_deadline<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    HOLDER_DEADLINE.scope(None, Box::pin(future))
 }
 
 /// A fresh command window replaces an expired outer pass-issuance cutoff.
-pub async fn fresh_pass_issuance_deadline<F: Future>(
+pub fn fresh_pass_issuance_deadline<F: Future>(
     deadline: TokioInstant,
     future: F,
-) -> F::Output {
-    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+) -> impl Future<Output = F::Output> {
+    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), Box::pin(future))
 }
 
 /// Bound new holder checkouts without cancelling a pass after issuance.
-pub async fn with_pass_issuance_deadline<F: Future>(
+pub fn with_pass_issuance_deadline<F: Future>(
     deadline: TokioInstant,
     future: F,
-) -> F::Output {
-    let deadline = pass_issuance_deadline().map_or(deadline, |outer| deadline.min(outer));
-    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+) -> impl Future<Output = F::Output> {
+    let future = Box::pin(future);
+    async move {
+        let deadline = pass_issuance_deadline().map_or(deadline, |outer| deadline.min(outer));
+        PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+    }
 }
 
 /// Receipt-only work reconciles a write already issued under the live cutoff.
@@ -247,13 +260,14 @@ pub async fn with_holder_trace<F: Future>(trace: [u8; 16], future: F) -> F::Outp
 }
 
 /// Capture the owner observed at a refused checkout in this attempt, for diagnostics.
-pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
-    REFUSED_CHECKOUT_OWNER
-        .scope(std::cell::Cell::new(None), async {
-            let result = future.await;
-            (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
-        })
-        .await
+pub fn observe_refused_checkout<F: Future>(
+    future: F,
+) -> impl Future<Output = (F::Output, Option<Option<Site>>)> {
+    let future = Box::pin(future);
+    REFUSED_CHECKOUT_OWNER.scope(std::cell::Cell::new(None), async move {
+        let result = future.await;
+        (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
+    })
 }
 
 /// The most recent refused semantic checkout observed in one operation.
