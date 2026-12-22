@@ -14,17 +14,9 @@ PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 # A selector body may open with line comments (for example a Premium requirement).
 ROW = re.compile(
     r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\s*)*'
-    r'(?:(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_\w+::run_packet)'
+    r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_\w+::run_packet)'
     r'\(\s*"([A-Za-z0-9]+\.(?:full|client))"'
-    r'|(\w+::\w+)\(clients\))'
 )
-# These older indexed call sites invoke their reporters directly.
-LEGACY_REPORTERS = {
-    "full_e2ef19::run_packet": "S04b.full",
-    "full_e2ef18::run_packet": "C14.full",
-    "full_e2ef20::run_packet": "E02.full",
-    "client_row_c07::run_client_packet": "C07.client",
-}
 SERVER_ROW = re.compile(
     r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
@@ -54,10 +46,7 @@ def selected_rows(batch):
     else:
         raise ValueError("invalid OTERYN_E2E_ROW_BATCH")
     source = (PHASES / "world.rs").read_text()
-    rows = {
-        int(index): scenario or LEGACY_REPORTERS[reporter]
-        for index, scenario, reporter in ROW.findall(source)
-    }
+    rows = {int(index): scenario for index, scenario in ROW.findall(source)}
     if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
     return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())

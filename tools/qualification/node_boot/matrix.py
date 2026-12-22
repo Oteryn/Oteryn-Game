@@ -67,14 +67,6 @@ CAPTURE = re.compile(
 )
 ROW_ID = re.compile(r"[A-Z][0-9]{2}[a-z]?\.(?:full|client)")
 TERMINAL = {"PASS", "FAIL", "SKIPPED", "MISSING-SERVER", "MISSING-CLIENT"}
-# These four dispatchers predate verdict::indexed. Check their literal emitter
-# against this contract; do not infer a scenario from a module's filename.
-DIRECT_ROWS = {
-    "full_e2ef19::run_packet": "S04b.full",
-    "full_e2ef18::run_packet": "C14.full",
-    "full_e2ef20::run_packet": "E02.full",
-    "client_row_c07::run_client_packet": "C07.client",
-}
 
 
 class PlanError(ValueError):
@@ -131,11 +123,11 @@ def row_scenarios(root: Path = ROOT) -> dict[int, str]:
             r'\s*(?://[^\n]*\n\s*)*character_prep::indexed_with_position_restore\(\s*'
             r'"([^\"]+)",\s*clients,\s*(?:\d+|[A-Z][A-Z0-9_]*),\s*'
             r'async \|fixture\|\s*[a-z0-9_]+::[a-z0-9_]+\([^;]*\bfixture\)\.await,?\s*'
-            r'\)\s*\.await\?;\s*', body)
+            r'\)\s*\.await;\s*', body)
         # A packet that takes its row id runs verdict::indexed itself; its
         # literal emitter must name that same row.
         passed = re.fullmatch(
-            r'\s*(?://[^\n]*\n\s*)*([a-z0-9_]+)::run_packet\("([^\"]+)", clients\)\.await\?;\s*', body)
+            r'\s*(?://[^\n]*\n\s*)*([a-z0-9_]+)::run_packet\("([^\"]+)", clients\)\.await\??;\s*', body)
         if indexed or restored:
             scenario = (indexed or restored)[1]
         elif passed:
@@ -145,17 +137,7 @@ def row_scenarios(root: Path = ROOT) -> dict[int, str]:
             if emitted != {scenario}:
                 raise PlanError(f"row {index}: packet emitter differs from its scenario contract")
         else:
-            direct = re.fullmatch(
-                r'\s*([a-z0-9_]+::[a-z0-9_]+)\(clients\)\.await;\s*'
-                r'release_row_characters\(clients\)\.await\?;\s*', body)
-            if direct is None or direct[1] not in DIRECT_ROWS:
-                raise PlanError(f"row {index}: dispatcher needs an explicit scenario contract")
-            scenario = DIRECT_ROWS[direct[1]]
-            module = direct[1].split("::")[0]
-            emitted = set(re.findall(r'e2e_all scenario=([A-Za-z0-9_.-]+) status=',
-                                     read(root, CLIENT_PHASES / f"{module}.rs")))
-            if emitted != {scenario}:
-                raise PlanError(f"row {index}: direct emitter differs from its scenario contract")
+            raise PlanError(f"row {index}: dispatcher needs an explicit scenario contract")
         if index in rows or not ROW_ID.fullmatch(scenario) or scenario in rows.values():
             raise PlanError(f"row {index}: duplicate or invalid scenario contract")
         rows[index] = scenario

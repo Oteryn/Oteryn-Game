@@ -11,7 +11,7 @@ mod live;
 
 const CHARACTER: usize = 0;
 
-pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
     let setup: TestResult<_> = async {
         let accounts = [required("NODE_BOOT_W11_ACCOUNT")?];
         let characters = [full_row_g01::fixture_character(clients, &accounts[CHARACTER]).await?];
@@ -22,7 +22,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> 
         Ok(ready) => ready,
         Err(error) => {
             verdict::indexed(row, async { Err(error) }).await;
-            return Ok(());
+            return;
         }
     };
     let dedicated = SeamClients {
@@ -33,7 +33,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> 
     character_prep::indexed_with_position_restore(row, &dedicated, CHARACTER, async |fixture| {
         report(&dedicated, fixture).await
     })
-    .await
+    .await;
 }
 
 pub(super) use live::{enter_and_defeat, lever};

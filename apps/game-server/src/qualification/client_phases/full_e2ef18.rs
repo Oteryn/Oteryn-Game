@@ -275,6 +275,7 @@ fn learned(
 
 async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    verdict::Harness::global().bounded_wait(deadline, "in-fight-logout");
     loop {
         let reply = client.session_mut().logout().await?;
         match reply.result {

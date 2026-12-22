@@ -40,20 +40,20 @@ const REFUSALS: [&str; 2] = [
     "That task is outside your level range.",
 ];
 
-pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
     let identity =
         match character_prep::dedicated_character(clients, "NODE_BOOT_W15C_ACCOUNT").await {
             Ok(identity) => identity,
             Err(error) => {
                 verdict::indexed(row, async { Err(error) }).await;
-                return Ok(());
+                return;
             }
         };
     let scoped = identity.clients(clients);
     character_prep::indexed_with_position_restore(row, &scoped, 0, async |fixture| {
         report(&scoped, fixture).await
     })
-    .await
+    .await;
 }
 
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {

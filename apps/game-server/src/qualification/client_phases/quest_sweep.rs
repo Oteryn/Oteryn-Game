@@ -1467,6 +1467,40 @@ impl Journey<'_, '_> {
     }
 }
 
+/// Put the released fixture at the authored start of `quest` and return its journal index.
+pub(super) async fn seed_started_quest(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+) -> TestResult<u32> {
+    let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+        .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let (journal, entry) = log
+        .active()
+        .quests()
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| entry.key == quest)
+        .ok_or("seeded quest has no journal")?;
+    let (track, value) = entry.start.clone().ok_or("seeded quest has no start")?;
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let row = SeedRow {
+        quest: quest.to_owned(),
+        track,
+        value,
+    };
+    write_track(&mut tx, clients.characters[index].as_slice(), &row).await?;
+    tx.commit().await?;
+    Ok(u32::try_from(journal)?)
+}
+
 pub(super) async fn write_track(
     tx: &mut sqlx::PgConnection,
     character: &[u8],
@@ -2642,18 +2676,21 @@ pub(super) async fn run(
             pending_undo: &mut pending_undo,
         };
         let scenario = Box::leak(format!("QS.{short}.full").into_boxed_str());
+        let mut finished = false;
         verdict::indexed(
             scenario,
-            Box::pin(run_entry(
-                &mut journey,
-                key,
-                &short,
-                entry,
-                &claims,
-                &mut tally,
-            )),
+            Box::pin(async {
+                let result = run_entry(&mut journey, key, &short, entry, &claims, &mut tally).await;
+                finished = true;
+                result
+            }),
         )
         .await;
+        if !finished {
+            // The watchdog dropped the entry before it could count itself.
+            tally.fail += 1;
+            journey.reconnect = true;
+        }
         if journey.reconnect {
             isolate_entries = true;
             // An abandoned exchange can leave its reply on the connection.

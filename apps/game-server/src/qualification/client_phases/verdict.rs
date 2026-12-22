@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 #[path = "indexed_verdict.rs"]
 mod indexed;
-pub(super) use indexed::indexed;
 pub(crate) use indexed::indexed_evidence;
+pub(super) use indexed::{indexed, indexed_with_cleanup};
 #[path = "indexed_result.rs"]
 mod indexed_result;
 pub(crate) use indexed_result::{
@@ -163,6 +163,18 @@ pub(crate) fn classify(error: &(dyn Error + 'static)) -> Cause {
         Some(_) => transport(None, None, context),
         None => Cause::Assertion,
     }
+}
+
+/// A row whose journey never started. A refusal or a lost transport keeps its own cause; any
+/// other error is the missing precondition `name`, so the root is not the row's first action.
+pub(super) fn not_started(name: &str, error: &(dyn Error + 'static)) -> Box<dyn Error> {
+    let cause = match classify(error) {
+        Cause::Assertion => Cause::Precondition {
+            name: name.to_owned(),
+        },
+        cause => cause,
+    };
+    HarnessError::boxed(cause, format!("{name}: {error}"))
 }
 
 fn transport(
@@ -510,15 +522,42 @@ impl Harness {
         self.active().as_ref().map_or("core", |watch| watch.row)
     }
 
-    /// Fail at once when an earlier wait for this fixture already timed out.
-    pub(super) fn fixture_gate(&self, need: Need, index: usize) -> TestResult {
-        match self.blocked(&[need]) {
-            Some(root) => Err(HarnessError::boxed(
-                Cause::BlockedBy { root: root.clone() },
-                format!("fixture {index} release blocked by {root}"),
-            )),
-            None => Ok(()),
+    /// The running row itself is the root, so it may not pass over the failure.
+    pub(super) fn owns(&self, root: &str) -> bool {
+        let id = |row: &str| row.split(['.', '/']).next().map(str::to_owned);
+        id(root) == id(self.running_row())
+    }
+
+    /// Fail at once when an earlier wait for this fixture already timed out,
+    /// unless one fresh `recheck` proves that it has been released since.
+    pub(super) async fn fixture_gate(
+        &self,
+        need: Need,
+        index: usize,
+        recheck: impl AsyncFnOnce() -> TestResult<bool>,
+    ) -> TestResult {
+        let Some(root) = self.blocked(&[need]) else {
+            return Ok(());
+        };
+        if matches!(recheck().await, Ok(true)) {
+            self.health().remove(&need);
+            return Ok(());
         }
+        Err(HarnessError::boxed(
+            Cause::BlockedBy { root: root.clone() },
+            format!("fixture {index} release blocked by {root}"),
+        ))
+    }
+
+    /// The release could not be observed: this row fails, but nothing is known
+    /// about the fixture, so later rows wait for it themselves.
+    pub(super) fn fixture_unreadable(index: usize, error: &dyn Error) -> Box<dyn Error> {
+        HarnessError::boxed(
+            Cause::Precondition {
+                name: format!("fixture{index}-release-read"),
+            },
+            error.to_string(),
+        )
     }
 
     /// The running row becomes the root of every later row needing this fixture.
@@ -987,7 +1026,7 @@ mod verdict_tests {
     }
 
     #[test]
-    fn qualification_release_failure_is_scoped_to_fixture_identity() {
+    fn qualification_release_failure_is_scoped_to_fixture_identity() -> TestResult {
         let harness = harness(true, None);
         let first = Need::Fixture {
             world: [1; 16],
@@ -1011,7 +1050,15 @@ mod verdict_tests {
                 }])
                 .is_none()
         );
-        assert!(harness.fixture_gate(first, 1).is_err());
+        paused()?.block_on(async {
+            let gate =
+                |need, released: bool| harness.fixture_gate(need, 1, async move || Ok(released));
+            assert!(gate(first, false).await.is_err());
+            // One fresh look at a fixture that was released late unblocks it.
+            assert!(gate(first, true).await.is_ok());
+            assert!(harness.blocked(&[first]).is_none());
+            Ok(())
+        })
     }
 
     #[test]
@@ -1036,8 +1083,13 @@ mod verdict_tests {
                     "S16a/fixture1-released".into()
                 )
             );
-            assert!(harness.fixture_gate(test_fixture(1), 1).is_err());
-            assert!(harness.fixture_gate(test_fixture(0), 0).is_ok());
+            let gate = |index| harness.fixture_gate(test_fixture(index), 1, async || Ok(false));
+            assert!(gate(1).await.is_err());
+            assert!(gate(0).await.is_ok());
+            // An unreadable database is no proof of a release.
+            let gate =
+                harness.fixture_gate(test_fixture(1), 1, async || Err("recheck failed".into()));
+            assert!(gate.await.is_err());
 
             let blocked =
                 Row::with_harness("E2EF6", "C20a", &["a", "b"], harness).needs(&[test_fixture(1)]);
@@ -1080,7 +1132,12 @@ mod verdict_tests {
         let off = Harness::from_env(Some("1"), Some("5"))?;
         assert!(!off.failfast && off.no_progress.is_none());
         off.fail(test_fixture(1), "S16a/fixture1-released".into());
-        assert!(off.fixture_gate(test_fixture(1), 1).is_ok());
+        paused()?.block_on(async {
+            let gate =
+                off.fixture_gate(test_fixture(1), 1, async || Err("must not be asked".into()));
+            assert!(gate.await.is_ok());
+            TestResult::Ok(())
+        })?;
         assert_eq!(off.blocked(&[test_fixture(1)]), None);
         let on = Harness::from_env(None, None)?;
         assert_eq!(
@@ -1113,6 +1170,23 @@ mod verdict_tests {
                 })
                 .await
         })
+    }
+
+    #[test]
+    fn a_row_that_never_started_names_its_fixture_or_keeps_its_transport_cause() {
+        let missing: Box<dyn Error> = "account not provisioned".into();
+        assert_eq!(
+            classify(&*not_started("fixture-prepared", &*missing)),
+            Cause::Precondition {
+                name: "fixture-prepared".to_owned()
+            }
+        );
+        let lost: Box<dyn Error> =
+            Box::new(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+        assert_eq!(
+            classify(&*not_started("fixture-prepared", &*lost)),
+            classify(&*lost)
+        );
     }
 
     #[test]

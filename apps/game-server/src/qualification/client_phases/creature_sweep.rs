@@ -247,6 +247,30 @@ fn read_shards(directory: &Path, prefix: &str) -> TestResult<Vec<serde_json::Val
     Ok(records)
 }
 
+/// The authored display name of a creature key, as the client sees it on a live actor.
+/// The first call parses the whole catalogue, so `journeys` makes it before any admission.
+pub(super) fn display_name(key: &str) -> TestResult<&'static str> {
+    static NAMES: std::sync::OnceLock<Result<BTreeMap<String, String>, String>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            definitions(&root)
+                .map(|found| {
+                    found
+                        .into_iter()
+                        .map(|(key, (definition, _))| (key, definition.name))
+                        .collect()
+                })
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| format!("creature definitions: {error}"))?
+        .get(key)
+        .map(String::as_str)
+        .ok_or_else(|| format!("content:{key} has no authored display name").into())
+}
+
 /// Per creature key: its definition and the loot table key it binds (`null` binds none).
 fn definitions(root: &Path) -> TestResult<BTreeMap<String, (Definition, Option<String>)>> {
     let mut found = BTreeMap::new();
@@ -434,19 +458,31 @@ pub(super) async fn run(
         let scenario: &'static str =
             Box::leak(format!("CS.{}.full", species.short).into_boxed_str());
         let started = std::time::Instant::now();
+        let mut finished = false;
         verdict::indexed(
             scenario,
-            Box::pin(sweep_species(
-                clients,
-                world,
-                &items,
-                rewards,
-                &species,
-                &mut session,
-                &mut tally,
-            )),
+            Box::pin(async {
+                let result = sweep_species(
+                    clients,
+                    world,
+                    &items,
+                    rewards,
+                    &species,
+                    &mut session,
+                    &mut tally,
+                )
+                .await;
+                finished = true;
+                result
+            }),
         )
         .await;
+        if !finished {
+            // The watchdog dropped the row before it could count itself, possibly
+            // inside a command: the next species needs a fresh admission.
+            tally.fail += 1;
+            drop(session.take());
+        }
         seconds.push(started.elapsed().as_secs_f64());
     }
     if let Some(mut client) = session.take()
@@ -522,6 +558,7 @@ async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
     };
     let mut spell_index = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    verdict::Harness::global().bounded_wait(deadline, "sweep-recovery");
     tokio::time::timeout_at(deadline, async {
         loop {
             let vitals = client
@@ -591,7 +628,7 @@ async fn leave_protection_zone(client: &mut DevClientSession, world: &BundleWorl
     walk(client, world, &path).await
 }
 
-fn creature_named(entry: &oteryn_dev_client::WorldSpatialEntity, name: &str) -> bool {
+pub(super) fn creature_named(entry: &oteryn_dev_client::WorldSpatialEntity, name: &str) -> bool {
     entry.kind == EntityKind::Creature
         && matches!(
             entry.detail,
