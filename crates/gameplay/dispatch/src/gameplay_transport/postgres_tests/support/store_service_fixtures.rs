@@ -23,6 +23,8 @@ pub(super) struct Script {
     pub(super) unlisted: Vec<Value>,
     pub(super) refunded: BTreeSet<String>,
     pub(super) receipts: Vec<Value>,
+    /// The units whose price went back to the buyer, with the code that caused it.
+    pub(super) refunds: BTreeMap<String, String>,
     pub(super) purchases: Vec<Value>,
     /// The order and the operation of the next purchase; `None` is a conflict.
     pub(super) accept: Option<(String, String)>,
@@ -76,6 +78,25 @@ impl StoreTransport for Platform {
 }
 
 impl Script {
+    /// Give a unit back once: after a refused delivery, or when it was taken back.
+    fn refund(&mut self, receipt: &Value) {
+        let revoked = receipt["operation_kind"] == "REVOKE_UNCLAIMED";
+        if revoked != (receipt["outcome"] == "COMMITTED") {
+            return;
+        }
+        let mut unit = &receipt["operation_id"];
+        if revoked {
+            let mut intents = self.listed.iter().chain(&self.unlisted);
+            match intents.find(|intent| intent["operation_id"] == *unit) {
+                Some(intent) => unit = &intent["delivery_operation_id"],
+                None => return,
+            }
+        }
+        let unit = unit.as_str().expect("unit").to_owned();
+        let code = receipt["result_code"].as_str().expect("code").to_owned();
+        self.refunds.entry(unit).or_insert(code);
+    }
+
     fn answer(
         &mut self,
         operation: Operation,
@@ -149,6 +170,7 @@ impl Script {
                 {
                     assert_eq!(request["binding_digest"], sha256(&service_bytes(intent)));
                 }
+                self.refund(request);
                 // Platform hands out an operation only while it has no receipt.
                 self.listed.retain(|intent| intent["operation_id"] != *id);
                 self.receipts.push(request.clone());

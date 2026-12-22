@@ -339,7 +339,11 @@ mod tests {
         }
         // An unfinished order of a replaced service catalogue keeps its quote.
         let old = RuntimeCatalogue::from_platform(document, revision).ok_or("predecessor")?;
-        for key in ["store:character-name-change", "store:permanent-prey-slot"] {
+        for key in [
+            "store:blessing:the_spark_of_the_phoenix",
+            "store:character-name-change",
+            "store:permanent-prey-slot",
+        ] {
             assert!(old.rules.offer(key).is_some(), "{key}");
         }
         let wildcards = load_active_catalogue(super::super::ITEM_CATALOGUE_JSON)
@@ -358,6 +362,26 @@ mod tests {
             services::platform_unit(wildcards, &binding).map(|unit| unit.0),
             Some(UNIT_KIND)
         );
+        Ok(())
+    }
+
+    /// A paid order under any earlier catalogue can still be delivered: its offer keeps
+    /// its quote, or it is a service that the journal alone resumes.
+    #[test]
+    fn every_offer_of_an_earlier_catalogue_can_finish_its_orders() -> Result<(), &'static str> {
+        let active = load_active_catalogue(super::super::ITEM_CATALOGUE_JSON).ok_or("active")?;
+        for (revision, document) in PLATFORM_PREDECESSORS.iter() {
+            let old = RuntimeCatalogue::from_platform(document, revision).ok_or("predecessor")?;
+            for offer in document["offers"].as_array().ok_or("offers")? {
+                let key = offer["offer_key"].as_str().ok_or("offer key")?;
+                assert!(
+                    offer["purchasable"] != true
+                        || old.rules.offer(key).is_some()
+                        || active.service(key).is_some(),
+                    "{revision} {key}"
+                );
+            }
+        }
         Ok(())
     }
 

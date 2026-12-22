@@ -993,7 +993,11 @@ async fn purchase_retained_or_new(
         Some(catalogue)
     };
     let Some(catalogue) = retained else {
-        return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+        // A request that the journal holds may be paid. It is no stale quote.
+        let held = owner.root.has_store_purchase_request(
+            request.purchase_request_id, account, *fence.character_id.as_bytes(),
+        ).await.inspect_err(purchase_recovery::flag).ok()?;
+        return (!held).then(|| refusal(wire::StorePurchaseCode::StaleQuote));
     };
     let cosmetic = crate::content::store_cosmetics::offer(&request.offer_key);
     if let Some(offer) = cosmetic {
@@ -1864,9 +1868,12 @@ pub(super) async fn execute_with_catalogue<'a>(
             catalogue.rules.revision() != request.catalog_revision
                 || catalogue.rules.offer(&request.offer_key).is_none()
         })
-        && let Some(result) = services::resume_old_quote(owner, admitted, &request, command_id).await
     {
-        return purchase_reply(admitted, &result);
+        match services::resume_old_quote(owner, admitted, &request, command_id).await {
+            Some(Some(result)) => return purchase_reply(admitted, &result),
+            Some(None) => {}
+            None => return REJECTED,
+        }
     }
     let Some(catalogue) = catalogue else {
         return REJECTED;

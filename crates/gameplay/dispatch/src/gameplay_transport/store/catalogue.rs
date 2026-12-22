@@ -180,8 +180,10 @@ impl RuntimeCatalogue {
             if offer_order.is_some() && (kind == "ITEM" || grant != key) {
                 return None;
             }
+            let blessing = blessing_storage_key(grant).is_some();
             let unlock_key = if !is_item && hireling.is_none() && offer_order.is_none() {
-                if !matches!(grant, CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK)
+                if !blessing
+                    && !matches!(grant, CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK)
                     && !crate::content::store_cosmetics::offer(key)
                         .is_some_and(|offer| offer.unlock_key == grant)
                 {
@@ -193,7 +195,7 @@ impl RuntimeCatalogue {
             };
             entries.push(Offer {
                 key: key.into(),
-                category: "retained".into(),
+                category: if blessing { BLESSING_CATEGORY } else { "retained" }.into(),
                 title: key.into(),
                 price: Some(entry.get("unit_price")?.as_str()?.parse().ok()?),
                 offer_order,service:None,

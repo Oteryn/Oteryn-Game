@@ -37,6 +37,8 @@ pub(super) struct Ledger {
     pub(super) debits: Vec<u64>,
     pub(super) intents: BTreeMap<String, serde_json::Value>,
     pub(super) receipts: usize,
+    /// The refused SERVICE operations whose price went back to the buyer, with the code.
+    pub(super) refunds: BTreeMap<String, String>,
     pub(super) fail_receipt: bool,
     pub(super) lose_next_delivery_receipt_ack: bool,
     pub(super) recovery_generation: Option<String>,
@@ -231,7 +233,25 @@ impl StoreTransport for FakePlatform {
                 if request["outcome"] == "REJECTED"
                     && ledger.intents[request["operation_id"].as_str().expect("operation")]["unit_kind"] == "SERVICE"
                 {
-                    // A refused SERVICE unit is refunded; it is not a delivery.
+                    // A refused SERVICE unit is refunded once; it is not a delivery.
+                    let operation = request["operation_id"].as_str().expect("operation");
+                    let code = request["result_code"].as_str().expect("refusal code");
+                    // The refusals that the contract gives a SERVICE delivery.
+                    assert!(
+                        [
+                            "STORE_SERVICE_NAME_UNAVAILABLE", "STORE_SERVICE_ALREADY_OWNED",
+                            "STORE_SERVICE_LIMIT_REACHED", "STORE_SERVICE_TARGET_INELIGIBLE",
+                            "STORE_LINE_REVOKED",
+                        ].contains(&code),
+                        "{code}"
+                    );
+                    if ledger.refunds.insert(operation.into(), code.into()).is_none() {
+                        let price: u64 = ledger.answers.values()
+                            .find(|(_, answer)| answer["units"][0]["delivery_operation_id"] == operation)
+                            .and_then(|(_, answer)| answer["total_price"].as_str()?.parse().ok())
+                            .expect("the order of a refused unit");
+                        ledger.balance += price;
+                    }
                     ledger.receipt_ready.notify_one();
                     return Box::pin(async { Ok(br#"{"contract_version":1,"result":"accepted"}"#.to_vec()) });
                 }

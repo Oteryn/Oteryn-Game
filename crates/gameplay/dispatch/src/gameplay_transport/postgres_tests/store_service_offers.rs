@@ -1,5 +1,6 @@
 //! Every service offer of the packaged catalogue: the worker takes one unit back,
-//! refuses one, delivers one and keeps the delivered one from a refund.
+//! refuses one, delivers one and keeps the delivered one from a refund. The next one
+//! meets the own rule of its offer. Platform refunds exactly what was not delivered.
 #![allow(clippy::expect_used)]
 
 use super::TestResult;
@@ -54,6 +55,7 @@ struct Offer {
     state: String,
     after: After,
     purchase: Purchase,
+    /// `None`: the offer has no such rule and every further unit is delivered.
     own_rule: Option<OwnRule>,
 }
 
@@ -126,6 +128,16 @@ fn owned(purchase: Purchase, restore: &'static str) -> OwnRule {
     }
 }
 
+/// A hireling that stands in a house keeps its name and look.
+fn placed(purchase: Purchase) -> OwnRule {
+    OwnRule {
+        purchase,
+        prepare: "UPDATE game_house_hirelings SET active=true,house_key='store-offers'",
+        restore: "UPDATE game_house_hirelings SET active=false,house_key=NULL",
+        code: "STORE_SERVICE_TARGET_INELIGIBLE",
+    }
+}
+
 type Effect = (String, After, Purchase, Option<OwnRule>);
 
 fn hireling_offer(source: u16) -> TestResult<Effect> {
@@ -151,17 +163,24 @@ fn hireling_offer(source: u16) -> TestResult<Effect> {
             "SELECT sex||':'||look_type FROM game_house_hirelings".into(),
             After::Is("2:1107"),
             hireling(HirelingStoreAction::SexChange { hireling_id })?,
-            None,
-        ),
-        25438 => (
-            "SELECT name FROM game_house_hirelings".into(),
-            After::Is("Alex"),
-            hireling(HirelingStoreAction::Rename {
+            Some(placed(hireling(HirelingStoreAction::SexChange {
                 hireling_id,
-                name: "Alex".into(),
-            })?,
-            None,
+            })?)),
         ),
+        25438 => {
+            let rename = |name: &str| {
+                hireling(HirelingStoreAction::Rename {
+                    hireling_id,
+                    name: name.into(),
+                })
+            };
+            (
+                "SELECT name FROM game_house_hirelings".into(),
+                After::Is("Alex"),
+                rename("Alex")?,
+                Some(placed(rename("Morgan")?)),
+            )
+        }
         _ => return Err(format!("no case for the hireling offer {source}").into()),
     })
 }
@@ -177,6 +196,7 @@ fn effect(key: &str, grant: &str) -> TestResult<Effect> {
             ),
             After::More(1),
             plain(""),
+            // A Character may hold any number of copies.
             None,
         ));
     }
@@ -258,7 +278,13 @@ fn effect(key: &str, grant: &str) -> TestResult<Effect> {
             "SELECT sex::text FROM game_character_roots WHERE character_id='{c}'".into(),
             After::Is("1"),
             character(StoreCharacterService::SexChange),
-            None,
+            // This purchase was confirmed before the delivered one changed the sex.
+            Some(OwnRule {
+                purchase: character(StoreCharacterService::SexChange),
+                prepare: "",
+                restore: "",
+                code: "STORE_SERVICE_TARGET_INELIGIBLE",
+            }),
         ),
         _ => return Err(format!("no case for the service offer {key}").into()),
     })
@@ -523,13 +549,14 @@ impl Shop<'_, '_, '_> {
         Ok(())
     }
 
-    /// Four units of one offer: refunded, refused, delivered and refused by its own rule.
+    /// Four units of one offer: taken back, refused, delivered and refused by its own
+    /// rule, or delivered again without one.
     async fn sell(&mut self, offer: &Offer, first: u16) -> TestResult {
-        let [returned, closed, kept, refused] = [0, 1, 2, 3].map(|sale| Sale {
+        let [returned, closed, kept, last] = [0, 1, 2, 3].map(|sale| Sale {
             offer,
             number: first + sale,
         });
-        self.platform.0.lock().expect("script").unlisted = [&returned, &closed, &kept, &refused]
+        self.platform.0.lock().expect("script").unlisted = [&returned, &closed, &kept, &last]
             .map(|sale| self.intent(sale))
             .into();
         let reserves = !offer.purchase.reservation.is_empty();
@@ -594,22 +621,46 @@ impl Shop<'_, '_, '_> {
         }
 
         // The buyer keeps the delivered unit. A last one meets the rule of its offer.
-        let mut listed = vec![self.refund_intent(&kept)];
-        let mut results = vec![(kept.refund(), "STORE_LINE_ALREADY_CLAIMED")];
-        if let Some(rule) = &offer.own_rule {
+        let rule = offer.own_rule.as_ref();
+        if let Some(rule) = rule {
             self.force(rule.prepare).await?;
-            self.buy(&refused, &rule.purchase).await?;
-            listed.push(self.intent(&refused));
-            results.push((refused.operation(), rule.code));
         }
+        self.buy(&last, rule.map_or(&offer.purchase, |rule| &rule.purchase))
+            .await?;
         let state = self.text(&offer.state).await?;
-        self.work(listed, &results).await?;
-        assert_eq!(self.text(&offer.state).await?, state);
+        self.work(
+            vec![self.refund_intent(&kept), self.intent(&last)],
+            &[
+                (kept.refund(), "STORE_LINE_ALREADY_CLAIMED"),
+                (last.operation(), rule.map_or("STORE_OK", |rule| rule.code)),
+            ],
+        )
+        .await?;
+        let end = self.text(&offer.state).await?;
         assert!(self.delivered(&kept).await?);
-        if let Some(rule) = &offer.own_rule {
-            assert!(!self.reserved(&refused).await?);
-            assert!(!self.delivered(&refused).await?);
+        assert_eq!(self.delivered(&last).await?, rule.is_none());
+        assert!(!self.reserved(&last).await?);
+        if let Some(rule) = rule {
+            assert_eq!(end, state);
             self.force(&rule.restore.replace("{s}", &after)).await?;
+        } else {
+            let After::More(count) = offer.after else {
+                return Err("a further unit adds nothing".into());
+            };
+            assert_eq!(end.parse::<i64>()?, state.parse::<i64>()? + count);
+        }
+
+        // Every unit is either delivered or refunded, and never both.
+        for (sale, code) in [
+            (&returned, Some("STORE_OK")),
+            (&closed, Some("STORE_SERVICE_TARGET_INELIGIBLE")),
+            (&kept, None),
+            (&last, rule.map(|rule| rule.code)),
+        ] {
+            assert_eq!(self.delivered(sale).await?, code.is_none());
+            let script = self.platform.0.lock().expect("script");
+            let refund = script.refunds.get(&sale.operation());
+            assert_eq!(refund.map(String::as_str), code);
         }
         Ok(())
     }
