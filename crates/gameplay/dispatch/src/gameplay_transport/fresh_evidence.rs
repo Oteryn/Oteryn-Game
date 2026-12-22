@@ -601,6 +601,7 @@ impl PublicationBinding {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
+    use tokio::time::Instant;
 
     #[test]
     fn publication_binding_round_trips_exactly_and_rejects_extras() {
