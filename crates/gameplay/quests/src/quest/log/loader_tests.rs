@@ -116,10 +116,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             assert!(admitted.shown_in_quest_log);
             vec!["Wayfarer Outfit", "Cape Addon", "Sedge Hat Addon"]
         } else if key == "oteryn:quest.liquid_black_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows Visitor.
+            // q115 train 2: the entry journal (r4_liquid_black.json) shows Visitor.
             vec!["Visitor"]
         } else if key == "oteryn:quest.machinery_of_war_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows War Plans.
+            // q115 train 2: the entry journal (r4_machinery_of_war.json) shows War Plans.
             vec!["War Plans"]
         } else if key == "oteryn:quest.between_the_lines_quest" {
             // q115 train 2: the entry journal (r4_between_the_lines.json) shows Inkwing.
@@ -129,8 +129,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             // Hunt.
             vec!["Crocodile Hunt"]
         } else if key == "oteryn:quest.within_the_tides_quest" {
-            // q115 train 2: the native journal (log/loader.rs within_the_tides_journal)
-            // binds the authored missions; the source has none.
+            // q115 train 2: the entry journal (r4_within_the_tides.json) binds the authored
+            // missions; the source has none.
             vec![
                 "The Moonlight Aster's Letter",
                 "Of Feathers and Flowers",

@@ -2,9 +2,6 @@
 
 use super::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
 
-const SPIRIT: &str = "oteryn:quest.the_spirit_will_get_you_quest";
-const SPIRIT_STAGE: &str = "oteryn:quest-progress/l6/spirit/stage";
-
 const TWENTY_MILES: &str = "oteryn:quest.twenty_miles_beneath_the_sea_quest";
 const BRANDON_STAGE: &str = "oteryn:quest-progress/qc/twenty_miles/stage";
 
@@ -64,35 +61,8 @@ pub(super) fn is_outfit(quest: &str) -> bool {
     matches!(quest, WARMASTER | WAYFARER)
 }
 
-pub(super) fn entries() -> [QuestLogQuest; 4] {
+pub(super) fn entries() -> [QuestLogQuest; 3] {
     [
-        entry(
-            SPIRIT,
-            "The Spirit Will Get You Quest",
-            SPIRIT_STAGE,
-            1,
-            vec![QuestLogMission {
-                name: "The Crone's Wills".into(),
-                track: SPIRIT_STAGE.into(),
-                start_value: 1,
-                end_value: 2,
-                journal: QuestJournal::PerStage(
-                    [
-                        (
-                            1,
-                            "Find the three faded wills and return to the Cranky Lizard Crone.",
-                        ),
-                        (
-                            2,
-                            "You found the three faded wills and heard the Crone's confession.",
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            }],
-        ),
         entry(
             TWENTY_MILES,
             "Twenty Miles Beneath the Sea Quest",

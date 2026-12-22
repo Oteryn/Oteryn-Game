@@ -189,18 +189,6 @@ fn parse(
             entries.push(entry);
             continue;
         }
-        if let Some(mission) = native_single_mission(lowered, &key) {
-            entries.push(QuestLogQuest {
-                title: quest.display_name,
-                key,
-                kind: QuestLogKind::Storyline,
-                shown_in_quest_log: true,
-                start: Some((mission.track.clone(), mission.start_value)),
-                hide_when_completed: false,
-                missions: vec![mission],
-            });
-            continue;
-        }
         let kind = match quest.kind.as_str() {
             "storyline" => QuestLogKind::Storyline,
             "reward_only" => QuestLogKind::RewardOnly,
@@ -396,10 +384,6 @@ fn parse(
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
-    if let Some(journal) = within_the_tides_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
     if lowered
         .catalogue()
         .track(super::super::fire_feathered_native::PERSONAL_COMPLETION)
@@ -482,182 +466,6 @@ fn parse(
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
-    })
-}
-
-fn within_the_tides_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.within_the_tides_quest";
-    const STORY: &str = "oteryn:quest-progress/authored/within-the-tides/story";
-    let track = lowered
-        .catalogue()
-        .track(STORY)
-        .filter(|track| track.quest == QUEST)?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Within the Tides Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "The Moonlight Aster's Letter".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 4,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "Search the Ornate Case on the fourth floor of the Asura Palace."),
-                    (2, "The Moonlight Aster's letter reveals a portal and three feathers. Tell Tarun what you found."),
-                    (3, "Ask Gilmak Copperbeard, the prisoner in the Asura Palace, about the Nagas."),
-                    (4, "Gilmak identified the search sites in Darama, on Folda and near Stonehome. The three Asuri princesses hold the feathers."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }, QuestLogMission {
-            name: "Of Feathers and Flowers".into(),
-            track: track.key.clone(),
-            start_value: 4,
-            end_value: 5,
-            journal: QuestJournal::PerStage(
-                [
-                    (4, "Follow the three feathers to the secret chambers. Join the silver and golden hands, then add the bronze hand."),
-                    (5, "You reached Marapur through the portal in the Kha'zeel Mountains with the Asuri Talisman."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }, QuestLogMission {
-            name: "Coastal Concerns".into(),
-            track: track.key.clone(),
-            start_value: 6,
-            end_value: 9,
-            journal: QuestJournal::PerStage(
-                [
-                    (6, "Pick Moon Mint on the Fading Isles and bring Coral from the Great Pearl Fan Reef. Grind the coral and add it to the moon mint distillate in Silvertides."),
-                    (7, "The Giant Beavers have their cure. Ask Nilavarna what you can do for the coast."),
-                    (8, "Defeat 300 Foam Stalkers or Two-Headed Turtles at the Great Pearl Fan Reef, then report to Nilavarna."),
-                    (9, "Nilavarna asked you to find Timira beneath the Emerald Gardens."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }, QuestLogMission {
-            name: "Timira the Many-Headed".into(),
-            track: track.key.clone(),
-            start_value: 9,
-            end_value: 11,
-            journal: QuestJournal::PerStage(
-                [
-                    (9, "Collect sparkling water and pour it into the shattered crystal. In the next chamber, charge yourself at the dark crystal before facing Timira."),
-                    (10, "Timira has returned to her senses. Tell Nilavarna what happened."),
-                    (11, "Nilavarna thanked you for saving Timira and gave you a Colourful Water Lily."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }, QuestLogMission {
-            name: "Candra's Wedding Omens".into(),
-            track: "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens".into(),
-            start_value: 1,
-            end_value: 2,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "Find the Moonshine Pearl beneath the Emerald Gardens. Light a splint in the cave and thaw the cemetery pond for Blessed Water."),
-                    (2, "Candra has both wedding omens from Silvertides."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }, QuestLogMission {
-            name: "Nihaka's Wedding Omens".into(),
-            track: "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens".into(),
-            start_value: 1,
-            end_value: 2,
-            journal: QuestJournal::PerStage([
-                (1, "Restore the coral vow flower with foam stalker spume. Lure emerald damselflies to the naga statue with mango honey juice and catch one with Nihaka's kit."),
-                (2, "Nihaka has both wedding omens from Moonfall."),
-            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
-        }, QuestLogMission {
-            name: "Star-Crossed Lovers".into(),
-            track: "oteryn:quest-progress/authored/within-the-tides/lovers-married".into(),
-            start_value: 1,
-            end_value: 2,
-            journal: QuestJournal::PerStage([
-                (1, "Both wedding omens have been returned. Find Kusuma in the mountain cave and bring back the Gemmed Lotus Brooch."),
-                (2, "You defeated Kusuma, and Candra and Nihaka can marry. Keep the Gemmed Lotus Brooch for the temple."),
-            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
-        }, QuestLogMission {
-            name: "Mountainous Matters".into(),
-            track: "oteryn:quest-progress/authored/within-the-tides/mountains-eggs".into(),
-            start_value: 1,
-            end_value: 10,
-            journal: QuestJournal::PerStage([
-                (1, "Ask Kaumudi about the stolen naga eggs."),
-                (2, "Ask Vrisaki whether the mountain spirits can locate the eggs."),
-                (3, "Offer parder fur, a canary feather and beautiful ice flowers to the Stony Face."),
-                (4, "Use the Gemmed Lotus Brooch on the wall in the Sunken Temple."),
-                (5, "Enter the secret room in the temple."),
-                (6, "Search the largest rock for the bag of naga eggs."),
-                (7, "Bring the rescued naga eggs to Kaumudi."),
-                (8, "Tell Saraki that you rescued the naga eggs."),
-                (9, "Help Timira return to her senses, then tell Saraki."),
-                (10, "Saraki thanked you for saving the naga eggs and redeeming Timira."),
-            ].into_iter().map(|(stage, text)| (stage, JournalText::Text(text.into()))).collect()),
-        }, QuestLogMission {
-            name: "The Moonfall Observatory".into(),
-            track: "oteryn:quest-progress/authored/within-the-tides/observatory".into(),
-            start_value: 1,
-            end_value: 8,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "Vrisaki asked you to speak to Udu about the observatory."),
-                    (2, "Use the lever beneath the observatory to slow the water wheel."),
-                    (3, "Use a hammer on the slowed water wheel."),
-                    (4, "Tell Udu you repaired the wheel."),
-                    (5, "Find the telescope lens in a Jungle Moa Nest west of the observatory."),
-                    (6, "Return the glass lens to Udu."),
-                    (7, "Use Udu's chart at night at the Moonfall watchtower, in the Murmuring Wilderness and at the Sparkling Lagoon."),
-                    (8, "Udu has the completed chart and the Moonfall Observatory is working again."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }, QuestLogMission {
-            name: "The Moonlight Aster".into(),
-            track: "oteryn:quest-progress/authored/within-the-tides/aster-won".into(),
-            start_value: 0,
-            end_value: 1,
-            journal: QuestJournal::PerStage(
-                [
-                    (0, "Defeat two Vicious Liches and two Vile Destroyers in their palace rooms before opening the Moonlight Aster's door."),
-                    (1, "The Moonlight Aster's corpse holds a Peacock Feather. It will reveal the secret chamber beneath Stonehome."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }, QuestLogMission {
-            name: "The Winter Bloom".into(),
-            track: "oteryn:quest-progress/authored/within-the-tides/winter-won".into(),
-            start_value: 0,
-            end_value: 1,
-            journal: QuestJournal::PerStage(
-                [
-                    (0, "Defeat the Solitary Frost Dragon and both Greater Energy Elementals to enter the Winter Bloom's chamber."),
-                    (1, "The Winter Bloom's corpse holds a Swan Feather. Watch for the Frost Flowers on Folda."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
     })
 }
 
@@ -1298,54 +1106,6 @@ fn nightmare_isles_journal(
         hide_when_completed: false,
         missions,
     })
-}
-
-fn native_single_mission(lowered: &LoweredQuestState, quest: &str) -> Option<QuestLogMission> {
-    let (name, track, stages): (_, _, &[(i64, &str)]) = match quest {
-        "oteryn:quest.liquid_black_quest" => (
-            "Visitor",
-            super::super::liquid_black::VISITOR,
-            &[
-                (
-                    1,
-                    "Find the notes and coordinates in the cave at Gray Beach.",
-                ),
-                (2, "Use the chair beside the machine to find Spectulus."),
-                (3, "Ask Spectulus about his machine."),
-                (4, "Find the shortcut connecting Gray Beach and Fiehonja."),
-                (
-                    5,
-                    "You unlocked the shortcut between Gray Beach and Fiehonja.",
-                ),
-            ],
-        ),
-        "oteryn:quest.machinery_of_war_quest" => (
-            "War Plans",
-            "oteryn:quest-progress/m07/machinery_of_war/war_plans",
-            &[
-                (1, "Study the blackboard in the Orc Fortress."),
-                (2, "Report the orcs' plans to Baxter."),
-                (3, "You reported the orcs' plans to Baxter."),
-            ],
-        ),
-        "oteryn:quest.makeshift_warrior_outfits_quest" => (
-            "Makeshift Warrior Outfit",
-            "oteryn:quest-progress/quest/makeshift_warrior/qualification",
-            &[
-                (1, "Confirm your salvage apprenticeship with Gnomadness."),
-                (
-                    2,
-                    "Use the Crude Wood Planks and Tinged Pot to assemble the addons.",
-                ),
-                (
-                    3,
-                    "You assembled the Makeshift Warrior outfit and both addons.",
-                ),
-            ],
-        ),
-        _ => return None,
-    };
-    native_mission(lowered, quest, name, track, stages)
 }
 
 fn native_mission(

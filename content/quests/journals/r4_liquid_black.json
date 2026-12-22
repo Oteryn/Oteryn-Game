@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.liquid_black_quest",
+      "title": "Liquid Black Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Visitor",
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "start_value": 1,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Find the notes and coordinates in the cave at Gray Beach."
+            },
+            {
+              "value": 2,
+              "text": "Use the chair beside the machine to find Spectulus."
+            },
+            {
+              "value": 3,
+              "text": "Ask Spectulus about his machine."
+            },
+            {
+              "value": 4,
+              "text": "Find the shortcut connecting Gray Beach and Fiehonja."
+            },
+            {
+              "value": 5,
+              "text": "You unlocked the shortcut between Gray Beach and Fiehonja."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
