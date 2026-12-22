@@ -445,6 +445,17 @@ Two reads check less than their locked twins, on purpose:
 - The pooled fence reads the generations without locking them. A login that loses its session in between
   is refused by its next write or by the final session read before it is published.
 
+**The join as built in stage 2.** A trace of the code for an ordinary login found 22 passes on the write
+connection between "positioned" and "in game". This is a count from the code, not a measurement. Now on
+the read pool: achievements and their two checks, known spells, the session's name and chat speaker, quick
+loot, appearance, quest tracker, bestiary and bosstiary trackers, the seasonal journal, and the question
+whether the session belongs to an activity handoff at all. Still on the writer:
+
+- carried inventory, public chat access, guild chat custody, the private channel list (it takes an
+  advisory lock), the expert mode fence with its spell-owner pass, and the PvP state read;
+- a wheel gift, the bundle map and the save-event epoch, when the login has them;
+- every read of a House session, because a House proves its access rows with locks.
+
 Start with 6 read connections. The number is configuration.
 
 ## 5. Several write connections
