@@ -3,7 +3,9 @@ use super::*;
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
+use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_items_abi::{QualifiedItemDefinition, SpellFieldClass};
 use crate::foundation::{ChannelId, ConnectionGeneration, WorldId};
 
 const OCCURRENCE: [u8; 16] = [3; 16];
@@ -95,6 +97,9 @@ fn stored(tag: u8) -> WatchedSession {
         ended: false,
         identity: Some((&fence.item_fence()).into()),
         worn: Some(worn(fence.item_fence(), 1).watch_stamp()),
+        quiver: Vec::new(),
+        proficiency: None,
+        talisman: None,
         pvp_revision: Some(1),
         discovery: None,
     }
@@ -375,4 +380,238 @@ async fn a_settled_landing_is_remembered_for_the_session_only() {
     assert!(copies.discovery_settled(session(1)));
     copies.forget(session(1));
     assert!(!copies.discovery_settled(session(1)));
+}
+
+const ARROWS: [u8; 16] = [7; 16];
+const QUIVER_SLOT: u8 = 6;
+
+fn arrow() -> TypedDefinitionRef {
+    TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "source:arrow".into(),
+        revision_ref: "r1".into(),
+    }
+}
+
+fn arrows(quantity: u32, state_revision: u64) -> EquippedItem {
+    EquippedItem {
+        tier: 0,
+        slot: QUIVER_SLOT,
+        item_instance_id: ARROWS,
+        definition: arrow(),
+        quantity,
+        state_revision,
+        wear: None,
+    }
+}
+
+fn shot(quantity_before: u32, state_revision: u64) -> DurableInventoryConsumption {
+    DurableInventoryConsumption {
+        item_instance_id: ARROWS,
+        definition: QualifiedItemDefinition {
+            definition: arrow(),
+            content_generation_digest: [1; 32],
+            materializable: true,
+            movable: true,
+            stack_maximum: 100,
+            container_capacity: None,
+            inventory_destination: true,
+            ground_destination: true,
+            decay: None,
+            decay_chain: Vec::new(),
+            field_class: SpellFieldClass::NotField,
+        },
+        state_revision,
+        quantity_before,
+        quantity_after: quantity_before - 1,
+        custody: InventoryCustody::Container {
+            parent: [8; 16],
+            ordinal: 1,
+        },
+        caster_ground: GroundPlacement {
+            spatial_position: vec![0; 10],
+            corpse_ref: Vec::new(),
+            map_revision: "map".into(),
+            content_revision: "content".into(),
+            native_room_placement_context: vec![3; 32],
+        },
+    }
+}
+
+/// A session that holds every copy of a swing, with `quantity` arrows.
+fn armed(quantity: u32) -> OwnerCopies {
+    let copies = filled(1);
+    arm(&copies, copies.note(session(1)), quantity);
+    assert_eq!(swing(&copies), (true, true, true, true));
+    copies
+}
+
+fn arm(copies: &OwnerCopies, note: Note, quantity: u32) {
+    copies.install_swing(
+        note,
+        &worn(fence(1, 1).item_fence(), 1),
+        QuiverCopy {
+            entries: Arc::new(vec![arrows(quantity, 5)]),
+            slots: vec![QUIVER_SLOT],
+        },
+        Some(TalismanCopy {
+            snapshot: Arc::default(),
+            stamp: Some("3:4:9".into()),
+        }),
+        Some("2:7".into()),
+    );
+}
+
+/// The stored rows of the copies of [`armed`].
+fn armed_row(quantity: u32) -> WatchedSession {
+    WatchedSession {
+        quiver: vec![arrows(quantity, 5).quiver_stamp()],
+        proficiency: Some("2:7".into()),
+        talisman: Some("3:4:9".into()),
+        ..stored(1)
+    }
+}
+
+/// The worn, quiver, proficiency and talisman copies held.
+fn swing(copies: &OwnerCopies) -> (bool, bool, bool, bool) {
+    let worn = copies.worn(session(1)).is_some();
+    copies
+        .swing(session(1))
+        .map_or((worn, false, false, false), |held| {
+            (worn, true, held.proficiency, held.talisman.is_some())
+        })
+}
+
+fn quiver(copies: &OwnerCopies) -> Option<(u32, u64)> {
+    copies
+        .swing(session(1))
+        .map(|held| (held.quiver[0].quantity, held.quiver[0].state_revision))
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_swing_value_is_dropped_by_its_own_writer() {
+    let after = |part| {
+        let copies = armed(10);
+        drop(copies.writing(Whose::Session(session(1)), part));
+        swing(&copies)
+    };
+    assert_eq!(after(Part::Quiver), (true, false, false, false));
+    assert_eq!(after(Part::Proficiency), (true, true, false, true));
+    assert_eq!(after(Part::Talisman), (true, true, true, false));
+    // The quiver and the talisman are worn: their copies end with the worn copy.
+    assert_eq!(after(Part::Worn), (false, false, false, false));
+    assert_eq!(after(Part::All), (false, false, false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_stored_swing_value_that_moved_drops_only_its_own_copy() {
+    let changed = |change: fn(&mut WatchedSession)| {
+        let copies = armed(10);
+        let mut row = armed_row(10);
+        change(&mut row);
+        prove(&copies, vec![row]);
+        assert!(copies.pvp(session(1)).is_some());
+        swing(&copies)
+    };
+    assert_eq!(changed(|_| ()), (true, true, true, true));
+    // An entry of a container that is no quiver is not part of the copy.
+    assert_eq!(
+        changed(|row| row.quiver.push("10:0:other:1:1".into())),
+        (true, true, true, true)
+    );
+    assert_eq!(
+        changed(|row| row.quiver = vec![arrows(9, 6).quiver_stamp()]),
+        (true, false, false, false)
+    );
+    assert_eq!(
+        changed(|row| row.quiver.clear()),
+        (true, false, false, false)
+    );
+    assert_eq!(
+        changed(|row| row.proficiency = Some("2:8".into())),
+        (true, true, false, true)
+    );
+    assert_eq!(
+        changed(|row| row.talisman = Some("4:4:9".into())),
+        (true, true, true, false)
+    );
+    assert_eq!(
+        changed(|row| row.worn = Some("other".into())),
+        (false, false, false, false)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_swing_read_that_a_writer_overtook_is_refused() {
+    let copies = filled(1);
+    let note = copies.note(session(1));
+    assert!(note.proven());
+    drop(copies.writing(Whose::Session(session(1)), Part::Talisman));
+    arm(&copies, note, 10);
+    assert_eq!(swing(&copies), (true, false, false, false));
+    arm(&copies, copies.note(session(1)), 10);
+    assert_eq!(swing(&copies), (true, true, true, true));
+
+    let unproven = OwnerCopies::default();
+    let note = unproven.note(session(1));
+    assert!(!note.proven());
+    arm(&unproven, note, 10);
+    assert_eq!(swing(&unproven), (false, false, false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_worn_read_ends_the_quiver_and_talisman_copies() {
+    let copies = armed(10);
+    let note = copies.note(session(1));
+    copies.install_worn(note, &worn(fence(1, 1).item_fence(), 1));
+    assert_eq!(swing(&copies), (true, true, true, true), "the same items");
+    copies.install_worn(note, &worn(fence(1, 1).item_fence(), 2));
+    assert_eq!(swing(&copies), (true, false, false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn spent_ammunition_is_taken_only_from_its_exact_predecessor() {
+    let spend = |copies: &OwnerCopies, spent: &DurableInventoryConsumption| {
+        copies
+            .writing(Whose::Session(session(1)), Part::Worn)
+            .ammunition_spent(spent);
+    };
+    let copies = armed(10);
+    let reading = copies.note(session(1));
+    spend(&copies, &shot(10, 5));
+    assert_eq!(quiver(&copies), Some((9, 6)));
+    assert!(!copies.unmoved(reading), "a read during the shot is old");
+    let mut row = armed_row(10);
+    row.quiver = vec![arrows(9, 6).quiver_stamp()];
+    prove(&copies, vec![row]);
+    assert_eq!(quiver(&copies), Some((9, 6)));
+    spend(&copies, &shot(9, 6));
+    assert_eq!(quiver(&copies), Some((8, 7)));
+
+    for wrong in [shot(9, 5), shot(10, 6), {
+        DurableInventoryConsumption {
+            item_instance_id: [9; 16],
+            ..shot(10, 5)
+        }
+    }] {
+        let copies = armed(10);
+        spend(&copies, &wrong);
+        assert_eq!(swing(&copies), (false, false, false, false));
+    }
+    let copies = armed(1);
+    spend(&copies, &shot(1, 5));
+    assert_eq!(swing(&copies), (false, false, false, false), "the last one");
+    // A thrown weapon leaves its equipment slot, not a quiver.
+    let copies = armed(10);
+    spend(
+        &copies,
+        &DurableInventoryConsumption {
+            custody: InventoryCustody::Equipment {
+                slot: QUIVER_SLOT,
+                equipment_revision: 1,
+            },
+            ..shot(10, 5)
+        },
+    );
+    assert_eq!(swing(&copies), (false, false, false, false));
 }

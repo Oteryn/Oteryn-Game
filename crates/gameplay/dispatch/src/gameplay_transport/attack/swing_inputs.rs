@@ -1,0 +1,192 @@
+//! The stored values a swing is decided from: the channel's proven copies, or one read.
+//!
+//! These values choose and shape a swing. Each durable write that follows, such as the shot
+//! payment or a kill, keeps its own fence and reads its own rows again.
+use super::super::owner_copy::{Note, QuiverCopy, TalismanCopy};
+use super::*;
+use crate::durability::character_equipment::MovementEquipmentSnapshot;
+use crate::durability::item_loop_move::ItemLoopContent;
+use crate::durability::owner_watch::proficiency_stamp;
+use crate::durability::task_board::BountyTalismanSnapshot;
+use crate::gameplay_transport::connection::AdmissionRefusal::{Rejected, Unavailable};
+use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
+
+pub(super) struct SwingInputs {
+    /// The state of the copies these values belong to.
+    pub(super) note: Note,
+    pub(super) worn: Arc<MovementEquipmentSnapshot>,
+    pub(super) quiver: Arc<Vec<EquippedItem>>,
+    talisman: Option<Arc<BountyTalismanSnapshot>>,
+    /// The live tracks of the session hold every stored track.
+    pub(super) tracked: bool,
+    /// No usable copy of the worn equipment was held.
+    pub(super) equipment_read: bool,
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The swing inputs of a session whose copies are proven, without a read when every copy is
+    /// held. Otherwise one pass reads and installs them all. `patient` waits for a busy holder
+    /// and repeats a read that a writer overtook.
+    pub(super) async fn swing_inputs(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        patient: bool,
+    ) -> Option<SwingInputs> {
+        let content = self.active_generation?.native_gameplay()?;
+        let copies = &self.states.owner_copies;
+        let (digest, scope, note, held) = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let digest = runtime.content_pin().server_artifact_digest();
+            if content.source_digest() != digest {
+                return None;
+            }
+            pinned_index(&runtime, self.active_generation)?;
+            let scope = (
+                runtime.binding().runtime_scope(),
+                runtime.binding().scope_generation(),
+            );
+            let note = copies.note(session);
+            // Only the connection the copy was read under may use it.
+            let held = copies.swing(session).filter(|held| {
+                let fence = held.worn.fence();
+                (fence.runtime_scope, fence.scope_ownership_generation) == scope
+                    && held.worn.equipment().content_digest == digest
+                    && states.current_cooldown_transport(
+                        actor,
+                        session,
+                        fence.connection_generation.get(),
+                    )
+            });
+            (digest, scope, note, held)
+        };
+        // The copy proves the stored tracks; their live values must still be installed.
+        let proficient = self.proficiency_catalogue.is_none()
+            || (held.as_ref().is_some_and(|held| held.proficiency)
+                && self
+                    .states
+                    .proficiencies
+                    .lock()
+                    .is_ok_and(|sessions| sessions.contains_key(&session)));
+        let equipment_read = held.is_none();
+        if let Some(held) = held
+            && held.talisman.is_some()
+            && proficient
+        {
+            return Some(SwingInputs {
+                note,
+                worn: held.worn,
+                quiver: held.quiver,
+                talisman: held.talisman,
+                tracked: true,
+                equipment_read,
+            });
+        }
+        let definitions = self
+            .proficiency_catalogue
+            .as_ref()
+            .filter(|_| !proficient)
+            .map(|catalogue| Arc::clone(catalogue) as Arc<dyn ProficiencyDefinitions>);
+        let weights = NativeItemWeights(content);
+        let read = async || {
+            let note = copies.note(session);
+            let read = self
+                .root
+                .read_swing_inputs(
+                    self.character,
+                    self.holder,
+                    session,
+                    scope,
+                    &weights,
+                    definitions.clone(),
+                )
+                .await
+                .map_err(|error| {
+                    if error.is_holder_unavailable() {
+                        Unavailable
+                    } else {
+                        Rejected
+                    }
+                })?;
+            // A write during this read makes it old: read again within the budget.
+            if !copies.unmoved(note) {
+                return Err(Unavailable);
+            }
+            Ok((note, read))
+        };
+        let (note, read) = if patient {
+            crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
+                .retry_unavailable(read)
+                .await
+        } else {
+            read().await
+        }
+        .ok()?;
+        let worn = Arc::new(read.worn);
+        if worn.equipment().content_digest != digest {
+            return None;
+        }
+        let quiver = QuiverCopy {
+            entries: Arc::new(read.quiver),
+            slots: worn
+                .equipment()
+                .items
+                .iter()
+                .filter(|item| matches!(item.slot, 6 | 10) && weights.is_quiver(&item.definition))
+                .map(|item| item.slot)
+                .collect(),
+        };
+        let talisman = read.talisman.map(|read| TalismanCopy {
+            snapshot: Arc::new(read.snapshot),
+            stamp: read.stamp,
+        });
+        let proficiency = if let Some(catalogue) = &self.proficiency_catalogue
+            && let Some(tracks) = read.proficiency
+        {
+            let mut sessions = self.states.proficiencies.lock().ok()?;
+            let owner = sessions.entry(session).or_default();
+            for stored in &tracks {
+                if let Some(track) = catalogue.live_track(stored) {
+                    owner.install_track(stored.state.item_key().to_owned(), track);
+                }
+            }
+            Some(proficiency_stamp(&tracks))
+        } else {
+            None
+        };
+        let inputs = SwingInputs {
+            note,
+            worn,
+            quiver: Arc::clone(&quiver.entries),
+            talisman: talisman.as_ref().map(|copy| Arc::clone(&copy.snapshot)),
+            tracked: proficient || proficiency.is_some(),
+            equipment_read,
+        };
+        copies.install_swing(note, &inputs.worn, quiver, talisman, proficiency);
+        Some(inputs)
+    }
+
+    /// The Bounty talisman of one attacker, without a read while its copy is proven. A failed
+    /// read leaves the swing without it.
+    pub(super) async fn swing_talisman(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Arc<BountyTalismanSnapshot>> {
+        if self.states.owner_copies.note(session).proven()
+            && let Some(inputs) = self.swing_inputs(actor, session, false).await
+        {
+            let talisman = inputs.talisman?;
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            states.set_elite_bounty(&runtime, session, talisman.elite_race());
+            return Some(talisman);
+        }
+        // Nothing is proven, the session is not active, or another writer was faster.
+        self.bounty_talisman_for_session(session)
+            .await
+            .ok()
+            .map(Arc::new)
+    }
+}

@@ -93,7 +93,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Box::pin(async move {
             let attempt = window.attempt();
             let (fence, request) = (attempt.fence, attempt.request.clone());
-            #[cfg(test)]
             let session = attempt.session;
             #[cfg(test)]
             if let Some(ShotReadPause {
@@ -109,6 +108,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = entered.send(());
                 let _ = resume.await;
             }
+            let spent = spent_ammunition(&request);
+            let writing = self.states.owner_copies.writing(
+                super::super::owner_copy::Whose::Session(session),
+                super::super::owner_copy::Part::Worn,
+            );
             let result = self
                 .root
                 .commit_world_item_spell(
@@ -132,6 +136,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         true
                     }) {
                         return ShotPayment::Unknown;
+                    }
+                    if let Some(spent) = &spent {
+                        writing.ammunition_spent(spent);
                     }
                     ShotPayment::Paid
                 }
@@ -325,15 +332,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = entered.send(());
             let _ = resume.await;
         }
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
+        let from = staged.from.position();
+        let to = staged.to.position();
+        // The proven copy of the equipment this weapon was read from holds its fence. The payment
+        // and `StagedShot::current_for` check that fence again.
+        let held = self
+            .states
+            .owner_copies
+            .worn(session)
+            .filter(|held| same_equipment(held.equipment(), &ranged.equipment))
+            .map(|held| *held.fence());
+        // Without ammunition, a blast or a cell to look through there is nothing to read.
+        if let Some(fence) = held
+            && staged.projectile.is_none()
+            && staged.area.is_none()
+            && sight_is_free(from, to)
+        {
+            return pending_shot(
+                content,
+                (actor, session),
+                selected,
+                staged,
+                fence,
+                (Vec::new(), ShotImpact::Ordinary),
+            );
+        }
+        let fence = match held {
+            Some(fence) => fence,
+            None => {
+                let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    self.root.clone(),
+                )
                 .current_session_at(session)
                 .await
                 .ok()?
                 .0;
-        let fence = crate::gameplay_transport::item_fence_of(current)?;
-        let from = staged.from.position();
-        let to = staged.to.position();
+                crate::gameplay_transport::item_fence_of(current)?
+            }
+        };
         let root = GameplayDecisionRoot::from_bytes(content.source_digest());
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
@@ -350,7 +386,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let equipment = ranged.equipment.clone();
         let command = selected.swing.lineage;
         let ordinal = selected.ordinal;
-        let (operations, impact) = pass
+        let decided = pass
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     use crate::durability::DurabilityError;
@@ -380,7 +416,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
-                    if actual != equipment {
+                    if !same_equipment(&actual, &equipment) {
                         return Err(DurabilityError::Unavailable);
                     }
                     use oteryn_gameplay_durability::durability::native_world_read::source_sight_steps;
@@ -534,31 +570,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
             .ok()?;
-        Some(PendingShot {
-            actor,
-            session,
-            fence,
-            request: SpellItemTransactionRequest {
-                swing_ordinal: Some(selected.ordinal),
-                command,
-                spell: ranged.weapon.definition.clone(),
-                catalog_digest: content.source_digest(),
-                transaction_id: crate::operator_files::uuid_v7().ok()?,
-                event_id: crate::operator_files::uuid_v7().ok()?,
-                cost: cost_binding(&staged.before, &staged.paid),
-                caster_origin: Some(SourceCasterOrigin {
-                    actor,
-                    character_lease_generation: fence.character_lease_generation,
-                }),
-                operations,
-                companion: None,
-                direct_companion: None,
-            },
-            before: staged.before.clone(),
-            paid: staged.paid.clone(),
-            impact,
-            in_flight: None,
-        })
+        pending_shot(content, (actor, session), selected, staged, fence, decided)
     }
 
     pub(in crate::gameplay_transport) async fn resolve_ranged_shot(
@@ -639,6 +651,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             window.attempt_mut().fence = fresh;
         }
+        let writing = self.states.owner_copies.writing(
+            super::super::owner_copy::Whose::Session(a.session),
+            super::super::owner_copy::Part::Worn,
+        );
         let result = self
             .root
             .commit_world_item_spell(
@@ -655,6 +671,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             window.park();
             return;
         }
+        if let Some(spent) = &spent_ammunition(&a.request) {
+            writing.ammunition_spent(spent);
+        }
         let (runtime, mut states, _objects, mut attack) = self.lock_attack_owners().await;
         // Receipt reconciliation releases the item reservation. It never delivers a late hit.
         settle_shot_cost(
@@ -665,6 +684,71 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.owner_now(),
         );
     }
+}
+
+/// Whether two reads hold the same equipment. The character revision also moves with writes that
+/// change no item, such as an experience award.
+fn same_equipment(actual: &EquipmentSnapshot, read: &EquipmentSnapshot) -> bool {
+    actual.character == read.character
+        && actual.content_digest == read.content_digest
+        && actual.revision == read.revision
+        && actual.combat_mode == read.combat_mode
+        && actual.items == read.items
+}
+
+/// Whether no cell between two positions can block a shot.
+fn sight_is_free(from: MovementLocalPosition, to: MovementLocalPosition) -> bool {
+    oteryn_gameplay_durability::durability::native_world_read::source_sight_steps(from, to)
+        .is_ok_and(|cells| cells.iter().all(|(_, exempt)| *exempt))
+}
+
+/// The ammunition one shot takes from the shooter.
+fn spent_ammunition(
+    request: &SpellItemTransactionRequest,
+) -> Option<crate::durability::spell_items_abi::DurableInventoryConsumption> {
+    request
+        .operations
+        .iter()
+        .find_map(|operation| match operation {
+            SpellItemOperation::ConsumeInventory(spent) => Some(spent.clone()),
+            _ => None,
+        })
+}
+
+/// One decided shot with its cost, ready to be paid.
+fn pending_shot(
+    content: &NativeGameplayState,
+    (actor, session): (ExactActorRef, GameSessionId),
+    selected: &SelectedSwing,
+    staged: &StagedShot,
+    fence: CurrentCharacterItemFence,
+    (operations, impact): (Vec<SpellItemOperation>, ShotImpact),
+) -> Option<PendingShot> {
+    Some(PendingShot {
+        actor,
+        session,
+        fence,
+        request: SpellItemTransactionRequest {
+            swing_ordinal: Some(selected.ordinal),
+            command: selected.swing.lineage,
+            spell: selected.weapon.ranged.as_ref()?.weapon.definition.clone(),
+            catalog_digest: content.source_digest(),
+            transaction_id: crate::operator_files::uuid_v7().ok()?,
+            event_id: crate::operator_files::uuid_v7().ok()?,
+            cost: cost_binding(&staged.before, &staged.paid),
+            caster_origin: Some(SourceCasterOrigin {
+                actor,
+                character_lease_generation: fence.character_lease_generation,
+            }),
+            operations,
+            companion: None,
+            direct_companion: None,
+        },
+        before: staged.before.clone(),
+        paid: staged.paid.clone(),
+        impact,
+        in_flight: None,
+    })
 }
 
 /// Opens the commit window of a claimed shot. From here the attempt owns the claim.

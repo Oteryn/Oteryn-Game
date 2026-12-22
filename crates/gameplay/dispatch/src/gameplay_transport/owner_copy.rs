@@ -1,7 +1,8 @@
-//! The channel's own copy of the stored values a step needs.
+//! The channel's own copy of the stored values a step or a swing needs.
 //!
 //! The channel owner keeps, for each online session, the last value it read of the worn
-//! equipment, the Cyclopedia row and the PvP state. A copy is used only while
+//! equipment, the quiver, the weapon proficiency, the Bounty talisman, the Cyclopedia row and
+//! the PvP state. A copy is used only while
 //! [`ComposedFreshAdmission::run_owner_watch`] proves once per second that this node still owns
 //! the scope and that the stored revisions still match. Without that proof nothing is copied
 //! and every caller reads as before.
@@ -15,10 +16,12 @@
 use super::ComposedFreshAdmission;
 use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
-use crate::durability::character_equipment::MovementEquipmentSnapshot;
+use crate::durability::character_equipment::{EquippedItem, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::owner_watch::{OwnerIdentity, OwnerStanding, OwnerWatch, WatchedSession};
+use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
+use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::collections::HashMap;
@@ -40,7 +43,11 @@ const FORGOTTEN_READS: u8 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
     All,
+    /// The worn equipment, and the quiver and the talisman that depend on it.
     Worn,
+    Quiver,
+    Proficiency,
+    Talisman,
     Discovery,
     Pvp,
 }
@@ -75,6 +82,64 @@ pub(super) struct PvpLocks {
     pub(super) revision: u64,
 }
 
+/// The entries of the worn quivers.
+#[derive(Debug, Clone)]
+pub(super) struct QuiverCopy {
+    pub(super) entries: Arc<Vec<EquippedItem>>,
+    /// The slots that hold a quiver. Another container there is not read.
+    pub(super) slots: Vec<u8>,
+}
+
+impl QuiverCopy {
+    fn matches(&self, found: &[String]) -> bool {
+        found
+            .iter()
+            .filter(|stamp| {
+                stamp
+                    .split_once(':')
+                    .and_then(|(slot, _)| slot.parse::<u8>().ok())
+                    .is_some_and(|slot| self.slots.contains(&slot))
+            })
+            .cloned()
+            .eq(self.entries.iter().map(EquippedItem::quiver_stamp))
+    }
+
+    /// `None` unless the debit starts from the exact stored entry and leaves some of it.
+    fn after(&self, spent: &DurableInventoryConsumption) -> Option<Self> {
+        if !matches!(spent.custody, InventoryCustody::Container { .. }) {
+            return None;
+        }
+        let mut entries = self.entries.as_ref().clone();
+        let entry = entries.iter_mut().find(|entry| {
+            entry.item_instance_id == spent.item_instance_id
+                && entry.quantity == spent.quantity_before
+                && entry.state_revision == spent.state_revision
+        })?;
+        entry.quantity = Some(spent.quantity_after).filter(|left| *left > 0)?;
+        entry.state_revision = entry.state_revision.checked_add(1)?;
+        Some(Self {
+            entries: Arc::new(entries),
+            slots: self.slots.clone(),
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct TalismanCopy {
+    pub(super) snapshot: Arc<BountyTalismanSnapshot>,
+    /// Absent while the Character has no Task Board.
+    pub(super) stamp: Option<String>,
+}
+
+/// The copies a swing is decided from.
+pub(super) struct SwingCopy {
+    pub(super) worn: Arc<MovementEquipmentSnapshot>,
+    pub(super) quiver: Arc<Vec<EquippedItem>>,
+    pub(super) talisman: Option<Arc<BountyTalismanSnapshot>>,
+    /// The live tracks of the session hold every stored track.
+    pub(super) proficiency: bool,
+}
+
 struct Worn {
     read: Arc<MovementEquipmentSnapshot>,
     stamp: String,
@@ -88,6 +153,10 @@ struct Entry {
     /// A full Cyclopedia landing has committed in this session.
     discovery_settled: bool,
     worn: Option<Worn>,
+    quiver: Option<QuiverCopy>,
+    /// The stamp of the stored tracks; `states.proficiencies` holds their live values.
+    proficiency: Option<String>,
+    talisman: Option<TalismanCopy>,
     discovery: Option<Arc<DiscoveryCopy>>,
     pvp: Option<PvpCopy>,
 }
@@ -100,6 +169,9 @@ impl Entry {
             ended: 0,
             discovery_settled: false,
             worn: None,
+            quiver: None,
+            proficiency: None,
+            talisman: None,
             discovery: None,
             pvp: None,
         }
@@ -108,11 +180,19 @@ impl Entry {
     fn clear(&mut self, part: Part) {
         match part {
             Part::All => {
-                self.worn = None;
+                self.clear(Part::Worn);
+                self.proficiency = None;
                 self.discovery = None;
                 self.pvp = None;
             }
-            Part::Worn => self.worn = None,
+            Part::Worn => {
+                self.worn = None;
+                self.quiver = None;
+                self.talisman = None;
+            }
+            Part::Quiver => self.quiver = None,
+            Part::Proficiency => self.proficiency = None,
+            Part::Talisman => self.talisman = None,
             Part::Discovery => self.discovery = None,
             Part::Pvp => self.pvp = None,
         }
@@ -175,6 +255,13 @@ impl Copies {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Note(Option<(GameSessionId, u64)>);
 
+impl Note {
+    /// True when copies could be used at the time of the note.
+    pub(super) fn proven(self) -> bool {
+        self.0.is_some()
+    }
+}
+
 /// The state of the World policy copy before a read.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct WorldNote(Option<u64>);
@@ -210,8 +297,26 @@ impl Writing<'_> {
                         stamp: read.watch_stamp(),
                         read: Arc::new(read),
                     });
+                if entry.worn.is_none() {
+                    entry.clear(Part::Worn);
+                }
             }
             self.armed = false;
+        }
+    }
+
+    /// Takes the committed count of one quiver entry instead of dropping the worn copy, when
+    /// it follows exactly from the entry the copy holds.
+    pub(super) fn ammunition_spent(mut self, spent: &DurableInventoryConsumption) {
+        if let (Whose::Session(session), Some(mut copies)) = (self.whose, self.copies.lock()) {
+            let drops = copies.next_drop();
+            if let Some(entry) = copies.sessions.get_mut(&session)
+                && let Some(next) = entry.quiver.as_ref().and_then(|held| held.after(spent))
+            {
+                entry.drops = drops;
+                entry.quiver = Some(next);
+                self.armed = false;
+            }
         }
     }
 }
@@ -317,8 +422,54 @@ impl OwnerCopies {
             read: Arc::clone(read),
         };
         self.install(note, fence.game_session_id, fence.into(), |entry| {
+            if entry
+                .worn
+                .as_ref()
+                .is_some_and(|held| held.stamp != worn.stamp)
+            {
+                entry.clear(Part::Worn);
+            }
             entry.worn = Some(worn);
         });
+    }
+
+    /// Installs one combined read. `proficiency` is absent when the tracks were not read.
+    pub(super) fn install_swing(
+        &self,
+        note: Note,
+        read: &Arc<MovementEquipmentSnapshot>,
+        quiver: QuiverCopy,
+        talisman: Option<TalismanCopy>,
+        proficiency: Option<String>,
+    ) {
+        let fence = read.fence();
+        let worn = Worn {
+            stamp: read.watch_stamp(),
+            read: Arc::clone(read),
+        };
+        self.install(note, fence.game_session_id, fence.into(), |entry| {
+            entry.worn = Some(worn);
+            entry.quiver = Some(quiver);
+            entry.talisman = talisman;
+            if proficiency.is_some() {
+                entry.proficiency = proficiency;
+            }
+        });
+    }
+
+    /// The swing copies, once the worn equipment and the quiver are both held.
+    pub(super) fn swing(&self, session: GameSessionId) -> Option<SwingCopy> {
+        let copies = self.proven()?;
+        let entry = copies.sessions.get(&session)?;
+        Some(SwingCopy {
+            worn: Arc::clone(&entry.worn.as_ref()?.read),
+            quiver: Arc::clone(&entry.quiver.as_ref()?.entries),
+            talisman: entry
+                .talisman
+                .as_ref()
+                .map(|copy| Arc::clone(&copy.snapshot)),
+            proficiency: entry.proficiency.is_some(),
+        })
     }
 
     pub(super) fn install_discovery(&self, note: Note, copy: Arc<DiscoveryCopy>) {
@@ -488,6 +639,24 @@ fn compare(entry: &mut Entry, noted: u64, found: &WatchedSession, drops: u64) {
                 .as_ref()
                 .is_some_and(|worn| found.worn.as_deref() != Some(worn.stamp.as_str())),
             Part::Worn,
+        ),
+        (
+            entry
+                .quiver
+                .as_ref()
+                .is_some_and(|copy| !copy.matches(&found.quiver)),
+            Part::Quiver,
+        ),
+        (
+            entry.proficiency.is_some() && found.proficiency != entry.proficiency,
+            Part::Proficiency,
+        ),
+        (
+            entry
+                .talisman
+                .as_ref()
+                .is_some_and(|copy| found.talisman != copy.stamp),
+            Part::Talisman,
         ),
         (
             entry

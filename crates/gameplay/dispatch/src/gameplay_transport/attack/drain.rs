@@ -413,15 +413,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .entries
             .iter()
             .filter(|entry| entry.state.target().is_some())
-            .map(|entry| entry.session)
-            .collect::<std::collections::BTreeSet<_>>();
+            .map(|entry| (entry.session, entry.actor))
+            .collect::<BTreeMap<_, _>>();
         // A busy optional bounty read must not delay the base swing. Read outside
         // the runtime lock and keep the exact actor and equipment fences below.
         let mut talismans = std::collections::BTreeMap::new();
-        for session in sessions {
-            if let Ok(snapshot) = self
+        for (session, actor) in sessions {
+            if let Some(snapshot) = self
                 .root
-                .with_periodic_lock_budget(self.bounty_talisman_for_session(session))
+                .with_periodic_lock_budget(self.swing_talisman(actor, session))
                 .await
             {
                 talismans.insert(session, snapshot);
@@ -673,6 +673,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 selected.skills.shielding =
                     selected.skills.shielding.saturating_add(bonuses.shielding);
             }
+            // The players of this swing that were read with no guard held.
+            let mut aimed_player = None;
+            let mut cleave_players = Vec::new();
             if !runtime.contains_live_creature(selected.target) {
                 let modes = attack.expert_modes(actor, session);
                 let entry = &mut attack.entries[index];
@@ -730,6 +733,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(Some(_)) => {
                         entry.state = state_after;
                         entry.next_ordinal = ordinal_after;
+                        aimed_player = Some(prepared);
                     }
                     Ok(None) => {
                         entry.clear_target();
@@ -927,6 +931,88 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 impact
             } else {
+                if equipped_offence::attacker_offence(&states, &runtime, actor, session).cleave > 0
+                {
+                    let entry = &attack.entries[index];
+                    for target in
+                        equipped_offence::cleave_targets(entry, &selected, &runtime, room, now)
+                    {
+                        if !runtime.contains_live_creature(target)
+                            && !states.player_hidden_from(&runtime, actor, target, self.owner_now())
+                            && let Some(prepared) =
+                                super::super::pvp_live::PreparedPvpTarget::capture(
+                                    &runtime,
+                                    &states,
+                                    room,
+                                    &objects,
+                                    (actor, session),
+                                    target,
+                                )
+                        {
+                            cleave_players.push((target, prepared));
+                        }
+                    }
+                }
+                if !cleave_players.is_empty() {
+                    let modes = attack.expert_modes(actor, session);
+                    let entry = &mut attack.entries[index];
+                    let state_after = std::mem::replace(&mut entry.state, state_before.clone());
+                    let ordinal_after = std::mem::replace(&mut entry.next_ordinal, ordinal_before);
+                    let epoch = entry.weapon_epoch;
+                    let weapon = entry.weapon.clone();
+                    drop(attack);
+                    drop(objects);
+                    drop(states);
+                    drop(runtime);
+                    for (target, prepared) in std::mem::take(&mut cleave_players) {
+                        // A player that may not be hit or could not be read leaves the cleave.
+                        let legality = self
+                            .read_pvp_target(
+                                &pvp_permit,
+                                room,
+                                selected.swing.lineage,
+                                modes,
+                                &prepared,
+                                equipment.get(&target.placement_identity()),
+                                #[cfg(test)]
+                                super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
+                            )
+                            .await;
+                        if matches!(legality, Ok(Some(_))) {
+                            cleave_players.push((target, prepared));
+                        }
+                    }
+                    (runtime, states, objects, attack) = self.lock_attack_owners().await;
+                    let Some(index) = attack.index(actor, session) else {
+                        continue;
+                    };
+                    let current_modes = attack.expert_modes(actor, session);
+                    let entry = &mut attack.entries[index];
+                    // Nothing is spent yet: a swing that moved meanwhile is selected again.
+                    if entry.state != state_before
+                        || entry.next_ordinal != ordinal_before
+                        || entry.weapon_epoch != epoch
+                        || entry.weapon != weapon
+                        || current_modes != modes
+                        || select_swing(
+                            &mut entry.clone(),
+                            &runtime,
+                            &states,
+                            room,
+                            digest,
+                            now,
+                            constants,
+                        )
+                        .is_none_or(|again| again.target != selected.target)
+                        || aimed_player.as_ref().is_some_and(|prepared| {
+                            !prepared.current_for(&runtime, &states, room, &objects)
+                        })
+                    {
+                        continue;
+                    }
+                    entry.state = state_after;
+                    entry.next_ordinal = ordinal_after;
+                }
                 ranged::ShotImpact::Ordinary
             };
             let Some(index) = attack.index(actor, session) else {
@@ -1024,7 +1110,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // Only eligible player victims participate in the blast divisor. Each
             // queued impact is qualified again before spending a block or applying harm.
-            // The players of an area shot were read before its payment, with no guard held.
+            // The players of an area shot or a cleave were read before, with no guard held.
             let mut qualified = Vec::with_capacity(targets.len());
             for target in targets {
                 if runtime.contains_live_creature(target) {
@@ -1039,27 +1125,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 if target == primary
                     || has_area
-                    || matches!(
-                        self.pvp_target_legal(
-                            &pvp_permit,
-                            &runtime,
-                            &states,
-                            room,
-                            &objects,
-                            entry.actor,
-                            target,
-                            selected.swing.lineage,
-                            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                                modes: entry.modes,
-                                expert: entry.expert_mode,
-                            },
-                            equipment.get(&target.placement_identity()),
-                            #[cfg(test)]
-                            super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
-                        )
-                        .await,
-                        Ok(Some(_))
-                    )
+                    || (cleave_players.iter().any(|(player, prepared)| {
+                        *player == target && prepared.current_for(&runtime, &states, room, &objects)
+                    }) && !states.player_hidden_from(&runtime, actor, target, self.owner_now())
+                        && equipment
+                            .get(&target.placement_identity())
+                            .is_none_or(|read| read.matches_runtime(&runtime, target)))
                 {
                     qualified.push(target);
                 }
@@ -1380,7 +1451,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                         (class_id, boss || forged)
                     });
-                let talisman = talismans.get(&entry.session).unwrap_or(&no_talisman);
+                let talisman = talismans
+                    .get(&entry.session)
+                    .map_or(&no_talisman, Arc::as_ref);
                 let Some([talisman_damage, talisman_life]) = bounty_talisman::hit_bonuses(
                     talisman,
                     &race_key,

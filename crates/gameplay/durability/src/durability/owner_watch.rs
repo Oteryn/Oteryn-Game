@@ -7,14 +7,17 @@
 //! locks nothing, writes nothing, and never uses the root holder. It runs on the
 //! retained-receipt connection of the same verified endpoint.
 use super::character_authority::{ReconciledCharacterAuthority, observe_recovery_fence};
-use super::character_equipment::MovementEquipmentSnapshot;
+use super::character_equipment::{EquippedItem, MovementEquipmentSnapshot};
+use super::character_proficiency::StoredProficiencyTrack;
 use super::db::{DB_PASS_DEADLINE, begin_observation_transaction};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::{
     NodeIncarnationProof, assignment_scope_key, observe_current_incarnation,
 };
 use super::{DurabilityError, DurabilityRoot};
+use crate::domain::CharacterId;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use oteryn_gameplay_quests::quest::task_board::TALISMAN_PATHS;
 use sqlx::Row;
 use sqlx::types::Uuid;
 
@@ -59,6 +62,13 @@ pub struct WatchedSession {
     pub identity: Option<OwnerIdentity>,
     /// [`MovementEquipmentSnapshot::watch_stamp`] of the stored rows.
     pub worn: Option<String>,
+    /// [`EquippedItem::quiver_stamp`] of every direct entry of an item in the Extra or Shield
+    /// slot, in the order of the quiver read.
+    pub quiver: Vec<String>,
+    /// [`proficiency_stamp`] of the stored tracks.
+    pub proficiency: Option<String>,
+    /// The Task Board and the talisman levels; absent without a board.
+    pub talisman: Option<String>,
     pub pvp_revision: Option<u64>,
     /// The occurrence of the last Cyclopedia write; absent without a row.
     pub discovery: Option<String>,
@@ -104,9 +114,71 @@ impl MovementEquipmentSnapshot {
     }
 }
 
+impl EquippedItem {
+    /// One quiver entry in the text form the watch statement builds from the same rows.
+    #[must_use]
+    pub fn quiver_stamp(&self) -> String {
+        format!(
+            "{}:{}:{}:{}:{}",
+            self.slot,
+            self.tier,
+            Uuid::from_bytes(self.item_instance_id),
+            self.state_revision,
+            self.quantity,
+        )
+    }
+}
+
+/// Every write of a track stores a later Character revision, and no track is deleted.
+#[must_use]
+pub fn proficiency_stamp(tracks: &[StoredProficiencyTrack]) -> String {
+    let revisions = total(
+        tracks
+            .iter()
+            .map(|track| track.committed_character_revision.get()),
+    );
+    format!("{}:{revisions}", tracks.len())
+}
+
+/// The board of one Character and its talisman levels. Every write of either stores a later
+/// Character revision. The arguments are the SQL terms of the Character and the level tracks.
+macro_rules! talisman_stamp {
+    ($character:literal, $tracks:literal) => {
+        concat!(
+            "(SELECT tb.committed_character_revision::text || ':' || levels.stamp \
+              FROM game_character_task_boards tb \
+              CROSS JOIN LATERAL (SELECT count(*)::text \
+                  || ':' || COALESCE(sum(qt.committed_character_revision),0)::text AS stamp \
+                FROM game_character_quest_tracks qt \
+                WHERE qt.character_id = tb.character_id AND qt.track_key = ANY(",
+            $tracks,
+            "::text[])) levels WHERE tb.character_id = ",
+            $character,
+            ")"
+        )
+    };
+}
+
+/// The stamp of the rows `read_talisman_in_item_transaction` reads. The caller holds the
+/// Character root lock.
+pub(super) async fn read_talisman_stamp(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+) -> Result<Option<String>, DurabilityError> {
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT ",
+        talisman_stamp!("encode($1,'hex')::uuid", "$2")
+    ))
+    .bind(character.as_bytes().as_slice())
+    .bind(TALISMAN_PATHS.as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 /// One row per asked session, or one row without a session when none is asked.
 /// Every value comes from one statement snapshot.
-const WATCH: &str = "SELECT a.state = 1 AND g.ready \
+const WATCH: &str = concat!(
+    "SELECT a.state = 1 AND g.ready \
         AND g.ownership_generation = a.ownership_generation AS published, \
       a.ownership_generation::text AS generation, \
       a.holder_node_id = encode($3,'hex')::uuid \
@@ -125,7 +197,10 @@ const WATCH: &str = "SELECT a.state = 1 AND g.ready \
           WHERE c.character_id = s.character_id AND c.eligible \
             AND c.lease_generation = s.character_lease_generation \
             AND c.holder_game_session_id = s.game_session_id) AS here, \
-      worn.stamp AS worn, p.revision::text AS pvp, d.occurrence::text AS discovery \
+      worn.stamp AS worn, p.revision::text AS pvp, d.occurrence::text AS discovery, \
+      quiver.entries AS quiver, proficiency.stamp AS proficiency, ",
+    talisman_stamp!("s.character_id", "$8"),
+    " AS talisman \
     FROM (SELECT 1) one \
     LEFT JOIN game_runtime_scope_assignments a ON a.scope_key = $1 \
     LEFT JOIN game_durability_admission_runtime_guards g ON g.scope_key = $2 \
@@ -155,7 +230,24 @@ const WATCH: &str = "SELECT a.state = 1 AND g.ready \
         JOIN game_item_imbuements b ON b.item_instance_id = i.item_instance_id \
         WHERE i.lifecycle = 1 AND i.world_id = encode($6,'hex')::uuid \
           AND held.world_id = i.world_id) imbued \
-      WHERE e.character_id = s.character_id) worn ON TRUE";
+      WHERE e.character_id = s.character_id) worn ON TRUE \
+    LEFT JOIN LATERAL (SELECT array_agg(qs.slot::text \
+          || ':' || COALESCE(t.tier,0)::text \
+          || ':' || i.item_instance_id::text \
+          || ':' || i.state_revision::text \
+          || ':' || i.quantity::text \
+          ORDER BY qs.slot DESC, n.placement_ordinal DESC) AS entries \
+      FROM game_character_equipment_slots qs \
+      JOIN game_item_nested_entries n ON n.parent_item_instance_id = qs.item_instance_id \
+      JOIN game_item_instances i ON i.item_instance_id = n.item_instance_id \
+      LEFT JOIN game_item_tiers t ON t.item_instance_id = i.item_instance_id \
+      WHERE qs.character_id = s.character_id AND qs.slot IN (6,10) \
+        AND i.lifecycle = 1 AND i.world_id = encode($6,'hex')::uuid) quiver ON TRUE \
+    LEFT JOIN LATERAL (SELECT count(*)::text \
+          || ':' || COALESCE(sum(cp.committed_character_revision),0)::text AS stamp \
+      FROM game_character_proficiency cp \
+      WHERE cp.character_id = s.character_id) proficiency ON TRUE"
+);
 
 fn number(text: Option<String>) -> Result<Option<u64>, DurabilityError> {
     text.map(|text| {
@@ -220,6 +312,11 @@ fn watched(row: &sqlx::postgres::PgRow) -> Result<Option<WatchedSession>, Durabi
         ended: matches!(state, None | Some(3)),
         identity,
         worn: row.try_get("worn")?,
+        quiver: row
+            .try_get::<Option<Vec<String>>, _>("quiver")?
+            .unwrap_or_default(),
+        proficiency: row.try_get("proficiency")?,
+        talisman: row.try_get("talisman")?,
         pvp_revision: number(row.try_get("pvp")?)?,
         discovery: row.try_get("discovery")?,
     }))
@@ -273,6 +370,7 @@ impl DurabilityRoot {
                 .bind(asked)
                 .bind(world_id.as_bytes().as_slice())
                 .bind(channel_id.as_bytes().as_slice())
+                .bind(TALISMAN_PATHS.as_slice())
                 .fetch_all(&mut *tx)
                 .await?;
             tx.rollback().await?;
