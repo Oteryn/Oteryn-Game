@@ -121,7 +121,7 @@ impl crate::play::PlayView {
             .state
             .as_ref()
             .and_then(|state| state.members.iter().find(|member| member.handle == handle));
-        let row = mailbox
+        let target = mailbox
             .party
             .state
             .as_ref()
@@ -133,15 +133,16 @@ impl crate::play::PlayView {
                     .iter()
                     .find(|member| member.handle == handle && member.name == clicked.name)
             })
-            .and_then(|member| member.list.iter().find(|row| !row.summon));
-        if let Some(row) = row
-            && self.context_creature_position(row.entity).is_some()
+            .and_then(|member| member.list.iter().find(|row| !row.summon))
+            .map(|row| row.entity);
+        if let Some(entity) = target
+            && self.context_creature_position(entity).is_some()
         {
             PlayLink::submit_use_with(
                 &mut mailbox,
                 &link.commands,
                 action,
-                Target::Creature(row.entity),
+                Target::Creature(entity),
                 None,
             );
         } else {
