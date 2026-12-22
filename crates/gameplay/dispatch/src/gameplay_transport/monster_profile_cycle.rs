@@ -215,6 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         native_owner_turn(room, "profile_start", "entered");
+        let mut lap = super::serving::StepLap::new("profile");
         let execution_now = now;
         runtime.drive_protected_boss(now).map_err(|_| ())?;
         let native_pending = states.native_profile_pass.pending();
@@ -254,6 +255,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native_owner_turn(room, "profile_time", "movement_monotonic");
             })
             .map_err(|_| ())?;
+        lap.mark("can_resume");
         let resume_profile = self
             .source_profile_pass_can_resume(runtime, states, native, execution_now)
             .inspect(|_resume| {
@@ -268,6 +270,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 native_owner_turn(room, "profile_source", "resume_refused");
             })?;
+        lap.mark("next_source_work");
         let has_due_source = super::source_death::next_source_work(runtime, states, native)
             .inspect(|_work| {
                 #[cfg(test)]
@@ -342,6 +345,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Leave part of the command window for the foreground owner to recover
         // a holder retired while the background profile transaction was blocked.
         let deadline = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW / 2;
+        lap.mark("checkout");
         use super::CheckoutOutcome;
         let pass = match self
             .root
@@ -378,6 +382,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         native_owner_turn(room, "profile_checkout", "acquired");
+        lap.mark("pass");
         #[cfg(test)]
         if let Ok(barrier) = PROFILE_CHECKOUT_BARRIER.try_with(Arc::clone) {
             barrier.0.notify_one();

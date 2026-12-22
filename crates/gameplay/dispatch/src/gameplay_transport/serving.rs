@@ -109,6 +109,39 @@ fn timed_poll<T>(name: &str, poll: impl FnOnce() -> T) -> T {
     result
 }
 
+/// Throwaway diagnosis: wall time between the named steps of one owner turn.
+pub(super) struct StepLap {
+    owner: &'static str,
+    step: &'static str,
+    since: std::time::Instant,
+}
+
+impl StepLap {
+    pub(super) fn new(owner: &'static str) -> Self {
+        Self {
+            owner,
+            step: "start",
+            since: std::time::Instant::now(),
+        }
+    }
+
+    pub(super) fn mark(&mut self, next: &'static str) {
+        let ms = self.since.elapsed().as_millis();
+        if ms >= 5 {
+            let (owner, step) = (self.owner, self.step);
+            super::operator_event(&format!("event=slow_step name={owner}.{step} ms={ms}"));
+        }
+        self.step = next;
+        self.since = std::time::Instant::now();
+    }
+}
+
+impl Drop for StepLap {
+    fn drop(&mut self) {
+        self.mark("end");
+    }
+}
+
 pub async fn serve_gameplay(
     listener: &TcpListener,
     config: GameplayListenerConfig,

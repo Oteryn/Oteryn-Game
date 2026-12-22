@@ -192,6 +192,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // No whole-population grant is introduced.
             let start = self.background_start("source-cycle", SOURCE_OWNER_TURNS);
             for index in (start..SOURCE_OWNER_TURNS).chain(0..start) {
+                let turn_started = std::time::Instant::now();
                 self.background_turn("source-cycle", index + 1, async {
                     match index {
                         0 => {
@@ -306,6 +307,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 })
                 .await;
+                let ms = turn_started.elapsed().as_millis();
+                if ms >= 15 {
+                    super::operator_event(&format!("event=slow_step name=turn.{index} ms={ms}"));
+                }
             }
             #[cfg(test)]
             let _ = SOURCE_OWNER_SWEEP_COMPLETE.try_with(|complete| complete.notify_one());
