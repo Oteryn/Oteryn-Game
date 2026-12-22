@@ -86,7 +86,9 @@ Which Quests ship with only a test in Rust:
 
 `tools/content-schema/quest-authoring/journeys/<name>.json` states the start, the NPC
 cells, the steps and the end of one Quest. Its header sets `coverage`: `journey` for the
-whole Quest, or `slice` for a part.
+whole Quest, or `slice` for a part. An optional `level` above 1 brings the Character to that
+level before the start, through the durable experience writer. It must be a level that the
+Quest or one of its callbacks requires, and a Quest above level 1 needs it.
 
 - Eight step kinds: `step`, `walk`, `use`, `key`, `claim`, `talk`, `seed`, `travel`.
 - Loader and rules: `support/quest_journey_document_fixtures.rs`. `quest_journey_documents.rs`
@@ -102,8 +104,8 @@ whole Quest, or `slice` for a part.
 - A journey runs the entry of its Quest. A `reward_only` Quest has none when its source has
   only a way and claims and nothing else declares a track of it. Then the walk and its
   claims are the whole journey.
-- Pilots: `geomancer` (journey), `windward_survey` (slice) and `orc_shaman_quest` (a journey
-  without an entry). The Rust test
+- Pilots: `geomancer` (journey), `windward_survey` (slice), `orc_shaman_quest` (a journey
+  without an entry) and `darashia_dragon_quest` (level 40). The Rust test
   `windward_survey_room` stays. Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then
   a PR with two documents and no `.rs` file.
 

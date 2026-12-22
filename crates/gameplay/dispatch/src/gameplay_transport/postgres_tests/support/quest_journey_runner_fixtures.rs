@@ -42,6 +42,8 @@ use std::time::Duration;
 const SELECTED: &str = "OTERYN_QUEST_JOURNEY";
 /// The occurrences below are taken by other seeding fixtures.
 const FIRST_SEED: u8 = 179;
+/// The one experience award that brings the Character to the level of the document.
+const LEVEL_AWARD: u8 = 178;
 
 fn has_database() -> bool {
     std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()
@@ -454,6 +456,32 @@ async fn durable_cast_state(
     Ok(())
 }
 
+/// The level that PostgreSQL holds for the Character of this session.
+async fn at_least(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    level: u32,
+) -> TestResult {
+    let character = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence absent")?
+        .character_id;
+    let held = owner
+        .root
+        .read_character_progression(owner.character, character)
+        .await
+        .map_err(debug)?
+        .ok_or("stored progression")?
+        .level;
+    if held >= level {
+        Ok(())
+    } else {
+        Err(format!("level: expected at least {level}, got {held}").into())
+    }
+}
+
 async fn play_through(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -461,6 +489,12 @@ async fn play_through(
     document: &Document,
     place: &mut String,
 ) -> TestResult {
+    // Before the live state is built from the stored facts, which depend on the level.
+    if let Some(level) = document.level {
+        super::questpc8_magic_sword_fixtures::raise_level(owner, admitted, level, LEVEL_AWARD)
+            .await?;
+        at_least(owner, admitted, level).await?;
+    }
     durable_cast_state(owner, admitted).await?;
     let facts = Facts::load()?;
     let npcs = prepare(owner, admitted, document).await?;
@@ -530,6 +564,9 @@ async fn play_through(
 
     *place = "ending: login".to_owned();
     login(owner, admitted, h, document).await?;
+    if let Some(level) = document.level {
+        at_least(owner, admitted, level).await?;
+    }
     same("position", &at(owner, admitted).await?, &stood)?;
     same("durable state", &State::read(h).await?, &end)?;
     let relisted = journal(owner, admitted, document, &end).await?;

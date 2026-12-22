@@ -37,7 +37,7 @@ const CLAIM_FEATURES: [&str; 5] = [
     "trigger_use",
     "world_object",
 ];
-/// Version 1 has no level step, and the fixture Character starts at level 1.
+/// The level of the fixture Character when the document states none.
 const FIXTURE_LEVEL: u64 = 1;
 const KINDS: [&str; 8] = [
     "step", "walk", "use", "key", "claim", "talk", "seed", "travel",
@@ -50,6 +50,8 @@ pub(super) struct Document {
     pub(super) quest: String,
     /// `coverage: journey`; false is a `slice`, which proves a part of the quest.
     pub(super) journey: bool,
+    /// The level that the Character reaches before the start.
+    pub(super) level: Option<u32>,
     pub(super) start: Position,
     sites: Vec<(u16, u16)>,
     npcs: BTreeMap<String, Position>,
@@ -104,6 +106,7 @@ struct File {
     quest: String,
     coverage: Coverage,
     scope: String,
+    level: Option<u32>,
     /// Content floors: ground is -7 and one below is -8.
     start: Position,
     #[serde(default)]
@@ -259,6 +262,7 @@ pub(super) fn parse(name: &str, value: &Value) -> TestResult<Document> {
         name: name.to_owned(),
         quest: file.quest,
         journey: file.coverage == Coverage::Journey,
+        level: file.level,
         start: file.start,
         sites: file.sites,
         npcs: file.npcs,
@@ -650,6 +654,21 @@ impl Facts {
             })
     }
 
+    /// Whether the quest or one of its callbacks requires exactly `level`.
+    fn requires_level(&self, quest: &str, level: u32) -> bool {
+        self.definitions
+            .get(quest)
+            .is_some_and(|definition| definition.min_level == u64::from(level))
+            || self
+                .world
+                .iter()
+                .any(|callback| callback.quest == quest && callback.minimum_level == Some(level))
+            || self
+                .dialogue
+                .iter()
+                .any(|callback| callback.quest == quest && callback.minimum_level == Some(level))
+    }
+
     /// The rewarding USE callback of `quest` at one object.
     pub(super) fn reward_use(&self, quest: &str, cell: Position, ordinal: u8) -> Option<&Callback> {
         self.world.iter().find(|callback| {
@@ -992,9 +1011,15 @@ pub(super) fn validate(
             );
         }
     }
-    // 10. The fixture Character may start the quest.
-    if definition.is_some_and(|own| own.min_level > FIXTURE_LEVEL) {
-        return refused(10, format!("{quest} needs a higher level than the fixture"));
+    // 10. The Character may start the quest, and no level is higher than the quest asks.
+    let level = document.level.map_or(FIXTURE_LEVEL, u64::from);
+    if let Some(own) = definition.filter(|own| own.min_level > level) {
+        return refused(10, format!("{quest} needs level {}", own.min_level));
+    }
+    if let Some(level) = document.level
+        && (u64::from(level) <= FIXTURE_LEVEL || !facts.requires_level(quest, level))
+    {
+        return refused(10, format!("nothing of {quest} requires level {level}"));
     }
     Ok(())
 }

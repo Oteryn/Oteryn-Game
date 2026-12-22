@@ -72,7 +72,6 @@ crusader_helmet_quest	Journey	crusader_helmet_journey::crusader_helmet_from_expe
 crystal_wand_quest	Journey	crystal_wand_journey::crystal_wand_from_demona_gate_through_parchment_and_rewards	Demona expertise door, parchment, both source claims and durable completion.
 crystal_warlord_outfits_quest	Journey	crystal_warlord_outfits_journey::crystal_warlord_outfits_full_journey	Approach Gnomally, pick up tokens, check exchange refusals and the supply package, redeem three vouchers, and verify journal and grants after fresh admission.
 cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres	Native boss phases and settlement only.
-darashia_dragon_quest	Journey	qj_reward_journeys::darashia_dragon_reaches_its_chosen_claim	Level-gated walk to the source chest, exact claim, claimed track and completion.
 dark_armor_quest	Journey	qj_reward_journeys::dark_armor_reaches_its_chosen_claim	Premium walk to the source chest and exact once-only claim.
 dark_trails_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_dark_trails_dreamer_druid_ferumbras_knowledge_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 dawnport_quest	Slice	tutorial_vocation::committed_dawnport_trial_pools_survive_a_live_installation_miss	Staging covers the Dawnport vocation trial and its durable recovery.

@@ -58,6 +58,11 @@ fn only_claim(quest: &str, coverage: &str, cell: [i32; 3]) -> Value {
     document
 }
 
+fn at_level(mut base: Value, level: u32) -> Value {
+    base["level"] = json!(level);
+    base
+}
+
 fn claim(cell: [i32; 3]) -> Value {
     json!({"claim": cell, "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1}]})
 }
@@ -103,6 +108,14 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
         [33089, 32030, -9],
     );
     check(&shaman, &facts, &items)?;
+    let dragon = |level: u32| {
+        let cell = [33233, 32280, -12];
+        at_level(
+            only_claim("oteryn:quest.darashia_dragon_quest", "journey", cell),
+            level,
+        )
+    };
+    check(&dragon(40), &facts, &items)?;
     let cache = json!([32456, 32008, -13]);
     let mut unknown_field = geomancer();
     unknown_field["skip_login"] = json!(true);
@@ -265,9 +278,17 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
         ),
         (
             10,
-            "level 25",
+            "level 25 left out",
             only_claim("oteryn:quest.draconia_quest", "slice", [32803, 31582, -2]),
         ),
+        (10, "level below the quest", dragon(39)),
+        (10, "level above the quest", dragon(41)),
+        (
+            10,
+            "level of a quest without one",
+            at_level(geomancer(), 40),
+        ),
+        (10, "level of the fixture", at_level(geomancer(), 1)),
     ];
     for (rule, case, document) in weak {
         let Err(error) = check(&document, &facts, &items) else {
