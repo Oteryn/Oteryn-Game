@@ -165,8 +165,14 @@ fn panel_rows() -> Vec<Row> {
             |m| m.hireling_management.selected = true,
             |link| link.hireling_management_request(ui::hireling_management::Intent::List)
         ),
-        row!("63 market", |m| m.market.selected = true, |link| link
-            .market_request(ui::market::Intent::Browse)),
+        row!(
+            "63 market",
+            |m| {
+                m.market.selected = true;
+                m.market.definition = 3031;
+            },
+            |link| link.market_request(ui::market::Intent::Browse)
+        ),
         row!("3 NPC talk", |m| m.dialogue.selected = true, |link| link
             .npc_dialogue_submit(SEEN, "hi")),
         row!(
@@ -387,6 +393,50 @@ fn a_panel_opened_during_the_logout_is_read_after_the_refusal() -> Result<(), St
             matches!(read, Ok(PlayCommand::Prey(_))),
             "the panel stays empty: {read:?}"
         );
+        Ok(())
+    })
+}
+
+/// The worker sends the read behind an answered change itself, so the change's own command no
+/// longer owns the panel when the fence stops that read.
+#[test]
+fn a_market_refresh_the_logout_stopped_frees_the_market() -> Result<(), String> {
+    with_driver(|| {
+        for book in [false, true] {
+            let fixture = Fixture::new();
+            {
+                let mut mailbox = lock(&fixture.link.mailbox);
+                let market = &mut mailbox.market;
+                market.selected = true;
+                market.definition = 3031;
+                market.sell = false;
+                market.details.statistics = book.then(|| ui::market::details::Statistics {
+                    definition: 3031,
+                    ..Default::default()
+                });
+            }
+            fixture.refuse_around(Window::ChangeAnswered, |f| {
+                f.link.market_request(ui::market::Intent::CreateOffer);
+            })?;
+            {
+                let mailbox = lock(&fixture.link.mailbox);
+                let market = &mailbox.market;
+                assert_eq!(market.pending, None, "book {book}: the market stays locked");
+                assert_eq!(market.details.pending, None, "book {book}");
+                assert_eq!(
+                    market.feedback,
+                    Some("The server confirmed the market request"),
+                    "book {book}: the answered change lost its result"
+                );
+                assert_eq!(market.details.feedback, book.then_some("Refresh needed"));
+            }
+            fixture.link.market_request(ui::market::Intent::Browse);
+            let next = fixture.next();
+            assert!(
+                matches!(&next, Ok(PlayCommand::Market(command)) if command.0.action == 2),
+                "book {book}: {next:?}"
+            );
+        }
         Ok(())
     })
 }

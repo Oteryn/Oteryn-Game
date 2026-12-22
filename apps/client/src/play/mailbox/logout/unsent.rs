@@ -20,7 +20,7 @@ pub(in crate::play) enum Fate {
 }
 
 impl Fate {
-    fn text(self) -> &'static str {
+    pub(in crate::play) fn text(self) -> &'static str {
         match self {
             Self::NotSent => tr!("Not sent. Try again."),
             Self::Unknown => tr!("Outcome unknown. Refresh to check."),
@@ -265,10 +265,6 @@ impl Mailbox {
                     text,
                 );
             }
-        }
-        if self.market.details.pending.is_some() {
-            // The book that the change would have refreshed.
-            oteryn_client_ui::market::details::cancel_request(&mut self.market, text);
         }
     }
 
