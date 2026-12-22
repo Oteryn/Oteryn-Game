@@ -86,7 +86,7 @@ fn status_rows() -> Vec<Row> {
         ),
         row!(
             "199 HUD statistics",
-            |m| m.hud_resource.selected = true,
+            |m| m.hud_resource = crate::play::resource_hud::MailboxState::new(true),
             |link| link.request_hud_stamina()
         ),
         row!(

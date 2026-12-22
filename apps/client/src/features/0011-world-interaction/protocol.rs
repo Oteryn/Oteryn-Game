@@ -33,7 +33,7 @@ impl Outbox {
         // Selections stay native (map tiles); only creature checks and the position target
         // are taken to the wire frame, inside the runtime send.
         let raw_wire = {
-            let mut mailbox = lock(&self.0);
+            let mailbox = lock(&self.0);
             if mailbox.logout_pending() {
                 return Err(oteryn_session::SessionError::LogoutInterrupted { sent: false });
             }

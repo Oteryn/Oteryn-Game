@@ -178,7 +178,7 @@ fn personal_marks_survive_a_larger_drawn_atlas() -> Result<(), Box<dyn std::erro
             })
             .collect()
     };
-    let mut push = |play: &mut PlayView, name: Option<&str>| {
+    let push = |play: &mut PlayView, name: Option<&str>| {
         play.set_presentations(vec![oteryn_session::VisibleAppearance {
             entity: WorldSpatialEntity {
                 motion: None,
