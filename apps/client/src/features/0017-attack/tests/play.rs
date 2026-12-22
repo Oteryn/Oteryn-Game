@@ -720,14 +720,14 @@ fn hiding_actors_without_a_vocation_is_saved() -> Result<(), Box<dyn std::error:
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("battle-none.json");
     let mut preferences = ReferencePreferences::default();
-    preferences.battle_lists[0].hidden_vocations = vec![0, 5];
+    preferences.battle_lists[0].hidden_vocations = [0, 5].into();
     let mut store = PreferenceStore::defaults(path.clone());
     store.apply(preferences.clone())?;
     assert_eq!(
         PreferenceStore::load(path)?.preferences().battle_lists,
         preferences.battle_lists
     );
-    preferences.battle_lists[0].hidden_vocations = vec![6];
+    preferences.battle_lists[0].hidden_vocations = [6].into();
     assert!(store.apply(preferences).is_err());
     Ok(())
 }
