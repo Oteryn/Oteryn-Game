@@ -214,11 +214,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
          step-6: boss bonus/unique-loot and respawn-clock deltas are not observable; observed {step_6_observed}"
     );
 
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-7: logout reply was not Accepted".into());
-    }
+    full_row_p05::logout_after_combat(&mut client)
+        .await
+        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-7: {error}"), error) })?;
     let mut fresh = connect_world(clients, 0xd4).await?;
     let durable = query(&mut fresh, 7).await?;
     if durable != selected {

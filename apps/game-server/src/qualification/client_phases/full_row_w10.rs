@@ -245,16 +245,9 @@ async fn journey(
     evidence("W10_CHECK step=4 status=PASS scaled-combat=kill loot-delta=present");
 
     let old_session = client.join_snapshot().game_session_id;
-    if client
-        .session_mut()
-        .logout()
+    full_row_p05::logout_after_combat(&mut client)
         .await
-        .map_err(|error| failed_error(5, error, "an accepted logout reply"))?
-        .result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(failed(5, "logout_refused", "an accepted logout reply"));
-    }
+        .map_err(|error| failed_error(5, error, "an accepted logout reply"))?;
     drop(client);
     let mut client = connect_character(clients, 0xd1, W10_CHARACTER)
         .await

@@ -379,11 +379,7 @@ async fn journey(
         return Err("step=return observed=wrong-channel".into());
     }
     let returned = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
+    full_row_p05::logout_after_combat(&mut client).await?;
     drop(client);
 
     let mut fresh = connect_world(clients, 0xd2).await?;

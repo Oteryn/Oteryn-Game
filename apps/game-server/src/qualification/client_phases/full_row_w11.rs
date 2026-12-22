@@ -133,7 +133,7 @@ async fn journey(
     let rewards = live::complete(clients, fixture, &mut client).await?;
     let completed = taints(&mut client).await?;
     let old_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    full_row_p05::logout_after_combat(&mut client).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb2, CHARACTER).await?;
     let retained = taints(&mut fresh).await?;

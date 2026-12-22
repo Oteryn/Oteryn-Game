@@ -81,16 +81,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<bool> {
     let mut client = connect_world(clients, 0xe3).await?;
     let mut seen = false;
     for _ in 0..KILLS {
-        travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+        full_row_w22a::travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat", "Rat").await?;
         client_hunt::hunt(&mut client).await?;
         client.service_liveness(Duration::from_millis(200)).await?;
         seen |= portal_visible(&client, portal);
     }
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
+    full_row_p05::logout_after_combat(&mut client).await?;
     Ok(seen)
 }
 

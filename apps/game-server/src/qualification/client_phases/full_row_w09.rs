@@ -1362,6 +1362,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }).await;
     let (commit, support_deadline, sequence, publication) = reset?;
+    // The recast has to land inside the two-second Support group, so the capture
+    // files are written only after it.
+    let cast_events = cast_paid(&mut client, stance, 400).await?;
+    let ([new_stance, _], stance_recast_commit) =
+        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
+    if !active_support_until(commit, stance_recast_commit, support_deadline) {
+        return Err(format!("W09 stance recast {stance_recast_commit} did not precede original Support deadline {support_deadline} after Aid {commit}").into());
+    }
     let receipt = format!(
         "{commit} {support_deadline} {publication} {aid_generation} {aid_command} {sequence}"
     );
@@ -1381,12 +1389,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ] {
         use std::io::Write;
         std::fs::File::create_new(capture_dir.join(file))?.write_all(bytes)?;
-    }
-    let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let ([new_stance, _], stance_recast_commit) =
-        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
-    if !active_support_until(commit, stance_recast_commit, support_deadline) {
-        return Err(format!("W09 stance recast {stance_recast_commit} did not precede original Support deadline {support_deadline} after Aid {commit}").into());
     }
     expected.insert(aid, 1);
     wait_inventory(&mut client, &expected).await?;
