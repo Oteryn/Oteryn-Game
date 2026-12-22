@@ -78,7 +78,7 @@
         "generation"
       ],
       "codes": [],
-      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census or companion_snapshot_unavailable. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
+      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census, player_hidden, peer_appearance_unavailable, companion_snapshot_unavailable or object_look_unpinned. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
     },
     {
       "event": "arena_portal_gate_busy",

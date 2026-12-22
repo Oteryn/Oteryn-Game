@@ -209,3 +209,6 @@ mod audit_cases;
 
 #[path = "reply_feedback.rs"]
 mod reply_feedback;
+
+#[path = "refused_logout.rs"]
+mod refused_logout;

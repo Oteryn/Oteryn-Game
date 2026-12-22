@@ -280,7 +280,12 @@ fn scenario() -> TestResult {
         );
         let published = oteryn_protocol_oteryn::item_view::decode_character_inventory(delta.payload)
             .map_err(debug)?;
-        assert!(published.main_backpack.is_none());
+        // The lost backpack is replaced by an empty Bag in the same death transaction.
+        assert_eq!(published.main_backpack.ok_or("replacement bag")?.count.get(), 1);
+        assert_eq!(
+            count(&h, "SELECT count(*) FROM game_item_container_slots s JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i2853'").await?,
+            1
+        );
         assert!(published.entries.is_empty());
         let receipt = h
             .root
@@ -355,7 +360,8 @@ fn scenario() -> TestResult {
         );
         assert_eq!(
             count(&h, "SELECT count(*) FROM game_item_container_slots").await?,
-            0
+            1,
+            "only the replacement bag is in the backpack slot"
         );
         assert_eq!(
             count(&h, "SELECT count(*) FROM game_item_container_entries").await?,
@@ -378,7 +384,8 @@ fn scenario() -> TestResult {
                 "SELECT count(*) FROM game_item_instances WHERE lifecycle=1"
             )
             .await?,
-            items_before
+            items_before + 2,
+            "death mints the player corpse and the replacement bag"
         );
         assert_eq!(position(&owner, actor).await?, temple);
         {

@@ -67,6 +67,8 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             .await?,
         None
     );
+    // The refused use returned its holder; wait until the root is ready again.
+    h.root.await_ready().await?;
     super::engnpc2_live_transport::fresh(h).await?;
     let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
         .current_session_at(session)

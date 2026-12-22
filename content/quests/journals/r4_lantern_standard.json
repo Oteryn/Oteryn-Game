@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.lantern_standard",
+      "title": "The Lantern Standard",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/lantern-standard/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Clear the signal yard",
+          "track": "oteryn:quest-progress/lantern-standard/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Inspect the yard four paces west and one south of Zella."
+            },
+            {
+              "value": 2,
+              "text": "The yard is clear. Return to Zella and say report."
+            },
+            {
+              "value": 3,
+              "text": "Zella signed the signal book for the next watch."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

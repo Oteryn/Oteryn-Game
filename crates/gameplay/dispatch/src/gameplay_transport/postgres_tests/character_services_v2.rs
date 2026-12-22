@@ -14,7 +14,7 @@ async fn finalize(
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
 ) -> Result<bool, crate::durability::DurabilityError> {
-    let page = root.finalize_character_service_deletion_page(authority, node, None).await?;
+    let page = root.finalize_character_service_deletion_page(authority, node, None, &Default::default()).await?;
     assert_eq!(page.failed, 0);
     Ok(page.finalized != 0)
 }

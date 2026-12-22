@@ -88,7 +88,20 @@ fn appearance_mapping_context_palette_and_item_downgrades_refuse() {
         payload: snapshot.encode().expect("valid appearance fixture"),
     };
     assert!(from_snapshots(&selected, std::slice::from_ref(&domain), [1; 32], None).is_err());
-    assert!(from_snapshots(&[4, 6, 25], std::slice::from_ref(&domain), [1; 32], None).is_err());
+    assert!(from_snapshots(&[4, 6, 25], std::slice::from_ref(&domain), [1; 32], None).is_ok());
+    let other = AppearanceItemDictionary {
+        content_generation: [1; 32],
+        definition_refs: &[2],
+    };
+    assert!(
+        from_snapshots(
+            &[4, 6, 25],
+            std::slice::from_ref(&domain),
+            [1; 32],
+            Some(other)
+        )
+        .is_err()
+    );
     let items = AppearanceItemDictionary {
         content_generation: [1; 32],
         definition_refs: &[1],

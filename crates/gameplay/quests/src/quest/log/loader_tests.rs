@@ -61,7 +61,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         "../../../../../../content/quests/chest-journey-journals.json"
     ))
     .expect("chest journey journals");
-    // Source missions retain their order, except for the native Monk pilgrimage journal.
+    // Source missions retain their order, except where an entry journal replaces them.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
             .as_str()
@@ -85,8 +85,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             continue;
         };
         let expected: Vec<_> = if key == super::super::super::monk_shrines::QUEST {
-            // The native Monk journal replaces The Invitation and Dawnport Shrines with
-            // The Three-Fold Path plus the ten mainland shrines, in pilgrimage order.
+            // The entry journal (r4_way_of_the_monk.json) replaces The Invitation and Dawnport
+            // Shrines with The Three-Fold Path plus the ten mainland shrines, in pilgrimage order.
             vec![
                 "The Three-Fold Path",
                 "Shrine of Guidance",
@@ -101,7 +101,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Eternity",
             ]
         } else if key == super::super::super::sea_serpent::QUEST {
-            // The source files both missions under Tibia Tales; the native journal owns them.
+            // The source files both missions under Tibia Tales; the entry journal
+            // (r4_sea_serpent.json) owns them.
             vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
         } else if key == "oteryn:quest.the_spirit_will_get_you_quest" {
             assert!(admitted.shown_in_quest_log);
@@ -116,21 +117,21 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             assert!(admitted.shown_in_quest_log);
             vec!["Wayfarer Outfit", "Cape Addon", "Sedge Hat Addon"]
         } else if key == "oteryn:quest.liquid_black_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows Visitor.
+            // q115 train 2: the entry journal (r4_liquid_black.json) shows Visitor.
             vec!["Visitor"]
         } else if key == "oteryn:quest.machinery_of_war_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows War Plans.
+            // q115 train 2: the entry journal (r4_machinery_of_war.json) shows War Plans.
             vec!["War Plans"]
         } else if key == "oteryn:quest.between_the_lines_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows Inkwing.
+            // q115 train 2: the entry journal (r4_between_the_lines.json) shows Inkwing.
             vec!["Inkwing"]
         } else if key == "oteryn:quest.feral_trappers_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows the
-            // Crocodile Hunt.
+            // q115 train 2: the entry journal (r4_feral_trappers.json) shows the Crocodile
+            // Hunt.
             vec!["Crocodile Hunt"]
         } else if key == "oteryn:quest.within_the_tides_quest" {
-            // q115 train 2: the native journal (log/loader.rs within_the_tides_journal)
-            // binds the authored missions; the source has none.
+            // q115 train 2: the entry journal (r4_within_the_tides.json) binds the authored
+            // missions; the source has none.
             vec![
                 "The Moonlight Aster's Letter",
                 "Of Feathers and Flowers",
@@ -145,15 +146,15 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "The Winter Bloom",
             ]
         } else if key == "oteryn:quest.nightmare_isles_mini_world_change" {
-            // q115 train 2: the native journal (log/loader.rs nightmare_isles_journal) binds
-            // the three entrance tracks and the island kill goal; the source has no missions.
+            // q115 train 2: the entry journal (r4_nightmare_isles.json) binds the three entrance
+            // tracks and the island kill goal; the source has no missions.
             vec![
                 "Nightmare River",
                 "Nightmare Coast",
                 "Nightmare in the Tar Pits",
                 "Creatures of the Nightmare Isles",
             ]
-        } else if key == super::super::super::crystal_warlord::QUEST {
+        } else if key == "oteryn:quest.crystal_warlord_outfits_quest" {
             assert!(admitted.shown_in_quest_log);
             assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
             vec![
@@ -223,7 +224,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                         entry.quest == key && entry.mission.as_deref() == mission["key"].as_str()
                     })
                 })
-                // The native Sea Serpent journal takes these two Tibia Tales missions.
+                // The Sea Serpent entry journal takes these two Tibia Tales missions.
                 .filter(|mission| {
                     key != "oteryn:quest.tibia_tales"
                         || !mission["progress"].as_str().is_some_and(|progress| {

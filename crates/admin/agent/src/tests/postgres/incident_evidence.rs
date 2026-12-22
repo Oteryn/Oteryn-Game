@@ -162,12 +162,13 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     // Simulate retirement of the acknowledged delivery while retaining its receipt.
     agent.store.close_delivery(&agent_id, epoch, &read).await.map_err(code)?;
     assert_eq!(retire_closed(&read).execute(pool).await?.rows_affected(), 1);
+    // Its identity outlives the journal: a new envelope cannot reuse the ID.
     refresh(&mut replay, false)?;
-    let replayed = agent.process(&replay).await.map_err(code)?;
-    assert_eq!(replayed.signature, first.signature, "{:?}", replayed.error);
-    assert_eq!(canonical(&replayed)?, canonical(&first)?);
-    agent.store.close_delivery(&agent_id, epoch, &replay).await.map_err(code)?;
-    assert_eq!(retire_closed(&replay).execute(pool).await?.rows_affected(), 1);
+    let reused = agent.process(&replay).await.map_err(code)?;
+    assert_eq!(
+        reused.error.map(|e| e.code),
+        Some(ErrorCode::AdmIdempotencyConflict)
+    );
     replay.params["page_size"] = json!(2);
     refresh(&mut replay, false)?;
     let conflict = agent.process(&replay).await.map_err(code)?;
@@ -196,13 +197,6 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert_eq!(
         body["events"][0]["restricted"]["evidence_ref"],
         json!(source[0].1)
-    );
-    agent.store.close_delivery(&agent_id, epoch, &restricted).await.map_err(code)?;
-    assert_eq!(retire_closed(&restricted).execute(pool).await?.rows_affected(), 1);
-    refresh(&mut restricted, false)?;
-    assert_eq!(
-        canonical(&agent.process(&restricted).await.map_err(code)?)?,
-        canonical(&revealed)?,
     );
     let stored: (Vec<String>, Value) = sqlx::query_as(
         "SELECT a.revealed_field_classes,r.response
@@ -268,8 +262,7 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         .map(|(_, body)| body.clone())
         .collect();
     assert_eq!(after_revocation, delivered);
-    assert_eq!(retire_closed(&restricted).execute(pool).await?.rows_affected(), 1);
-    refresh(&mut restricted, false)?;
+    refresh(&mut restricted, true)?;
     let refused = agent.process(&restricted).await.map_err(code)?;
     assert_eq!(refused.error.map(|e| e.code), Some(ErrorCode::AdmForbidden));
     refresh(&mut next, true)?;

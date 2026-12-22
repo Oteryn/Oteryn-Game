@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.the_spirit_will_get_you_quest",
+      "title": "The Spirit Will Get You Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/l6/spirit/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The Crone's Wills",
+          "track": "oteryn:quest-progress/l6/spirit/stage",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Find the three faded wills and return to the Cranky Lizard Crone."
+            },
+            {
+              "value": 2,
+              "text": "You found the three faded wills and heard the Crone's confession."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

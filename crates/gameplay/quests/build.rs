@@ -11,12 +11,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[
             "authored-bindings",
             "claim-sets",
+            "definition-predecessors",
             "journals",
             "native-counterparts",
             "native-death-bindings",
             "native-reward-callbacks",
             "npc-callbacks",
+            "personal-events",
             "world-callbacks",
+            "world-contributions",
         ],
     )?;
     build_authored_bindings::generate(&root, &out)?;

@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.bewitched",
+      "title": "Bewitched",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/authored/bewitched/s1",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Finish the contribution",
+          "track": "oteryn:quest-progress/authored/bewitched/defense",
+          "start_value": 0,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Supply three spider fangs and three dry pieces of wood."
+            },
+            {
+              "value": 1,
+              "text": "Repel the Bane Bringer in the cellar."
+            },
+            {
+              "value": 2,
+              "text": "Return to the cauldron to finish your contribution."
+            },
+            {
+              "value": 3,
+              "text": "You defended the cauldron and earned the reward."
+            }
+          ]
+        },
+        {
+          "name": "Spider fangs",
+          "track": "oteryn:quest-progress/authored/bewitched/s2",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You gathered three spider fangs for the brew."
+        },
+        {
+          "name": "Dry wood",
+          "track": "oteryn:quest-progress/authored/bewitched/s3",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You gathered three dry pieces of wood for the brew."
+        }
+      ]
+    }
+  ]
+}

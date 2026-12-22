@@ -344,3 +344,6 @@ mod continuations;
 
 #[path = "logout/exchange_transitions.rs"]
 mod exchange_transitions;
+
+#[path = "logout/refused_requests.rs"]
+mod refused_requests;

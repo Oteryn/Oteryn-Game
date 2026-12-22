@@ -176,13 +176,7 @@ fn read_error(error: sqlx::Error) -> FinishError {
         sqlx::Error::Database(ref db) if matches!(db.code().as_deref(), Some("55P03")) => {
             E::AdmBusy.into()
         }
-        sqlx::Error::Database(ref db)
-            if db.code().as_deref() == Some("23505")
-                && matches!(
-                    db.constraint(),
-                    Some("admin_command_claims_pkey" | "admin_command_claims_request_id_key")
-                ) =>
-        {
+        sqlx::Error::Database(ref db) if crate::store::identity_conflict(db.as_ref()) => {
             E::AdmIdempotencyConflict.into()
         }
         _ => FinishError::ReadFailed,

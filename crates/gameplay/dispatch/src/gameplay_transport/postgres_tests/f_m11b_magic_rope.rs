@@ -744,13 +744,28 @@ async fn supersede_during_cast(
     let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *gate)
         .await?;
-    let cast = owner.cast_parameters(
-        actor,
-        session,
-        admitted.continuity.next_command_id,
-        intent,
-        &*access,
-    );
+    let superseded = std::sync::atomic::AtomicBool::new(false);
+    let cast = async {
+        loop {
+            let ended = owner
+                .cast_parameters(
+                    actor,
+                    session,
+                    admitted.continuity.next_command_id,
+                    intent,
+                    &*access,
+                )
+                .await;
+            // Each read returns the shared durability holder on its own task, so the next read
+            // of a direct call can find it busy. The command router repeats such a cast.
+            if superseded.load(std::sync::atomic::Ordering::Relaxed)
+                || !matches!(ended.cast, NativeCastDispatch::Pending)
+            {
+                return Ok::<_, Box<dyn std::error::Error>>(ended);
+            }
+            owner.root.await_ready().await.map_err(debug)?;
+        }
+    };
     tokio::pin!(cast);
     let waiting = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -769,9 +784,10 @@ async fn supersede_during_cast(
         }
     });
     tokio::select! {
-        early = &mut cast => return Err(format!("cast ended before the generation change: {:?}", early.cast).into()),
+        early = &mut cast => return Err(format!("cast ended before the generation change: {:?}", early?.cast).into()),
         blocked = waiting => blocked??,
     }
+    superseded.store(true, std::sync::atomic::Ordering::Relaxed);
     // Model the durable generation advancement of a reconnect before the
     // incumbent can acquire its write fence. Keep the incumbent's lease intact.
     let changed = sqlx::query(
@@ -784,7 +800,7 @@ async fn supersede_during_cast(
     .await?;
     assert_eq!(changed.rows_affected(), 1);
     gate.commit().await?;
-    let refused = tokio::time::timeout(Duration::from_secs(10), cast).await?;
+    let refused = tokio::time::timeout(Duration::from_secs(10), cast).await??;
     assert!(matches!(refused.cast, NativeCastDispatch::Pending));
     assert!(refused.result.is_none());
     Ok(())

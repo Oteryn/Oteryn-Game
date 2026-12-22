@@ -15,7 +15,11 @@ fn game_migrate_records_house_eviction_ban_at_allocated_version() -> TestResult 
                     let (database, mut connection) =
                         Database::create_unmigrated(admin, "house_eviction_ban").await?;
                     let result: TestResult<Vec<(i64, bool)>> = async {
-                        let output = Command::new(env!("CARGO_BIN_EXE_oteryn-game-migrate"))
+                        // A nextest archive runs away from the build directory; nextest names
+                        // the extracted binary at run time.
+                        let migrator = std::env::var_os("NEXTEST_BIN_EXE_oteryn-game-migrate")
+                            .unwrap_or_else(|| env!("CARGO_BIN_EXE_oteryn-game-migrate").into());
+                        let output = Command::new(migrator)
                             .env_remove("OTERYN_LOG")
                             .env("OTERYN_GAME_MIGRATION_DATABASE_URL", &database.url)
                             .output()?;

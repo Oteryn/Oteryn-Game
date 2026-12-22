@@ -21,6 +21,9 @@ pub struct Panel {
     pub pending: Option<Pending>,
     pub active: Option<Dialog>,
     pub feedback: Option<&'static str>,
+    /// An answer was not accepted, so the shown dialog may no longer exist on the server: the
+    /// next query is sent although one is active, and replaces or closes it.
+    pub recheck: bool,
     pub terminal_replies: TerminalReplies,
     pub logged_out: bool,
 }

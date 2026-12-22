@@ -89,13 +89,13 @@
           "stage": "s2",
           "kind": "use",
           "task": "Cross the Venore storehouse in disguise",
-          "coverage": "open: briefing PG case ends before passage"
+          "coverage": "partial: PG cases confirm Wayland’s briefing and take the live storehouse STEP. A separate case seeds story 2 for the Pocaro passage and return. Disguise and s2 progression remain open"
         },
         {
           "stage": "s3",
           "kind": "talk",
           "task": "Ask Mayor Pocaro about Salgadora",
-          "coverage": "open: gated by the storehouse passage"
+          "coverage": "partial: the PG fixture places the character near Pocaro with a saved briefing and checks that hi/help leave story at 2. Reaching him through the quest route and advancing s3 remain open"
         },
         {
           "stage": "s4",

@@ -367,6 +367,12 @@ impl<S: SessionStream> Session<S> {
         self.combat_state.as_ref()
     }
 
+    /// The domain-10 revision [`Self::combat_state`] was read at. It moves on every combat delta,
+    /// also when several of them arrive together.
+    pub fn combat_revision(&self) -> u64 {
+        self.combat_revision
+    }
+
     /// The `CommandId` the next `step`/`use_object`/`cast_spell` will send.
     pub fn next_command_id(&self) -> u64 {
         self.next_command_id

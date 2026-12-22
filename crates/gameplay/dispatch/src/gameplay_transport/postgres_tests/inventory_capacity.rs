@@ -492,7 +492,9 @@ impl ContendedCapacity<'_, '_, '_, '_> {
         assert!(self.h.root.is_ready());
         let returned = self.h.root.holder_return_notification();
         // Only the tested observation can check out the holder here. Release the
-        // relation once its first pass has hit the 1 ms timeout and returned.
+        // relation once its first pass has hit the 1 ms timeout and returned. Only the
+        // periodic budget carries that timeout; a foreground pass waits to its deadline.
+        let read = self.h.root.with_periodic_lock_budget(read);
         let (value, released) = tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
             tokio::join!(biased; read, async {
                 returned.await;

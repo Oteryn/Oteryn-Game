@@ -197,9 +197,9 @@ fn scenario(admin: String, case: AuctionCase) -> TestResult {
             use crate::durability::{DurabilityError, house_ownership::HouseOwnershipError};
             let demand = h.root.foreground_demand()?;
             let deferred = h.root.qualify_house_auction(&authority, &h.node, &catalogue, property()).await;
-            assert!(matches!(deferred, Err(HouseOwnershipError::Unavailable(DurabilityError::HolderBusy(_)))));
+            assert!(matches!(deferred, Err(HouseOwnershipError::Unavailable(DurabilityError::RootNotReady))));
             assert!(matches!(h.root.due_house_auctions(world, None).await,
-                Err(HouseOwnershipError::Unavailable(DurabilityError::HolderBusy(_)))));
+                Err(HouseOwnershipError::Unavailable(DurabilityError::RootNotReady))));
             drop(demand);
             drop(owner);
             drop(authority);

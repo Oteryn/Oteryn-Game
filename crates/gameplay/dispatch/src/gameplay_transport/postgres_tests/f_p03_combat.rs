@@ -542,7 +542,7 @@ async fn draw_bonus(h: &Harness, session: GameSessionId, bonus: Bonus, grade: u8
                     hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7],
                 ])
             };
-            roll(0) % 4 == u64::from(bonus as u8 - 1) && roll(1) % 9 == u64::from(grade - 2)
+            roll(0) % 4 == u64::from(bonus as u8 - 1) && roll(1) % 10 == u64::from(grade - 1)
         })
         .ok_or("fixture entropy for requested bonus and grade")?;
     sqlx::query("UPDATE game_prey_decision_root SET secret=$1")
