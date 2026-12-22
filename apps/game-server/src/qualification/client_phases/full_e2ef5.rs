@@ -2418,6 +2418,30 @@ async fn aim_observation(
     }
 }
 
+/// Moves both hand items of the starter kit into the main backpack.
+async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
+    for _ in 0..3 {
+        let held = client
+            .inventory()
+            .ok_or("inventory absent while emptying the hands")?
+            .equipment
+            .iter()
+            .find(|entry| matches!(entry.slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand))
+            .map(|entry| entry.item.handle);
+        let Some(source) = held else {
+            return Ok(());
+        };
+        let moved = client
+            .move_item(&ItemMoveIntent { source, destination: ItemMoveDestination::MainBackpack })
+            .await?;
+        if moved.outcome != ItemMoveOutcome::Moved {
+            return Err(format!("hand item could not be put into the backpack: {moved:?}").into());
+        }
+    }
+    Err("hands are still occupied after both items were moved".into())
+}
+
 async fn directional_aim(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -2437,17 +2461,7 @@ async fn directional_aim(
     );
     // No equipped weapon: a held attack target must not introduce automatic
     // ranged/melee damage into the spell-only observation interval.
-    if client.inventory().is_none_or(|inventory| {
-        inventory.equipment.iter().any(|entry| {
-            matches!(
-                entry.slot,
-                oteryn_protocol_oteryn::item_view::EquipmentSlot::RightHand
-                    | oteryn_protocol_oteryn::item_view::EquipmentSlot::LeftHand
-            )
-        })
-    }) {
-        return Err("C18a requires ordinary unequipped hands to isolate spell damage".into());
-    }
+    unequip_hands(client).await?;
     let target = rat(client, world).await?.entity;
     spell_ready(client, spell).await?;
     select_monster(client, None).await?;

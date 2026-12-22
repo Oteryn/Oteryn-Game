@@ -777,14 +777,6 @@ impl Row {
         self.report(status, field, failure);
     }
 
-    /// The row is incomplete because a known server route is absent.
-    pub(super) fn finish_missing_server(self, source: &str) {
-        let (cause, root) = self.cause(None);
-        self.report_unproven(&cause, &root);
-        let field = format!("source:{source}");
-        self.report("MISSING-SERVER", Some(field.as_str()), Some((cause, root)));
-    }
-
     fn report(&self, status: &str, field: Option<&str>, failure: Option<(Cause, String)>) {
         let seconds = if self.watch.state().not_run {
             0.0

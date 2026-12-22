@@ -115,10 +115,7 @@ pub(super) async fn run(
             experience_loss(&mut loss, clients, world, spawns, npcs),
         )
         .await;
-    match result {
-        Ok(Some(source)) => finish_missing_receipt(loss, source),
-        other => loss.finish(other.map(|_| ())),
-    }
+    loss.finish(result);
 
     let loss_verified = run_item_loss(clients, world, spawns, npcs).await;
     run_blessing_services(clients, world, spawns, npcs).await;
@@ -133,7 +130,7 @@ pub(super) async fn run(
             resting_bonuses(&mut resting, clients, world, spawns),
         )
         .await;
-    finish_resting_row(resting, result);
+    resting.finish(result);
     (loss_verified, death_verified)
 }
 
@@ -202,7 +199,7 @@ pub(super) async fn run_blessing_death(
         )
         .await;
     let verified = result.is_ok() && consumption.complete();
-    finish_blessing_row(consumption, result);
+    consumption.finish(result);
     verified
 }
 
@@ -223,7 +220,7 @@ pub(super) async fn run_blessing_services(
             blessing_services(&mut services, clients, world, spawns, npcs),
         )
         .await;
-    finish_blessing_row(services, result);
+    services.finish(result);
 }
 
 
@@ -233,7 +230,7 @@ const RESTING_BONUSES: &[&str] = &[
     "shrine-open-and-claim",
     "duplicate-claim-refused",
     "relog-daily-streak",
-    "earned-seven-day-streak",
+    "bonuses-without-streak",
     "player-earned-deficits",
     "resting-double-health-mana",
     "resting-soul-and-stamina",
@@ -542,16 +539,16 @@ async fn resting_deficits(
     Ok(())
 }
 
-fn finish_resting_row(row: Row, result: TestResult<Option<&'static str>>) {
-    if let Ok(Some(source)) = result {
-        evidence(&format!(
-            "E2EF6_GAP {} server ticks qualify all PZ tiles, without an admitted narrower resting-area classification; no native player route can prove the area distinction source:{source}",
-            row.0.id
-        ));
-        row.0.finish_missing_server(source);
-    } else {
-        row.finish(result.map(|_| ()));
+async fn rest_status(client: &mut DevClientSession) -> TestResult<oteryn_protocol_oteryn::rest_status::RestStatus> {
+    use oteryn_protocol_oteryn::rest_status as wire;
+    let reply = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY_REST_STATUS_V1, wire::COMMAND_TYPE_REST_STATUS_QUERY, &[])
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("P10 rest status refused: {reply:?}").into());
     }
+    wire::RestStatus::decode(&reply.payload).ok_or_else(|| "P10 rest status reply is malformed".into())
 }
 
 async fn resting_bonuses(
@@ -559,10 +556,10 @@ async fn resting_bonuses(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
-) -> TestResult<Option<&'static str>> {
+) -> TestResult {
     use oteryn_protocol_oteryn::world_object::UseDisposition;
     let mut client = connect_world(clients, 0xf2).await?;
-    let result: TestResult<Option<&'static str>> = async {
+    let result: TestResult = async {
         let initial = daily_wall(&mut client).await?;
         if initial.claimed || initial.claim_enabled {
             return Err(format!("P10 fresh-day prerequisite blocked: expected an unclaimed, unopened wall on this fresh GameSession; observed={initial:?}").into());
@@ -600,10 +597,13 @@ async fn resting_bonuses(
             return Err("P10 daily claim/streak/custody did not persist through fresh admission".into());
         }
         row.pass("relog-daily-streak", claimed);
-        if claimed.streak < 7 {
-            return Err(format!("P10 seven-day streak prerequisite blocked: native claimed wall streak={} lane_day={} claimed={}; HP/mana unlock at 2/3, Premium stamina at 4, doubled HP/mana at 5/6 and soul at 7. Real player route permits one claim per committed World server-save epoch; {} further consecutive daily claims are required. This bounded run cannot advance server time/epochs or mint a streak", claimed.streak, claimed.lane_day, claimed.claimed, 7 - claimed.streak).into());
+        // Winter Update 2026: the bonuses follow the account, not the daily streak, so one claim is
+        // enough and a Premium character gets every tier. docs/contracts/protocol-oteryn/v1/rest-status-v1.md
+        let full = rest_status(&mut client).await?;
+        if !full.inside_resting_area || full.streak != claimed.streak || (full.health_multiplier, full.mana_multiplier) != (2, 2) || !full.stamina || !full.soul {
+            return Err(format!("P10 Premium resting tier differs inside the shrine zone: streak={} status={full:?}", claimed.streak).into());
         }
-        row.pass("earned-seven-day-streak", claimed);
+        row.pass("bonuses-without-streak", full);
         resting_deficits(&mut client, clients, world, spawns, outside).await?;
         let look = self_look(&mut client).await?;
         let promoted = look.ends_with(", elite knight).");
@@ -738,6 +738,10 @@ async fn resting_bonuses(
         if !base_health || !base_mana {
             return Err(format!("P10 outside base regeneration unproven: HP={base_health} mana={base_mana}; cap observations do not prove absence of a multiplier").into());
         }
+        let status_outside = rest_status(&mut client).await?;
+        if status_outside.inside_resting_area || status_outside.streak != claimed.streak {
+            return Err(format!("P10 server reports a resting area outside the protection zone: {status_outside:?}").into());
+        }
         row.pass("outside-bonuses-stop", (outside, outside_soul, outside_stamina));
         let started = resting_reentry(&mut client, world, inside).await?;
         let interval = if promoted { 15 } else { 120 };
@@ -757,15 +761,16 @@ async fn resting_bonuses(
                 return Err(format!("P10 no renewed resting soul credit after reentry: soul={outside_soul} interval={interval}").into());
             }
         }
-        // The current server has only a PZ proxy, so even all accessible lifecycle
-        // observations cannot prove correct membership in the narrower resting area.
-        Ok(Some("crates/gameplay/dispatch/src/gameplay_transport/composed_admission/vitals.rs:137"))
+        // The accepted contract classifies every protection zone as a resting area.
+        let status_inside = rest_status(&mut client).await?;
+        if !status_inside.inside_resting_area {
+            return Err(format!("P10 server reports no resting area in the shrine zone: {status_inside:?}").into());
+        }
+        row.pass("resting-area-classification", (status_outside, status_inside));
+        Ok(())
     }.await;
     let cleanup = return_and_release(&mut client, world).await;
-    match (result, cleanup) {
-        (Err(error), _) | (_, Err(error)) => Err(error),
-        (Ok(source), Ok(())) => Ok(source),
-    }
+    result.and(cleanup)
 }
 
 #[cfg(test)]
@@ -1785,7 +1790,7 @@ async fn experience_loss(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
-) -> TestResult<Option<&'static str>> {
+) -> TestResult {
     let mut client = connect_world(clients, 0xc0).await?;
     let result = async {
         if !blessings(&mut client).await?.is_empty() { return Err("unblessed baseline prerequisite blocked: ordinary Character already holds blessings".into()); }
@@ -1794,6 +1799,7 @@ async fn experience_loss(
         // Promotion needs level 20; earn it and the later service fee through real combat.
         earn_death_prerequisites(&mut client, world, spawns, 20, 0).await?;
         row.pass("earned-nonzero-xp", progress(&mut client).await?);
+        let mut deaths: Vec<StoredDeath> = Vec::new();
         for (blessed, promoted, check, saved, tag) in [
             (false, false, "unblessed-death-xp-level", "unblessed-relog", 0xc1),
             (true, false, "blessed-death-xp-level", "blessed-relog-consumed", 0xc2),
@@ -1820,35 +1826,94 @@ async fn experience_loss(
                 purchase_service(&mut client, npc, "Hail King!", "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
                 row.pass("promotion-purchased", self_look(&mut client).await?);
             }
+            let held_before = blessings(&mut client).await?;
             let (_, before, after) = observed_death(&mut client, world, spawns).await?;
             let expected = expected_death_progress(before, u8::from(blessed), promoted)?;
             if after != expected {
                 return Err(format!("death reduction differs: blessed={blessed} promoted={promoted} before={before:?} expected={expected:?} after={after:?}").into());
             }
             row.pass(check, (before, after, before.0 - after.0));
+            deaths.push((before, after, held_before));
             relog(&mut client, clients, tag).await?;
             let persisted = progress(&mut client).await?;
             let held = blessings(&mut client).await?;
             if persisted != after || !held.is_empty() { return Err(format!("death XP/level or consumed blessings differ after fresh admission: {persisted:?} {held:?}").into()); }
             row.pass(saved, (persisted, held));
         }
-        // The only native death-history route exposes (time, cause), not loss receipt
-        // fields. Never pretend that an XP delta proves the receipt's stored XP loss.
-        Ok(Some("crates/gameplay/durability/src/durability/cyclopedia_character.rs:118"))
+        // The death history the client reads carries only time and cause, so the stored
+        // receipts are compared with the three observed deaths, newest first.
+        let stored = death_receipts(clients, &clients.characters[1], deaths.len()).await?;
+        if !stored.iter().eq(deaths.iter().rev()) {
+            return Err(format!("stored death receipts differ from the observed deaths: stored={stored:?} observed={deaths:?}").into());
+        }
+        row.pass("receipt-loss-fields", stored);
+        Ok(())
     }.await;
     let cleanup = return_and_release(&mut client, world).await;
-    match (result, cleanup) {
-        (Ok(value), Ok(())) => Ok(value),
-        (Err(error), _) | (_, Err(error)) => Err(error),
-    }
+    result.and(cleanup)
 }
 
-fn finish_missing_receipt(row: Row, source: &str) {
-    evidence(&format!(
-        "E2EF6_GAP {} native RecentDeaths exposes only timestamp/cause; no player route to loss receipt XP/blessing/promotion fields source:{source}",
-        row.0.id
-    ));
-    row.0.finish_missing_server(source);
+/// XP and level before, then after, and the blessings held at the death.
+type StoredDeath = ((u64, u32), (u64, u32), Vec<String>);
+
+async fn death_receipts(clients: &SeamClients<'_>, character: &[u8], count: usize) -> TestResult<Vec<StoredDeath>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let rows: Vec<(i64, i64, i64, i64, i64, Vec<String>, Vec<String>)> = sqlx::query_as(
+        "SELECT experience_before, level_before, experience_after, level_after, experience_lost,
+                blessings_before, blessings_after
+         FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid
+         ORDER BY original_character_revision DESC LIMIT $2",
+    )
+    .bind(character)
+    .bind(i64::try_from(count)?)
+    .fetch_all(&mut database)
+    .await?;
+    rows.into_iter()
+        .map(|(xp, level, xp_after, level_after, lost, held, kept)| {
+            if xp - xp_after != lost || !kept.is_empty() {
+                return Err(format!("death receipt is inconsistent: lost={lost} before={xp} after={xp_after} blessings-kept={kept:?}").into());
+            }
+            Ok((
+                (u64::try_from(xp)?, u32::try_from(level)?),
+                (u64::try_from(xp_after)?, u32::try_from(level_after)?),
+                held,
+            ))
+        })
+        .collect()
+}
+
+/// Opens one container and returns what the server shows in it, or `None` when it refuses.
+async fn opened_container(client: &mut DevClientSession, handle: std::num::NonZeroU64) -> TestResult<Option<Vec<items::ItemEntry>>> {
+    use oteryn_protocol_oteryn::container_tree as tree;
+    let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open { handle, replace_view: None })
+        .map_err(|error| format!("container open encode: {error:?}"))?;
+    let reply = client
+        .session_mut()
+        .gated_command(tree::CAPABILITY_CONTAINER_TREE_V1, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload)
+        .await?;
+    if reply.status != CommandStatus::Accepted
+        || tree::decode_container_view_result(&reply.payload).map_err(|error| format!("container open result: {error:?}"))?
+            != tree::ContainerViewOutcome::Opened
+    {
+        return Ok(None);
+    }
+    loop {
+        let delta = client
+            .session_mut()
+            .read_gated_delta(tree::STATE_DOMAIN_CONTAINER_VIEWS, tree::DELTA_TYPE_CONTAINER_VIEWS_V1)
+            .await?;
+        if delta.server_sequence <= reply.server_sequence {
+            continue;
+        }
+        let views = selected_container_views(client.selected_capabilities(), &delta.payload)
+            .map_err(|error| format!("container view: {error:?}"))?;
+        let view = views
+            .views
+            .iter()
+            .find(|view| view.container_handle == handle)
+            .ok_or("opened container has no view delta")?;
+        return Ok(Some(view.entries.clone()));
+    }
 }
 
 async fn ground_entries(
@@ -2036,8 +2101,11 @@ async fn item_loss(
         if inventory.entries.is_empty() { return Err("unprotected death requires actual earned loot in backpack".into()); }
         row.pass("unprotected-bag-and-contents", &inventory);
         let (encounter, _, _) = observed_death(&mut client, world, spawns).await?;
-        let after = wait_inventory(&mut client, |view| view.main_backpack.is_none_or(|bag| bag.handle != original.handle) && view.entries.is_empty(),
-            "unprotected death did not remove the original backpack and its contents").await?;
+        // The server drops the backpack into the corpse and leaves an empty plain bag in its place.
+        let replacement = client_row_c20b::replacement_bag()?;
+        let after = wait_inventory(&mut client, |view| view.entries.is_empty()
+            && view.main_backpack.is_some_and(|bag| bag.handle != original.handle && bag.item_definition_ref == replacement),
+            "unprotected death did not exchange the original backpack and its contents for an empty bag").await?;
         row.pass("unprotected-death-loss", &after);
         let saved = custody(&after);
         relog(&mut client, clients, 0xc5).await?;
@@ -2049,23 +2117,18 @@ async fn item_loss(
             .ok_or("no real return route to death ground")?;
         walk(&mut client, world, &path).await?;
         let ground = ground_entries(&mut client, encounter).await?;
-        let bag = ground.iter().find(|entry| entry.item_definition_ref == original.item_definition_ref && entry.count == original.count && entry.sub_type == original.sub_type)
-            .ok_or("lost original backpack not observed in native ground view")?;
-        use oteryn_protocol_oteryn::container_tree as tree;
-        let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open { handle: bag.handle, replace_view: None }).map_err(|error| format!("lost bag open: {error:?}"))?;
-        let reply = client.session_mut().gated_command(tree::CAPABILITY_CONTAINER_TREE_V1, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload).await?;
-        if reply.status != CommandStatus::Accepted || tree::decode_container_view_result(&reply.payload).map_err(|error| format!("lost bag result: {error:?}"))? != tree::ContainerViewOutcome::Opened { return Err("lost bag native open refused".into()); }
-        loop {
-            let delta = client.session_mut().read_gated_delta(tree::STATE_DOMAIN_CONTAINER_VIEWS, tree::DELTA_TYPE_CONTAINER_VIEWS_V1).await?;
-            if delta.server_sequence <= reply.server_sequence { continue; }
-            let views = selected_container_views(client.selected_capabilities(), &delta.payload).map_err(|error| format!("lost bag view: {error:?}"))?;
-            let view = views.views.iter().find(|view| view.container_handle == bag.handle).ok_or("lost bag container delta absent")?;
-            let observed = CharacterInventory { entries: view.entries.clone(), ..Default::default() };
-            let expected = CharacterInventory { entries: inventory.entries.clone(), ..Default::default() };
-            if custody(&observed) != custody(&expected) { return Err("ground backpack did not retain exact earned contents".into()); }
-            row.pass("ground-original-bag-contents", &view.entries);
-            break;
+        let mut dropped = None;
+        for entry in &ground {
+            let held = opened_container(&mut client, entry.handle).await?.unwrap_or_default();
+            dropped = held.into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
+            if dropped.is_some() { break; }
         }
+        let bag = dropped.ok_or_else(|| format!("lost original backpack is in no container on the death tile: {ground:?}"))?;
+        let entries = opened_container(&mut client, bag.handle).await?.ok_or("lost bag native open refused")?;
+        let observed = CharacterInventory { entries: entries.clone(), ..Default::default() };
+        let expected = CharacterInventory { entries: inventory.entries.clone(), ..Default::default() };
+        if custody(&observed) != custody(&expected) { return Err("dropped backpack did not retain exact earned contents".into()); }
+        row.pass("ground-original-bag-contents", &entries);
         Ok(())
     }.await;
     let cleanup = return_and_release(&mut client, world).await;
@@ -2182,29 +2245,6 @@ fn held_with(held: &[String], keys: &[&str]) -> Vec<String> {
         .collect()
 }
 
-#[derive(Debug)]
-struct MissingBlessingRoute {
-    detail: String,
-}
-impl std::fmt::Display for MissingBlessingRoute {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.detail)
-    }
-}
-impl std::error::Error for MissingBlessingRoute {}
-
-fn finish_blessing_row(row: Row, result: TestResult) {
-    if let Err(error) = &result
-        && error.downcast_ref::<MissingBlessingRoute>().is_some()
-    {
-        let source = "crates/gameplay/content/src/content/npc_catalogue/premium_services.rs:95";
-        evidence(&format!("E2EF6_GAP {} {error} source:{source}", row.0.id));
-        row.0.finish_missing_server(source);
-    } else {
-        row.finish(result);
-    }
-}
-
 async fn buy_blessing(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -2241,16 +2281,6 @@ async fn buy_blessing(
     let quote = blessing_offer(client, service).await?;
     let lines = service_talk(client, npc, service.1).await?;
     if lines != [quote] {
-        // Runtime NPC response, plus the traced resolver, establish this gap.
-        // Placement, funding and transport errors above remain ordinary FAILs.
-        if ![WISDOM.2, PILGRIMAGE[5].2, PILGRIMAGE[6].2].contains(&service.2) {
-            return Err(Box::new(MissingBlessingRoute {
-                detail: format!(
-                    "{} has no enabled player purchase service; observed quote reply={lines:?}",
-                    service.2
-                ),
-            }));
-        }
         return Err(format!("blessing quote unavailable for {}: {lines:?}", service.2).into());
     }
     let lines = service_talk(client, npc, "yes").await?;
