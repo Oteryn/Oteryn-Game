@@ -366,6 +366,9 @@ async fn assert_equipment_fence_in_transaction(
     )
     .await
 }
+
+/// Proves the caller's recovery, item fence and Content pin and keeps their locks.
+/// The authority it returns is good for this transaction only.
 pub(super) async fn assert_current_equipment_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -378,27 +381,11 @@ pub(super) async fn assert_current_equipment_in_transaction(
         .await
 }
 
-/// The proof of [`assert_current_equipment_in_transaction`] and of the gameplay fence in one.
-pub(super) async fn assert_entry_equipment_in_transaction(
-    tx: &mut Transaction<'_, Postgres>,
-    recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
-    node: &NodeIncarnationProof,
-    fence: &super::character_progression::CurrentCharacterGameplayFence,
-    content_digest: [u8; 32],
-) -> Result<()> {
-    assert_current_equipment_with_revision(
-        tx,
-        recovery,
-        node,
-        &fence.item_fence(),
-        None,
-        content_digest,
-        Some(fence.expected_character_revision),
-    )
-    .await
-    .map(|_| ())
-}
-
+/// The proof itself. With `expected_revision` the caller already read the Character
+/// revision, for example with the login facts or a lifecycle fence, and a root that has
+/// moved since is refused. Without it the revision is read here and proven under the
+/// same lock. A command proves its own fence and must not pass a revision.
+/// Lock order: recovery, admission relations, Content activation, Character root.
 async fn assert_current_equipment_with_revision(
     tx: &mut Transaction<'_, Postgres>,
     recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -416,59 +403,8 @@ async fn assert_current_equipment_with_revision(
     let (world, channel) = scope_of(fence).map_err(|_| rejected("equipment Channel scope"))?;
     lock_equipment_content(tx, world.as_bytes(), channel.as_bytes()).await?;
     // Existing fence takes the actual Character root lock, so all custody writers serialize.
-    let locked_character = if let Some(command) = command {
-        if !character_item_fence_is_current(
-            tx,
-            node,
-            fence,
-            command,
-            fence.character_id,
-            *world.as_bytes(),
-            *channel.as_bytes(),
-        )
-        .await?
-        {
-            return Err(rejected("equipment current fence"));
-        }
-        None
-    } else if let Some(expected_character_revision) = expected_revision {
-        // A lifecycle reader already carries the expected Character revision.
-        // Consume the same locked row and account proof instead of rereading it.
-        let gameplay = super::character_progression::CurrentCharacterGameplayFence {
-            character_id: fence.character_id,
-            game_session_id: fence.game_session_id,
-            connection_generation: fence.connection_generation,
-            character_lease_generation: fence.character_lease_generation,
-            runtime_scope: fence.runtime_scope,
-            scope_ownership_generation: fence.scope_ownership_generation,
-            expected_character_revision,
-        };
-        let (locked, account) =
-            super::character_progression::assert_gameplay_fence_with_account(tx, &gameplay, node)
-                .await?
-                .map_err(|_| rejected("equipment current lifecycle fence"))?;
-        Some((locked.revision, uuid(account)?))
-    } else {
-        let revision: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
-            .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
-            .ok_or_else(|| rejected("equipment Character root"))?;
-        let gameplay = super::character_progression::CurrentCharacterGameplayFence {
-            character_id: fence.character_id,
-            game_session_id: fence.game_session_id,
-            connection_generation: fence.connection_generation,
-            character_lease_generation: fence.character_lease_generation,
-            runtime_scope: fence.runtime_scope,
-            scope_ownership_generation: fence.scope_ownership_generation,
-            expected_character_revision: crate::domain::CharacterRevision::new(number(revision)?)
-                .map_err(|_| rejected("equipment Character revision"))?,
-        };
-        // Reuse the revision and account proved by the same locked Character read.
-        let (locked, account) =
-            super::character_progression::assert_gameplay_fence_with_account(tx, &gameplay, node)
-                .await?
-                .map_err(|_| rejected("equipment current lifecycle fence"))?;
-        Some((locked.revision, uuid(account)?))
-    };
+    let locked_character =
+        lock_equipment_character(tx, node, fence, command, expected_revision).await?;
     assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await?;
     let (character_revision, account) = if let Some(character) = locked_character {
         character
@@ -2508,4 +2444,90 @@ impl EquipmentAuthority {
     pub(super) fn character_revision(&self) -> u64 {
         self.character_revision
     }
+}
+
+/// The proof of [`assert_current_equipment_in_transaction`] and of the gameplay fence in one.
+pub(super) async fn assert_entry_equipment_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &super::character_progression::CurrentCharacterGameplayFence,
+    content_digest: [u8; 32],
+) -> Result<()> {
+    assert_current_equipment_with_revision(
+        tx,
+        recovery,
+        node,
+        &fence.item_fence(),
+        None,
+        content_digest,
+        Some(fence.expected_character_revision),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Locks the Character root under the caller's fence. `None` for a command, whose fence proof
+/// does not return the row.
+async fn lock_equipment_character(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: Option<CommandRef>,
+    expected_revision: Option<crate::domain::CharacterRevision>,
+) -> Result<Option<(u64, [u8; 16])>> {
+    let (world, channel) = scope_of(fence).map_err(|_| rejected("equipment Channel scope"))?;
+    Ok(if let Some(command) = command {
+        if !character_item_fence_is_current(
+            tx,
+            node,
+            fence,
+            command,
+            fence.character_id,
+            *world.as_bytes(),
+            *channel.as_bytes(),
+        )
+        .await?
+        {
+            return Err(rejected("equipment current fence"));
+        }
+        None
+    } else if let Some(expected_character_revision) = expected_revision {
+        // A lifecycle reader already carries the expected Character revision.
+        // Consume the same locked row and account proof instead of rereading it.
+        let gameplay = super::character_progression::CurrentCharacterGameplayFence {
+            character_id: fence.character_id,
+            game_session_id: fence.game_session_id,
+            connection_generation: fence.connection_generation,
+            character_lease_generation: fence.character_lease_generation,
+            runtime_scope: fence.runtime_scope,
+            scope_ownership_generation: fence.scope_ownership_generation,
+            expected_character_revision,
+        };
+        let (locked, account) =
+            super::character_progression::assert_gameplay_fence_with_account(tx, &gameplay, node)
+                .await?
+                .map_err(|_| rejected("equipment current lifecycle fence"))?;
+        Some((locked.revision, uuid(account)?))
+    } else {
+        let revision: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
+            .ok_or_else(|| rejected("equipment Character root"))?;
+        let gameplay = super::character_progression::CurrentCharacterGameplayFence {
+            character_id: fence.character_id,
+            game_session_id: fence.game_session_id,
+            connection_generation: fence.connection_generation,
+            character_lease_generation: fence.character_lease_generation,
+            runtime_scope: fence.runtime_scope,
+            scope_ownership_generation: fence.scope_ownership_generation,
+            expected_character_revision: crate::domain::CharacterRevision::new(number(revision)?)
+                .map_err(|_| rejected("equipment Character revision"))?,
+        };
+        // Reuse the revision and account proved by the same locked Character read.
+        let (locked, account) =
+            super::character_progression::assert_gameplay_fence_with_account(tx, &gameplay, node)
+                .await?
+                .map_err(|_| rejected("equipment current lifecycle fence"))?;
+        Some((locked.revision, uuid(account)?))
+    })
 }
