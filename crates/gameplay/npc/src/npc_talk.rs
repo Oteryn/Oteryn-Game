@@ -529,7 +529,8 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
 
 impl NpcTalkBook {
     /// The boot binding. It also refuses a book built while an embedded Quest contact,
-    /// greeting or ordinary talk document was invalid, because the constructors then admit none of them.
+    /// greeting or ordinary talk document was invalid, because the constructors then admit none
+    /// of them.
     pub fn bind_source_voices(
         &mut self,
         catalogue: &crate::content::NpcDataCatalogue,
