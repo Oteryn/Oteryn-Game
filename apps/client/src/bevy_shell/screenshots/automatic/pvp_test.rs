@@ -358,6 +358,7 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
         Delivery::StatusFirst
         | Delivery::DefensiveHit
         | Delivery::Legacy
+        | Delivery::FailedSave
         | Delivery::LegacyNewTimer
         | Delivery::LegacyAttributedHitFirst
         | Delivery::LegacyAttributedStatusFirst => 1,

@@ -767,7 +767,7 @@ fn options_without_a_display_are_disabled_and_keep_their_saved_value() -> TestRe
         let draft = owner.preferences_draft().ok_or("draft")?;
         assert!(!row.enabled(draft), "{id}");
         assert!(row.label.contains("not available yet"), "{id}");
-        let before = (draft.compact_status, draft.resource_hud);
+        let before = (draft.compact_status, draft.resource_hud.clone());
         let checkbox = app
             .world_mut()
             .spawn(Control::Check(id))
@@ -780,7 +780,11 @@ fn options_without_a_display_are_disabled_and_keep_their_saved_value() -> TestRe
         });
         let owner = app.world().non_send::<HostOwner>();
         let draft = owner.preferences_draft().ok_or("draft")?;
-        assert_eq!((draft.compact_status, draft.resource_hud), before, "{id}");
+        assert_eq!(
+            (draft.compact_status, draft.resource_hud.clone()),
+            before,
+            "{id}"
+        );
     }
     Ok(())
 }

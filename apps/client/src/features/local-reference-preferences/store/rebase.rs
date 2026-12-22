@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(test)]
+use crate::play::CustomAction;
 
 impl ReferencePreferences {
     /// Replay only edits made against the supplied baseline. This keeps untouched

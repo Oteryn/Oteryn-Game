@@ -149,7 +149,7 @@ fn chat_mode_keeps_numpad_digits_for_typing() -> Result<(), PreferenceError> {
     preferences
         .custom_hotkeys
         .insert("NUMPAD5".into(), CustomAction::Unassigned);
-    let code = KeyCode::new(93).ok_or(PreferenceError)?;
+    let code = KeyCode::new(93).map_err(|_| PreferenceError)?;
     assert!(routed_action(&preferences, code, Modifiers::NONE, false).is_some());
     assert_eq!(routed_action(&preferences, code, Modifiers::NONE, true), None);
     Ok(())

@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(all(test, bevy_shell))]
+use crate::play::SettingsState;
 
 const MAX_PENDING_WRITES: usize = 8;
 
