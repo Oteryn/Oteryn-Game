@@ -118,7 +118,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         let Ok(Some(fence)) = self.current_quest_fence_within(budget, session).await else {
-            return false;
+            return super::refuse_arrival("tutorial_fence", "unavailable");
         };
         let stored = match budget
             .retry_unavailable(async || {
@@ -130,7 +130,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(stored)) => stored,
             Ok(None) => return true,
-            Err(_) => return false,
+            Err(_) => return super::refuse_arrival("tutorial_progress", "unavailable"),
         };
         if !stored.pending_islet {
             return true;
@@ -140,16 +140,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if runtime.player_control_facts(actor, session).is_err()
                 || runtime.owner_fence().is_err()
             {
-                return false;
+                return super::refuse_arrival("tutorial_actor", "not_current");
             }
             let Ok(position) = runtime.read_actor_position(actor) else {
-                return false;
+                return super::refuse_arrival("tutorial_actor", "unpositioned");
             };
             self.placed_record(&runtime, position.position())
         };
-        match self
-            .root
-            .complete_tutorial_islet_placement(self.character, self.holder, fence, placed)
+        match budget
+            .retry_refused_pass(super::progression_pass_refused, async || {
+                self.root
+                    .complete_tutorial_islet_placement(self.character, self.holder, fence, placed)
+                    .await
+            })
             .await
         {
             Ok(true) => {
@@ -157,7 +160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true
             }
             Ok(false) => true,
-            Err(_) => false,
+            Err(error) => super::refuse_arrival("tutorial_placement", format_args!("{error:?}")),
         }
     }
 

@@ -2248,6 +2248,25 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
     }
 
+    /// Repeats a write that the holder refused before its pass reached SQL. Every other
+    /// failure can hide a commit, so it is returned as it is.
+    async fn retry_refused_pass<T, E>(
+        &self,
+        refused: impl Fn(&E) -> bool,
+        mut step: impl AsyncFnMut() -> Result<T, E>,
+    ) -> Result<T, E> {
+        loop {
+            match step().await {
+                Err(error)
+                    if refused(&error)
+                        && self
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await => {}
+                result => return result,
+            }
+        }
+    }
+
     /// Retry only transient pre-dispatch holder failures, retaining the exact
     /// failure when this command's fixed foreground budget is exhausted.
     async fn retry_command_guard<T>(
@@ -2395,6 +2414,24 @@ fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> Adm
     } else {
         AdmissionRefusal::Rejected
     }
+}
+
+/// Whether the holder refused a Character write before its pass reached SQL.
+const fn progression_pass_refused(
+    error: &crate::durability::character_progression::CharacterProgressionError,
+) -> bool {
+    matches!(
+        error,
+        crate::durability::character_progression::CharacterProgressionError::Unavailable(error)
+            if error.is_holder_unavailable()
+    )
+}
+
+/// Names the arrival step that leaves a first entry not playable.
+fn refuse_arrival(stage: &'static str, cause: impl std::fmt::Display) -> bool {
+    connection::join_recovery::retain_entry_refusal(stage, cause);
+    connection::join_recovery::retain_primary_entry_refusal();
+    false
 }
 
 fn post_entry_progression_refusal(
@@ -2688,6 +2725,12 @@ const fn respawned_first_entry(first_entry: FirstEntryOutcome, settled: bool) ->
     } else {
         FirstEntryOutcome::RefusedByChannel
     }
+}
+
+/// An entry the arrival step refused stays unplayable whatever the training step does, and its
+/// unsettled respawn refuses every offline settlement. A retry would only spend the join window.
+const fn retries_training_after(first_entry: FirstEntryOutcome) -> bool {
+    !matches!(first_entry, FirstEntryOutcome::RefusedByChannel)
 }
 
 /// #2199: a first entry whose familiar Login did not complete (an unknown or refused lifecycle

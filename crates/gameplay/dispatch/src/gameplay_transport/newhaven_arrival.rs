@@ -37,17 +37,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         };
         let Ok(Some(mut fence)) = self.current_quest_fence_within(budget, session).await else {
-            return false;
+            return refuse_arrival("arrival_fence", "unavailable");
         };
         let placed = {
             let runtime = self.runtime.lock().await;
             if runtime.player_control_facts(actor, session).is_err()
                 || runtime.owner_fence().is_err()
             {
-                return false;
+                return refuse_arrival("arrival_actor", "not_current");
             }
             let Ok(position) = runtime.read_actor_position(actor) else {
-                return false;
+                return refuse_arrival("arrival_actor", "unpositioned");
             };
             let mut placed = self.placed_record(&runtime, position.position());
             placed.record.vitals = *vitals;
@@ -55,23 +55,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             placed
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let Ok(revision) = slot.cursor(self.root, self.character).await else {
-            return false;
+        let Ok(revision) = budget
+            .retry_unavailable(async || {
+                slot.cursor(self.root, self.character)
+                    .await
+                    .map_err(|_| AdmissionRefusal::Unavailable)
+            })
+            .await
+        else {
+            return refuse_arrival("arrival_revision", "unavailable");
         };
         fence.expected_character_revision = revision;
-        let consumed = self
-            .root
-            .consume_npc_pending_arrival_placed(
-                self.character,
-                self.holder,
-                fence,
-                pending.occurrence,
-                placed,
+        let consumed = budget
+            .retry_refused_pass(
+                |error| {
+                    matches!(
+                        error,
+                        crate::durability::npc_travel::TravelStoreError::Storage(error)
+                            if error.is_holder_unavailable()
+                    )
+                },
+                async || {
+                    self.root
+                        .consume_npc_pending_arrival_placed(
+                            self.character,
+                            self.holder,
+                            fence,
+                            pending.occurrence,
+                            placed,
+                        )
+                        .await
+                },
             )
             .await;
         slot.observe_home_town();
-        if consumed.is_err() {
-            return false;
+        if let Err(error) = consumed {
+            return refuse_arrival("arrival_consumption", format_args!("{error:?}"));
         }
         self.track_respawned(session, actor, &placed, fence);
         true
