@@ -621,7 +621,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let wand_xp = finish_kill(&mut client, wand_xp_before, "wand").await?;
     row.pass(3, (wand_hit, wand_xp));
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     let expected_mana = client.actor_vitals().ok_or("logout-vitals-absent")?.mana;
     drop(client);
     let mut fresh = connect_world(clients, 0xc3).await?;
@@ -664,7 +664,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let rod_xp = finish_kill(&mut client, rod_xp_before, "rod").await?;
     row.pass(4, (rod_hit, rod_xp));
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     let expected_mana = client
         .actor_vitals()
         .ok_or("rod-logout-vitals-absent")?

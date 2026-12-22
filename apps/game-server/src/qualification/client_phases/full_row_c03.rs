@@ -801,7 +801,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .filter(|s| s.1 == me && s.2 == Some(me))
         .collect();
     let inventory = custody(&client)?;
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xc4).await?;
     let after = Stats::read(&mut fresh).await?;
