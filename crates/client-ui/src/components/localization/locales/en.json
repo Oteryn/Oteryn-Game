@@ -112,6 +112,7 @@
  "Male": "Male",
  "Name: {}; owned hireling: {}": "Name: {}; owned hireling: {}",
  "Name: {}; sex: {}; owned hireling: {}": "Name: {}; sex: {}; owned hireling: {}",
+ "The loaded access list belongs to another house. Load it again.": "The loaded access list belongs to another house. Load it again.",
  "Ok": "Ok",
  "Actions": "Actions",
  "Logout": "Logout",

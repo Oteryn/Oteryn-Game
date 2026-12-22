@@ -73,6 +73,9 @@ pub(in crate::play) fn prepare(
             .and_then(|n| n.checked_sub(1))
             .ok_or(tr!("Select a house row (starting at 1)"))?;
     }
+    if matches!(selection, 3..=6 | 16 | 17 | 19) && panel.list_misplaced(&panel.fields[2]) {
+        return Err(tr!("The loaded access list belongs to another house. Load it again.").into());
+    }
     if matches!(selection, 16 | 17) {
         confirm(panel)?;
         let rules = guild_rules(&panel.fields[7])?;
@@ -290,6 +293,11 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn house_unselect(&self) {
         lock(&self.mailbox).properties.house.unselect();
+    }
+    /// Drops the loaded access list after the player chose another house.
+    #[cfg(bevy_shell)]
+    pub(crate) fn house_drop_list(&self) {
+        lock(&self.mailbox).properties.house.drop_list();
     }
     pub(crate) fn house_world(&self, world: &str) {
         lock(&self.mailbox).properties.house.fields[0] = world.into();

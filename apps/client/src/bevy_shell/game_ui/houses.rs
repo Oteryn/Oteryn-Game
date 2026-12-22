@@ -129,7 +129,25 @@ fn project(
         play.link.house_browse_all(false);
         play.link.house_panel()
     });
+    let row = fields
+        .iter()
+        .find(|(_, field, _)| field.0 == 2)
+        .map(|(_, _, text)| text.value().to_string());
+    // A finished read restores its own row, so the typed one no longer counts.
+    let reading = state.model.as_ref().is_some_and(|old| old.pending_acl_read);
+    let dropped = !reading
+        && projected
+            .as_ref()
+            .zip(row.as_ref())
+            .is_some_and(|(panel, row)| {
+                state.activity_revision == panel.activity_revision && panel.list_misplaced(row)
+            });
+    if dropped && let Some(play) = &owner.play {
+        play.link.house_drop_list();
+        projected = Some(play.link.house_panel());
+    }
     if let Some(panel) = &projected
+        && !dropped
         && !state.redraw
         && state.activity_revision == panel.activity_revision
         && state.model.as_ref() == Some(&panel.model)
@@ -155,7 +173,7 @@ fn project(
                         == new.page.rows.get(new.index).map(|row| &row.house)
             })
     });
-    let acl_read_finished = state.model.as_ref().is_some_and(|old| old.pending_acl_read)
+    let acl_read_finished = reading
         && projected
             .as_ref()
             .is_some_and(|panel| !panel.model.pending_acl_read);
@@ -183,22 +201,19 @@ fn project(
     let replaced = !acl_read_finished
         && projected.as_ref().is_some_and(|panel| {
             state.activity_revision == panel.activity_revision
-                && state.model.as_ref().is_some_and(|old| {
-                    fields
-                        .iter()
-                        .find(|(_, field, _)| field.0 == 2)
-                        .is_some_and(|(_, _, text)| {
-                            let row = text.value().to_string();
-                            old.house_at(&row) != panel.model.house_at(&row)
-                        })
-                })
+                && state
+                    .model
+                    .as_ref()
+                    .zip(row.as_ref())
+                    .is_some_and(|(old, row)| old.house_at(row) != panel.model.house_at(row))
         });
     let unselect = std::mem::take(&mut state.reordered) || replaced;
-    if unselect && let (Some(play), Some(panel)) = (&owner.play, &mut projected) {
+    if unselect
+        && projected.is_some()
+        && let Some(play) = &owner.play
+    {
         play.link.house_unselect();
-        for index in [2, 6] {
-            panel.fields[index].clear();
-        }
+        projected = Some(play.link.house_panel());
     }
     let retain = |index: usize| {
         projected.as_ref().is_some_and(|panel| {
@@ -206,7 +221,8 @@ fn project(
                 && (same_house || !matches!(index, 2 | 4 | 6 | 7))
                 // Even a refusal restores the requested row before any snapshot is loaded.
                 && !(acl_read_finished && index == 2)
-                && !(unselect && matches!(index, 2 | 6))
+                && !(unselect && index == 2)
+                && !((unselect || dropped) && matches!(index, 4 | 6 | 7))
                 && !(acl_loaded && matches!(index, 4 | 6))
                 && !(door_loaded && index == 5)
                 && panel.fields[index] == state.fields[index]

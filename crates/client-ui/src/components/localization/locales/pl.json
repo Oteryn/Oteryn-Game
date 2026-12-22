@@ -112,6 +112,7 @@
  "Male": "Mężczyzna",
  "Name: {}; owned hireling: {}": "Nazwa: {}; posiadany najemnik: {}",
  "Name: {}; sex: {}; owned hireling: {}": "Nazwa: {}; płeć: {}; posiadany najemnik: {}",
+ "The loaded access list belongs to another house. Load it again.": "Wczytana lista dostępu należy do innego domu. Wczytaj ją ponownie.",
  "Ok": "OK",
  "Actions": "Akcje",
  "Logout": "Wyloguj",

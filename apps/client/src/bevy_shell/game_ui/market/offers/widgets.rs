@@ -165,7 +165,7 @@ pub(in super::super) fn editor(
         types,
         key,
         Operation::Sell(false),
-        "Buy",
+        oteryn_client_ui::tr!("Buy"),
         "market.create.buy",
     );
     button(
@@ -174,7 +174,7 @@ pub(in super::super) fn editor(
         types,
         key,
         Operation::Sell(true),
-        "Sell",
+        oteryn_client_ui::tr!("Sell"),
         "market.create.sell",
     );
     let form = row(commands, parent);

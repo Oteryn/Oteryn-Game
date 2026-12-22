@@ -112,6 +112,7 @@
  "Male": "Man",
  "Name: {}; owned hireling: {}": "Namn: {}; egen tjänare: {}",
  "Name: {}; sex: {}; owned hireling: {}": "Namn: {}; kön: {}; egen tjänare: {}",
+ "The loaded access list belongs to another house. Load it again.": "Den inlästa åtkomstlistan hör till ett annat hus. Läs in den igen.",
  "Ok": "Ok",
  "Actions": "Åtgärder",
  "Logout": "Logga ut",

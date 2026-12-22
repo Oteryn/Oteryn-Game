@@ -112,6 +112,7 @@
  "Male": "Männlich",
  "Name: {}; owned hireling: {}": "Name: {}; eigener Mietling: {}",
  "Name: {}; sex: {}; owned hireling: {}": "Name: {}; Geschlecht: {}; eigener Mietling: {}",
+ "The loaded access list belongs to another house. Load it again.": "Die geladene Zugangsliste gehört zu einem anderen Haus. Lade sie erneut.",
  "Ok": "Ok",
  "Actions": "Aktionen",
  "Logout": "Abmelden",

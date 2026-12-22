@@ -61,6 +61,7 @@ pub fn stage(p: &mut WheelPanel, intent: Intent, occurrence: [u8; 16]) -> bool {
         return false;
     };
     text.push_str(&format!("\n\n{}\n\nConfirm sends this exact reviewed intent once; the server rechecks current resources.",super::view::balances(p)));
+    p.gems.feedback = None;
     p.gems.review = Some(Review {
         text,
         expires: Instant::now() + Duration::from_secs(15),
