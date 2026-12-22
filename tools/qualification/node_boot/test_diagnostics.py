@@ -19,15 +19,21 @@ from node_boot_test_support import read_runner, ready_log
 from test_provisioning_diagnostics import LogoutDiagnosticsTests, ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
 from test_row_fixtures import RowFixtureTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
+    ClassARowWiringTests,
+    CloudRunSummaryTests,
     ControlSocketPeerTests,
     FailureSummaryTests,
     TimelineTests,
     KnobTests,
+    NodeSignalTests,
     PgObserveTests,
+    PgSamplerLifecycleTests,
     ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
+    SecretLoggingTests,
     StageDumpTests,
+    WorldFixtureTests,
 )
 
 SOURCE = Path(__file__).resolve().with_name("run.sh")
@@ -523,6 +529,7 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
+                    "save_failed_node_log",
                     "stage",
                 ]
             )
@@ -726,6 +733,51 @@ class KnownFailRowsTests(unittest.TestCase):
         self.assertEqual(self.rows(log, "FAIL", known), ("Q01a.full", "C01.full"))
         self.assertEqual(self.rows(log, "PASS", known)[1], "C03.full")
 
+    def split(self, verdict, known):
+        """The new and the known failures that the stage gate sees for one row."""
+        found = []
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "stage.log").write_text(
+                f"SEAM_EVIDENCE e2e_all scenario=Q01a.full status=FAIL seconds=1 {verdict}\n")
+            Path(tmp, "known.txt").write_text(known + "\n")
+            for mode in ("new", "known"):
+                found.append(subprocess.run(
+                    ["bash", "-c", function("stage_fail_rows")
+                     + '\nstage_fail_rows "$1/stage.log" "$1/known.txt" "$2"', "x", tmp, mode],
+                    capture_output=True, text=True, check=True).stdout.strip())
+        return tuple(found)
+
+    def test_another_assertion_in_the_same_phase_is_a_new_failure(self):
+        known = "Q01a.full assertion at Q01a/trade; loot-count:-2--expected-3"
+        end = "cause=assertion root=Q01a/trade"
+        hidden, new = ("", "Q01a.full"), ("Q01a.full", "")
+        for verdict, expected in (
+            (f"evidence=loot count: 2, expected 3 {end}", hidden),
+            (f"evidence=loot count: 1, expected 3 {end}", new),
+            (f"evidence=no reachable boundary {end}", new),
+            (end, new),
+            ("evidence=loot count: 2, expected 3 cause=assertion root=Q01a/greet", new),
+            ("evidence=loot count: 2, expected 3 cause=deadline root=Q01a/trade", new),
+        ):
+            with self.subTest(verdict=verdict):
+                self.assertEqual(self.split(verdict, known), expected)
+
+    def test_an_entry_without_text_matches_only_a_verdict_without_text(self):
+        known, end = "Q01a.full assertion at Q01a/trade", "cause=assertion root=Q01a/trade"
+        self.assertEqual(self.split(end, known), ("", "Q01a.full"))
+        self.assertEqual(self.split(f"evidence=anything {end}", known), ("Q01a.full", ""))
+
+    def test_only_a_text_cut_at_the_seed_length_matches_a_longer_verdict(self):
+        end = "cause=assertion root=Q01a/trade"
+        entry = "Q01a.full assertion at Q01a/trade; "
+        self.assertEqual(
+            self.split(f"evidence={'a' * 200} {end}", entry + "a" * 140), ("", "Q01a.full"))
+        self.assertEqual(
+            self.split(f"evidence={'a' * 200} {end}", entry + "a" * 139), ("Q01a.full", ""))
+        self.assertEqual(
+            self.split(f"evidence={'a' * 139}b{'a' * 60} {end}", entry + "a" * 140),
+            ("Q01a.full", ""))
+
     def test_missing_list_hides_nothing(self):
         log = "SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1\n"
         self.assertEqual(self.rows(log, "FAIL", ""), ("C01.full", ""))
@@ -747,6 +799,7 @@ class KnownFailRowsTests(unittest.TestCase):
             (
                 "set -Eeuo pipefail",
                 'WORK=$1; VARS=/dev/null; GAME_SOURCE=$2; node_log="$WORK/node.log"',
+                'failed_node_log="$WORK/failed-node.log"',
                 "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
                 "declare -A STATUS=(); ORDER=()",
@@ -759,6 +812,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 function("stage_fail_rows"),
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
+                function("save_failed_node_log"),
                 function("stage"),
                 "stage seam_stages -- printf '%s\\n' \"$4\"",
                 'echo "verdict=${STATUS[seam_stages]}"',
@@ -886,7 +940,7 @@ sleep() { :; }
     def test_assignment_waits_for_rendered_christmas_epoch(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$1; node_log=$2
+GAME_SOURCE=$1; node_log=$2; WORK=${2%/*}; NODE_PID=1
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
 WORLD_REGIONS=126,125
 NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
@@ -922,6 +976,8 @@ sleep() { :; }
             for name in (
                 "node_boot_row_selection",
                 "w19a_rows",
+                "node_exited",
+                "node_running",
                 "await_log",
                 "assert_ready_activation",
                 "soulpit_instance_enabled",

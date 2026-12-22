@@ -52,10 +52,28 @@ ENTRIES = ("node_boot", "game_platform")
 # Knobs a shard may set, with the values each accepts. Every key must be read
 # by the harness (checked by test_matrix.py).
 ROW_BATCH = re.compile(r"^[0-9]{1,7}:[0-9]{1,7}$")
-SENSITIVE = re.compile(r"password|postgres://|mysql://|secret|token|(?<!hot)key|grant", re.IGNORECASE)
+SENSITIVE = re.compile(r"password|postgres(?:ql)?://|mysql://|secret|token|(?<!hot)key|grant", re.IGNORECASE)
 SCENARIO = re.compile(
-    r"SEAM_EVIDENCE e2e_all scenario=([A-Za-z0-9_.-]{1,64}) status=([A-Z0-9_-]{1,32}) "
-    r"seconds=([0-9]{1,7}(?:\.[0-9]{1,6})?)(?:\s|$)"
+    r"^SEAM_EVIDENCE e2e_all scenario=([A-Za-z0-9_.-]{1,64}) status=([A-Z0-9_-]{1,32}) "
+    r"seconds=([0-9]{1,7}(?:\.[0-9]{1,6})?)(?=\s|$)([^\n]*)", re.MULTILINE
+)
+# client_replay.py reports one line per replay of a row, after the server's own verdict.
+REPLAY = re.compile(
+    r"^SEAM_EVIDENCE e2e_all scenario=([A-Za-z0-9_.-]{1,64}) replay=([A-Za-z0-9_]{1,96}) "
+    r"status=(PASS|FAIL|SKIPPED)(?:\s|$)", re.MULTILINE)
+CAPTURE_REPLAYS = Path("tools/qualification/e2e_all/capture_replays.txt")
+# Rows that replay their capture inside the server journey, before it reports.
+INLINE_REPLAYS = {"P10.client": "inline"}
+# The only skips a run accepts: shipped content has nothing to test. The verdict's evidence
+# must start with the reason given here; every other SKIPPED row fails.
+ACCEPTED_SKIPS = (
+    (r"G33\.full", "content:server-active-seasonal-window-closed"),
+    (r"I13\.client", "content:i43895-only-level-250-quest-reward-or-random-loot"),
+    (r"S16c\.full", "content:no-dawnport-trial-tile-action-25000-25008-in-compiled-world"),
+    (r"S16d\.full", "content:no-dawnport-vocation-door-quest-callback-22001-22004-in-compiled-world"),
+    (r"CS\.[a-z0-9_-]+\.loot", "no-loot-table;corpse-empty-verified"),
+    (r"CS\.[a-z0-9_-]+\.loot", "empty-loot-table;corpse-empty-verified"),
+    (r"QS\.[A-Za-z0-9_.-]+", "mode=seeded,content:"),
 )
 NODE_BOOT_RESULT = re.compile(r"(?:^|\s)NODE_BOOT_RESULT=([A-Z_]{1,40}(?: mode=unprivileged)?)(?:\s|$)")
 GAME_PLATFORM_RESULT = re.compile(r"(?:^|\s)GAME_PLATFORM_RESULT=(PASS|FAIL|BLOCKED)(?:\s|$)")
@@ -66,6 +84,31 @@ CAPTURE = re.compile(
     re.MULTILINE,
 )
 ROW_ID = re.compile(r"[A-Z][0-9]{2}[a-z]?\.(?:full|client)")
+# The rows each journey group reports, so a row that stops reporting is noticed. Groups
+# whose name ends in `_sweep` run only when NODE_BOOT_E2E_ONLY names them and report one
+# row per content entry, so they have no fixed list.
+GROUP_ROWS = {
+    "c19a": ("C19a.full",),
+    "core": (
+        "I01.full", "I04.full", "I06.full", "I07.full", "I08.full", "I09.full", "I12.full",
+        "I13.full", "I15.full", "I16.full", "M01.full", "M01.step-relogin", "M01.turn-result",
+        "M02.full", "M03.floor-step-relogin", "M03.full", "M04.full", "M05.full", "M07.full",
+        "S18.say-echo", "S18.whisper-echo", "W15a.list-relogin",
+    ),
+    "f4": ("E01.full", "E03.full", "E04.full", "E05.full", "E07.full", "S01.full", "S03.full",
+           "S09.full", "S18.full"),
+    "f5": ("C13.full", "C16a.full", "C16b.full", "C16c.full", "C16d.full", "C17a.full",
+           "C17c.full", "C17d.full", "C18a.full"),
+    "f6": ("C19a.full", "C20a.full", "C20b.full", "C20c.full", "C20d.full", "P10.full",
+           "P16.full", "S16a.full"),
+    "f7add": ("S13a.full", "S13b.full", "W20b.full"),
+    "f7clock": ("W20a.full",),
+    "f7cont": ("P21.full", "S08.full"),
+    "f7forge": ("P19.full",),
+    "f7run": ("S11.full",),
+    "mp": ("MP01.full", "MP09.full"),
+    "p16": ("P16.full",),
+}
 TERMINAL = {"PASS", "FAIL", "SKIPPED", "MISSING-SERVER", "MISSING-CLIENT"}
 
 
@@ -82,10 +125,39 @@ def journey_groups(root: Path = ROOT) -> list[str]:
     block = re.search(r"const GROUPS: &\[\(&str, &\[&str\]\)\] = &\[(.*?)\n\];", source, re.DOTALL)
     if block is None:
         raise PlanError("GROUPS registry not found in verdict.rs")
-    names = re.findall(r'^\s*\("([a-z0-9]+)",', block[1], re.MULTILINE)
+    names = re.findall(r'^\s*\("([a-z0-9_]+)",', block[1], re.MULTILINE)
     if not names or "rows" not in names or len(set(names)) != len(names):
         raise PlanError("GROUPS registry is empty, has duplicates or lacks rows")
     return names
+
+
+def opt_in(group: str) -> bool:
+    return group.endswith("_sweep")
+
+
+def group_rows(item: dict, registry: list[str]) -> set[str]:
+    """The rows the journey groups of this shard must report."""
+    if item["entry"] != "node_boot" or not item["world"]:
+        return set()
+    selected = item["env"].get("NODE_BOOT_E2E_ONLY")
+    names = selected.split(",") if selected else [name for name in registry if not opt_in(name)]
+    return {row for name in names for row in GROUP_ROWS.get(name, ())}
+
+
+def registered_replays(root: Path = ROOT) -> dict[str, list[str]]:
+    """The replays every capture row must pass, by row."""
+    replays = {row: [name] for row, name in INLINE_REPLAYS.items()}
+    for line in read(root, CAPTURE_REPLAYS).splitlines():
+        if line.strip() and not line.startswith("#"):
+            row, test = line.split()
+            replays.setdefault(row, []).append(test)
+    return replays
+
+
+def accepted_skip(scenario: str, detail: str) -> bool:
+    evidence = re.search(r"(?:^|\s)evidence=(\S+)", detail)
+    return evidence is not None and any(
+        re.fullmatch(row, scenario) and evidence[1].startswith(reason) for row, reason in ACCEPTED_SKIPS)
 
 
 def row_indices(root: Path = ROOT) -> list[int]:
@@ -178,7 +250,7 @@ def group_partition(groups: list[str]) -> list[list[str]]:
     These are the combinations the single-machine run already executes
     together; a group gets its own shard only through the custom set.
     """
-    journey = [g for g in groups if g != "rows" and (g not in {"c19a", "p16"} or "f6" not in groups)]
+    journey = [g for g in groups if g != "rows" and not opt_in(g) and (g not in {"c19a", "p16"} or "f6" not in groups)]
     numbered = {g: int(m[1]) for g in journey if (m := re.fullmatch(r"f(\d+)[a-z]*", g))}
     parts = [
         [g for g in journey if g not in numbered],
@@ -240,7 +312,10 @@ def plan(
     world = {"NODE_BOOT_SKIP_BASIC": "1"}
 
     def group_shard(names: list[str]) -> dict:
-        return shard("g-" + "-".join(names), "node_boot", platform, True,
+        name = "g-" + "-".join(names).replace("_", "-")
+        if len(name) > 60:  # room for the -rN suffix of a repeated copy
+            name = f"g-{names[0]}-and-{len(names) - 1}-more".replace("_", "-")
+        return shard(name, "node_boot", platform, True,
                      {**world, "NODE_BOOT_E2E_ONLY": ",".join(names)})
 
     def row_shard(first: int, length: int) -> dict:
@@ -391,7 +466,9 @@ def extract(log: Path, *, name: str, entry: str, exit_code: int, seconds: int) -
     if not SHARD_NAME.fullmatch(name) or entry not in ENTRIES:
         raise PlanError("invalid shard identity")
     text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-    scenarios = [{"id": m[1], "status": m[2], "seconds": float(m[3])} for m in SCENARIO.finditer(text)]
+    scenarios = [{"id": m[1], "status": m[2], "seconds": float(m[3]),
+                  **({"accepted_skip": True} if m[2] == "SKIPPED" and accepted_skip(m[1], m[4]) else {})}
+                 for m in SCENARIO.finditer(text)]
     pattern = GAME_PLATFORM_RESULT if entry == "game_platform" else NODE_BOOT_RESULT
     results = pattern.findall(text)
     return {
@@ -403,6 +480,7 @@ def extract(log: Path, *, name: str, entry: str, exit_code: int, seconds: int) -
         "incomplete": bool(INCOMPLETE.search(text)),
         "scenarios": scenarios,
         "captures": CAPTURE.findall(text),
+        "replays": [{"id": m[1], "replay": m[2], "status": m[3]} for m in REPLAY.finditer(text)],
     }
 
 
@@ -419,20 +497,64 @@ def redact(source: Path, destination: Path) -> None:
                     output_file.write(line)
 
 
+def replay_problem(scenario: str, result: dict, registered: dict[str, list[str]]) -> str | None:
+    """Why a row's replays do not prove it, or None when each registered replay passed once."""
+    replays: dict[str, list[str]] = {}
+    for replay in result.get("replays", []):
+        if replay["id"] == scenario:
+            replays.setdefault(replay["replay"], []).append(replay["status"])
+    expected = registered.get(scenario, [])
+    if not expected:
+        return "no replay is registered"
+    for name in expected:
+        statuses = replays.pop(name, [])
+        if statuses != ["PASS"]:
+            return f"replay {name} reported {'+'.join(statuses) or 'nothing'}"
+    return f"unregistered replay {min(replays)}" if replays else None
+
+
+def row_verdicts(item: dict, result: dict, registered: dict[str, list[str]]) -> tuple[list[dict], list[str]]:
+    """The shard's scenarios with each indexed row judged by its replays too.
+
+    A row the server only captured passes when every registered replay of that one
+    capture passed. A row the server passed still needs its registered replays.
+    """
+    scenarios = [dict(scenario) for scenario in result["scenarios"]]
+    problems = []
+    for scenario in (row["scenario"] for row in item["expected_rows"]):
+        terminal = [entry for entry in scenarios if entry["id"] == scenario]
+        captures = result.get("captures", []).count(scenario)
+        if not terminal and captures == 1:
+            terminal = [{"id": scenario, "status": "PASS", "seconds": 0.0}]
+            scenarios += terminal
+        elif captures and len(terminal) + captures > 1:
+            problems.append(f"{item['name']}: a capture and another verdict for {scenario}")
+        elif len(terminal) != 1 or terminal[0]["status"] != "PASS" or scenario not in registered:
+            continue
+        if problem := replay_problem(scenario, result, registered):
+            for entry in terminal:
+                entry["status"] = "FAIL"
+            problems.append(f"{item['name']}: {scenario} is not proven: {problem}")
+    return scenarios, problems
+
+
 def summarize(shards: list[dict], directory: Path, prefix: str, *, missing_fatal: bool = True) -> tuple[str, list[str]]:
     """Markdown table plus the problems that fail the summary.
 
     Fatal: a planned shard without a readable result, a World shard that ran
     no scenario, a selected indexed row without exactly one terminal verdict,
-    and any MISSING* scenario status unless `missing_fatal` is
+    a row that passed or was captured without a pass of each replay registered
+    for it, a journey group row without a verdict or outside GROUP_ROWS, a
+    SKIPPED row outside ACCEPTED_SKIPS, and any MISSING* scenario status unless `missing_fatal` is
     false (the PR heavy and Merge Queue gates, whose single-machine run never
     failed on MISSING rows). Scenario FAIL rows and E2EF1_INCOMPLETE are
     reported; each shard job already fails on its own NODE_BOOT_RESULT.
-    Captures never substitute for required terminal row verdicts.
+    A capture alone never substitutes for a required terminal row verdict.
     """
     problems: list[str] = []
     registry = journey_groups()
     row_registry = row_scenarios()
+    registered = registered_replays()
     rows = ["| shard | result | exit | minutes | scenarios | PASS | FAIL | MISSING | other |",
             "|---|---|---|---|---|---|---|---|---|"]
     details: list[str] = []
@@ -453,19 +575,23 @@ def summarize(shards: list[dict], directory: Path, prefix: str, *, missing_fatal
             rows.append(f"| {item['name']} | NO EVIDENCE | - | - | - | - | - | - | - |")
             continue
         counts = {"PASS": 0, "FAIL": 0, "MISSING": 0, "other": 0}
-        for scenario in result["scenarios"]:
+        scenarios, replay_problems = row_verdicts(item, result, registered)
+        problems += replay_problems
+        for scenario in scenarios:
             status = scenario["status"]
             key = status if status in ("PASS", "FAIL") else "MISSING" if status.startswith("MISSING") else "other"
             counts[key] += 1
             owners.setdefault(scenario["id"], []).append(item["name"])
             if status != "PASS":
                 details.append(f"- `{item['name']}` {scenario['id']} {status}")
+            if status == "SKIPPED" and not scenario.get("accepted_skip"):
+                problems.append(f"{item['name']}: {scenario['id']} was skipped without an accepted reason")
         if counts["MISSING"] and missing_fatal:
             problems.append(f"{item['name']}: {counts['MISSING']} MISSING scenario(s)")
-        if item["world"] and not result["scenarios"]:
+        if item["world"] and not scenarios:
             problems.append(f"{item['name']}: World shard ran no scenario")
         observed = {row["scenario"]: [] for row in item["expected_rows"]}
-        for scenario in result["scenarios"]:
+        for scenario in scenarios:
             if scenario["id"] in observed:
                 observed[scenario["id"]].append(scenario["status"])
         for scenario, statuses in observed.items():
@@ -476,16 +602,24 @@ def summarize(shards: list[dict], directory: Path, prefix: str, *, missing_fatal
                 problems.append(f"{item['name']}: duplicate terminal verdicts for {scenario}")
             elif statuses[0] not in TERMINAL:
                 problems.append(f"{item['name']}: non-terminal status {statuses[0]} for {scenario}")
+        reported = {scenario["id"] for scenario in scenarios if scenario["status"] in TERMINAL}
+        declared = group_rows(item, registry)
+        for scenario in sorted(declared - reported):
+            problems.append(f"{item['name']}: missing terminal verdict for group row {scenario}")
+        groups = item["env"].get("NODE_BOOT_E2E_ONLY", "rows").split(",")
+        if item["env"].get("NODE_BOOT_E2E_ONLY") and not any(name == "rows" or opt_in(name) for name in groups):
+            for scenario in sorted(reported - declared):
+                problems.append(f"{item['name']}: {scenario} is not declared in GROUP_ROWS")
         if observed:
             recorded = sum(len(statuses) == 1 and statuses[0] in TERMINAL for statuses in observed.values())
             row_coverage.append(f"- `{item['name']}` indexed row verdicts: {recorded}/{len(observed)}; "
-                                "captures and extra slices do not satisfy required identities")
+                                "a capture counts only with its replays, extra slices do not count")
         if result["incomplete"]:
             details.append(f"- `{item['name']}` E2EF1_INCOMPLETE")
         verdict = result["result"] + ("" if shard_passed(result) else " (failed)")
         rows.append(
             f"| {item['name']} | {verdict} | {result['exit_code']} | {result['seconds'] / 60:.1f} | "
-            f"{len(result['scenarios'])} | {counts['PASS']} | {counts['FAIL']} | {counts['MISSING']} | {counts['other']} |"
+            f"{len(scenarios)} | {counts['PASS']} | {counts['FAIL']} | {counts['MISSING']} | {counts['other']} |"
         )
     overlaps = sorted(f"{sid} ({', '.join(names)})" for sid, names in owners.items() if len(names) > 1)
     out = ["## Node boot shards", "", *rows, ""]
@@ -493,8 +627,11 @@ def summarize(shards: list[dict], directory: Path, prefix: str, *, missing_fatal
         out += ["### Scenarios not passing", "", *details, ""]
     if row_coverage:
         out += ["### Indexed row verdict coverage", "", *row_coverage, "",
-                "This checks selected indexed rows only. Group, basic, spells and game-platform "
-                "completeness require their own execution contracts.", ""]
+                "This checks selected indexed rows only. Group rows are checked against GROUP_ROWS; "
+                "basic, spells and game-platform completeness require their own execution contracts.", ""]
+    ran = {name for item in shards for name in item["env"].get("NODE_BOOT_E2E_ONLY", "").split(",")}
+    if left_out := [name for name in registry if opt_in(name) and name not in ran]:
+        out += ["### Opt-in groups not run", "", *(f"- {name}" for name in left_out), ""]
     if overlaps:
         out += ["### Scenarios run by more than one shard", "", *(f"- {entry}" for entry in overlaps), ""]
     if problems:
