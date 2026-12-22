@@ -850,7 +850,7 @@ async fn buy_talisman_from_hanna(
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = npc::decode_npc_trade_window(&delta.payload)
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("Hanna trade window: {error:?}"))?;
     let (index, offer) = window
         .offers

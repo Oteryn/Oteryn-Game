@@ -97,20 +97,26 @@ async fn command(
             &payload,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "server command status={:?}; need=accepted exercise reply",
-            reply.status
-        )
-        .into());
-    }
-    decode_result(&reply.payload).ok_or_else(|| {
+    let decoded = decode_result(&reply.payload).ok_or_else(|| {
         format!(
             "malformed training reply={:?}; need=TrainingResult",
             reply.payload
         )
-        .into()
-    })
+    })?;
+    // A refusal is a rejected command that carries the inert result.
+    let expected = if decoded == wire::TrainingResult::REFUSED {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if reply.status != expected {
+        return Err(format!(
+            "server command status={:?}; need={expected:?} exercise reply",
+            reply.status
+        )
+        .into());
+    }
+    Ok(decoded)
 }
 
 fn push_varint(out: &mut Vec<u8>, mut value: u64) {
