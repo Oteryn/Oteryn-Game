@@ -30,6 +30,8 @@ pub(super) struct Options {
     scale: u16,
     age: std::time::Duration,
     icon_cells: Option<HudIconCells>,
+    /// How far each actor still is from the tile it stepped on.
+    pub(super) offsets: std::collections::BTreeMap<EntityRef, [f32; 2]>,
 }
 impl Options {
     pub(super) fn new(
@@ -45,6 +47,7 @@ impl Options {
             other_health: preferences.other_hud_enabled && preferences.hud_other_health,
             age,
             icon_cells,
+            offsets: std::collections::BTreeMap::new(),
             pvp_frame: preferences.game_window.pvp_frame,
             loot_highlight: preferences.game_window.loot_highlight,
             health: preferences.creature_bars && !shared_frontend,
@@ -81,6 +84,8 @@ pub(super) fn draw(
         }
         let start = batch.len();
         let [x, y] = view.tile_to_screen(tile);
+        let [dx, dy] = options.offsets.get(&entity.entity).copied().unwrap_or_default();
+        let (x, y) = (x + dx, y + dy);
         let pvp = options.pvp_frame && icons.iter().any(|icon| icon.entity == entity.entity && icon.skull != 0);
         let loot = options.loot_highlight && entity.kind == EntityKind::Corpse;
         if pvp || loot {

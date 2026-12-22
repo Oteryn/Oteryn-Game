@@ -30,6 +30,9 @@ impl PlayView {
         let own = self.scene.own_identity();
         let minimum_personal_light = self.world_clock.is_some_and(|clock| clock.light_level < 64)
             || underground;
+        // Lights are placed in world coordinates, which scroll under the walking player. The
+        // player does not scroll; another actor glides towards the tile it stepped on.
+        let scroll = self.camera_offset(now).unwrap_or([0.; 2]);
         let world = self.local.world();
         let visible_floors = world.draw_floors();
         let mut sources: Vec<_> = self
@@ -53,8 +56,13 @@ impl PlayView {
                     at.x.checked_sub(shift)?,
                     at.y.checked_sub(shift)?,
                 ));
+                let [dx, dy] = if Some(entry.entity.entity.identity) == own {
+                    scroll.map(|offset| -offset)
+                } else {
+                    self.scene.actor_offset(entry.entity.entity)
+                };
                 Some(oteryn_renderer::lighting::PointLight {
-                    position: [x + tile_px / 2.0, y + tile_px / 2.0],
+                    position: [x + dx + tile_px / 2.0, y + dy + tile_px / 2.0],
                     radius: f32::from(level) * tile_px,
                     color: oteryn_renderer::lighting::light_color(color),
                 })

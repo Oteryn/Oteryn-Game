@@ -139,7 +139,8 @@ impl PlayView {
             .and_then(|combat| combat.target);
         self.party_summons = super::mailbox::lock(&link.mailbox).party_summons.clone();
         self.sync_spell_words(link);
-        self.project_presentation(tokio::time::Instant::now().into_std())
+        // `advance_presentation` already sampled the moving actors for this tick.
+        self.project_presentation_at(tokio::time::Instant::now().into_std())
             .map_err(|_| TickError::Render)?;
         let battle = link.battle_instinct_status_panel();
         self.battle_instinct = if battle.selected && battle.error.is_none() {

@@ -127,6 +127,7 @@ impl PlayLink {
     pub fn battle_request(&self, action: Action) {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.properties.pvp_expert.pending {
+            mailbox.battle.feedback = Some(tr!("Waiting for the server"));
             return;
         }
         if let Some(command) = battle::request(&mut mailbox.battle, action) {

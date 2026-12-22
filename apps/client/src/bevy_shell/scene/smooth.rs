@@ -36,8 +36,8 @@ impl Cache {
             })
         });
         // Bevy binds the texture when it prepares the material, not when the atlas image
-        // changes, and does not order that after the image. An atlas of a new size is a new
-        // GPU texture, so the material is prepared again on every lit frame, like the meshes.
+        // changes. An atlas of a new size is a new GPU texture, so the material is prepared
+        // again on every lit frame, like the meshes, and after the image (see `install`).
         if let Some(mut material) = materials.get_mut(&*material) {
             material.texture = Some(image.clone());
         }
@@ -66,6 +66,23 @@ impl Cache {
     }
 }
 
+/// Bevy prepares the image and the material that binds it in no fixed order, so a grown atlas
+/// could show its old texture for one frame. The empty system puts the image first.
+pub(in crate::bevy_shell) fn install(app: &mut App) {
+    use bevy::render::{
+        Render, RenderApp, erased_render_asset::prepare_erased_assets,
+        render_asset::prepare_assets, texture::GpuImage,
+    };
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.add_systems(
+            Render,
+            (|| {})
+                .after(prepare_assets::<GpuImage>)
+                .before(prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>),
+        );
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Vertices {
     positions: Vec<[f32; 3]>,
@@ -74,6 +91,8 @@ pub(super) struct Vertices {
     indices: Vec<u32>,
 }
 impl Vertices {
+    /// `light_scroll` is the scroll of the world coordinates that the lights use, also for a
+    /// quad which itself does not scroll. `None` leaves the quad unlit.
     pub fn push(
         &mut self,
         lighting: &SceneLighting,
@@ -81,6 +100,7 @@ impl Vertices {
         index: usize,
         layer: QuadLayer,
         projection: (&Sprite, Transform, QuadViewport),
+        light_scroll: Option<Vec2>,
     ) {
         let (sprite, transform, viewport) = projection;
         let origin = Vec2::from(quad.position) + viewport.scroll;
@@ -96,7 +116,8 @@ impl Vertices {
         for row in 0..=rows {
             for column in 0..=columns {
                 let fraction = Vec2::new(column as f32 / columns as f32, row as f32 / rows as f32);
-                let screen = start + size * fraction - viewport.scroll;
+                let drawn = start + size * fraction;
+                let unscrolled = drawn - viewport.scroll;
                 let local = (fraction - Vec2::splat(0.5)) * size / viewport.scale;
                 self.positions.push(
                     transform
@@ -105,10 +126,13 @@ impl Vertices {
                 );
                 self.uv.push(
                     (uv_start
-                        + uv_size * (screen - Vec2::from(quad.position)) / Vec2::from(quad.size))
+                        + uv_size * (unscrolled - Vec2::from(quad.position))
+                            / Vec2::from(quad.size))
                     .to_array(),
                 );
-                let mut tint = lighting.quad_tint_at(quad, index, layer, screen.to_array());
+                let mut tint = light_scroll.map_or([1.; 4], |scroll| {
+                    lighting.quad_tint_at(quad, index, layer, (drawn - scroll).to_array())
+                });
                 tint[3] = sprite.color.alpha();
                 self.colors.push(tint);
             }
@@ -181,6 +205,7 @@ mod tests {
             0,
             QuadLayer::Overlay,
             (&sprite, transform, viewport),
+            Some(viewport.scroll),
         );
         assert_eq!(vertices.positions.len(), 16);
         assert_eq!(vertices.uv.first(), Some(&[0., 0.25]));
@@ -244,6 +269,7 @@ mod tests {
             0,
             QuadLayer::Overlay,
             (&sprite, transform, viewport),
+            Some(viewport.scroll),
         );
         assert_eq!(vertices.positions.len(), 4 * 5);
         assert_eq!(vertices.indices.len(), 3 * 4 * 6);
@@ -480,8 +506,7 @@ mod atlas_growth_tests {
         push(&mut app, "ABCDEF", Some((8, 215)))?;
         assert!(frame_rebuilds_material(&mut app));
         assert!(image_width(&app)? > width);
-        // Bevy does not order material preparation after image preparation, so the first
-        // rebuild can still bind the old texture; the next frame must bind the new one.
+        // The atlas can also grow in a frame without light, so every lit frame binds again.
         assert!(frame_rebuilds_material(&mut app));
         Ok(())
     }
@@ -506,6 +531,65 @@ mod atlas_growth_tests {
             materials.get(material).and_then(|m| m.texture.as_ref()),
             cache.atlas_image()
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod preparation_order_tests {
+    use super::*;
+    use bevy::{
+        ecs::schedule::{Schedule, ScheduleLabel, Schedules},
+        render::{
+            Render, RenderApp, erased_render_asset::prepare_erased_assets,
+            render_asset::prepare_assets, texture::GpuImage,
+        },
+    };
+    use std::any::TypeId;
+
+    /// Whether the render schedule prepares images before materials. The material system is
+    /// added first, so without an ordering it also runs first.
+    fn image_first(ordered: bool) -> Result<bool, Box<dyn std::error::Error>> {
+        fn type_of<M>(system: impl IntoSystem<(), (), M>) -> TypeId {
+            IntoSystem::into_system(system).system_type()
+        }
+        let mut render = SubApp::new();
+        render.update_schedule = Some(Render.intern());
+        render.add_schedule(Schedule::new(Render));
+        render.add_systems(
+            Render,
+            prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>,
+        );
+        render.add_systems(Render, prepare_assets::<GpuImage>);
+        let mut app = App::new();
+        app.insert_sub_app(RenderApp, render);
+        if ordered {
+            install(&mut app);
+        }
+        let world = app.sub_app_mut(RenderApp).world_mut();
+        let mut schedule = world
+            .resource_mut::<Schedules>()
+            .remove(Render)
+            .ok_or("render schedule")?;
+        schedule.initialize(world)?;
+        let order: Vec<_> = schedule
+            .systems()?
+            .map(|(_, system)| system.system_type())
+            .collect();
+        let at = |wanted| order.iter().position(|system| *system == wanted);
+        let image = at(type_of(prepare_assets::<GpuImage>)).ok_or("image system")?;
+        let material = at(type_of(
+            prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>,
+        ))
+        .ok_or("material system")?;
+        Ok(image < material)
+    }
+
+    #[test]
+    fn a_grown_atlas_image_is_prepared_before_its_material()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert!(!image_first(false)?, "Bevy still leaves the order open");
+        assert!(image_first(true)?);
         Ok(())
     }
 }

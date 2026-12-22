@@ -6,7 +6,8 @@ type Load = Task<(Option<CacheAccess>, io::Result<Option<Saved>>)>;
 pub(super) struct CacheIo {
     load: Option<(PathBuf, Load)>,
     retry_at: Option<Instant>,
-    imports: BTreeMap<PathBuf, Task<io::Result<Saved>>>,
+    /// Each import with the cells it started from.
+    imports: BTreeMap<PathBuf, (Task<io::Result<Saved>>, BTreeMap<CellPosition, u8>)>,
 }
 
 impl Minimap {
@@ -108,39 +109,51 @@ impl Minimap {
         let source = source.to_owned();
         let world = self.world.clone();
         let binding = self.binding;
-        self.cache_io.imports.insert(
-            path,
-            IoTaskPool::get().spawn(async move {
-                let _lock = lock;
-                if let Some(previous) = previous {
-                    let _ = previous.await;
-                }
-                let saved = Self::read_import(&source, world.as_deref(), binding)?;
-                saved.write_to(&active)?;
-                Ok(saved)
-            }),
-        );
+        let task = IoTaskPool::get().spawn(async move {
+            let _lock = lock;
+            if let Some(previous) = previous {
+                let _ = previous.await;
+            }
+            let saved = Self::read_import(&source, world.as_deref(), binding)?;
+            saved.write_to(&active)?;
+            Ok(saved)
+        });
+        self.cache_io
+            .imports
+            .insert(path, (task, self.cells.clone()));
         Ok(true)
     }
 
     pub(in crate::play) fn poll_background_import(&mut self) -> Option<io::Result<()>> {
         let active = self.path();
         let mut result = None;
-        self.cache_io.imports.retain(|path, task| {
+        self.cache_io.imports.retain(|path, (task, before)| {
             let Some(completed) = check_ready(task) else {
                 return true;
             };
             if active.as_ref() == Some(path) {
-                result = Some(completed);
+                result = Some(completed.map(|saved| (saved, std::mem::take(before))));
             } else if let Err(error) = completed {
                 eprintln!("Minimap import failed: {error}");
             }
             false
         });
-        result.map(|completed| completed.map(|saved| self.install_import(saved)))
+        result.map(|completed| {
+            completed.map(|(saved, before)| {
+                // Ground seen while the import ran is newer than the file.
+                let mut seen = std::mem::take(&mut self.cells);
+                seen.retain(|position, color| before.get(position) != Some(color));
+                self.install_import(saved);
+                for (position, color) in seen {
+                    if self.cells.len() < MAX_CELLS || self.cells.contains_key(&position) {
+                        self.cells_dirty |= self.cells.insert(position, color) != Some(color);
+                    }
+                }
+            })
+        })
     }
     pub(super) fn detach_imports(&mut self) {
-        for task in std::mem::take(&mut self.cache_io.imports).into_values() {
+        for (task, _) in std::mem::take(&mut self.cache_io.imports).into_values() {
             IoTaskPool::get()
                 .spawn(async move {
                     if let Err(error) = task.await {
