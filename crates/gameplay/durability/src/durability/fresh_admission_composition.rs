@@ -206,12 +206,14 @@ async fn account_floor(
 }
 
 /// The newest observation of one signing key. Migration 5212 gives this search
-/// its index, so an unknown key costs one step and not a walk of the history.
+/// its index, so an unknown key costs one step and not a walk of the history. The
+/// order names the table: a bare `source_revision` is the text of the output column,
+/// which puts 9 after 10 and cannot use the index.
 const NEWEST_TRUST_OBSERVATION: &str = "SELECT source_revision::text, decision_identity, observed_at, semantic_facts \
-     FROM game_durability_native_source_observation_history \
+     FROM game_durability_native_source_observation_history AS history \
      WHERE registration_id = 1 AND source_authority = $1 AND floor_subject = $2 \
        AND signing_key_id = $3 \
-     ORDER BY source_revision DESC LIMIT 1";
+     ORDER BY history.source_revision DESC LIMIT 1";
 
 /// The current fresh signing trust of one key. The floor row is shared by all
 /// keys of the set and holds only the last observed one, so during a key change
