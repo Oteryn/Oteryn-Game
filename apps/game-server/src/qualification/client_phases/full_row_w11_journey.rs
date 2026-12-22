@@ -160,7 +160,7 @@ async fn walk_to(
     walk(client, world, &path).await
 }
 
-async fn lever(
+pub(in super::super) async fn lever(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,

@@ -336,6 +336,36 @@ pub(super) async fn indexed_with_position_restore(
     fixture.restore(clients).await
 }
 
+/// Run a row that changes its character for good (level, home town, boss cooldown) as a
+/// dedicated bootstrap character in slot 1, so the shared character keeps its state.
+pub(super) async fn indexed_with_dedicated_character(
+    row: &'static str,
+    clients: &SeamClients<'_>,
+    account_env: &str,
+    run: impl AsyncFnOnce(&SeamClients<'_>, &mut PositionFixture),
+) -> TestResult {
+    let slots = match dedicated_character(clients, account_env).await {
+        Ok(identity) => identity.replace_slot(clients, 1),
+        Err(error) => Err(error),
+    };
+    let (accounts, characters) = match slots {
+        Ok(slots) => slots,
+        Err(error) => {
+            verdict::indexed(row, async { Err(error) }).await;
+            return Ok(());
+        }
+    };
+    let scoped = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    indexed_with_position_restore(row, &scoped, 1, async |fixture| {
+        run(&scoped, fixture).await;
+    })
+    .await
+}
+
 pub(super) fn spawn_start(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,

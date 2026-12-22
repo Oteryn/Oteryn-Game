@@ -24,10 +24,17 @@ struct CitizenTile {
     town: u32,
 }
 
-pub(super) async fn run_packet(
-    clients: &SeamClients<'_>,
-    fixture: &mut character_prep::PositionFixture,
-) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W23_ACCOUNT",
+        async |clients, fixture| report(clients, fixture).await,
+    )
+    .await
+}
+
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
         Duration::from_secs(240),

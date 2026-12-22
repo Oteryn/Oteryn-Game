@@ -36,7 +36,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> 
     .await
 }
 
-pub(super) use live::enter_and_defeat;
+pub(super) use live::{enter_and_defeat, lever};
 
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();

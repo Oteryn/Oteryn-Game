@@ -14,7 +14,7 @@ PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 # A selector body may open with line comments (for example a Premium requirement).
 ROW = re.compile(
     r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\s*)*'
-    r'(?:(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w11::run_packet|full_row_w15c::run_packet)'
+    r'(?:(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_\w+::run_packet)'
     r'\(\s*"([A-Za-z0-9]+\.(?:full|client))"'
     r'|(\w+::\w+)\(clients\))'
 )

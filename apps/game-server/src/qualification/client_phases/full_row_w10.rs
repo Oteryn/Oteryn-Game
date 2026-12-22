@@ -119,9 +119,12 @@ async fn journey(
             .map_err(|error| failed(1, error, "a valid channel id"))?,
     )
     .map_err(|error| failed_error(1, error, "the production world loader to accept the bundle"))?;
-    let mut client = connect_character(clients, 0xd0, W10_CHARACTER)
+    client_row_w10::reset_kept_hazard_fixture(clients)
         .await
-        .map_err(|error| failed_error(1, error, "fresh native admission"))?;
+        .map_err(|error| failed_error(1, error, "a level-1 Hazard fixture"))?;
+    let mut client = client_row_w10::provision_boss_knight(clients, W10_CHARACTER)
+        .await
+        .map_err(|error| failed_error(1, error, "a level-1000 knight fixture"))?;
 
     accepted(
         1,

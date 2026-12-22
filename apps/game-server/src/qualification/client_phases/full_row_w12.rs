@@ -236,7 +236,18 @@ async fn paced_probe(
     Ok(outcome.step_wait_ms)
 }
 
+const ONE_GOLD: u32 = 1;
+const GOAL_AMOUNT: u32 = 10_000_000;
+
 async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
+    character_prep::declare_seeded(
+        "W12.full",
+        "bank-gold-10000001",
+        "Donate one gold and the whole area goal; the donations themselves are native",
+    );
+    full_row_e06::deposit_bank_gold(clients, "W12", i64::from(ONE_GOLD + GOAL_AMOUNT))
+        .await
+        .map_err(|error| Failure::new(1, format!("opening-bank-gold={error}")))?;
     let world = qualification_world(clients).map_err(|error| Failure::new(1, error.to_string()))?;
     let mut client = connect_world(clients, 0xb8).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
@@ -309,16 +320,15 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     }
 
     let before_donation = query(&mut client, 5).await?;
-    let donated = action(&mut client, 5, 4, 1).await?;
+    let donated = action(&mut client, 5, 4, ONE_GOLD).await?;
     if !((donated.code == 0 && donated.pool == before_donation.pool + 1)
         || (donated.code == 6 && stable(&before_donation, &donated)))
     {
         return Err(Failure::new(5, format!("one-gold-donation={donated:?}")));
     }
-    let goal_amount = 10_000_000;
-    let goal = action(&mut client, 5, 4, goal_amount).await?;
+    let goal = action(&mut client, 5, 4, GOAL_AMOUNT).await?;
     if !((goal.code == 0
-        && Some(goal.pool) == donated.pool.checked_add(u64::from(goal_amount))
+        && Some(goal.pool) == donated.pool.checked_add(u64::from(GOAL_AMOUNT))
         && goal.epoch == donated.epoch
         && goal.improved == donated.improved)
         || (goal.code == 6 && stable(&donated, &goal)))
