@@ -1576,7 +1576,7 @@ async fn canonical_fnd02_mirrors_are_valid(
         "SELECT command_id::text AS command_id, disposition \
          FROM game_durability_reconnect_pending_commands \
          WHERE game_session_id = encode($1, 'hex')::uuid AND reconnect_attempt_ref = $2 \
-         ORDER BY command_id ASC",
+         ORDER BY game_durability_reconnect_pending_commands.command_id ASC",
     )
     .bind(session_id)
     .bind(attempt_ref)
@@ -1693,7 +1693,7 @@ async fn attempt_binding_is_valid(
         "SELECT command_id::text AS command_id, disposition \
          FROM game_durability_reconnect_pending_commands \
          WHERE game_session_id = encode($1, 'hex')::uuid AND reconnect_attempt_ref = $2 \
-         ORDER BY command_id ASC",
+         ORDER BY game_durability_reconnect_pending_commands.command_id ASC",
     )
     .bind(session_id.as_slice())
     .bind(attempt_ref.as_slice())

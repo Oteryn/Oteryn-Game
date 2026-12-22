@@ -112,7 +112,7 @@ impl DurabilityRoot {
    if clock.try_get::<String,_>("qualified_recovery_generation")?!=recovery.recovery_generation.to_string() {commit_semantic_transaction(tx,deadline).await?;return Ok(None);}
    if clock.try_get::<bool,_>("resync_pending")? {
     let epoch:i64=clock.try_get("projection_epoch")?;
-    let accounts:Vec<String>=sqlx::query_scalar("SELECT account_id::text FROM game_account_closure_publications WHERE ($1::text IS NULL OR account_id>$1::uuid) ORDER BY account_id LIMIT 32")
+    let accounts:Vec<String>=sqlx::query_scalar("SELECT account_id::text FROM game_account_closure_publications WHERE ($1::text IS NULL OR account_id>$1::uuid) ORDER BY game_account_closure_publications.account_id LIMIT 32")
      .bind(clock.try_get::<Option<String>,_>("resync_after")?).fetch_all(&mut *tx).await?;
     for account in &accounts {
      sqlx::query("UPDATE game_account_closure_jobs SET receipt_acknowledged=false,receipt_quarantined=false WHERE operation_id IN(SELECT receipt_operation_id FROM game_account_closure_publications WHERE account_id=$1::uuid)").bind(account).execute(&mut *tx).await?;
@@ -334,7 +334,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
    use prost::Message;
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
-   let rows=sqlx::query("SELECT event_id::text,envelope,payload_sha256 FROM game_account_closure_audit_outbox WHERE publication_state=1 ORDER BY occurred_at,event_id LIMIT $1").bind(i64::from(limit)).fetch_all(&mut *tx).await?;
+   let rows=sqlx::query("SELECT event_id::text,envelope,payload_sha256 FROM game_account_closure_audit_outbox WHERE publication_state=1 ORDER BY occurred_at,game_account_closure_audit_outbox.event_id LIMIT $1").bind(i64::from(limit)).fetch_all(&mut *tx).await?;
    let mut events=Vec::with_capacity(rows.len());
    for row in rows {
     let event_id=uuid_text(row.try_get("event_id")?)?;let envelope:Vec<u8>=row.try_get("envelope")?;

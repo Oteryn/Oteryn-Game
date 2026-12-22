@@ -178,7 +178,7 @@ pub(super) async fn reset_epoch(
     // Same committed daily boundary and serialization as Daily Reward; no wall-clock epoch.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:world-reset:' || (encode($1,'hex')::uuid)::text,0))")
         .bind(world.as_slice()).execute(&mut ***tx).await?;
-    let epoch = sqlx::query_scalar::<_, String>("SELECT reset_epoch::text FROM public.game_world_reset_history WHERE world_id=encode($1,'hex')::uuid ORDER BY reset_epoch DESC LIMIT 1")
+    let epoch = sqlx::query_scalar::<_, String>("SELECT reset_epoch::text FROM public.game_world_reset_history WHERE world_id=encode($1,'hex')::uuid ORDER BY game_world_reset_history.reset_epoch DESC LIMIT 1")
         .bind(world.as_slice()).fetch_optional(&mut ***tx).await?.ok_or(DurabilityError::InvalidStoredState)?;
     if epoch.parse::<u64>().ok().is_none_or(|v| v == 0) {
         return Err(DurabilityError::InvalidStoredState);
@@ -213,3 +213,6 @@ pub(super) async fn record_offers(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod epoch_order_tests;

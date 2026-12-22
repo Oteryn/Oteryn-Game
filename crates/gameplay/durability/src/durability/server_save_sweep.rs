@@ -495,7 +495,7 @@ impl DurabilityRoot {
                           AND (c.state='frozen' OR c.state IS NULL)),
                         (SELECT transaction_id::text FROM game_spell_item_receipts
                          WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND cause_kind=7
-                         ORDER BY transaction_id DESC LIMIT 1)")
+                         ORDER BY game_spell_item_receipts.transaction_id DESC LIMIT 1)")
                         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
                         .bind(owner.epoch.to_string()).fetch_one(&mut *tx).await?;
                     commit_semantic_transaction(tx, deadline).await?;
@@ -671,7 +671,7 @@ impl<F: GroundSweepFacts> SweepPass<'_, F> {
         let candidate: Option<(String, Value)> = sqlx::query_as(
             "SELECT item_id::text,evidence FROM game_server_save_ground
              WHERE occurrence_id=$1::uuid AND channel_id=encode($2,'hex')::uuid AND disposition='pending'
-             ORDER BY item_id LIMIT 1 FOR UPDATE")
+             ORDER BY game_server_save_ground.item_id LIMIT 1 FOR UPDATE")
             .bind(occurrence).bind(channel).fetch_optional(&mut **tx).await?;
         if let Some((item, evidence)) = candidate {
             let locked: bool = sqlx::query_scalar("SELECT game_server_save_lock_root($1::uuid,$2)")

@@ -6,7 +6,7 @@ impl CoinOwner {
         oteryn_protocol_oteryn::coin_transfer::encode(&r).map_err(|_| invalid())?;
         let f = self.fence.ok_or_else(invalid)?;
         self.run(move|tx,id|Box::pin(async move{
-   let rows=sqlx::query("SELECT character_id::text,account_id::text,name FROM game_character_roots WHERE lower(name)=lower($1) AND lifecycle=1 ORDER BY character_id LIMIT 2 FOR SHARE").bind(&r.recipient).fetch_all(&mut *tx).await?;
+   let rows=sqlx::query("SELECT character_id::text,account_id::text,name FROM game_character_roots WHERE lower(name)=lower($1) AND lifecycle=1 ORDER BY game_character_roots.character_id LIMIT 2 FOR SHARE").bind(&r.recipient).fetch_all(&mut *tx).await?;
    if rows.len()!=1{return Ok(json!({"result":if rows.is_empty(){"recipient_not_found"}else{"ambiguous_recipient"}}));}
    let row=&rows[0];let recipient:String=row.try_get("character_id")?;let account:String=row.try_get("account_id")?;let name:String=row.try_get("name")?;
    if account==id.account()?{return Ok(json!({"result":"same_account"}));}

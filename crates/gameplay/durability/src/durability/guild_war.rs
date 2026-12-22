@@ -257,7 +257,7 @@ impl DurabilityRoot {
                  WHERE world_id=encode($1,'hex')::uuid \
                    AND (state=2 OR (state=1 AND accepted_reset_epoch IS NOT NULL)) \
                    AND (ends_at<=decision.now OR declaring_frags>=frag_limit OR opposing_frags>=frag_limit) \
-                 ORDER BY war_id LIMIT $2 FOR UPDATE OF game_guild_wars",
+                 ORDER BY game_guild_wars.war_id LIMIT $2 FOR UPDATE OF game_guild_wars",
             )
                 .bind(world.as_bytes().as_slice()).bind(GUILD_WAR_PASS_MAX).fetch_all(&mut *tx).await?;
             let mut ended = 0usize;

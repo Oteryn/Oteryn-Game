@@ -29,7 +29,7 @@ impl LockedGuild<'_> {
             request.operation,
             GuildCommand::Invite(_) | GuildCommand::Accept
         ) {
-            sqlx::query("SELECT guild_id::text,expires_at FROM game_guild_invitations WHERE character_id=encode($1,'hex')::uuid ORDER BY guild_id LIMIT 51 FOR UPDATE")
+            sqlx::query("SELECT guild_id::text,expires_at FROM game_guild_invitations WHERE character_id=encode($1,'hex')::uuid ORDER BY game_guild_invitations.guild_id LIMIT 51 FOR UPDATE")
             .bind(target.as_bytes().as_slice()).fetch_all(&mut **tx).await?
         } else if matches!(
             request.operation,
