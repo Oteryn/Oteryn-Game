@@ -269,6 +269,9 @@ class BurstTest(unittest.TestCase):
         probe = stage.LagProbe()
         probe.late = [(9.0, 400.0), (10.5, 7.0), (12.0, 3.0), (60.0, 900.0)]
         self.assertEqual(probe.worst_ms(10.0, 12.0), 7.0)
+        # A stall that began during the logins counts, also when it ended long after them.
+        probe.late.append((13.0, 1500.0))
+        self.assertEqual(probe.worst_ms(10.0, 12.0), 1500.0)
 
 
 FAKE_DRIVER = """#!/usr/bin/env python3

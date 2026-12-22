@@ -187,8 +187,9 @@ class LagProbe:
             self.late.append((now, (now - due) * 1000))
 
     def worst_ms(self, begin, end):
-        """The largest lateness inside the logins; the movement phase after them is not judged."""
-        return max((late for now, late in self.late if begin <= now <= end + 0.1), default=0.0)
+        """The largest lateness that overlaps the logins; the movement phase after them is not judged."""
+        return max((late for now, late in self.late if begin <= now and now - late / 1000 <= end),
+                   default=0.0)
 
     def __enter__(self):
         self.thread.start()
