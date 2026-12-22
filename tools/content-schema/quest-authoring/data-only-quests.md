@@ -82,6 +82,8 @@ still need Rust:
 7. `content/quests/definition-predecessors/` chooses how the loader rebuilds an earlier
    definition that saved Characters still hold, one row per changed Quest. The rows never
    enter a definition hash. A definition that the forms cannot rebuild needs Rust.
+8. `content/quests/published-pins/` holds the published definition hashes that a changed
+   definition still accepts (citation refreshes, predecessors and train successors).
 
 Hand lists of existing Quests keep their order: it is a precedence.
 

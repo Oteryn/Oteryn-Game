@@ -18,6 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "native-reward-callbacks",
             "npc-callbacks",
             "personal-events",
+            "published-pins",
             "world-callbacks",
             "world-contributions",
         ],

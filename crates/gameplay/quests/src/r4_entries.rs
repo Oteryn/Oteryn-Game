@@ -25,6 +25,7 @@ entries!(R4_NATIVE_DEATH_BINDINGS, "native_death_bindings");
 entries!(R4_NATIVE_REWARD_CALLBACKS, "native_reward_callbacks");
 entries!(R4_NPC_CALLBACKS, "npc_callbacks");
 entries!(R4_PERSONAL_EVENTS, "personal_events");
+entries!(R4_PUBLISHED_PINS, "published_pins");
 entries!(R4_WORLD_CALLBACKS, "world_callbacks");
 entries!(R4_WORLD_CONTRIBUTIONS, "world_contributions");
 
@@ -164,6 +165,7 @@ fn embedded_entries_equal_their_directories() -> Result<(), String> {
         ("native-reward-callbacks", R4_NATIVE_REWARD_CALLBACKS),
         ("npc-callbacks", R4_NPC_CALLBACKS),
         ("personal-events", R4_PERSONAL_EVENTS),
+        ("published-pins", R4_PUBLISHED_PINS),
         ("world-callbacks", R4_WORLD_CALLBACKS),
         ("world-contributions", R4_WORLD_CONTRIBUTIONS),
     ] {
