@@ -2,6 +2,19 @@ fn character_release_need(clients: &SeamClients<'_>, index: usize) -> verdict::N
     verdict::Need::Fixture { world: clients.world, character: clients.characters[index] }
 }
 
+/// The need of a row that is about to start. An earlier row's release timeout blocks it
+/// only while the fixture is still held: the gate clears a release that came late.
+async fn fixture_need(clients: &SeamClients<'_>, index: usize) -> verdict::Need {
+    let need = character_release_need(clients, index);
+    if let Err(error) = verdict::Harness::global()
+        .fixture_gate(need, index, async || fixture_released_now(clients, index).await)
+        .await
+    {
+        evidence(&format!("e2e_row_need account={index} error={error}"));
+    }
+    need
+}
+
 // Why a release wait ended without the terminal release.
 enum ReleaseError {
     /// The session was still live or in grace when the deadline passed.
@@ -28,7 +41,8 @@ async fn wait_character_released(clients: &SeamClients<'_>, index: usize) -> Tes
             ReleaseError::Unreadable(error) => {
                 verdict::Harness::fixture_unreadable(index, error.as_ref())
             }
-        })
+        })?;
+    character_prep::restore_pending_origin(clients, index).await
 }
 
 // Rows may only inherit a released character. One that an earlier row already

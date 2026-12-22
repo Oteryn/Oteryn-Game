@@ -1,13 +1,16 @@
 // Included in the World journey so route planning and admission keep their existing owners.
 // These are bounded scenarios, not claims of complete coverage of M01 or S18.
+const CORE_QUEST: &str = "oteryn:quest.a_father_s_burden_quest";
+
 async fn character_core(
     client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
+    started_quest: Option<u32>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let started = std::time::Instant::now();
     let mut slices = CoreSlices::default();
-    let result = core_slices(client, clients, world, &mut slices).await;
+    let result = core_slices(client, clients, world, started_quest, &mut slices).await;
     if let Err(error) = &result {
         for line in slices.unfinished(error.as_ref(), started.elapsed().as_secs_f64()) {
             evidence(&line);
@@ -86,6 +89,7 @@ async fn core_slices(
     mut client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
+    started_quest: Option<u32>,
     slices: &mut CoreSlices,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode};
@@ -210,14 +214,22 @@ async fn core_slices(
         );
     }
     let seconds = journal_seconds + journal_started.elapsed().as_secs_f64();
-    // Two empty lists are equal without any stored quest, so they prove no persistence.
-    evidence(&if journal.is_empty() {
-        let cause = verdict::Cause::Precondition {
-            name: "started-quest".into(),
+    // Equal lists prove persistence only when the quest stored for this character is in them.
+    let listed = started_quest.is_some_and(|index| {
+        journal
+            .iter()
+            .any(|entry| entry.quest_index == index && !entry.completed)
+    });
+    evidence(&if listed {
+        slices.pass("W15a.list-relogin", seconds)
+    } else {
+        let cause = match started_quest {
+            Some(_) => verdict::Cause::Assertion,
+            None => verdict::Cause::Precondition {
+                name: "started-quest".into(),
+            },
         };
         slices.fail("W15a.list-relogin", &cause, seconds)
-    } else {
-        slices.pass("W15a.list-relogin", seconds)
     });
     let back = route(world, tile(saved)?, |at| at == TOWN).ok_or("core return route")?;
     walk(&mut client, world, &back).await?;

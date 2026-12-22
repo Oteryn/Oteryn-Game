@@ -3524,6 +3524,16 @@ pub(super) async fn journeys(
         // The profile peer can still occupy the cell used by core's saved-position check.
         wait_character_released(clients, 0).await?;
     }
+    // The core character starts with one quest, so its journal check compares stored state.
+    let started_quest = match quest_sweep::seed_started_quest(clients, 1, CORE_QUEST).await {
+        Ok(index) => Some(index),
+        Err(error) => {
+            evidence(&format!(
+                "world_fixture role=core phase=seed_quest error={error}"
+            ));
+            None
+        }
+    };
     let mut client = connect_world(clients, 0x71).await?;
     for capability in [17, 18, 151, 152, 153, 179, 230] {
         if !client.selected_capabilities().contains(&capability) {
@@ -3550,7 +3560,7 @@ pub(super) async fn journeys(
         format!("required core has no return route to town: from={from:?} to={TOWN:?}")
     })?;
     walk(&mut client, world, &back).await?;
-    client = character_core(client, clients, world).await?;
+    client = character_core(client, clients, world, started_quest).await?;
     client = include!("full_e2ef3_registration.rs");
     client = floor_journey(client, clients, world).await?;
     client_guild::guild(&mut client).await?;

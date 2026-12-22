@@ -148,6 +148,16 @@ pub(super) async fn place_released_character(
     purpose: &str,
 ) -> TestResult {
     wait_character_released(clients, index).await?;
+    write_released_position(clients, index, row, at, purpose).await
+}
+
+async fn write_released_position(
+    clients: &SeamClients<'_>,
+    index: usize,
+    row: &str,
+    at: TilePos,
+    purpose: &str,
+) -> TestResult {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let updated = sqlx::query(
         "UPDATE game_character_last_positions
@@ -270,12 +280,36 @@ impl PositionFixture {
     }
 
     async fn restore(&mut self, clients: &SeamClients<'_>) -> TestResult {
-        if let Some(at) = self.origin {
-            place_released_character(clients, self.index, self.row, at, "restore-start").await?;
-            self.origin = None;
-        }
-        Ok(())
+        let Some(at) = self.origin.take() else {
+            return Ok(());
+        };
+        pending_origins()
+            .entry(character_release_need(clients, self.index))
+            .or_insert((self.row, at));
+        wait_character_released(clients, self.index).await
     }
+}
+
+/// Origins of fixtures whose row could not put them back, because the character was still held.
+/// The next observed release restores them, so no later row starts from the relocated tile.
+fn pending_origins()
+-> std::sync::MutexGuard<'static, BTreeMap<verdict::Need, (&'static str, TilePos)>> {
+    static PENDING: std::sync::Mutex<BTreeMap<verdict::Need, (&'static str, TilePos)>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Runs after every observed release. The origin stays pending until its write succeeded.
+pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usize) -> TestResult {
+    let need = character_release_need(clients, index);
+    let Some((row, at)) = pending_origins().get(&need).copied() else {
+        return Ok(());
+    };
+    write_released_position(clients, index, row, at, "restore-start").await?;
+    pending_origins().remove(&need);
+    Ok(())
 }
 
 /// Reuse the saved-position fixture for journeys that need a distant production NPC.
