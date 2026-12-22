@@ -116,6 +116,20 @@ pub(super) async fn grant_items(
     Ok(())
 }
 
+/// Grant declared Items to the row character, then re-admit it so that the served snapshot
+/// carries them.
+pub(super) async fn connect_world_with_items(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    items: &[(u32, u32)],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let mut seed = connect_world(clients, tag).await?;
+    grant_items(&seed, items).await?;
+    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    drop(seed);
+    connect_world(clients, tag).await
+}
+
 pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) -> TestResult {
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),

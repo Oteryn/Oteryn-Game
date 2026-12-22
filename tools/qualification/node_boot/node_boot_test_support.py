@@ -26,10 +26,10 @@ RUN_TEXT = read_runner(RUN_SH)
 
 
 def ready_log():
-    from boot_stages import EXPECTED_STAGES
+    from boot_stages import EXPECTED_STAGES, RECAP_STAGES
 
     event = "oteryn-game-server ts=0 level=info module=node event="
-    stages = [f"{event}boot_stage stage={stage} ms=0" for stage in EXPECTED_STAGES]
+    stages = [f"{event}boot_stage stage={stage} ms=0" for stage in EXPECTED_STAGES + RECAP_STAGES]
     return "\n".join([
         f"{event}content_activated detail=activation_sequence=1 ",
         *stages,

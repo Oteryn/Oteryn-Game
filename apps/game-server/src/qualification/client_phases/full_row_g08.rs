@@ -3,14 +3,14 @@
 //! definition; the creature path needs the same carried taming item plus an adjacent source
 //! creature.
 //! 1. Admit the node-boot character and list the authored self-use construction rules from the
-//!    active taming catalogue (`content/cosmetics/taming.json`).
+//!    active taming catalogue (`content/cosmetics/taming.json`). A construction runs on the
+//!    item-cosmetic owner, so its recipe and grant key come from that owner's catalogue.
 //! 2. For each rule item send the real definition-targeted USE. Accepted + `Committed` must be
-//!    followed by the state delta: the account appearance unlock row for the rule's grant key
-//!    (read-only SQL), one unit of the item consumed, and the unlock still present after logout
-//!    and a fresh admission.
-//! 3. A reply of `NothingToUse` means the character carries none of the items; no player route
-//!    in the run supplies them (they are quest/loot/store rewards), so the row ends FAIL naming
-//!    the carried-item precondition. It never mints items.
+//!    followed by the state delta: the account appearance unlock row for the recipe's grant key
+//!    (read-only SQL), one unit of every recipe piece consumed, and the unlock still present
+//!    after logout and a fresh admission.
+//! 3. No player route in the run supplies these items (they are quest/loot/store rewards), so
+//!    the fixture grants one full recipe before the first USE. The mount itself is never granted.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::world_object::{self, UseDisposition, UseIntent, UseTarget};
@@ -32,10 +32,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 
 fn token(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
-}
-
-fn native_id(key: &str) -> Option<u32> {
-    key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
 
 fn carried(client: &DevClientSession, definition: std::num::NonZeroU32) -> u64 {
@@ -93,45 +89,95 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// One self-use construction: the used item, every piece it consumes and the unlock it writes.
+struct Construction {
+    item: u32,
+    pieces: Vec<u32>,
+    grant: &'static str,
+}
+
+fn constructions() -> TestResult<Vec<Construction>> {
+    crate::content::native_gameplay::mount_taming::rules()
+        .iter()
+        .filter(|rule| rule.target_item_key.as_deref() == Some(rule.item_key.as_str()))
+        .map(|rule| -> TestResult<Construction> {
+            let recipe = oteryn_gameplay_items::item_cosmetics::rule(&rule.item_key)
+                .ok_or_else(|| format!("step=rules observed=no-recipe:{}", rule.item_key))?;
+            let [choice] = recipe.choices.as_slice() else {
+                return Err(format!("step=rules observed=choices:{}", recipe.choices.len()).into());
+            };
+            let [grant] = choice.grants.as_slice() else {
+                return Err(format!("step=rules observed=grants:{}", choice.grants.len()).into());
+            };
+            Ok(Construction {
+                item: recipe.item_id,
+                pieces: recipe.required_items.clone(),
+                grant,
+            })
+        })
+        .collect()
+}
+
+/// The recipe pieces whose carried count is not the expected one, as evidence text.
+fn wrong_counts(
+    client: &DevClientSession,
+    pieces: &[(u32, std::num::NonZeroU32, u64)],
+    expected: impl Fn(u64) -> u64,
+) -> Option<String> {
+    let wrong: Vec<_> = pieces
+        .iter()
+        .filter_map(|&(id, definition, before)| {
+            let now = carried(client, definition);
+            let needed = expected(before);
+            (now != needed).then(|| format!("{id}:{now}/{needed}"))
+        })
+        .collect();
+    (!wrong.is_empty()).then(|| wrong.join(","))
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let index = provisioning::item_index()?;
-    let rules = crate::content::native_gameplay::mount_taming::rules();
-    let mut client = connect_world(clients, 0xcb).await?;
-    let mut tried = 0_u32;
+    let rules = constructions()?;
+    let granted: Vec<_> = rules
+        .iter()
+        .flat_map(|rule| rule.pieces.iter().map(|&id| (id, 1)))
+        .collect();
+    character_prep::declare_seeded(
+        "G08.full",
+        &format!("carried mount construction pieces {granted:?}"),
+        "no player route in the run supplies a construction piece",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xcb, &granted).await?;
     let mut observed = String::new();
-    for rule in rules {
-        let self_use = rule.target_item_key.as_deref() == Some(rule.item_key.as_str());
-        let Some(id) = native_id(&rule.item_key).filter(|_| self_use) else {
-            continue;
-        };
-        let Ok(definition) = provisioning::item_reference(&index, id) else {
-            continue;
-        };
-        tried += 1;
-        if unlocked(clients, &rule.grant_key).await? {
+    for rule in &rules {
+        let id = rule.item;
+        if unlocked(clients, rule.grant).await? {
             // A grant that already exists cannot prove this USE created it.
             observed = format!("item={id},unlock-already-present");
             continue;
         }
-        let before = carried(&client, definition);
+        let definition = provisioning::item_reference(&index, id)?;
+        let pieces = rule
+            .pieces
+            .iter()
+            .map(|&piece| -> TestResult<_> {
+                let definition = provisioning::item_reference(&index, piece)?;
+                Ok((piece, definition, carried(&client, definition)))
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        if let Some(missing) = pieces.iter().find(|(_, _, before)| *before == 0) {
+            return Err(format!("step=seed item={id} observed=piece-not-carried:{}", missing.0).into());
+        }
         let (status, disposition) = use_by_definition(&mut client, definition).await?;
         if status == CommandStatus::Accepted && disposition == UseDisposition::Committed {
-            if before == 0 || !unlocked(clients, &rule.grant_key).await? {
-                return Err(format!(
-                    "step=use item={id} observed=committed,carried:{before},unlock-row-absent"
-                )
-                .into());
+            if !unlocked(clients, rule.grant).await? {
+                return Err(format!("step=use item={id} observed=committed,unlock-row-absent").into());
             }
-            // Debit side: exactly one unit leaves the character.
+            // Debit side: exactly one unit of every piece leaves the character.
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            while carried(&client, definition) != before - 1 {
+            while let Some(wrong) = wrong_counts(&client, &pieces, |before| before - 1) {
                 if tokio::time::Instant::now() >= deadline {
-                    return Err(format!(
-                        "step=use item={id} observed=carried:{};needed={}",
-                        carried(&client, definition),
-                        before - 1
-                    )
-                    .into());
+                    return Err(format!("step=use item={id} observed=carried/needed:{wrong}").into());
                 }
                 client.take_events();
                 client.service_liveness(Duration::from_millis(50)).await?;
@@ -139,27 +185,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             logout(&mut client).await?;
             drop(client);
             let mut fresh = connect_world(clients, 0xcc).await?;
-            let durable = unlocked(clients, &rule.grant_key).await;
-            let remaining = carried(&fresh, definition);
+            let durable = unlocked(clients, rule.grant).await;
+            let wrong = wrong_counts(&fresh, &pieces, |before| before - 1);
             logout(&mut fresh).await?;
             if !durable? {
                 return Err(format!("step=fresh item={id} observed=unlock-lost").into());
             }
-            if remaining != before - 1 {
-                return Err(format!(
-                    "step=fresh item={id} observed=carried:{remaining};needed={}",
-                    before - 1
-                )
-                .into());
+            if let Some(wrong) = wrong {
+                return Err(format!("step=fresh item={id} observed=carried/needed:{wrong}").into());
             }
             return Ok(());
         }
-        observed =
-            format!("item={id},carried={before},status={status:?},disposition={disposition:?}");
+        observed = format!("item={id},status={status:?},disposition={disposition:?}");
     }
     logout(&mut client).await?;
     Err(format!(
-        "step=use observed=rules-tried:{tried};last:{observed};needed=carried-taming-item;content-trade-sells-none-of-the-51-taming-items"
+        "step=use observed=rules-tried:{};last:{observed};needed=committed-construction",
+        rules.len()
     )
     .into())
 }
@@ -169,9 +211,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn native_id_reads_only_tibia_item_keys() {
-        assert_eq!(native_id("oteryn:item.tibia.i12305"), Some(12305));
-        assert_eq!(native_id("oteryn:creature.boar"), None);
+    fn a_construction_takes_its_recipe_and_grant_from_the_item_cosmetic_owner() -> TestResult {
+        let rules = constructions()?;
+        assert!(!rules.is_empty());
+        for rule in rules {
+            assert!(rule.pieces.len() > 1 && rule.pieces.contains(&rule.item));
+            // The fixture grants at most this many Item entries in one request.
+            assert!(rule.pieces.len() <= crate::node::serve::FIXTURE_ITEM_ENTRIES);
+            assert!(rule.grant.starts_with("oteryn:item-grant."), "{}", rule.grant);
+        }
         assert_eq!(token("a  b"), "a-b");
+        Ok(())
     }
 }
