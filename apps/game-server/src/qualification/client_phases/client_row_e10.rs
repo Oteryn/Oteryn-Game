@@ -41,8 +41,15 @@ async fn command(
     Ok(reply.payload)
 }
 
-fn request(seed: u8, offer: &wire::StoreOffer, revision: &str, price: u64) -> wire::StorePurchaseRequest {
-    let mut id = [seed; 16];
+fn request(
+    run: [u8; 16],
+    seed: u8,
+    offer: &wire::StoreOffer,
+    revision: &str,
+    price: u64,
+) -> wire::StorePurchaseRequest {
+    let mut id = run;
+    id[15] ^= seed;
     id[6] = 0x70 | (seed & 0x0f);
     id[8] = 0x80 | (seed & 0x3f);
     wire::StorePurchaseRequest {
@@ -78,7 +85,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .min_by_key(|(_, offer)| offer.price)
         .ok_or_else(|| format!("no affordable offer, balance={}", page.total_coins))?;
 
-    let accepted_request = request(0x3e, offer, &page.catalog_revision, offer.price);
+    // Purchase ids are unique per run: a rerun on one database must not replay an old order.
+    let run = *client.join_snapshot().game_session_id.as_bytes();
+    let accepted_request = request(run, 0x3e, offer, &page.catalog_revision, offer.price);
     let accepted_payload = command(
         &mut client,
         wire::CAPABILITY_STORE_V1,
@@ -97,6 +106,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 
     let stale_request = request(
+        run,
         0x3d,
         offer,
         &page.catalog_revision,

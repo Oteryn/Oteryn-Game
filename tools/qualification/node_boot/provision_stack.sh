@@ -437,7 +437,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
     -v c02_sorcerer="$C02_SORCERER_ACCOUNT" -v c02_druid="$C02_DRUID_ACCOUNT" -v c08="$C08_ACCOUNT" \
     -v c10="$C10_ACCOUNT" -v c17b="$C17B_ACCOUNT" \
     -v w09="$W09_ACCOUNT" -v w15c="$W15C_ACCOUNT" -v p04_400="$P04_400_ACCOUNT_ID" \
-    -v p06="$P06_ACCOUNT" -v p01="$P01_ACCOUNT" -v p22d="$P22D_ACCOUNT" -v g02="$G02_ACCOUNT" -v s13_caster="$S13_CASTER_ACCOUNT" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
+    -v p06="$P06_ACCOUNT" -v p01="$P01_ACCOUNT" -v p22d="$P22D_ACCOUNT" -v g02="$G02_ACCOUNT" -v s13_caster="$S13_CASTER_ACCOUNT" -v s13c="$S13C_ACCOUNT" -v m11b="$M11B_ACCOUNT" -v m11b_client="$M11B_CLIENT_ACCOUNT" -v i19="$I19_ACCOUNT" -v s04c_client="$S04C_CLIENT_ACCOUNT" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
     SELECT DISTINCT account_id FROM (VALUES
@@ -445,7 +445,7 @@ WITH accounts AS (
         (:'light'::uuid), (:'e2ef5_caster'::uuid), (:'c17d'::uuid),
         (:'c20a'::uuid), (:'p10'::uuid),
         (:'c02_sorcerer'::uuid), (:'c02_druid'::uuid), (:'c08'::uuid), (:'c10'::uuid), (:'c17b'::uuid),
-        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'p06'::uuid), (:'p01'::uuid), (:'p22d'::uuid), (:'g02'::uuid), (:'s13_caster'::uuid), (:'pvp_caster'::uuid)
+        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'p06'::uuid), (:'p01'::uuid), (:'p22d'::uuid), (:'g02'::uuid), (:'s13_caster'::uuid), (:'s13c'::uuid), (:'m11b'::uuid), (:'m11b_client'::uuid), (:'i19'::uuid), (:'s04c_client'::uuid), (:'pvp_caster'::uuid)
     ) AS selected(account_id)
     RETURNING account_id
 ), grants AS (

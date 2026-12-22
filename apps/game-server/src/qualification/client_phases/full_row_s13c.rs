@@ -217,6 +217,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S13C_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "S13c.full",
+        "level-100-sorcerer-caster",
+        "The journey verifies party-spell conditions for an eligible caster.",
+    );
+    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let mut caster = connect_character(clients, 0xc3, 1).await?;
     let mut peer = connect_character(clients, 0xc4, 0).await?;
     if caster.join_snapshot().game_session_id == peer.join_snapshot().game_session_id
