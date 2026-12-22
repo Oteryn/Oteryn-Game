@@ -133,3 +133,47 @@ fn holdings_search_limits_its_length() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn refresh_keeps_the_shown_gallery_page() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::gallery;
+    let (mut app, mut commands, outbox) = fixture()?;
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(
+        &mut app,
+        Kind::Tab(Tab::Character(CharacterTab::Appearances)),
+    )?;
+    for offset in [0, 24] {
+        if offset != 0 {
+            click(&mut app, Kind::Next)?;
+        }
+        assert_eq!(
+            command(&outbox, &mut commands)?.payload,
+            gallery::request(offset)
+        );
+        let page = gallery::Page {
+            offset,
+            total: 100,
+            entries: (0..gallery::PAGE_SIZE)
+                .map(|index| gallery::Entry {
+                    kind: gallery::Kind::Outfit,
+                    key: format!("shown-{offset}-{index}"),
+                    look_type: (128 + index) as u32,
+                })
+                .collect(),
+        };
+        response(
+            &outbox,
+            page.encode().map_err(|error| format!("{error:?}"))?,
+        );
+        app.update();
+    }
+    click(&mut app, Kind::Refresh)?;
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(24)
+    );
+    Ok(())
+}
