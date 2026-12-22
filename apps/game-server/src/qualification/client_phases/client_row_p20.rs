@@ -109,6 +109,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("P20", "p20-quote.bin", &quote_bytes);
     let (confirm_bytes, confirm) = talk(&mut client, npc, "yes").await?;
     capture("P20", "p20-confirm.bin", &confirm_bytes);
+    if confirm.is_empty() || confirm.iter().any(|line| line == "You are now promoted.") {
+        return Err(format!("promotion was not refused observed={confirm:?}").into());
+    }
     let expected = format!(
         "npc_identity={}\nnpc_generation={}\ngreeting={}\nquote={}\nconfirm={}\n",
         hex(&npc.identity),

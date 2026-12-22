@@ -21,13 +21,15 @@ fn capture(name: &str, bytes: &[u8]) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    capture_journey(
+    let (mut session, expected) = capture_journey(
         async |supported: &[u32]| connect_capture_session(clients, 0x28, supported).await,
         |session| session,
         &capture,
         &evidence,
     )
-    .await
+    .await?;
+    super::harness_support::asserted_session_logout(&mut session, clients.url).await?;
+    Ok(expected)
 }
 
 pub(super) async fn capture_journey<C, S: SessionStream>(
@@ -35,7 +37,7 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
     session_mut: impl Fn(&mut C) -> &mut Session<S>,
     capture: &impl Fn(&str, &[u8]) -> TestResult,
     diagnostic: &impl Fn(&str),
-) -> TestResult<String> {
+) -> TestResult<(C, String)> {
     let supported = capture_capabilities();
     let mut connect = async || admit(&supported).await;
     let frames = WheelCapture { row: "p06", write: capture, diagnostic };
@@ -82,7 +84,7 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
         after.revision
     );
     capture("p06-expected.txt", expected.as_bytes())?;
-    Ok(expected.replace('\n', ";"))
+    Ok((client, expected.replace('\n', ";")))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

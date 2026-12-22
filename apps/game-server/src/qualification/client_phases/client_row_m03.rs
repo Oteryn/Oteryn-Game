@@ -111,5 +111,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             evidence(&format!("M03_CAPTURE_WRITE_ERROR file=m03-expected.txt error={error}"));
         }
     }
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }

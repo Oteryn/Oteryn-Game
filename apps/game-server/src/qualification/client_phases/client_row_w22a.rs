@@ -43,11 +43,12 @@ fn listed(entries: &[ItemEntry]) -> String {
 
 async fn kill_and_open(client: &mut DevClientSession) -> TestResult<OpenContainer> {
     let position = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
+                creature_sweep::creature_named(entry, rat)
                     && entry.position.floor == position.floor
                     && entry.position.x.abs_diff(position.x).max(entry.position.y.abs_diff(position.y)) <= 1
             })
@@ -160,7 +161,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         "w22a-expected.txt",
         format!("before={}\nafter={}\ntable={table}\n", listed(&before.entries), listed(&after.entries)).as_bytes(),
     );
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("before={} after={}", listed(&before.entries), listed(&after.entries)))
 }
 

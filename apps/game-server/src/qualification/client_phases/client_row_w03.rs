@@ -66,6 +66,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if browse.status != CommandStatus::Accepted || collect.status != CommandStatus::Accepted {
         return Err(format!("browse={:?} collect={:?}", browse.status, collect.status).into());
     }
+    if browsed.status == oteryn_protocol_oteryn::boss_rewards::BossRewardStatus::Ok {
+        return Err("BROWSE of an unknown death was not refused".into());
+    }
     capture("w03-chest.bin", &open.payload);
     capture("w03-browse.bin", &browse.payload);
     capture("w03-collect.bin", &collect.payload);
@@ -84,6 +87,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         browsed.status, collected.status, collected.moved, collected.remaining
     ));
     capture("w03-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

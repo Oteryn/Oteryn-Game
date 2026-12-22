@@ -144,10 +144,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             }
         }
     }
-    let _ = client.session_mut().logout().await;
+    let released = super::full_row_p05::logout_after_combat(&mut client).await;
     if let Some(error) = failure {
         return Err(error);
     }
+    released?;
     capture("w16-expected.txt", expected.as_bytes());
     Ok(format!("frames={}", STEPS.len()))
 }

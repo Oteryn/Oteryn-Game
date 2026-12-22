@@ -56,6 +56,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<inspect::InspectedItem
             .any(|(label, value)| (label == "Weight" || label == "Total Weight") && value != "0.00 oz");
         if has_imbuement && has_weight {
             capture_files(&response.payload, item);
+            super::full_row_p05::logout_after_combat(&mut client).await?;
             return Ok(item.clone());
         }
     }

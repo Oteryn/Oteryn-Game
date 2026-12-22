@@ -199,13 +199,17 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         after.new,
         after.sequence,
     );
+    capture(
+        "w15b-session.txt",
+        session_capabilities(client.selected_capabilities()).as_bytes(),
+    );
     capture("w15b-quest-snapshot.bin", &snapshot.payload);
     capture("w15b-quest-before.bin", &before.payload);
     capture("w15b-quest-after.bin", &after.payload);
     capture("w15b-inventory-before.bin", &before_payload);
     capture("w15b-inventory-after.bin", &after_payload);
     capture("w15b-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("claim={} before={before_units} after={after_units}", chest.claim))
 }
 
@@ -222,7 +226,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     }
 }
 
-fn encode_inventory(
+/// The `<row>-session.txt` line naming what this session selected, for the replay.
+pub(super) fn session_capabilities(selected: &[u32]) -> String {
+    let selected: Vec<String> = selected.iter().map(u32::to_string).collect();
+    format!("capabilities={}\n", selected.join(","))
+}
+
+/// The carried inventory, equipment included, as this session's capabilities encode it.
+pub(super) fn encode_inventory(
     inventory: &item_view::CharacterInventory,
     selected: &[u32],
 ) -> TestResult<Vec<u8>> {

@@ -161,7 +161,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("e10-stale.bin", &stale_payload);
     capture("e10-history.bin", &history_payload);
     capture("e10-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("balance={} price={} order={}", page.total_coins, offer.price, hex(&order)))
 }
 

@@ -47,7 +47,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
 
     let directory =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("E2E_ALL_CAPTURE_DIR is not set")?;
-    write_captures(Path::new(&directory), &captures)
+    write_captures(Path::new(&directory), &captures)?;
+    super::full_row_p05::logout_after_combat(&mut client).await
 }
 
 fn write_captures(

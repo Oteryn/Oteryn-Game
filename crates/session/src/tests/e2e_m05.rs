@@ -9,45 +9,55 @@ use oteryn_protocol_oteryn::world_object::{
 #[test]
 fn real_m05_door_payloads_replay_through_session_store() -> Result<(), BoxError> {
     block_on(async {
-        let (payloads, expected) = if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-            let path = std::path::Path::new(&path);
-            (
-                ["basic-open", "basic-closed", "key-open", "key-closed"]
-                    .map(|name| std::fs::read(path.join(format!("m05-{name}.bin"))))
-                    .into_iter()
-                    .collect::<Result<Vec<_>, _>>()?,
-                std::fs::read_to_string(path.join("m05-expected.txt"))?,
-            )
-        } else {
-            let entry = |placement: &[u8], state: &[u8], revision| WorldObjectOverlayEntry {
-                content_generation: CONTENT_GENERATION,
-                placement: placement.to_vec(),
-                state: state.to_vec(),
-                revision,
+        let (payloads, expected, revisions) =
+            if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+                let path = std::path::Path::new(&path);
+                (
+                    ["basic-open", "basic-closed", "key-open", "key-closed"]
+                        .map(|name| std::fs::read(path.join(format!("m05-{name}.bin"))))
+                        .into_iter()
+                        .collect::<Result<Vec<_>, _>>()?,
+                    std::fs::read_to_string(path.join("m05-expected.txt"))?,
+                    std::fs::read_to_string(path.join("m05-revisions.txt"))?,
+                )
+            } else {
+                let entry = |placement: &[u8], state: &[u8], revision| WorldObjectOverlayEntry {
+                    content_generation: CONTENT_GENERATION,
+                    placement: placement.to_vec(),
+                    state: state.to_vec(),
+                    revision,
+                };
+                (
+                    [
+                        entry(b"m05:basic", b"open", 1),
+                        entry(b"m05:basic", b"closed", 2),
+                        entry(b"m05:key", b"open", 3),
+                        entry(b"m05:key", b"closed", 4),
+                    ]
+                    .iter()
+                    .map(encode_world_object_overlay_delta)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|error| format!("M05 fixture: {error:?}"))?,
+                    "open\nclosed\nopen\nclosed\n".into(),
+                    "0 1\n1 2\n2 3\n3 4\n".into(),
+                )
             };
-            (
-                [
-                    entry(b"m05:basic", b"open", 1),
-                    entry(b"m05:basic", b"closed", 2),
-                    entry(b"m05:key", b"open", 3),
-                    entry(b"m05:key", b"closed", 4),
-                ]
-                .iter()
-                .map(encode_world_object_overlay_delta)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| format!("M05 fixture: {error:?}"))?,
-                "open\nclosed\nopen\nclosed\n".into(),
-            )
-        };
         let entries = payloads
             .iter()
             .map(|payload| world_object::decode_world_object_overlay_delta(payload))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| format!("M05 payload: {error:?}"))?;
-        let initial_revision = entries[0]
-            .revision
-            .checked_sub(1)
-            .ok_or("zero M05 open revision")?;
+        // The domain revisions the real session saw, one `base new` line per delta.
+        let revisions = revisions
+            .lines()
+            .map(|line| {
+                let (base, new) = line.split_once(' ').ok_or("M05 revision line")?;
+                Ok::<_, BoxError>((base.parse::<u64>()?, new.parse::<u64>()?))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(revisions.len(), entries.len());
+        let initial_revision = revisions.first().ok_or("M05 has no revisions")?.0;
+        let content_generation = entries[0].content_generation;
 
         let (client, server) = tokio::io::duplex(64 * 1024);
         let server_task = tokio::spawn(async move {
@@ -67,7 +77,14 @@ fn real_m05_door_payloads_replay_through_session_store() -> Result<(), BoxError>
                 })?,
             )
             .await?;
-            let spatial_payload = spatial(0);
+            let spatial_payload = encode_world_spatial(&WireSpatialObservation {
+                content_generation,
+                actor_position: ActorPosition {
+                    x: 0,
+                    y: 0,
+                    floor: 0,
+                },
+            });
             let overlay_payload = world_object::encode_world_object_overlay_snapshot(&[])
                 .map_err(|error| format!("overlay fixture: {error:?}"))?;
             for frame in encode_single_chunk_snapshot(
@@ -109,8 +126,13 @@ fn real_m05_door_payloads_replay_through_session_store() -> Result<(), BoxError>
         };
         let mut states = String::new();
         let mut base = initial_revision;
-        for (index, (entry, payload)) in entries.iter().zip(&payloads).enumerate() {
-            let delta = frame(base, entry.revision, payload)?;
+        for (index, ((entry, payload), &(captured_base, new))) in
+            entries.iter().zip(&payloads).zip(&revisions).enumerate()
+        {
+            // Overlay deltas outside this row may sit between two captured ones, never behind.
+            assert!(captured_base >= base && new > captured_base);
+            session.overlay_revision = captured_base;
+            let delta = frame(captured_base, new, payload)?;
             session.apply_state_delta(
                 41 + u64::try_from(index)?,
                 decode_wire_envelope(&delta)?.payload(),
@@ -121,7 +143,7 @@ fn real_m05_door_payloads_replay_through_session_store() -> Result<(), BoxError>
                 .find(|visible| visible.placement == entry.placement)
                 .ok_or("M05 entry not visible")?;
             states.push_str(&format!("{}\n", String::from_utf8_lossy(&visible.state)));
-            base = entry.revision;
+            base = new;
         }
         assert_eq!(states, expected);
         assert_eq!(session.world_object_overlay().len(), 2);

@@ -56,6 +56,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             result.map_err(|error| format!("C11 capture write {name}: {error}"))?;
         }
     }
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=C11.client status=CAPTURED evidence=active-{}-melee-{}-shielding-{}",
         status.active, status.melee, status.shielding

@@ -34,11 +34,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
         "oteryn:creature.rat",
     )
     .await?;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .ok_or("C18a capture has no entity projection")?
         .iter()
-        .find(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
+        .find(|entry| creature_sweep::creature_named(entry, rat))
         .map(|entry| entry.entity)
         .ok_or("C18a capture has no visible creature")?;
     client.session_mut().attack_target(Some(&target)).await?;
@@ -73,5 +74,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
         Ok(())
     };
     write().map_err(|error| format!("C18a capture write: {error}"))?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("disposition={:?}", result.disposition))
 }

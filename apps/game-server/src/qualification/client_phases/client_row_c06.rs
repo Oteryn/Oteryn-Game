@@ -1,6 +1,6 @@
 //! Capture the inventory and own-vitals payloads exposed after a real rune command.
 use super::*;
-use oteryn_protocol_oteryn::{actor_spell, item_view};
+use oteryn_protocol_oteryn::actor_spell;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(capture(clients))).await;
@@ -40,7 +40,16 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     };
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&invalid)
         .map_err(|error| format!("C06 refusal encode: {error:?}"))?;
-    let _reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
+    if reply.status == CommandStatus::Accepted {
+        let (body, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+            .map_err(|error| format!("C06 refusal detail: {error:?}"))?;
+        let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(body)
+            .map_err(|error| format!("C06 use result: {error:?}"))?;
+        if disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+            return Err("C06 cross-floor rune use was committed".into());
+        }
+    }
     client.service_liveness(Duration::from_millis(20)).await?;
     if client.inventory() != Some(&before_inventory) || client.actor_vitals() != Some(&before_vitals)
     {
@@ -48,8 +57,11 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
 
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let inventory = item_view::encode_character_inventory(&before_inventory)
-            .map_err(|error| format!("C06 inventory encode: {error:?}"))?;
+        let inventory = super::client_row_w15b::encode_inventory(
+            &before_inventory,
+            client.selected_capabilities(),
+        )?;
+        let session = super::client_row_w15b::session_capabilities(client.selected_capabilities());
         let vitals = actor_spell::encode_actor_vitals(&before_vitals)
             .map_err(|error| format!("C06 vitals encode: {error:?}"))?;
         let expected = format!(
@@ -62,6 +74,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             before_inventory.entries.len()
         );
         for (name, bytes) in [
+            ("c06-session.txt", session.as_bytes()),
             ("c06-inventory.bin", inventory.as_slice()),
             ("c06-vitals.bin", vitals.as_slice()),
             ("c06-expected.txt", expected.as_bytes()),
@@ -71,5 +84,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             }
         }
     }
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }

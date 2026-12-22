@@ -1,7 +1,7 @@
 //! Captures M05's real `WORLD_OBJECT_OVERLAY` payloads for the session replay test.
 
 use super::*;
-use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_dev_client::{AppliedDelta, DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, WorldObjectOverlayEntry, encode_world_object_overlay_delta,
 };
@@ -52,12 +52,14 @@ fn placement(world: &BundleWorld, door: Door) -> TestResult<Vec<u8>> {
     Ok(placement)
 }
 
-async fn next_overlay(client: &mut DevClientSession) -> TestResult<WorldObjectOverlayEntry> {
+async fn next_overlay(
+    client: &mut DevClientSession,
+) -> TestResult<AppliedDelta<WorldObjectOverlayEntry>> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
         if let Some(entry) = client.take_events().into_iter().find_map(|event| match event {
-            SessionEvent::WorldObjectOverlay(delta) => Some(delta.value),
+            SessionEvent::WorldObjectOverlay(delta) => Some(delta),
             _ => None,
         }) {
             return Ok(entry);
@@ -68,7 +70,7 @@ async fn next_overlay(client: &mut DevClientSession) -> TestResult<WorldObjectOv
     }
 }
 
-fn capture(entries: &[(&str, &WorldObjectOverlayEntry)]) {
+fn capture(entries: &[(&str, &AppliedDelta<WorldObjectOverlayEntry>)]) {
     let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return;
     };
@@ -77,7 +79,7 @@ fn capture(entries: &[(&str, &WorldObjectOverlayEntry)]) {
         for (name, entry) in entries {
             std::fs::write(
                 path.join(format!("m05-{name}.bin")),
-                encode_world_object_overlay_delta(entry)
+                encode_world_object_overlay_delta(&entry.value)
                     .map_err(|error| format!("M05 {name} encode: {error:?}"))?,
             )?;
         }
@@ -85,7 +87,14 @@ fn capture(entries: &[(&str, &WorldObjectOverlayEntry)]) {
             path.join("m05-expected.txt"),
             entries
                 .iter()
-                .map(|(_, entry)| format!("{}\n", String::from_utf8_lossy(&entry.state)))
+                .map(|(_, entry)| format!("{}\n", String::from_utf8_lossy(&entry.value.state)))
+                .collect::<String>(),
+        )?;
+        std::fs::write(
+            path.join("m05-revisions.txt"),
+            entries
+                .iter()
+                .map(|(_, entry)| format!("{} {}\n", entry.base_revision, entry.new_revision))
                 .collect::<String>(),
         )?;
         Ok(())
@@ -126,7 +135,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("M05 {family} open observed {:?}", opened.disposition).into());
         }
         let open = next_overlay(&mut client).await?;
-        let closed = client.use_object(&placement, open.revision).await?;
+        let closed = client.use_object(&placement, open.value.revision).await?;
         if closed.disposition != UseDisposition::Committed {
             return Err(format!("M05 {family} close observed {:?}", closed.disposition).into());
         }
@@ -139,6 +148,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map(|(name, entry)| (name.as_str(), entry))
         .collect::<Vec<_>>();
     capture(&entries);
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

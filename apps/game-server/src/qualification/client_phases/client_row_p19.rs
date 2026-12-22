@@ -220,7 +220,11 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
             let directory = Path::new(capture).join(folder);
             std::fs::create_dir_all(&directory)?;
             for (name, bytes) in files {
-                std::fs::write(directory.join(name), bytes)?;
+                std::fs::write(directory.join(name), &bytes)?;
+                // The registered replay reads one set from the capture root.
+                if observed.is_empty() {
+                    std::fs::write(Path::new(capture).join(name), &bytes)?;
+                }
             }
         }
         observed.push((exact, stacks));

@@ -55,8 +55,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         at.floor == victim_at.floor && at.x.abs_diff(victim_at.x).max(at.y.abs_diff(victim_at.y)) <= 1
     }, true, |at| at != victim_at).ok_or("no route for Challenge caster")?;
     walk_town_actions(&mut caster, world, &path).await?;
+    let rat_name = creature_sweep::display_name("oteryn:creature.rat")?;
     let rat = caster.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == oteryn_dev_client::EntityKind::Creature
+        creature_sweep::creature_named(entry, rat_name)
             && entry.position.floor == caster.world_spatial().actor_position.floor
             && entry.position.x.abs_diff(caster.world_spatial().actor_position.x)
                 .max(entry.position.y.abs_diff(caster.world_spatial().actor_position.y)) <= 1
@@ -106,5 +107,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
         }
     }
+    // Both at once: an idle client must not wait out the other's logout block.
+    tokio::try_join!(
+        super::full_row_p05::logout_after_combat(&mut victim),
+        super::full_row_p05::logout_after_combat(&mut caster),
+    )?;
     Ok(())
 }

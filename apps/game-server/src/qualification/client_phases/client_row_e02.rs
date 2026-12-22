@@ -4,7 +4,6 @@
 use super::*;
 use oteryn_dev_client::client_runtime::npc_shop as runtime;
 use oteryn_dev_client::{DevClientSession, EntityRef};
-use oteryn_protocol_oteryn::item_view;
 use oteryn_protocol_oteryn::npc_service as wire;
 use std::collections::BTreeMap;
 
@@ -34,8 +33,7 @@ fn pairs(client: &DevClientSession) -> String {
 
 pub(super) fn encoded(client: &DevClientSession) -> TestResult<Vec<u8>> {
     let inventory = client.inventory().ok_or("inventory absent")?;
-    item_view::encode_character_inventory(inventory)
-        .map_err(|error| format!("inventory encode: {error:?}").into())
+    super::client_row_w15b::encode_inventory(inventory, client.selected_capabilities())
 }
 
 pub(super) fn coin_refs() -> TestResult<[std::num::NonZeroU32; 3]> {
@@ -252,6 +250,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step=gold-to-platinum observed=reply:{:?},coins:{platinum:?}", reply.lines).into());
     }
     let after_pairs = pairs(&client);
+    capture(
+        "e02-session.txt",
+        super::client_row_w15b::session_capabilities(client.selected_capabilities()).as_bytes(),
+    );
     capture("e02-before.bin", &before_payload);
     capture("e02-after.bin", &encoded(&client)?);
     capture(

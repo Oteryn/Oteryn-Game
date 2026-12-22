@@ -163,6 +163,8 @@ mod pvp_expert_tests;
 mod quest_log_tests;
 #[path = "tests/replacement_snapshot.rs"]
 mod replacement_snapshot_tests;
+#[path = "tests/replay_session.rs"]
+pub(crate) mod replay_session;
 #[path = "features/0287-actor-spell-catalog/tests.rs"]
 mod spell_catalog_tests;
 #[path = "tests/status_projection_tests.rs"]

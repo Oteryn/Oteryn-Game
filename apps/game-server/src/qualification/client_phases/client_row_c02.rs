@@ -11,7 +11,7 @@ fn write_capture(name: &str, bytes: &[u8]) {
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
         evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=C02.client capture={name} error={error}"
+            "C02_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
         ));
     }
 }
@@ -65,7 +65,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         match item_view::encode_character_inventory_with_equip_drop(inventory, true) {
             Ok(payload) => write_capture("c02-inventory.bin", &payload),
             Err(error) => evidence(&format!(
-                "SEAM_EVIDENCE e2e_all scenario=C02.client capture=c02-inventory.bin error={error:?}"
+                "C02_CLIENT_CAPTURE_WRITE_ERROR file=c02-inventory.bin error={error:?}"
             )),
         }
         let expected = inventory
@@ -81,7 +81,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .collect::<String>();
         write_capture("c02-expected.txt", expected.as_bytes());
     }
-    evidence(&format!(
+    let summary = format!(
         "SEAM_EVIDENCE e2e_all scenario=C02.client status=CAPTURED attack={:?} ammo={}",
         reply.disposition,
         inventory
@@ -90,7 +90,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .filter(|item| item.slot == item_view::EquipmentSlot::Ammo)
             .map(|item| u64::from(item.item.count.get()))
             .sum::<u64>()
-    ));
+    );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    evidence(&summary);
     Ok(())
 }
 

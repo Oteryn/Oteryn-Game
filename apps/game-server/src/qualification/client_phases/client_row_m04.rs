@@ -265,5 +265,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             std::fs::write(directory.join(name), contents)?;
         }
     }
+    tokio::try_join!(
+        super::full_row_p05::logout_after_combat(&mut target),
+        async {
+            super::harness_support::asserted_session_logout(&mut pusher, clients.url)
+                .await
+                .map(drop)
+        },
+    )?;
     Ok(())
 }
