@@ -456,27 +456,25 @@ use drag::{cancel, move_end, move_start, resize, resize_end, resize_start};
 #[derive(Default)]
 struct Seen {
     views: Vec<u8>,
-    corpse: bool,
     panel: Option<bool>,
 }
-/// Whether a container or corpse has opened, or the inventory panel is shown again. Such a change
-/// opens a closed Containers widget; only the change does, so its close button stays in force.
+/// Whether a container or corpse was opened, a new view appeared, or the inventory panel is shown
+/// again. Only that opens a closed Containers widget, so its close button stays in force.
 fn containers_revealed(owner: &HostOwner, seen: &mut Seen) -> bool {
-    let (views, corpse) = owner.play.as_ref().map_or_else(Default::default, |play| {
+    let (views, opened) = owner.play.as_ref().map_or_else(Default::default, |play| {
         let containers = play.link.container_panel();
         let views = containers.views.iter().flat_map(|views| &views.views);
         (
             views.map(|view| view.view_id).collect::<Vec<_>>(),
-            containers.corpse().is_some(),
+            play.link.take_containers_reveal(),
         )
     });
     let panel = owner.settings.preferences.panel_visible("inventory");
-    let revealed = views.iter().any(|id| !seen.views.contains(id))
-        || corpse && !seen.corpse
+    let revealed = opened
+        || views.iter().any(|id| !seen.views.contains(id))
         || panel && seen.panel == Some(false);
     *seen = Seen {
         views,
-        corpse,
         panel: Some(panel),
     };
     revealed
@@ -511,7 +509,11 @@ fn project(
         entry.minimised = false;
     }
     // A mutable access marks the dock layout changed, so it happens only on a reveal.
-    if containers_revealed(&owner, &mut seen) {
+    if containers_revealed(&owner, &mut seen)
+        && state
+            .entry(Widget::Containers)
+            .is_some_and(|entry| !entry.open)
+    {
         state.set_open(Widget::Containers, true);
     }
     for (frame, mut node) in &mut nodes.p0() {

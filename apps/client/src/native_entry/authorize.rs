@@ -134,7 +134,9 @@ pub(super) async fn authorize(
                     .unwrap_or_else(|| session_options(config.preference_path.as_deref())),
             )
         })
-        .flatten();
+        .flatten()
+        // A World typed in the login form wins over the saved pair.
+        .filter(|saved| config.world_ref.is_empty() || saved.world_id == config.world_ref);
     // True until the character is chosen for a restored World and Channel.
     let mut restored = false;
     'authorize: loop {

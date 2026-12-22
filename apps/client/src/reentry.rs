@@ -45,6 +45,8 @@ pub struct Reentry {
     bulletin: Option<String>,
     client: ClientBootstrap,
     state: EntryState,
+    /// The last attempt failed: the next one shows the choosers instead of quick login.
+    entry_failed: bool,
     attempt_cancellation: Option<CancellationToken>,
     browser_delivery: Arc<crate::native_entry::BrowserEpoch>,
     progress: Option<tokio::sync::watch::Receiver<Option<AdmissionWait>>>,
@@ -83,6 +85,7 @@ impl Reentry {
             bulletin: None,
             client,
             state: EntryState::Offline,
+            entry_failed: false,
             attempt_cancellation: None,
             browser_delivery: Arc::default(),
             progress: None,
@@ -163,6 +166,11 @@ impl Reentry {
             .native_login
             .clone()
             .map(|config| Self::prepare_attempt(config, require_character_picker));
+        if std::mem::take(&mut self.entry_failed)
+            && let Some(config) = &mut config
+        {
+            config.require_character_picker = true;
+        }
         let cancellation = self.client.runtime.cancellation();
         let attempt_cancellation = CancellationToken::new();
         self.attempt_cancellation = Some(attempt_cancellation.clone());
@@ -374,6 +382,7 @@ impl Reentry {
             std::mem::take(&mut self.browser_delivery).close();
             cancel.cancel();
         }
+        self.entry_failed = result.is_err();
         self.state.finish(result.is_ok());
         Some(result)
     }

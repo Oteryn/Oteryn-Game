@@ -173,21 +173,36 @@ fn a_closed_containers_widget_reopens_for_a_container_a_corpse_or_the_inventory_
         frame_node(&mut app, Widget::Containers)?.display,
         Display::None
     );
-    outbox.push(vec![SessionEvent::OpenContainer(AppliedDelta {
-        server_sequence: 2,
-        base_revision: 0,
-        new_revision: 1,
-        value: OpenContainer {
-            container_handle: Some(77.try_into()?),
-            entries: vec![],
-        },
-    })]);
+    // Opening the same container again keeps its view id.
+    outbox.container_opened();
     app.update();
     assert_eq!(
         frame_node(&mut app, Widget::Containers)?.display,
         Display::Flex,
-        "an opened corpse"
+        "the same container reopened"
     );
+    let corpse = |revision: u64, handle: u64| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(vec![SessionEvent::OpenContainer(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: OpenContainer {
+                container_handle: Some(handle.try_into()?),
+                entries: vec![],
+            },
+        })])
+    };
+    // Corpse A, corpse B after it, then corpse B used once more.
+    for (revision, handle) in [(1, 77), (2, 78), (3, 78)] {
+        closed_then(&mut app)?;
+        outbox.push(corpse(revision, handle)?);
+        app.update();
+        assert_eq!(
+            frame_node(&mut app, Widget::Containers)?.display,
+            Display::Flex,
+            "corpse {handle} opened"
+        );
+    }
     closed_then(&mut app)?;
     for _ in 0..2 {
         super::super::super::ui::toolbar::open_toolbar(

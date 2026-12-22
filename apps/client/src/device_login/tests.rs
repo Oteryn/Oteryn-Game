@@ -463,6 +463,7 @@ enum QuickCase {
     ChannelGone,
     CharacterGone,
     OptionOff,
+    TypedWorld,
 }
 
 #[cfg(not(windows))]
@@ -482,6 +483,12 @@ fn quick_login_shows_the_chooser_when_the_saved_channel_or_character_is_gone() -
 #[test]
 fn quick_login_off_keeps_both_choosers() -> TestResult {
     quick_login_topology(QuickCase::OptionOff)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_lets_a_typed_world_win_over_the_saved_one() -> TestResult {
+    quick_login_topology(QuickCase::TypedWorld)
 }
 
 #[cfg(not(windows))]
@@ -548,6 +555,10 @@ fn quick_login_topology(case: QuickCase) -> TestResult {
                 }
             });
             config.character_id = String::new();
+            let world = config.world_ref.clone();
+            if case == QuickCase::TypedWorld {
+                config.world_ref = "another-world".into();
+            }
             config.device_sessions = Arc::new(manager(vault, root.path().into()));
             config.session_options = Some(MiscellaneousPreferences {
                 quick_login: case != QuickCase::OptionOff,
@@ -571,11 +582,17 @@ fn quick_login_topology(case: QuickCase) -> TestResult {
                 });
             assert_eq!(
                 saved.map(|saved| (saved.world_id, saved.channel_id)),
-                Some((config.world_ref.clone(), channel))
+                Some((world, channel))
             );
             let presented = usize::from(!restored);
             assert_eq!(topologies.load(Ordering::SeqCst), presented);
-            assert_eq!(characters.load(Ordering::SeqCst), presented);
+            // A typed World shows the topology chooser; the last character is still quick.
+            let character_chooser = if case == QuickCase::TypedWorld {
+                0
+            } else {
+                presented
+            };
+            assert_eq!(characters.load(Ordering::SeqCst), character_chooser);
             server.finish().await?;
             Ok(())
         })
