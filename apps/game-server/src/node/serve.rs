@@ -5024,6 +5024,7 @@ async fn boot_and_serve(
         qualified_room,
         movement_cells,
         bundle,
+        house_catalogue,
         combat_room,
         spells,
         imported_charms,
@@ -5411,7 +5412,7 @@ async fn boot_and_serve(
             material,
             &assignment,
             reset_epoch,
-            bundle.as_ref(),
+            house_catalogue.as_ref(),
         )
         .await;
         // Successful capture is no reason to end serving; keep the original
@@ -5419,7 +5420,7 @@ async fn boot_and_serve(
         std::future::pending::<()>().await;
     };
     let auctions = async {
-        if let Some(bundle) = bundle.as_ref() {
+        if let Some(houses) = house_catalogue.as_ref() {
             house_auctions::HouseAuctions {
                 root,
                 authority,
@@ -5429,11 +5430,11 @@ async fn boot_and_serve(
                     scope: RuntimeScopeRefV1::channel(material.world, material.channel),
                     generation,
                     reset_epoch,
-                    map_revision: bundle.map_revision(),
+                    map_revision: houses.map_revision(),
                     content_digest: qualified_room.compiled().server_digest(),
                 },
             }
-            .run(bundle, &shutdown)
+            .run(houses, &shutdown)
             .await;
         }
         std::future::pending::<()>().await;
