@@ -229,10 +229,14 @@ fn content_augment() -> TestResult<u64> {
         .find(|record| record["production_definition"]["production_key"] == key)
         .and_then(|record| record["attributes"]["spell_augments"].as_array())
         .and_then(|augments| {
-            augments.iter().find(|a| a["kind"] == "base_damage" && a["spell"] == SPELL_NAME)
+            augments
+                .iter()
+                .find(|a| a["kind"] == "base_damage" && a["spell"] == SPELL_NAME)
         })
         .and_then(|augment| augment["value"].as_u64())
-        .ok_or_else(|| format!("content binds no base_damage augment of {SPELL_NAME} to {key}").into())
+        .ok_or_else(|| {
+            format!("content binds no base_damage augment of {SPELL_NAME} to {key}").into()
+        })
 }
 
 struct CreatureProfile {
@@ -2406,11 +2410,15 @@ pub(super) async fn prepare_client_capture(
     let mut client = prepare_c12_monk(dedicated_clients).await?;
     require_current_premium(client.session_mut()).await?;
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
-    character_prep::grant_items(&client, &[
-        (ADVENTURERS_STONE, 1),
-        (CRYSTAL_COIN, u32::try_from(coins)?),
-        (GREATER_PROFICIENCY_CATALYST, 1),
-    ]).await?;
+    character_prep::grant_items(
+        &client,
+        &[
+            (ADVENTURERS_STONE, 1),
+            (CRYSTAL_COIN, u32::try_from(coins)?),
+            (GREATER_PROFICIENCY_CATALYST, 1),
+        ],
+    )
+    .await?;
     client = fresh_c12_admission(client, dedicated_clients).await?;
     verify_seeded_monk(&mut client).await?;
     let definition = item_ref()?;
@@ -2674,12 +2682,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     require_current_premium(client.session_mut()).await?;
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
-    character_prep::grant_items(&client, &[
-        (MANA_POTION, 12),
-        (ADVENTURERS_STONE, 1),
-        (GREATER_PROFICIENCY_CATALYST, 1),
-        (CRYSTAL_COIN, u32::try_from(coins)?),
-    ]).await?;
+    character_prep::grant_items(
+        &client,
+        &[
+            (MANA_POTION, 12),
+            (ADVENTURERS_STONE, 1),
+            (GREATER_PROFICIENCY_CATALYST, 1),
+            (CRYSTAL_COIN, u32::try_from(coins)?),
+        ],
+    )
+    .await?;
     client = fresh_c12_admission(client, clients).await?;
     verify_seeded_monk(&mut client).await?;
     let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);

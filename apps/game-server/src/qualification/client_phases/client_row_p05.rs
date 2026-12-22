@@ -33,8 +33,8 @@ async fn send(client: &mut DevClientSession, action: u8) -> TestResult<(Reply, V
     if result.status != CommandStatus::Accepted {
         return Err(format!("task-board action={action} status={:?}", result.status).into());
     }
-    let reply =
-        task_board::decode_full_reply(&result.payload, client.selected_capabilities()).map_err(|error| format!("reply decode: {error:?}"))?;
+    let reply = task_board::decode_full_reply(&result.payload, client.selected_capabilities())
+        .map_err(|error| format!("reply decode: {error:?}"))?;
     Ok((reply, result.payload))
 }
 

@@ -40,7 +40,11 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
 ) -> TestResult<(C, String)> {
     let supported = capture_capabilities();
     let mut connect = async || admit(&supported).await;
-    let frames = WheelCapture { row: "p06", write: capture, diagnostic };
+    let frames = WheelCapture {
+        row: "p06",
+        write: capture,
+        diagnostic,
+    };
     let mut client = connect().await?;
     let session = session_mut(&mut client);
     if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
@@ -70,8 +74,8 @@ pub(super) async fn capture_journey<C, S: SessionStream>(
     let stale = send_wheel(session, "stale", &payload).await?;
     let (after, _) = frames.followups(session, "stale", &stale).await?;
     frames.resources(session, "stale", true).await?;
-    let receipt = wheel::decode_wheel_reply(&stale)
-        .map_err(|error| format!("stale receipt: {error:?}"))?;
+    let receipt =
+        wheel::decode_wheel_reply(&stale).map_err(|error| format!("stale receipt: {error:?}"))?;
     if !receipt.refused || after != initial {
         return Err(format!("stale save was not refused unchanged: {receipt:?} {after:?}").into());
     }

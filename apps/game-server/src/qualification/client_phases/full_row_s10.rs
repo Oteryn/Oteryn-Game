@@ -131,7 +131,11 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(360), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(360),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await;
     row.finish(match result { Ok(result) => result, Err(_) => Err("step deadline: no server reply within 360s; need the server to complete the pending NPC/travel command".into()) });
 }
 
@@ -244,9 +248,11 @@ fn walking_approach(
     from: TilePos,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> Option<Vec<StepDirection>> {
-    route(world, from, |at| npc.placements.iter().any(|p| {
-        p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
-    }))
+    route(world, from, |at| {
+        npc.placements
+            .iter()
+            .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
+    })
 }
 
 async fn approach_rashid(
@@ -398,9 +404,13 @@ async fn earn(
         })
         .ok_or("step earn-fare: no legitimate route to an authored rat spawn")?;
         walk(client, world, &path).await?;
-        client_hunt::hunt(client)
-            .await
-            .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step earn-fare: real combat/loot failed: {error}"), error) })?;
+        client_hunt::hunt(client).await.map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(
+                format!("step earn-fare: real combat/loot failed: {error}"),
+                error,
+            )
+        })?;
     }
     Ok(())
 }
@@ -424,7 +434,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             keyword != "port hope" || expected_rashid.city == "Wednesday"
         })
         .find_map(|&(key, keyword, display, fare, arrival)| {
-            metadata.npcs.npcs.iter().find(|npc| npc.key == key)
+            metadata
+                .npcs
+                .npcs
+                .iter()
+                .find(|npc| npc.key == key)
                 .filter(|npc| {
                     walking_approach(world, here, npc).is_some()
                         || (key == BLUEBEAR && full_row_w15c::can_reach_dock_ladder(world, here))

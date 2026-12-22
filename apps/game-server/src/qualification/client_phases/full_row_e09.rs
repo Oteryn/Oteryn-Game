@@ -76,9 +76,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         with_platform_admission(journey(&mut row, clients)),
     )
     .await
-        .unwrap_or_else(|_| {
-            Err("step=journey observed=timeout-900s need=responsive-mail-route".into())
-        });
+    .unwrap_or_else(|_| {
+        Err("step=journey observed=timeout-900s need=responsive-mail-route".into())
+    });
     row.finish(result);
 }
 
@@ -266,8 +266,7 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
-        else {
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await else {
             continue;
         };
         for text in ["hi", "trade"] {
@@ -291,11 +290,9 @@ async fn acquire(
             if text == "hi" {
                 continue;
             }
-            let window = qualification_npc_trade_window(
-                &delta.payload,
-                client.selected_capabilities(),
-            )
-                .map_err(|e| format!("trade window: {e:?}"))?;
+            let window =
+                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+                    .map_err(|e| format!("trade window: {e:?}"))?;
             let Some((index, offer)) = window.offers.iter().enumerate().find(|(_, offer)| {
                 offer.side == npc_service::NpcTradeSide::Buy
                     && offer.item_definition_ref == definition.get()

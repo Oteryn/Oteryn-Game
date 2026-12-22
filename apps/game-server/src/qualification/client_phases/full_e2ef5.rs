@@ -50,7 +50,10 @@ fn admission_gap(
     character: usize,
     source: Box<dyn std::error::Error>,
 ) -> Box<dyn std::error::Error> {
-    verdict::context(format!("admission character_index={character}: {source}"), source)
+    verdict::context(
+        format!("admission character_index={character}: {source}"),
+        source,
+    )
 }
 
 async fn admit_row(
@@ -109,7 +112,9 @@ async fn prepared_slot(
 
 async fn release_fixture(clients: &SeamClients<'_>, index: usize) {
     if let Err(error) = wait_character_released(clients, index).await {
-        evidence(&format!("E2EF5_GAP fixture character {index} release: {error}"));
+        evidence(&format!(
+            "E2EF5_GAP fixture character {index} release: {error}"
+        ));
     }
 }
 
@@ -138,7 +143,8 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
         Ok(slots) => slots,
         Err(error) => {
             for (id, actions) in CASTER_ROWS {
-                Row::new(id, actions).finish(Err(verdict::not_started("fixture-prepared", &*error)));
+                Row::new(id, actions)
+                    .finish(Err(verdict::not_started("fixture-prepared", &*error)));
             }
             return;
         }
@@ -243,7 +249,9 @@ async fn level(client: &mut DevClientSession) -> TestResult<u32> {
     Ok(general_stats::query(client, 1).await?.0.level)
 }
 
-pub(super) async fn current_vocation(client: &mut DevClientSession) -> TestResult<crate::spell::Vocation> {
+pub(super) async fn current_vocation(
+    client: &mut DevClientSession,
+) -> TestResult<crate::spell::Vocation> {
     spell_vocation(general_stats::query(client, 1).await?.1)
 }
 
@@ -251,15 +259,31 @@ fn spell_vocation(id: Option<u8>) -> TestResult<crate::spell::Vocation> {
     use crate::spell::Vocation;
     use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
     let id = id.ok_or("spell eligibility requires the negotiated GeneralStats vocation field")?;
-    for key in ["none", "druid", "elder_druid", "sorcerer", "master_sorcerer", "knight", "elite_knight", "paladin", "royal_paladin", "monk", "exalted_monk"] {
+    for key in [
+        "none",
+        "druid",
+        "elder_druid",
+        "sorcerer",
+        "master_sorcerer",
+        "knight",
+        "elite_knight",
+        "paladin",
+        "royal_paladin",
+        "monk",
+        "exalted_monk",
+    ] {
         if vocation_id(key) == Some(id) {
-            return Vocation::from_key(key).ok_or_else(|| format!("unknown spell vocation {key}").into());
+            return Vocation::from_key(key)
+                .ok_or_else(|| format!("unknown spell vocation {key}").into());
         }
     }
     Err(format!("unknown GeneralStats vocation id {id}").into())
 }
 
-fn require_spell_vocation(spell: &crate::spell::SpellDefinition, vocation: crate::spell::Vocation) -> TestResult {
+fn require_spell_vocation(
+    spell: &crate::spell::SpellDefinition,
+    vocation: crate::spell::Vocation,
+) -> TestResult {
     if spell.vocations.contains(&vocation) {
         return Ok(());
     }
@@ -294,7 +318,11 @@ fn require_premium_spell_access(
     Ok(())
 }
 
-fn require_spell_level(spell: &crate::spell::SpellDefinition, observed: u32, xp: u64) -> TestResult {
+fn require_spell_level(
+    spell: &crate::spell::SpellDefinition,
+    observed: u32,
+    xp: u64,
+) -> TestResult {
     if observed >= spell.level {
         return Ok(());
     }
@@ -303,7 +331,11 @@ fn require_spell_level(spell: &crate::spell::SpellDefinition, observed: u32, xp:
     ))?;
     let required_xp = section["experience_table"]["levels"]
         .as_array()
-        .and_then(|levels| levels.iter().find(|entry| entry["level"].as_u64() == Some(u64::from(spell.level))))
+        .and_then(|levels| {
+            levels
+                .iter()
+                .find(|entry| entry["level"].as_u64() == Some(u64::from(spell.level)))
+        })
         .and_then(|entry| entry["minimum_experience"].as_str())
         .ok_or("spell level has no canonical XP threshold")?
         .parse::<u64>()?;
@@ -989,12 +1021,40 @@ mod tests {
     #[test]
     fn reviewed_rat_route_retries_only_a_native_stationary_refusal() {
         let before = actor_position(TOWN, spatial_basis::Basis::Legacy);
-        let moved = ActorPosition { x: before.x + 1, ..before };
-        assert!(rat_step_blocked(StepDisposition::Rejected, before, before, false));
-        assert!(rat_step_blocked(StepDisposition::Blocked, before, before, false));
-        assert!(!rat_step_blocked(StepDisposition::Rejected, before, moved, false));
-        assert!(!rat_step_blocked(StepDisposition::Rejected, before, before, true));
-        assert!(!rat_step_blocked(StepDisposition::Moved, before, moved, true));
+        let moved = ActorPosition {
+            x: before.x + 1,
+            ..before
+        };
+        assert!(rat_step_blocked(
+            StepDisposition::Rejected,
+            before,
+            before,
+            false
+        ));
+        assert!(rat_step_blocked(
+            StepDisposition::Blocked,
+            before,
+            before,
+            false
+        ));
+        assert!(!rat_step_blocked(
+            StepDisposition::Rejected,
+            before,
+            moved,
+            false
+        ));
+        assert!(!rat_step_blocked(
+            StepDisposition::Rejected,
+            before,
+            before,
+            true
+        ));
+        assert!(!rat_step_blocked(
+            StepDisposition::Moved,
+            before,
+            moved,
+            true
+        ));
     }
 
     #[test]
@@ -1002,8 +1062,10 @@ mod tests {
         let book = native_spell_book()?;
         let haste = book.spoken("utani hur").ok_or("Haste absent")?.spell;
         require_spell_level(haste, 14, 29_900)?;
-        assert!(require_spell_level(haste, 1, 0)
-            .is_err_and(|error| error.to_string().contains("xp_shortfall=29900")));
+        assert!(
+            require_spell_level(haste, 1, 0)
+                .is_err_and(|error| error.to_string().contains("xp_shortfall=29900"))
+        );
         Ok(())
     }
 
@@ -1012,9 +1074,15 @@ mod tests {
         use crate::spell::Vocation;
         let book = native_spell_book()?;
         for words in ["utevo res ina \"rat\"", "utana vid", "utani gran hur"] {
-            let spell = book.spoken(words).ok_or("native support spell absent")?.spell;
+            let spell = book
+                .spoken(words)
+                .ok_or("native support spell absent")?
+                .spell;
             require_spell_vocation(spell, Vocation::Sorcerer)?;
-            assert!(require_spell_vocation(spell, Vocation::Knight).is_err(), "{words}");
+            assert!(
+                require_spell_vocation(spell, Vocation::Knight).is_err(),
+                "{words}"
+            );
         }
         let challenge = book.spoken("exeta res").ok_or("Challenge absent")?.spell;
         require_spell_vocation(challenge, Vocation::Knight)?;
@@ -1100,11 +1168,29 @@ mod tests {
             server_sequence: 1,
             payload,
         };
-        assert_eq!(general_stats::decode_live(&reply, &[]).ok_or("legacy stats")?.0.level, 23);
+        assert_eq!(
+            general_stats::decode_live(&reply, &[])
+                .ok_or("legacy stats")?
+                .0
+                .level,
+            23
+        );
         let capabilities = [CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1];
-        MovementSpeed::encode_suffix(Some(MovementSpeed { current: 220, base: 220 }), &mut reply.payload);
+        MovementSpeed::encode_suffix(
+            Some(MovementSpeed {
+                current: 220,
+                base: 220,
+            }),
+            &mut reply.payload,
+        );
         assert!(general_stats::decode_live(&reply, &[]).is_none());
-        assert_eq!(general_stats::decode_live(&reply, &capabilities).ok_or("extended stats")?.0.level, 23);
+        assert_eq!(
+            general_stats::decode_live(&reply, &capabilities)
+                .ok_or("extended stats")?
+                .0
+                .level,
+            23
+        );
         reply.payload.truncate(13);
         assert!(general_stats::decode_live(&reply, &capabilities).is_none());
         reply.payload = vec![0; 42];
@@ -1172,7 +1258,8 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         Ok(fixture) => fixture,
         Err(error) => {
             for (id, actions, _) in rows {
-                Row::new(id, actions).finish(Err(verdict::not_started("fixture-prepared", &*error)));
+                Row::new(id, actions)
+                    .finish(Err(verdict::not_started("fixture-prepared", &*error)));
             }
             return;
         }
@@ -1365,7 +1452,8 @@ pub(super) async fn acquire_rune(
                 placement.floor == at.floor
                     && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
             })
-        }).ok_or_else(|| format!("rune {id}: return walking route to {} unavailable", npc.key))?;
+        })
+        .ok_or_else(|| format!("rune {id}: return walking route to {} unavailable", npc.key))?;
         walk(client, world, &vendor_route).await?;
         let actor = npc_lookup::live_npc(client, world, npc).await?;
         for text in ["hi", "trade"] {
@@ -1378,7 +1466,9 @@ pub(super) async fn acquire_rune(
             )
             .await?;
             if reply != wire::NpcIntentDisposition::Ok {
-                return Err(format!("rune {id} vendor {} {text} refused: {reply:?}", npc.key).into());
+                return Err(
+                    format!("rune {id} vendor {} {text} refused: {reply:?}", npc.key).into(),
+                );
             }
         }
         let delta = client
@@ -1392,7 +1482,8 @@ pub(super) async fn acquire_rune(
             .iter()
             .enumerate()
             .find(|(_, offer)| {
-                offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
+                offer.side == wire::NpcTradeSide::Buy
+                    && offer.item_definition_ref == reference.get()
             })
             .ok_or_else(|| format!("rune {id} not offered by live vendor {}", npc.key))?;
         let before = rune_quantity(client, reference)?;
@@ -1413,7 +1504,8 @@ pub(super) async fn acquire_rune(
         if reply != wire::NpcIntentDisposition::Ok {
             let price = u64::from(offer.unit_price) * 2;
             if reply == wire::NpcIntentDisposition::Rejected
-                && balances.is_some_and(|gold| gold.carried_gold.saturating_add(gold.bank_gold) < price)
+                && balances
+                    .is_some_and(|gold| gold.carried_gold.saturating_add(gold.bank_gold) < price)
             {
                 verdict::Harness::global().bounded_wait(deadline, "rune-purchase-funds");
                 let hunt = async {
@@ -1491,7 +1583,10 @@ async fn loot_corpse_coins(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let entries = loop {
-        if let Some(view) = client.open_container().filter(|view| view.container_handle == Some(handle)) {
+        if let Some(view) = client
+            .open_container()
+            .filter(|view| view.container_handle == Some(handle))
+        {
             break view.entries.clone();
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1501,16 +1596,26 @@ async fn loot_corpse_coins(
     };
     let coins = [3031, 3035, 3043]
         .map(|id| provisioning::item_reference(index, id))
-        .into_iter().collect::<TestResult<Vec<_>>>()?;
+        .into_iter()
+        .collect::<TestResult<Vec<_>>>()?;
     for item in entries {
-        let Some(reference) = coins.iter().copied().find(|coin| *coin == item.item_definition_ref) else { continue };
-        let expected = rune_quantity(client, reference)?.checked_add(u64::from(item.count.get()))
+        let Some(reference) = coins
+            .iter()
+            .copied()
+            .find(|coin| *coin == item.item_definition_ref)
+        else {
+            continue;
+        };
+        let expected = rune_quantity(client, reference)?
+            .checked_add(u64::from(item.count.get()))
             .ok_or("Rat coin quantity overflow")?;
         client.take_events();
-        let reply = client.move_item(&oteryn_dev_client::ItemMoveIntent {
-            source: item.handle,
-            destination: oteryn_dev_client::ItemMoveDestination::MainBackpack,
-        }).await?;
+        let reply = client
+            .move_item(&oteryn_dev_client::ItemMoveIntent {
+                source: item.handle,
+                destination: oteryn_dev_client::ItemMoveDestination::MainBackpack,
+            })
+            .await?;
         if reply.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
             return Err(format!("Rat coin loot move refused: {reply:?}").into());
         }
@@ -2226,7 +2331,9 @@ async fn combat_access(
         words,
         oteryn_protocol_oteryn::actor_spell::SpellTarget::None,
         false,
-    ).await?.result_server_sequence)
+    )
+    .await?
+    .result_server_sequence)
 }
 
 fn own_entity(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
@@ -2532,20 +2639,30 @@ async fn aim_observation(
 
 /// Moves both hand items of the starter kit into the main backpack.
 async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
+    use oteryn_protocol_oteryn::item_view::{
+        EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
+    };
     for _ in 0..3 {
         let held = client
             .inventory()
             .ok_or("inventory absent while emptying the hands")?
             .equipment
             .iter()
-            .find(|entry| matches!(entry.slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand))
+            .find(|entry| {
+                matches!(
+                    entry.slot,
+                    EquipmentSlot::RightHand | EquipmentSlot::LeftHand
+                )
+            })
             .map(|entry| entry.item.handle);
         let Some(source) = held else {
             return Ok(());
         };
         let moved = client
-            .move_item(&ItemMoveIntent { source, destination: ItemMoveDestination::MainBackpack })
+            .move_item(&ItemMoveIntent {
+                source,
+                destination: ItemMoveDestination::MainBackpack,
+            })
             .await?;
         if moved.outcome != ItemMoveOutcome::Moved {
             return Err(format!("hand item could not be put into the backpack: {moved:?}").into());
@@ -3272,7 +3389,10 @@ async fn summon_rat(
     non_pz(client, world).await?;
     spell_ready(client, spell).await?;
     let before = census(client)?;
-    let vitals = client.actor_vitals().copied().ok_or("summon vitals absent")?;
+    let vitals = client
+        .actor_vitals()
+        .copied()
+        .ok_or("summon vitals absent")?;
     client.take_events();
     let reply = say(client, words).await?;
     if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
@@ -3282,7 +3402,13 @@ async fn summon_rat(
         ).into());
     }
     let sequence = companion_payment(client, vitals, mana, spell.soul).await?;
-    let (entity, _) = companion_spawn(client, &before, "Rat", client.world_spatial().actor_position).await?;
+    let (entity, _) = companion_spawn(
+        client,
+        &before,
+        "Rat",
+        client.world_spatial().actor_position,
+    )
+    .await?;
     Ok((entity, sequence))
 }
 
@@ -3400,9 +3526,16 @@ fn nearest_named_rat<'a>(
     excluded: &[oteryn_dev_client::EntityRef],
 ) -> Option<oteryn_dev_client::WorldSpatialEntity> {
     entries
-        .filter(|entry| entry.position.floor == here.floor && named(entry, "Rat") && !excluded.contains(&entry.entity))
+        .filter(|entry| {
+            entry.position.floor == here.floor
+                && named(entry, "Rat")
+                && !excluded.contains(&entry.entity)
+        })
         .filter_map(|entry| {
-            let distance = here.x.abs_diff(entry.position.x).max(here.y.abs_diff(entry.position.y));
+            let distance = here
+                .x
+                .abs_diff(entry.position.x)
+                .max(here.y.abs_diff(entry.position.y));
             (distance <= 4).then_some((distance, entry))
         })
         .min_by_key(|(distance, _)| *distance)
@@ -3415,8 +3548,10 @@ fn rat_step_blocked(
     after: ActorPosition,
     has_spatial_delta: bool,
 ) -> bool {
-    matches!(disposition, StepDisposition::Blocked | StepDisposition::Rejected)
-        && before == after
+    matches!(
+        disposition,
+        StepDisposition::Blocked | StepDisposition::Rejected
+    ) && before == after
         && !has_spatial_delta
 }
 
@@ -3432,7 +3567,9 @@ async fn walk_rat_site(
         let after = client.world_spatial().actor_position;
         let has_spatial_delta = outcome.world_spatial_delta.is_some();
         if rat_step_blocked(outcome.disposition, before, after, has_spatial_delta) {
-            evidence(&format!("E2EF5_HUNT site-route-blocked direction={direction:?} from={before:?}"));
+            evidence(&format!(
+                "E2EF5_HUNT site-route-blocked direction={direction:?} from={before:?}"
+            ));
             return Ok(false);
         }
         if outcome.disposition != StepDisposition::Moved
@@ -3455,18 +3592,34 @@ pub(super) async fn wild_rat(
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let start = tile(client.world_spatial().actor_position)?;
-    let mut sites: Vec<_> = metadata.spawns.sources.iter()
+    let mut sites: Vec<_> = metadata
+        .spawns
+        .sources
+        .iter()
         .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
         .filter(|(floor, point)| {
             floor.abs_diff(start.floor) <= 2
                 && start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)) <= 161
-                && metadata.spawns.creatures.get(point.creature as usize)
+                && metadata
+                    .spawns
+                    .creatures
+                    .get(point.creature as usize)
                     .is_some_and(|entry| entry.key == "oteryn:creature.rat")
         })
         .collect();
-    sites.sort_by_key(|(floor, point)| (start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)), floor.abs_diff(start.floor)));
-    let wait = sites.iter().map(|(_, point)| point.respawn_ms).max().unwrap_or(0);
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(u64::from(wait).clamp(90_000, 120_000) + 5_000);
+    sites.sort_by_key(|(floor, point)| {
+        (
+            start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)),
+            floor.abs_diff(start.floor),
+        )
+    });
+    let wait = sites
+        .iter()
+        .map(|(_, point)| point.respawn_ms)
+        .max()
+        .unwrap_or(0);
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_millis(u64::from(wait).clamp(90_000, 120_000) + 5_000);
     verdict::Harness::global().bounded_wait(deadline, "live-rat-spawn");
     loop {
         let mut reachable = 0;
@@ -3475,21 +3628,36 @@ pub(super) async fn wild_rat(
                 return Err("earned hunt: timed out waiting for a live Rat across reachable compiled spawns".into());
             }
             let here = tile(client.world_spatial().actor_position)?;
-            let occupied: BTreeSet<_> = client.world_entities().into_iter()
+            let occupied: BTreeSet<_> = client
+                .world_entities()
+                .into_iter()
                 .flat_map(|entities| entities.iter())
                 .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
                 .filter_map(|entry| tile(entry.position).ok())
                 .collect();
-            let path = town_action_route_avoiding(world, here, |at| {
-                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
-                    && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }, true, |at| !occupied.contains(&at));
+            let path = town_action_route_avoiding(
+                world,
+                here,
+                |at| {
+                    at.floor == *floor
+                        && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
+                        && world
+                            .base()
+                            .tile(at.x, at.y, at.floor)
+                            .is_some_and(|tile| !tile.protection_zone())
+                },
+                true,
+                |at| !occupied.contains(&at),
+            );
             let Some(path) = path else { continue };
             reachable += 1;
-            let steps = path.iter().map(|action| match action {
-                TownAction::Step(direction) => Some(*direction),
-                _ => None,
-            }).collect::<Option<Vec<_>>>();
+            let steps = path
+                .iter()
+                .map(|action| match action {
+                    TownAction::Step(direction) => Some(*direction),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>();
             if let Some(steps) = steps {
                 if !walk_rat_site(client, world, &steps).await? {
                     client.service_liveness(Duration::from_millis(50)).await?;
@@ -3501,7 +3669,8 @@ pub(super) async fn wild_rat(
             let visit_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
             loop {
                 let here = client.world_spatial().actor_position;
-                let target = client.world_entities()
+                let target = client
+                    .world_entities()
                     .and_then(|entities| nearest_named_rat(entities.iter(), here, excluded));
                 if let Some(target) = target {
                     return Ok(target);
@@ -3529,9 +3698,12 @@ async fn companion_logout(
     tag: u8,
 ) -> TestResult<(Option<oteryn_dev_client::EntityRef>, u64)> {
     select_monster(client, None).await?;
-    let path = town_action_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    }, true)
+    let path = town_action_route(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| at == TOWN,
+        true,
+    )
     .ok_or("companion logout: no player route back to town")?;
     walk_town_actions(client, world, &path).await?;
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -4346,7 +4518,10 @@ mod continuation_three_tests {
                 .map_err(|error| format!("display name: {error:?}"))?,
         );
         let candidates = [farther, wrong_species, entry];
-        assert_eq!(nearest_named_rat(candidates.iter(), entry.position, &[]), Some(entry));
+        assert_eq!(
+            nearest_named_rat(candidates.iter(), entry.position, &[]),
+            Some(entry)
+        );
         assert_eq!(
             nearest_named_rat(candidates.iter(), entry.position, &[entry.entity]),
             Some(farther)

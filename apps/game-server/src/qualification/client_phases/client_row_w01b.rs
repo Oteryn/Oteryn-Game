@@ -5,7 +5,9 @@
 //! the view at the segment start. The consumer is `Session::apply_state_delta` and
 //! `Session::world_entities` in `crates/session`.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityDetail, EntityRef, SessionEvent, WorldSpatialEntity};
+use oteryn_dev_client::{
+    DevClientSession, EntityDetail, EntityRef, SessionEvent, WorldSpatialEntity,
+};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::world_spatial_entities::{
     WorldSpatialEntitiesSnapshot, encode_world_spatial_entities_delta,
@@ -17,7 +19,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W01B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W01B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -70,11 +74,7 @@ struct Segment {
 }
 
 impl Segment {
-    fn begin(
-        client: &DevClientSession,
-        name: &'static str,
-        target: EntityRef,
-    ) -> TestResult<Self> {
+    fn begin(client: &DevClientSession, name: &'static str, target: EntityRef) -> TestResult<Self> {
         let view = client.world_entities().ok_or("entity view absent")?;
         let observation = client.world_spatial();
         let snapshot = encode_world_spatial_entities_snapshot(&WorldSpatialEntitiesSnapshot {
@@ -187,8 +187,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             entities
                 .iter()
                 .filter(|entry| {
-                    creature_sweep::creature_named(entry, rat)
-                        && entry.position.floor == here.floor
+                    creature_sweep::creature_named(entry, rat) && entry.position.floor == here.floor
                 })
                 .min_by_key(|entry| distance(entry.position, here))
         })
@@ -239,7 +238,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         let events = client.take_events();
         for event in &events {
             if let SessionEvent::WorldSpatialEntities(delta) = event
-                && let Some(entity) = delta.value.update.iter().find(|entry| entry.entity == target.entity)
+                && let Some(entity) = delta
+                    .value
+                    .update
+                    .iter()
+                    .find(|entry| entry.entity == target.entity)
             {
                 last = entity.position;
             }
@@ -248,7 +251,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         if let Some(corpse) = client.world_entities().and_then(|entities| {
             entities
                 .iter()
-                .find(|entity| entity.kind == oteryn_dev_client::EntityKind::Corpse && entity.position == last)
+                .find(|entity| {
+                    entity.kind == oteryn_dev_client::EntityKind::Corpse && entity.position == last
+                })
                 .copied()
         }) && target_state(&client, target.entity).is_none()
         {
@@ -258,9 +263,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err("W01b client capture: no corpse and removal before the deadline".into());
         }
     };
-    if !kill.trace.iter().any(|line| line.ends_with("|-") || line == "absent")
+    if !kill
+        .trace
+        .iter()
+        .any(|line| line.ends_with("|-") || line == "absent")
         || !kill.trace.iter().any(|line| {
-            line.rsplit('|').next().and_then(|health| health.parse::<u32>().ok()).is_some_and(|health| health < 100)
+            line.rsplit('|')
+                .next()
+                .and_then(|health| health.parse::<u32>().ok())
+                .is_some_and(|health| health < 100)
         })
     {
         return Err("W01b client capture: kill lacked a damage delta or a removal delta".into());
@@ -329,7 +340,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=W01b.client status=CAPTURED evidence={:?}",
             expected.replace('\n', ";")

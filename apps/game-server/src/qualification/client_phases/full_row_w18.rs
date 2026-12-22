@@ -23,7 +23,10 @@
 //! reports the first real player command/reply that prevents the complete lifecycle.
 
 use super::*;
-use oteryn_dev_client::{DevClientSession, client_runtime::{house, raw_feature}};
+use oteryn_dev_client::{
+    DevClientSession,
+    client_runtime::{house, raw_feature},
+};
 use oteryn_protocol_oteryn::house as house_wire;
 use sqlx::Connection;
 
@@ -45,14 +48,17 @@ async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
     let catalogue: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../content/houses/houses-00000-00499.json"
     ))?;
-    let mut houses: Vec<_> = catalogue["houses"].as_array()
+    let mut houses: Vec<_> = catalogue["houses"]
+        .as_array()
         .ok_or("W18 authored House catalogue")?
         .iter()
         .filter(|house| house["town"]["key"] == TOWN_KEY && house["kind"] == "private_house")
-        .filter_map(|house| Some((
-            house["identity"]["key"].as_str()?,
-            house["rent_gold"].as_i64().filter(|rent| *rent > 0)?,
-        )))
+        .filter_map(|house| {
+            Some((
+                house["identity"]["key"].as_str()?,
+                house["rent_gold"].as_i64().filter(|rent| *rent > 0)?,
+            ))
+        })
         .collect();
     houses.sort_unstable_by_key(|(key, _)| *key);
     let [(first, first_rent), (second, second_rent), ..] = houses.as_slice() else {
@@ -197,14 +203,18 @@ fn authored_owned_house() -> TestResult<(TilePos, TilePos, i64)> {
     ))?;
     let house = catalogue["houses"]
         .as_array()
-        .and_then(|houses| houses.iter().find(|house| {
-            house["identity"]["key"] == OWNED_HOUSE
-                && house["town"]["key"] == TOWN_KEY
-                && house["kind"] == "private_house"
-        }))
+        .and_then(|houses| {
+            houses.iter().find(|house| {
+                house["identity"]["key"] == OWNED_HOUSE
+                    && house["town"]["key"] == TOWN_KEY
+                    && house["kind"] == "private_house"
+            })
+        })
         .ok_or("W18 authored owned House")?;
     let coordinate = |key| {
-        house["entrance"][key].as_u64().ok_or("W18 authored House entrance")
+        house["entrance"][key]
+            .as_u64()
+            .ok_or("W18 authored House entrance")
     };
     let entrance = TilePos {
         x: u16::try_from(coordinate("x")?)?,
@@ -213,17 +223,26 @@ fn authored_owned_house() -> TestResult<(TilePos, TilePos, i64)> {
     };
     // Leave the authored door immediately east of the entrance clear.
     let stock = TilePos {
-        x: entrance.x.checked_add(2).ok_or("W18 stock coordinate overflow")?,
+        x: entrance
+            .x
+            .checked_add(2)
+            .ok_or("W18 stock coordinate overflow")?,
         ..entrance
     };
     let position = serde_json::json!([stock.x, stock.y, -stock.floor]);
-    if !house["tiles"].as_array().is_some_and(|tiles| tiles.contains(&position)) {
+    if !house["tiles"]
+        .as_array()
+        .is_some_and(|tiles| tiles.contains(&position))
+    {
         return Err("W18 stock cell is absent from the authored House".into());
     }
     Ok((
         entrance,
         stock,
-        house["rent_gold"].as_i64().filter(|rent| *rent > 0).ok_or("W18 authored rent")?,
+        house["rent_gold"]
+            .as_i64()
+            .filter(|rent| *rent > 0)
+            .ok_or("W18 authored rent")?,
     ))
 }
 
@@ -246,8 +265,8 @@ async fn assign_fixture_house(clients: &SeamClients<'_>) -> TestResult {
     .bind(clients.channel.as_slice())
     .fetch_one(&mut database)
     .await?;
-    let house = HouseId::new(WorldId::decode(&clients.world)?, OWNED_HOUSE)
-        .ok_or("W18 House identity")?;
+    let house =
+        HouseId::new(WorldId::decode(&clients.world)?, OWNED_HOUSE).ok_or("W18 House identity")?;
     sqlx::query(
         "INSERT INTO game_control_house_scope_grants(control_role,world_id,house_key,operation)
          VALUES(session_user,encode($1,'hex')::uuid,$2,1) ON CONFLICT DO NOTHING",
@@ -256,22 +275,24 @@ async fn assign_fixture_house(clients: &SeamClients<'_>) -> TestResult {
     .bind(OWNED_HOUSE)
     .execute(&mut database)
     .await?;
-    let target = NodeRegistrationFact::new(
-        crate::foundation::NodeId::decode(&node)?,
-        revision.parse()?,
-    );
+    let target =
+        NodeRegistrationFact::new(crate::foundation::NodeId::decode(&node)?, revision.parse()?);
     let root = crate::durability::DurabilityRoot::connect_test_runtime(clients.url)?;
     root.maintain_ready_once().await?;
     let outcome = root
         .assign_house_scope(HouseScopeAssignmentRequest {
             operation_key: OperationKey::from_bytes([0xc8; 32]),
-            actor: ControlActor::new(&role).map_err(|error| format!("W18 control actor: {error:?}"))?,
+            actor: ControlActor::new(&role)
+                .map_err(|error| format!("W18 control actor: {error:?}"))?,
             actor_role: role,
             command: HouseScopeAssignmentCommand::Assign { house, target },
         })
         .await
         .map_err(|error| format!("W18 scope assignment: {error:?}"))?;
-    if !matches!(outcome, HouseScopeAssignmentOutcome::Committed(_) | HouseScopeAssignmentOutcome::Replayed) {
+    if !matches!(
+        outcome,
+        HouseScopeAssignmentOutcome::Committed(_) | HouseScopeAssignmentOutcome::Replayed
+    ) {
         return Err(format!("W18 scope assignment refused: {outcome:?}").into());
     }
     Ok(())
@@ -313,26 +334,36 @@ async fn enter_house(
     house: &str,
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::house_transfer as transfer;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| at == entrance)
-        .ok_or("step-2 no route to the authored House entrance")?;
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        at == entrance
+    })
+    .ok_or("step-2 no route to the authored House entrance")?;
     walk(client, world, &path).await?;
     let payload = transfer::encode_house_transfer_intent(&transfer::HouseTransferIntent {
         exit: false,
         house: house.to_owned(),
     })
     .map_err(|error| format!("step-2 transfer encoding: {error:?}"))?;
-    let response = client.session_mut().gated_command(
-        transfer::CAPABILITY_HOUSE_TRANSFER_V1,
-        transfer::COMMAND_TYPE_HOUSE_TRANSFER,
-        &payload,
-    ).await?;
+    let response = client
+        .session_mut()
+        .gated_command(
+            transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+            transfer::COMMAND_TYPE_HOUSE_TRANSFER,
+            &payload,
+        )
+        .await?;
     let ack = transfer::decode_house_transfer_ack(&response.payload).map_err(|error| {
-        format!("step-2 HOUSE TRANSFER status={:?} decode={error:?}", response.status)
+        format!(
+            "step-2 HOUSE TRANSFER status={:?} decode={error:?}",
+            response.status
+        )
     })?;
     if response.status != CommandStatus::Accepted || ack.house.as_deref() != Some(house) {
         return Err(format!("step-2 HOUSE TRANSFER house={house} observed={ack:?}").into());
     }
-    evidence(&format!("W18_CHECK step=2 command=HOUSE_TRANSFER house={house} status=Accepted"));
+    evidence(&format!(
+        "W18_CHECK step=2 command=HOUSE_TRANSFER house={house} status=Accepted"
+    ));
     Ok(())
 }
 
@@ -400,38 +431,76 @@ async fn furniture_action(
     position: TilePos,
 ) -> TestResult<([u8; 16], u64)> {
     use oteryn_protocol_oteryn::house_wrap as wrap;
-    let handles = client.selected_capabilities().contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
+    let handles = client
+        .selected_capabilities()
+        .contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     let query = wrap::encode_catalogue_query(0).ok_or("step-3 furniture catalogue request")?;
-    let response = client.session_mut()
-        .gated_command(wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &query)
+    let response = client
+        .session_mut()
+        .gated_command(
+            wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+            wrap::COMMAND_WRAP,
+            &query,
+        )
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("step-3 furniture catalogue status={:?}", response.status).into());
     }
     let (catalogue, item_handles) = if handles {
-        wrap::Catalogue::decode_with_handles(&response.payload).ok_or("step-3 furniture catalogue with handles")?
+        wrap::Catalogue::decode_with_handles(&response.payload)
+            .ok_or("step-3 furniture catalogue with handles")?
     } else {
-        (wrap::Catalogue::decode(&response.payload).ok_or("step-3 furniture catalogue")?, Vec::new())
+        (
+            wrap::Catalogue::decode(&response.payload).ok_or("step-3 furniture catalogue")?,
+            Vec::new(),
+        )
     };
-    let index = catalogue.entries.iter()
-        .position(|entry| entry.action == action && entry.name.eq_ignore_ascii_case(expected_name)
-            && item.is_none_or(|item| entry.item == item))
-        .ok_or_else(|| format!("step-3 furniture catalogue did not return {expected_name} for {action:?}"))?;
-    let mut request = catalogue.request(index).ok_or("step-3 furniture catalogue entry")?;
-    request.position = [i32::from(position.x), i32::from(position.y), -i32::from(position.floor)];
-    let expected_revision = request.expected_revision.checked_add(1).ok_or("step-3 furniture revision overflow")?;
+    let index = catalogue
+        .entries
+        .iter()
+        .position(|entry| {
+            entry.action == action
+                && entry.name.eq_ignore_ascii_case(expected_name)
+                && item.is_none_or(|item| entry.item == item)
+        })
+        .ok_or_else(|| {
+            format!("step-3 furniture catalogue did not return {expected_name} for {action:?}")
+        })?;
+    let mut request = catalogue
+        .request(index)
+        .ok_or("step-3 furniture catalogue entry")?;
+    request.position = [
+        i32::from(position.x),
+        i32::from(position.y),
+        -i32::from(position.floor),
+    ];
+    let expected_revision = request
+        .expected_revision
+        .checked_add(1)
+        .ok_or("step-3 furniture revision overflow")?;
     let id = request.item;
     let payload = if handles {
         request.encode_with_handle(item_handles[index].ok_or("step-3 furniture handle absent")?)
     } else {
         request.encode()
     };
-    let response = client.session_mut()
-        .gated_command(wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &payload)
+    let response = client
+        .session_mut()
+        .gated_command(
+            wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+            wrap::COMMAND_WRAP,
+            &payload,
+        )
         .await?;
     let outcome = wrap::Reply::decode(&response.payload);
-    if response.status != CommandStatus::Accepted || outcome != Some(wrap::Reply::Committed(expected_revision)) {
-        return Err(format!("step-3 furniture {action:?} status={:?} reply={outcome:?}", response.status).into());
+    if response.status != CommandStatus::Accepted
+        || outcome != Some(wrap::Reply::Committed(expected_revision))
+    {
+        return Err(format!(
+            "step-3 furniture {action:?} status={:?} reply={outcome:?}",
+            response.status
+        )
+        .into());
     }
     Ok((id, expected_revision))
 }
@@ -442,7 +511,8 @@ async fn podium_command(
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::house_podium as podium;
-    let response = client.session_mut()
+    let response = client
+        .session_mut()
         .gated_command(podium::CAPABILITY_HOUSE_PODIUM_V1, command, payload)
         .await?;
     if response.status != CommandStatus::Accepted {
@@ -451,48 +521,77 @@ async fn podium_command(
     Ok(response.payload)
 }
 
-fn podium_projection(client: &DevClientSession, bytes: &[u8]) -> TestResult<Option<oteryn_protocol_oteryn::house_podium::Projection>> {
+fn podium_projection(
+    client: &DevClientSession,
+    bytes: &[u8],
+) -> TestResult<Option<oteryn_protocol_oteryn::house_podium::Projection>> {
     use oteryn_protocol_oteryn::house_podium as podium;
     let caps = client.selected_capabilities();
     let result = if caps.contains(&podium::CAPABILITY_HOUSE_PODIUM_PROJECTION_V2) {
-        podium::FullProjection::decode(bytes).map(|projection| projection.map(|entry| entry.display))
+        podium::FullProjection::decode(bytes)
+            .map(|projection| projection.map(|entry| entry.display))
     } else if caps.contains(&podium::CAPABILITY_HOUSE_PODIUM_FLAGS_V1) {
-        podium::Projection::decode_flagged(bytes).map(|projection| projection.map(|(display, _)| display))
+        podium::Projection::decode_flagged(bytes)
+            .map(|projection| projection.map(|(display, _)| display))
     } else {
         podium::Projection::decode(bytes)
     };
     result.ok_or_else(|| "podium received malformed negotiated projection".into())
 }
 
-async fn change_display(client: &mut DevClientSession, item: [u8; 16]) -> TestResult<oteryn_protocol_oteryn::house_podium::Projection> {
+async fn change_display(
+    client: &mut DevClientSession,
+    item: [u8; 16],
+) -> TestResult<oteryn_protocol_oteryn::house_podium::Projection> {
     use oteryn_protocol_oteryn::house_podium as podium;
     let query = podium_command(client, podium::COMMAND_QUERY, &item).await?;
     if podium_projection(client, &query)?.is_some() {
         return Err("step-3 furnished podium was expected to start empty".into());
     }
     let set = podium::SetRequest {
-        item, expected_revision: 0, display_kind: 3, direction: 2, key: DISPLAY_KEY.to_owned(),
+        item,
+        expected_revision: 0,
+        display_kind: 3,
+        direction: 2,
+        key: DISPLAY_KEY.to_owned(),
     };
-    let request = if client.selected_capabilities().contains(&podium::CAPABILITY_HOUSE_PODIUM_FLAGS_V1) {
+    let request = if client
+        .selected_capabilities()
+        .contains(&podium::CAPABILITY_HOUSE_PODIUM_FLAGS_V1)
+    {
         set.encode_flagged(podium::DisplayFlags::default())
     } else {
         set.encode()
-    }.ok_or("step-4 podium set encoding")?;
+    }
+    .ok_or("step-4 podium set encoding")?;
     let reply = podium_command(client, podium::COMMAND_SET, &request).await?;
     if podium::SetResult::decode(&reply) != Some(podium::SetResult::Accepted { revision: 1 }) {
-        return Err(format!("step-4 podium set observed={:?}", podium::SetResult::decode(&reply)).into());
+        return Err(format!(
+            "step-4 podium set observed={:?}",
+            podium::SetResult::decode(&reply)
+        )
+        .into());
     }
     let expected = podium::Projection {
-        podium_kind: 3, display_kind: set.display_kind, direction: set.direction,
-        revision: 1, key: set.key,
+        podium_kind: 3,
+        display_kind: set.display_kind,
+        direction: set.direction,
+        revision: 1,
+        key: set.key,
     };
     let show = podium_command(client, podium::COMMAND_PROJECTION, &item).await?;
     if podium_projection(client, &show)?.as_ref() != Some(&expected) {
         return Err("step-4 podium projection did not match the accepted display".into());
     }
     let stale = podium_command(client, podium::COMMAND_SET, &request).await?;
-    if podium::SetResult::decode(&stale) != Some(podium::SetResult::Refused(podium::SetRefusal::Changed)) {
-        return Err(format!("step-5 stale podium set observed={:?}", podium::SetResult::decode(&stale)).into());
+    if podium::SetResult::decode(&stale)
+        != Some(podium::SetResult::Refused(podium::SetRefusal::Changed))
+    {
+        return Err(format!(
+            "step-5 stale podium set observed={:?}",
+            podium::SetResult::decode(&stale)
+        )
+        .into());
     }
     let unchanged = podium_command(client, podium::COMMAND_PROJECTION, &item).await?;
     if podium_projection(client, &unchanged)?.as_ref() != Some(&expected) {
@@ -515,7 +614,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     assign_fixture_house(clients).await?;
     let bundle = full_e2ef7::qualification_world(clients)?;
     if bundle.facts().house_id(stock).is_none()
-        || !bundle.base().tile(stock.x, stock.y, stock.floor).is_some_and(|tile| tile.walkable())
+        || !bundle
+            .base()
+            .tile(stock.x, stock.y, stock.floor)
+            .is_some_and(|tile| tile.walkable())
     {
         return Err("W18 stock tile is outside the authored walkable House interior".into());
     }
@@ -530,7 +632,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0xc8, FIXTURE_CHARACTER).await?;
     let admitted = tile(client.world_spatial().actor_position)?;
     if admitted != entrance {
-        return Err(format!("W18 admission restored {admitted:?}, expected entrance {entrance:?}").into());
+        return Err(
+            format!("W18 admission restored {admitted:?}, expected entrance {entrance:?}").into(),
+        );
     }
     if !client
         .selected_capabilities()
@@ -554,30 +658,58 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             response.status, response.payload
         ).into());
     }
-    let page = house::page(&response.payload).map_err(|error| format!("step-1 HOUSE QUERY: {error}"))?;
+    let page =
+        house::page(&response.payload).map_err(|error| format!("step-1 HOUSE QUERY: {error}"))?;
     evidence(&format!(
         "W18_CHECK step=1 command=HOUSE_QUERY status=Accepted rows={} owned={}",
         page.rows.len(),
         page.rows.iter().filter(|row| row.owned).count()
     ));
     let now_ms = u64::try_from(
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis(),
     )?;
     for key in &auction_keys {
-        if !page.rows.iter().any(|row| {
-            &row.house == key && row.state == 2 && auction_is_open(row.ends, now_ms)
-        }) {
+        if !page
+            .rows
+            .iter()
+            .any(|row| &row.house == key && row.state == 2 && auction_is_open(row.ends, now_ms))
+        {
             return Err(format!("step-1 HOUSE QUERY omitted the open Thais auction {key}").into());
         }
     }
-    evidence(&format!("W18_CHECK step=1 open_catalogue_auctions={}", auction_keys.len()));
-    if let Some(owned) = page.rows.iter().find(|row| row.owned && row.house == OWNED_HOUSE) {
+    evidence(&format!(
+        "W18_CHECK step=1 open_catalogue_auctions={}",
+        auction_keys.len()
+    ));
+    if let Some(owned) = page
+        .rows
+        .iter()
+        .find(|row| row.owned && row.house == OWNED_HOUSE)
+    {
         use oteryn_protocol_oteryn::{house_podium as podium, house_transfer, house_wrap};
         enter_house(&mut client, bundle, entrance, &owned.house).await?;
-        let (item, _) = furniture_action(&mut client, PODIUM_NAME, house_wrap::Action::Wrap, None, stock).await?;
+        let (item, _) = furniture_action(
+            &mut client,
+            PODIUM_NAME,
+            house_wrap::Action::Wrap,
+            None,
+            stock,
+        )
+        .await?;
         let kit = format!("{PODIUM_NAME} kit");
-        let (item, revision) = furniture_action(&mut client, &kit, house_wrap::Action::Unwrap, Some(item), stock).await?;
-        evidence(&format!("W18_CHECK step=3 furnished_podium item_revision={revision}"));
+        let (item, revision) = furniture_action(
+            &mut client,
+            &kit,
+            house_wrap::Action::Unwrap,
+            Some(item),
+            stock,
+        )
+        .await?;
+        evidence(&format!(
+            "W18_CHECK step=3 furnished_podium item_revision={revision}"
+        ));
         let expected = change_display(&mut client, item).await?;
         let (logout, detail, _, _) = logout_once(&mut client).await?;
         if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -585,7 +717,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         drop(client);
         let mut fresh = connect_character(clients, 0xc9, FIXTURE_CHARACTER).await?;
-        if fresh.session_mut().gated_snapshot(house_transfer::STATE_DOMAIN_HOUSE_SCOPE).is_none() {
+        if fresh
+            .session_mut()
+            .gated_snapshot(house_transfer::STATE_DOMAIN_HOUSE_SCOPE)
+            .is_none()
+        {
             enter_house(&mut fresh, bundle, entrance, &owned.house).await?;
         }
         let after = podium_command(&mut fresh, podium::COMMAND_PROJECTION, &item).await?;
@@ -598,14 +734,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         return Ok(());
     }
-    let Some(auction) = page.rows.iter().find(|row| auction_is_open(row.ends, now_ms)) else {
+    let Some(auction) = page
+        .rows
+        .iter()
+        .find(|row| auction_is_open(row.ends, now_ms))
+    else {
         return Err(format!(
             "step-1 HOUSE QUERY observed Accepted/Ok with {} rows and 0 owned/open-auction houses; server needs an open auction or a house already won by the player",
             page.rows.len()
         )
         .into());
     };
-    let bid = house::mutation(*world.as_bytes(), &auction.house, auction.revision, &house::Action::Bid(1))?;
+    let bid = house::mutation(
+        *world.as_bytes(),
+        &auction.house,
+        auction.revision,
+        &house::Action::Bid(1),
+    )?;
     let response = raw_feature::send(client.session_mut(), &bid).await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!(
@@ -638,7 +783,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         "The journey observes an owned house and two open auctions, not how they were bought",
     );
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(45), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(45), verdict::observe(journey(clients))).await;
     let failure = match result {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(error.to_string()),
@@ -794,7 +940,13 @@ mod tests {
                 .world,
             world
         );
-        let bid = house::mutation(world, "oteryn:content.house.main_street_1", 0, &house::Action::Bid(37))?.payload;
+        let bid = house::mutation(
+            world,
+            "oteryn:content.house.main_street_1",
+            0,
+            &house::Action::Bid(37),
+        )?
+        .payload;
         let decoded = house_wire::decode_house_intent(&bid)
             .map_err(|error| format!("bid decode: {error:?}"))?;
         assert_eq!(decoded.world, world);
@@ -823,7 +975,8 @@ mod tests {
             }],
             None,
             false,
-        ).map_err(|error| format!("house page encoding: {error:?}"))?;
+        )
+        .map_err(|error| format!("house page encoding: {error:?}"))?;
         let page = super::house::page(&bytes)?;
         let [row] = page.rows.as_slice() else {
             return Err("expected one authored house in the acquisition page".into());

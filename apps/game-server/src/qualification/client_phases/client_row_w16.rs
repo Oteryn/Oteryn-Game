@@ -20,7 +20,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W16_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W16_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -80,7 +82,11 @@ async fn talk(
     let open = conversation.open.map_or_else(
         || "-".to_owned(),
         |(actor, _)| {
-            let identity: String = actor.identity.iter().map(|byte| format!("{byte:02x}")).collect();
+            let identity: String = actor
+                .identity
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
             format!("{identity}:{}", actor.generation)
         },
     );
@@ -103,7 +109,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .iter()
         .find(|npc| npc.key == NPC)
         .ok_or("W16 client capture: Wayland Smythers absent from the bundle")?;
-    let placement = npc.placements.first().ok_or("W16 client capture: no placement")?;
+    let placement = npc
+        .placements
+        .first()
+        .ok_or("W16 client capture: no placement")?;
     let target = ActorPosition {
         x: i32::from(placement.x),
         y: i32::from(placement.y),
@@ -154,7 +163,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W16.client status=CAPTURED evidence={observed}"
         )),

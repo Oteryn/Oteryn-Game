@@ -66,7 +66,11 @@ impl Row {
         }
         evidence(&format!(
             "SEAM_EVIDENCE e2e_all scenario=W22a.full status={} seconds={:.3}{}",
-            if result.is_ok() && complete { "PASS" } else { "FAIL" },
+            if result.is_ok() && complete {
+                "PASS"
+            } else {
+                "FAIL"
+            },
             self.started.elapsed().as_secs_f64(),
             error
                 .as_deref()
@@ -91,16 +95,21 @@ fn evidence_token(error: &str) -> String {
 
 fn rat_ranges() -> TestResult<BTreeMap<u32, (u32, u32)>> {
     let index = provisioning::item_index()?;
-    [("oteryn:item.tibia.i3607", 1, 1), ("oteryn:item.tibia.i3031", 1, 4)]
-        .into_iter()
-        .map(|(key, min, max)| {
-            let revision = index.revision(key).ok_or("step-3-rat-item-revision-missing")?;
-            let reference = index
-                .definition_ref("Item", key, revision)
-                .ok_or("step-3-rat-item-reference-missing")?;
-            Ok((reference.get(), (min, max)))
-        })
-        .collect()
+    [
+        ("oteryn:item.tibia.i3607", 1, 1),
+        ("oteryn:item.tibia.i3031", 1, 4),
+    ]
+    .into_iter()
+    .map(|(key, min, max)| {
+        let revision = index
+            .revision(key)
+            .ok_or("step-3-rat-item-revision-missing")?;
+        let reference = index
+            .definition_ref("Item", key, revision)
+            .ok_or("step-3-rat-item-reference-missing")?;
+        Ok((reference.get(), (min, max)))
+    })
+    .collect()
 }
 
 fn quantity(client: &DevClientSession, definition: u32) -> TestResult<u64> {
@@ -166,15 +175,27 @@ pub(super) async fn kill_and_open(
         .and_then(|entities| {
             entities.iter().find(|entry| {
                 entry.kind == EntityKind::Creature
-                    && entry.display_name.is_some_and(|label| label.as_str().is_ok_and(|shown| shown.eq_ignore_ascii_case(name)))
+                    && entry.display_name.is_some_and(|label| {
+                        label
+                            .as_str()
+                            .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
+                    })
                     && entry.position.floor == position.floor
-                    && entry.position.x.abs_diff(position.x).max(entry.position.y.abs_diff(position.y)) <= 1
+                    && entry
+                        .position
+                        .x
+                        .abs_diff(position.x)
+                        .max(entry.position.y.abs_diff(position.y))
+                        <= 1
             })
         })
         .copied()
         .ok_or_else(|| format!("step-2-no-adjacent-creature-after-walk need={name}"))?;
     client.take_events();
-    let reply = client.session_mut().attack_target(Some(&target.entity)).await?;
+    let reply = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
     if reply.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step-2-attack-refused-observed={reply:?}").into());
     }
@@ -226,7 +247,15 @@ pub(super) async fn kill_and_open(
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     };
-    let (EntityDetail::Object { item_handle: Some(handle), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
+    let (EntityDetail::Object {
+        item_handle: Some(handle),
+        ..
+    }
+    | EntityDetail::ObjectWithAppearance {
+        item_handle: Some(handle),
+        ..
+    }) = corpse.detail
+    else {
         return Err("step-2-observed-corpse-without-item-handle".into());
     };
     let used = client.use_item(handle).await?;
@@ -237,7 +266,10 @@ pub(super) async fn kill_and_open(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if let Some(view) = client.open_container().filter(|view| view.container_handle == Some(handle)) {
+        if let Some(view) = client
+            .open_container()
+            .filter(|view| view.container_handle == Some(handle))
+        {
             evidence(&format!(
                 "W22_HUNT creature={key} damage=observed removal=observed corpse=opened entries={}",
                 view.entries.len()
@@ -273,7 +305,11 @@ pub(super) async fn travel_to_named_spawn(
                     .filter(|entry| {
                         entry.kind == oteryn_dev_client::EntityKind::Creature
                             && entry.position.floor == here.floor
-                            && entry.display_name.is_some_and(|label| label.as_str().is_ok_and(|shown| shown.eq_ignore_ascii_case(name)))
+                            && entry.display_name.is_some_and(|label| {
+                                label
+                                    .as_str()
+                                    .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
+                            })
                     })
                     .min_by_key(|entry| {
                         entry
@@ -298,14 +334,19 @@ pub(super) async fn travel_to_named_spawn(
     Err("could not approach a live creature within the route budget".into())
 }
 
-pub(super) async fn move_loot(client: &mut DevClientSession, entries: &[oteryn_protocol_oteryn::item_view::ItemEntry]) -> TestResult {
+pub(super) async fn move_loot(
+    client: &mut DevClientSession,
+    entries: &[oteryn_protocol_oteryn::item_view::ItemEntry],
+) -> TestResult {
     for entry in entries {
         let definition = entry.item_definition_ref.get();
         let expected = quantity(client, definition)? + u64::from(entry.count.get());
-        let moved = client.move_item(&oteryn_dev_client::ItemMoveIntent {
-            source: entry.handle,
-            destination: ItemMoveDestination::MainBackpack,
-        }).await?;
+        let moved = client
+            .move_item(&oteryn_dev_client::ItemMoveIntent {
+                source: entry.handle,
+                destination: ItemMoveDestination::MainBackpack,
+            })
+            .await?;
         if moved.outcome != ItemMoveOutcome::Moved {
             return Err(format!("corpse-to-backpack move refused: {moved:?}").into());
         }
@@ -332,10 +373,18 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0xb2, HUNTER).await?;
-    travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat", "Rat").await?;
+    travel_to_named_spawn(
+        &mut client,
+        world,
+        &metadata.spawns,
+        "oteryn:creature.rat",
+        "Rat",
+    )
+    .await?;
     row.pass("walk-to-rat", "STEP replies moved to authored rat spawn");
     let mut attempts = 1_u8;
-    let mut entries = kill_and_open(&mut client, clients, HUNTER, "oteryn:creature.rat", "Rat").await?;
+    let mut entries =
+        kill_and_open(&mut client, clients, HUNTER, "oteryn:creature.rat", "Rat").await?;
     row.pass(
         "attack-and-death",
         "ATTACK accepted and damage/removal/corpse frames received",
@@ -374,7 +423,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     for entry in &entries {
         let (min, max) = ranges
             .get(&entry.item_definition_ref.get())
-            .ok_or_else(|| format!("step-3-unexpected-loot-definition-observed={}", entry.item_definition_ref))?;
+            .ok_or_else(|| {
+                format!(
+                    "step-3-unexpected-loot-definition-observed={}",
+                    entry.item_definition_ref
+                )
+            })?;
         if !(*min..=*max).contains(&entry.count.get()) {
             return Err(format!(
                 "step-3-count-out-of-range-observed={}:{}-expected={min}..={max}",
@@ -383,7 +437,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .into());
         }
     }
-    row.pass("base-roll-bounds", format!("entries={} all definitions/counts admitted", entries.len()));
+    row.pass(
+        "base-roll-bounds",
+        format!("entries={} all definitions/counts admitted", entries.len()),
+    );
     let item = entries[0];
     let definition = item.item_definition_ref.get();
     let before = quantity(&client, definition)?;
@@ -404,20 +461,33 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
     }
-    if client.open_container().is_none_or(|view| view.entries.iter().any(|entry| entry.handle == item.handle)) {
+    if client
+        .open_container()
+        .is_none_or(|view| view.entries.iter().any(|entry| entry.handle == item.handle))
+    {
         return Err("step-4-observed-missing-corpse-removal-delta".into());
     }
-    row.pass("loot-pickup", format!("definition={definition} count={}", item.count));
+    row.pass(
+        "loot-pickup",
+        format!("definition={definition} count={}", item.count),
+    );
     let refused = client
         .move_item(&oteryn_dev_client::ItemMoveIntent {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
         })
         .await?;
-    if refused.outcome != ItemMoveOutcome::Stale || quantity(&client, definition)? != before + u64::from(item.count.get()) {
-        return Err(format!("step-5-expected-stale-with-no-duplication-observed={refused:?}").into());
+    if refused.outcome != ItemMoveOutcome::Stale
+        || quantity(&client, definition)? != before + u64::from(item.count.get())
+    {
+        return Err(
+            format!("step-5-expected-stale-with-no-duplication-observed={refused:?}").into(),
+        );
     }
-    row.pass("stale-move-refusal", format!("outcome={:?}", refused.outcome));
+    row.pass(
+        "stale-move-refusal",
+        format!("outcome={:?}", refused.outcome),
+    );
     let saved_position = client.world_spatial().actor_position;
     let old_session = client.join_snapshot().game_session_id;
     let saved_quantity = quantity(&client, definition)?;
@@ -430,13 +500,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step-6-fresh-admission-observed-session-position-or-loot-mismatch".into());
     }
-    row.pass("fresh-admission", format!("definition={definition} durable-count={saved_quantity}"));
+    row.pass(
+        "fresh-admission",
+        format!("definition={definition} durable-count={saved_quantity}"),
+    );
     logout(&mut fresh).await
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = match verdict::indexed_timeout(Duration::from_secs(480), verdict::observe(journey(&mut row, clients))).await {
+    let result = match verdict::indexed_timeout(
+        Duration::from_secs(480),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await
+    {
         Ok(result) => result,
         Err(_) => Err("journey-timeout-observed-before-full-lifecycle".into()),
     };
@@ -453,8 +531,9 @@ mod tests {
             .stack_size(64 << 20)
             .spawn(|| -> Result<(), String> {
                 let (world, manifest, _) = compiled_town_bundle().map_err(|e| e.to_string())?;
-                let path = authored_spawn_path(&world, TOWN, &manifest.spawns, "oteryn:creature.rat")
-                    .ok_or("no ordinary route to a Rat")?;
+                let path =
+                    authored_spawn_path(&world, TOWN, &manifest.spawns, "oteryn:creature.rat")
+                        .ok_or("no ordinary route to a Rat")?;
                 assert!(
                     path.iter().any(|action| matches!(
                         action,
@@ -527,7 +606,10 @@ mod tests {
 
     #[test]
     fn evidence_is_one_report_safe_token() {
-        assert_eq!(evidence_token("step 3: Rejected { x }"), "step-3:-Rejected---x--");
+        assert_eq!(
+            evidence_token("step 3: Rejected { x }"),
+            "step-3:-Rejected---x--"
+        );
     }
 
     #[test]

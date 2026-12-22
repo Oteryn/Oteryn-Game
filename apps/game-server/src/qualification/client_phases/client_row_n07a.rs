@@ -10,7 +10,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("N07A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "N07A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -41,7 +43,11 @@ fn titles(bytes: &[u8]) -> TestResult<(Vec<u8>, u8)> {
 }
 
 fn ids(values: &[u8]) -> String {
-    values.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
+    values
+        .iter()
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -69,7 +75,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .filter(|id| !earned.contains(id))
         .find_map(info::CharacterTitle::from_id)
         .ok_or("every title is earned")?;
-    let refused = send(&mut client, info::CharacterInfoOperation::Select(Some(unearned))).await?;
+    let refused = send(
+        &mut client,
+        info::CharacterInfoOperation::Select(Some(unearned)),
+    )
+    .await?;
     if refused.status != CommandStatus::Rejected {
         return Err(format!("unearned Select was not rejected: {refused:?}").into());
     }
@@ -96,7 +106,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=N07a.client status=CAPTURED evidence={expected}"
         )),

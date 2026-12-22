@@ -3,9 +3,9 @@
 //! `crates/client-ui/src/features/0072-task-board`.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::native_session::SessionEvent;
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::client_runtime::task_board;
+use oteryn_dev_client::native_session::SessionEvent;
 use task_board::task_board::full::{
     Bounty, ListSlot, Reply, Request, ShopOffer, TalismanPath, Weekly, decode_reply, encode_request,
 };
@@ -21,7 +21,10 @@ fn write_capture(root: &Path, name: &str, bytes: &[u8], report: impl FnOnce(&str
 
     let mut file = std::fs::File::create_new(root.join(name))?;
     file.write_all(bytes)?;
-    let digest: String = Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     report(&format!("P04_CAPTURE_FILE name={name} sha256={digest}"));
     Ok(())
 }
@@ -82,10 +85,7 @@ fn frame_envelope(session: &[u8; 16], frame: &[u8]) -> serde_json::Result<Vec<u8
     }))
 }
 
-async fn global_period(
-    database: &mut sqlx::PgConnection,
-    world: &[u8; 16],
-) -> TestResult<u64> {
+async fn global_period(database: &mut sqlx::PgConnection, world: &[u8; 16]) -> TestResult<u64> {
     // Global Weekly Tasks reset on Monday at 10:00 local server time.
     let period: i64 = sqlx::query_scalar(
         "SELECT (date_trunc('week', (clock_timestamp()
@@ -112,7 +112,9 @@ async fn global_period(
         ("2026-07-20 08:00:00+00", 20654),
     ] {
         use sqlx::Connection as _;
-        evidence(&format!("FIXTURE row=P04.client isolated_calendar_instant={instant}"));
+        evidence(&format!(
+            "FIXTURE row=P04.client isolated_calendar_instant={instant}"
+        ));
         // Private historical inputs for the period function. The live World
         // assertion above reads the epoch published by node boot.
         let mut tx = database.begin().await?;
@@ -123,18 +125,31 @@ async fn global_period(
               frame_digest,calendar,calendar_revision,activated_at,reset_month)
              VALUES($1::uuid,0,$2,'map-1',$2,$2,$2,
                     'TIBIA_SERVER_SAVE_BERLIN_06',1,$3::text::timestamptz,'2026-11')",
-        ).bind(historical_world).bind([9_u8; 32].as_slice()).bind(instant)
-         .execute(&mut *tx).await?;
+        )
+        .bind(historical_world)
+        .bind([9_u8; 32].as_slice())
+        .bind(instant)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("INSERT INTO game_world_reset_active VALUES($1::uuid,0)")
-            .bind(historical_world).execute(&mut *tx).await?;
+            .bind(historical_world)
+            .execute(&mut *tx)
+            .await?;
         let actual: i64 = sqlx::query_scalar("SELECT game_task_board_period($1::uuid)")
-            .bind(historical_world).fetch_one(&mut *tx).await?;
+            .bind(historical_world)
+            .fetch_one(&mut *tx)
+            .await?;
         tx.rollback().await?;
         if actual != expected {
-            return Err(format!("P04 production calendar at {instant}: expected {expected}, got {actual}").into());
+            return Err(format!(
+                "P04 production calendar at {instant}: expected {expected}, got {actual}"
+            )
+            .into());
         }
     }
-    evidence(&format!("P04_ACTIVE_RESET epoch={epoch} legacy={legacy} period={published}"));
+    evidence(&format!(
+        "P04_ACTIVE_RESET epoch={epoch} legacy={legacy} period={published}"
+    ));
     Ok(u64::try_from(period)?)
 }
 
@@ -304,23 +319,33 @@ fn verify_start(before: &Reply, reply: &Reply, level: u32) -> TestResult {
 mod logout;
 use logout::logout_released;
 
-const PRODUCTION_MASTER_CREATURES: &str = include_str!("../../../../../content/quests/weekly-master-creatures.txt");
+const PRODUCTION_MASTER_CREATURES: &str =
+    include_str!("../../../../../content/quests/weekly-master-creatures.txt");
 
 fn master_creature_keys(source: &str) -> std::collections::BTreeSet<String> {
-    source.lines().filter(|line| !line.starts_with('#'))
+    source
+        .lines()
+        .filter(|line| !line.starts_with('#'))
         .map(str::to_owned)
         .collect()
 }
 
-fn verify_master_pool(expected: &std::collections::BTreeSet<String>, production: &str) -> TestResult {
+fn verify_master_pool(
+    expected: &std::collections::BTreeSet<String>,
+    production: &str,
+) -> TestResult {
     let actual = master_creature_keys(production);
-    let rows = production.lines().filter(|line| !line.starts_with('#')).count();
+    let rows = production
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .count();
     if rows != actual.len() || actual != *expected {
         return Err(format!(
             "P04 Master pool differs from Global; missing={:?} ineligible={:?}",
             expected.difference(&actual).collect::<Vec<_>>(),
             actual.difference(expected).collect::<Vec<_>>(),
-        ).into());
+        )
+        .into());
     }
     Ok(())
 }
@@ -577,15 +602,24 @@ fn durable_delivery_amounts(custody: &Custody) -> TestResult<std::collections::B
 
 // Count every eligible item against the complete custody snapshot. The sum of
 // zero matching rows is a measured zero. A missing measurement is an error.
-fn measure_master_deliveries(pool: &DeliveryPool, custody: &Custody) -> TestResult<std::collections::BTreeMap<u32, u32>> {
+fn measure_master_deliveries(
+    pool: &DeliveryPool,
+    custody: &Custody,
+) -> TestResult<std::collections::BTreeMap<u32, u32>> {
     let carried = durable_delivery_amounts(custody)?;
-    Ok(pool.keys().map(|&item| {
-        (item, carried.get(&item).into_iter().copied().sum())
-    }).collect())
+    Ok(pool
+        .keys()
+        .map(|&item| (item, carried.get(&item).into_iter().copied().sum()))
+        .collect())
 }
 
-fn measured_delivery_count(available: &std::collections::BTreeMap<u32, u32>, item: u32) -> TestResult<u32> {
-    available.get(&item).copied()
+fn measured_delivery_count(
+    available: &std::collections::BTreeMap<u32, u32>,
+    item: u32,
+) -> TestResult<u32> {
+    available
+        .get(&item)
+        .copied()
         .ok_or_else(|| format!("P04 Master delivery item {item} has no custody measurement").into())
 }
 
@@ -613,14 +647,26 @@ fn seeded_carried(client: &DevClientSession) -> TestResult<std::collections::BTr
     Ok(amounts)
 }
 
-fn verify_delivery_availability(before: &Reply, after: &Reply, item: u32, count: u32) -> TestResult {
+fn verify_delivery_availability(
+    before: &Reply,
+    after: &Reply,
+    item: u32,
+    count: u32,
+) -> TestResult {
     let mut expected = before.clone();
-    let assignment = expected.weekly.deliveries.iter_mut()
+    let assignment = expected
+        .weekly
+        .deliveries
+        .iter_mut()
         .find(|assignment| assignment.item == item && assignment.current == 0)
         .ok_or("P04 availability fixture requires a zero-count assigned item")?;
     assignment.current = count;
     if *after != expected {
-        return Err(format!("P04 availability query did not expose count {count} for item {item}: {:?}", after.weekly.deliveries).into());
+        return Err(format!(
+            "P04 availability query did not expose count {count} for item {item}: {:?}",
+            after.weekly.deliveries
+        )
+        .into());
     }
     Ok(())
 }
@@ -676,7 +722,11 @@ async fn stash_command(
         .map_err(|error| format!("P04 Stash encoder: {error:?}"))?;
     let result = client
         .session_mut()
-        .gated_command(stash::CAPABILITY_STASH_V1, stash::COMMAND_TYPE_STASH_INTENT, &payload)
+        .gated_command(
+            stash::CAPABILITY_STASH_V1,
+            stash::COMMAND_TYPE_STASH_INTENT,
+            &payload,
+        )
         .await?;
     if result.status != CommandStatus::Accepted {
         return Err(format!("P04 Stash transport status {:?}", result.status).into());
@@ -693,20 +743,37 @@ async fn observe_depot_then_market_inbox(
     item: u32,
     entry: oteryn_protocol_oteryn::item_view::ItemEntry,
 ) -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
-    use oteryn_protocol_oteryn::{depot, depot_search, market::MarketRequest};
     use super::full_row_e06::{bank_balance, command as market};
     use super::full_row_e08::depot_intent;
+    use oteryn_protocol_oteryn::{depot, depot_search, market::MarketRequest};
 
-    let opened = depot_intent(client, depot::DepotIntent {
-        town: None, box_number: 1, page: 0, action: depot::DepotAction::Browse,
-    }).await?;
-    if opened.outcome != depot::DepotOutcome::Opened || opened.total != 0 || !opened.entries.is_empty() {
+    let opened = depot_intent(
+        client,
+        depot::DepotIntent {
+            town: None,
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Browse,
+        },
+    )
+    .await?;
+    if opened.outcome != depot::DepotOutcome::Opened
+        || opened.total != 0
+        || !opened.entries.is_empty()
+    {
         return Err(format!("P04 initial Depot box was not empty: {opened:?}").into());
     }
     let town = opened.town.ok_or("P04 Depot browse omitted its town")?;
-    let moved = depot_intent(client, depot::DepotIntent {
-        town: Some(town), box_number: 1, page: 0, action: depot::DepotAction::Deposit(entry.handle),
-    }).await?;
+    let moved = depot_intent(
+        client,
+        depot::DepotIntent {
+            town: Some(town),
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Deposit(entry.handle),
+        },
+    )
+    .await?;
     if moved.outcome != depot::DepotOutcome::Moved || moved.town != Some(town) {
         return Err(format!("P04 Depot deposit refused: {moved:?}").into());
     }
@@ -720,8 +787,13 @@ async fn observe_depot_then_market_inbox(
          WHERE d.character_id=$1::uuid AND d.world_id=$2::uuid
            AND d.town_id=$3 AND d.box_number=1 AND i.definition_production_key=$4
          LIMIT 2",
-    ).bind(&character).bind(&world).bind(i32::from(town)).bind(&key)
-     .fetch_all(&mut *database).await?;
+    )
+    .bind(&character)
+    .bind(&world)
+    .bind(i32::from(town))
+    .bind(&key)
+    .fetch_all(&mut *database)
+    .await?;
     let [(instance, 1)] = locations.as_slice() else {
         return Err(format!("P04 expected one assigned item in Depot: {locations:?}").into());
     };
@@ -732,27 +804,54 @@ async fn observe_depot_then_market_inbox(
         return Err("P04 Depot case still has assigned items in carried inventory or Stash".into());
     }
     let stored = super::full_row_e09::depot_search(client, item).await?;
-    if !matches!(stored.results.as_slice(), [row] if row.depot == 1 && row.stash == 0 && row.inbox == 0) {
+    if !matches!(stored.results.as_slice(), [row] if row.depot == 1 && row.stash == 0 && row.inbox == 0)
+    {
         return Err(format!("P04 Depot-only source counts were wrong: {stored:?}").into());
     }
     let (depot_board, depot_frame, depot_wire) = send_live(client, 4, 0).await?;
     verify_delivery_availability(board, &depot_board, item, 1)?;
-    evidence(&format!("P04_DELIVERY_DEPOT_ONLY item={item} instance={instance} current=1 command_id={} server_sequence={}", depot_frame.command_id, depot_frame.server_sequence));
+    evidence(&format!(
+        "P04_DELIVERY_DEPOT_ONLY item={item} instance={instance} current=1 command_id={} server_sequence={}",
+        depot_frame.command_id, depot_frame.server_sequence
+    ));
 
-    let offer = market(client, MarketRequest {
-        action: 6, definition: entry.item_definition_ref.get(), offer: [0; 16],
-        amount: 1, price: 1, anonymous: false, page: 0,
-    }).await?;
+    let offer = market(
+        client,
+        MarketRequest {
+            action: 6,
+            definition: entry.item_definition_ref.get(),
+            offer: [0; 16],
+            amount: 1,
+            price: 1,
+            anonymous: false,
+            page: 0,
+        },
+    )
+    .await?;
     if offer.code != 1 || offer.action != 6 || offer.offer == [0; 16] {
         return Err(format!("P04 Market sell offer refused: {offer:?}").into());
     }
-    let cancelled = market(client, MarketRequest {
-        action: 7, definition: 0, offer: offer.offer, amount: 0, price: 0, anonymous: false, page: 0,
-    }).await?;
-    if cancelled.code != 1 || cancelled.action != 7 || cancelled.offer != offer.offer
+    let cancelled = market(
+        client,
+        MarketRequest {
+            action: 7,
+            definition: 0,
+            offer: offer.offer,
+            amount: 0,
+            price: 0,
+            anonymous: false,
+            page: 0,
+        },
+    )
+    .await?;
+    if cancelled.code != 1
+        || cancelled.action != 7
+        || cancelled.offer != offer.offer
         || bank_balance(scope, 0).await? != 0
     {
-        return Err(format!("P04 Market cancel or exact 20-gold fee disagreed: {cancelled:?}").into());
+        return Err(
+            format!("P04 Market cancel or exact 20-gold fee disagreed: {cancelled:?}").into(),
+        );
     }
     let market_origin: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l
@@ -765,43 +864,82 @@ async fn observe_depot_then_market_inbox(
     ).bind(instance).bind(&character).bind(&world).bind(uuid_text(&offer.offer)).bind(&key)
      .fetch_one(&mut *database).await?;
     let stored = super::full_row_e09::depot_search(client, item).await?;
-    if !market_origin || !matches!(stored.results.as_slice(), [row] if row.depot == 0 && row.stash == 0 && row.inbox == 1)
+    if !market_origin
+        || !matches!(stored.results.as_slice(), [row] if row.depot == 0 && row.stash == 0 && row.inbox == 1)
         || durable_delivery_amounts(&durable_carried(database, &scope.characters[0]).await?)?
             .contains_key(&item)
     {
-        return Err(format!("P04 exact sold item was not held only in Market Inbox: {stored:?}").into());
+        return Err(
+            format!("P04 exact sold item was not held only in Market Inbox: {stored:?}").into(),
+        );
     }
     let (inbox_board, inbox_frame, inbox_wire) = send_live(client, 4, 0).await?;
     verify_delivery_availability(board, &inbox_board, item, 0)?;
-    evidence(&format!("P04_DELIVERY_MARKET_INBOX_ONLY item={item} instance={instance} current=0 command_id={} server_sequence={}", inbox_frame.command_id, inbox_frame.server_sequence));
+    evidence(&format!(
+        "P04_DELIVERY_MARKET_INBOX_ONLY item={item} instance={instance} current=0 command_id={} server_sequence={}",
+        inbox_frame.command_id, inbox_frame.server_sequence
+    ));
 
     let session = client.join_snapshot().game_session_id;
-    capture("p04-master-depot-inbox.json", &serde_json::to_vec(&[
-        (depot_frame.command_id, depot_frame.server_sequence,
-            serde_json::from_slice::<serde_json::Value>(&frame_envelope(session.as_bytes(), &depot_wire)?)?),
-        (inbox_frame.command_id, inbox_frame.server_sequence,
-            serde_json::from_slice::<serde_json::Value>(&frame_envelope(session.as_bytes(), &inbox_wire)?)?),
-    ])?)?;
+    capture(
+        "p04-master-depot-inbox.json",
+        &serde_json::to_vec(&[
+            (
+                depot_frame.command_id,
+                depot_frame.server_sequence,
+                serde_json::from_slice::<serde_json::Value>(&frame_envelope(
+                    session.as_bytes(),
+                    &depot_wire,
+                )?)?,
+            ),
+            (
+                inbox_frame.command_id,
+                inbox_frame.server_sequence,
+                serde_json::from_slice::<serde_json::Value>(&frame_envelope(
+                    session.as_bytes(),
+                    &inbox_wire,
+                )?)?,
+            ),
+        ])?,
+    )?;
 
-    let payload = depot_search::encode_request(depot_search::Request::Retrieve { client_id: item, all: false })
-        .map_err(|error| format!("P04 Inbox retrieval input: {error:?}"))?;
-    let result = client.session_mut().gated_command(
-        depot_search::CAPABILITY_DEPOT_SEARCH_V1, depot_search::COMMAND_TYPE_DEPOT_SEARCH, &payload,
-    ).await?;
+    let payload = depot_search::encode_request(depot_search::Request::Retrieve {
+        client_id: item,
+        all: false,
+    })
+    .map_err(|error| format!("P04 Inbox retrieval input: {error:?}"))?;
+    let result = client
+        .session_mut()
+        .gated_command(
+            depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+            depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+            &payload,
+        )
+        .await?;
     let reply = depot_search::decode_reply(&result.payload)
         .map_err(|error| format!("P04 Inbox retrieval reply: {error:?}"))?;
-    if result.status != CommandStatus::Accepted || reply.outcome != depot_search::Outcome::Retrieved
+    if result.status != CommandStatus::Accepted
+        || reply.outcome != depot_search::Outcome::Retrieved
         || reply.retrieved != 1
     {
         return Err(format!("P04 Inbox retrieval refused: {result:?} {reply:?}").into());
     }
     let carried = durable_carried(database, &scope.characters[0]).await?;
-    if !carried.iter().any(|row| &row.0 == instance && row.3 == key && row.5 == 1) {
+    if !carried
+        .iter()
+        .any(|row| &row.0 == instance && row.3 == key && row.5 == 1)
+    {
         return Err("P04 retrieved item did not preserve the exact sold item identity".into());
     }
-    client.inventory().and_then(|inventory| inventory.entries.iter().find(|item|
-        item.item_definition_ref == entry.item_definition_ref && item.count.get() == 1
-    )).map(|item| item.handle).ok_or_else(|| "P04 retrieved Inbox item absent from first inventory read".into())
+    client
+        .inventory()
+        .and_then(|inventory| {
+            inventory.entries.iter().find(|item| {
+                item.item_definition_ref == entry.item_definition_ref && item.count.get() == 1
+            })
+        })
+        .map(|item| item.handle)
+        .ok_or_else(|| "P04 retrieved Inbox item absent from first inventory read".into())
 }
 
 async fn observe_positive_delivery(
@@ -814,7 +952,10 @@ async fn observe_positive_delivery(
     use crate::content::native_gameplay::ItemProfilesDocument;
     use oteryn_protocol_oteryn::stash;
 
-    let source = native_input()?.item_profiles.as_ref().ok_or("P04 Item profiles missing")?;
+    let source = native_input()?
+        .item_profiles
+        .as_ref()
+        .ok_or("P04 Item profiles missing")?;
     let profiles: ItemProfilesDocument = serde_json::from_slice(&source.bytes)?;
     let item = board.weekly.deliveries.iter()
         .filter(|assignment| assignment.current == 0 && assignment.required > 1)
@@ -838,12 +979,23 @@ async fn observe_positive_delivery(
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&scope.world)?, ChannelId::decode(&scope.channel)?)?;
-    let banker = metadata.npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.naji")
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&scope.world)?,
+        ChannelId::decode(&scope.channel)?,
+    )?;
+    let banker = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.naji")
         .ok_or("P04 Market fee requires the authored Thais banker Naji")?;
     let session = client.join_snapshot().game_session_id;
     // One request: the node gives every `items:` request of a session the same command ids.
-    evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 gold=20 phase=carried"));
+    evidence(&format!(
+        "FIXTURE row=P04.client item={item} quantity=1 gold=20 phase=carried"
+    ));
     character_prep::grant_items(&client, &[(3031, 20), (item, 1)]).await?;
     logout_released(&mut client, database).await?;
     drop(client);
@@ -853,22 +1005,35 @@ async fn observe_positive_delivery(
         return Err("P04 stash preparation reused the mint session".into());
     }
     let bank_actor = super::client_row_e02::approach(&mut client, world, banker).await?;
-    if !client.world_entities().and_then(|entities| entities.get(&bank_actor))
-        .is_some_and(|actor| actor.display_name.is_some_and(|name| name.as_str() == Ok("Naji")))
+    if !client
+        .world_entities()
+        .and_then(|entities| entities.get(&bank_actor))
+        .is_some_and(|actor| {
+            actor
+                .display_name
+                .is_some_and(|name| name.as_str() == Ok("Naji"))
+        })
     {
         return Err("P04 Bank fixture did not bind the live Naji actor".into());
     }
     super::client_row_e01::talk(&mut client, bank_actor, "hi", None).await?;
-    let quote = super::client_row_e01::talk(&mut client, bank_actor, "deposit 20 gold", None).await?;
-    if !quote.lines.iter().any(|line| line == "Do you want to deposit 20 gold?") {
+    let quote =
+        super::client_row_e01::talk(&mut client, bank_actor, "deposit 20 gold", None).await?;
+    if !quote
+        .lines
+        .iter()
+        .any(|line| line == "Do you want to deposit 20 gold?")
+    {
         return Err(format!("P04 exact Market fee deposit quote absent: {quote:?}").into());
     }
     super::client_row_e01::talk(&mut client, bank_actor, "yes", None).await?;
     if super::full_row_e06::bank_balance(scope, 0).await? != 20 {
         return Err("P04 Market fee fixture did not fund exactly 20 bank gold".into());
     }
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| near_locker(world, at))
-        .ok_or("P04 no route to an authored Stash locker")?;
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        near_locker(world, at)
+    })
+    .ok_or("P04 no route to an authored Stash locker")?;
     evidence(&format!("P04_STASH_ROUTE steps={}", path.len()));
     for direction in path {
         // Pace each step before sending its single asserted request.
@@ -878,11 +1043,19 @@ async fn observe_positive_delivery(
     }
 
     let item_ref = provisioning::item_reference(&provisioning::item_index()?, item)?;
-    let entry = client.inventory()
-        .and_then(|inventory| inventory.entries.iter().find(|entry| entry.item_definition_ref == item_ref))
-        .copied().ok_or("P04 provisioned item missing from the reloaded backpack projection")?;
+    let entry = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == item_ref)
+        })
+        .copied()
+        .ok_or("P04 provisioned item missing from the reloaded backpack projection")?;
     if entry.count.get() != 1
-        || durable_delivery_amounts(&durable_carried(database, character).await?)?.get(&item) != Some(&1)
+        || durable_delivery_amounts(&durable_carried(database, character).await?)?.get(&item)
+            != Some(&1)
     {
         return Err("P04 availability fixture did not provision exactly one carried item".into());
     }
@@ -891,11 +1064,17 @@ async fn observe_positive_delivery(
     }
     let (carried_board, carried_frame) = send(&mut client, 4, 0, "p04-master-carried.json").await?;
     verify_delivery_availability(board, &carried_board, item, 1)?;
-    evidence(&format!("P04_DELIVERY_CARRIED item={item} carried=1 stash=0 current=1 sequence={}", carried_frame.server_sequence));
-    let handle = observe_depot_then_market_inbox(&mut client, database, scope, board, item, entry).await?;
+    evidence(&format!(
+        "P04_DELIVERY_CARRIED item={item} carried=1 stash=0 current=1 sequence={}",
+        carried_frame.server_sequence
+    ));
+    let handle =
+        observe_depot_then_market_inbox(&mut client, database, scope, board, item, entry).await?;
     let opened = stash_command(&mut client, stash::StashAction::Browse).await?;
-    if opened.outcome != stash::StashOutcome::Opened || opened.page != 0
-        || opened.has_more || !opened.rows.is_empty()
+    if opened.outcome != stash::StashOutcome::Opened
+        || opened.page != 0
+        || opened.has_more
+        || !opened.rows.is_empty()
     {
         return Err(format!("P04 Stash did not open as empty: {opened:?}").into());
     }
@@ -903,21 +1082,33 @@ async fn observe_positive_delivery(
     if (reply.outcome, reply.stowed_quantity) != (stash::StashOutcome::Committed, 1)
         || stash_quantity(database, scope, item).await? != 1
     {
-        return Err(format!("P04 Stash stow did not durably move one item {item}: {reply:?}").into());
+        return Err(
+            format!("P04 Stash stow did not durably move one item {item}: {reply:?}").into(),
+        );
     }
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
-    evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 phase=second_stow"));
+    evidence(&format!(
+        "FIXTURE row=P04.client item={item} quantity=1 phase=second_stow"
+    ));
     // This is a new admission relative to the original mint.
     character_prep::grant_items(&client, &[(item, 1)]).await?;
     logout_released(&mut client, database).await?;
     drop(client);
     let mut second = connect_character_once(scope, 0x2a, 0).await?;
-    let entry = second.inventory().and_then(|inventory| inventory.entries.iter()
-        .find(|entry| entry.item_definition_ref == item_ref && entry.count.get() == 1))
+    let entry = second
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == item_ref && entry.count.get() == 1)
+        })
         .ok_or("P04 second carried unit absent")?;
     let handle = entry.handle;
     let opened = stash_command(&mut second, stash::StashAction::Browse).await?;
-    if opened.outcome != stash::StashOutcome::Opened || stash_quantity(database, scope, item).await? != 1 {
+    if opened.outcome != stash::StashOutcome::Opened
+        || stash_quantity(database, scope, item).await? != 1
+    {
         return Err("P04 second Stash operation lacks its one-unit precondition".into());
     }
     let reply = stash_command(&mut second, stash::StashAction::Stow(handle)).await?;
@@ -931,7 +1122,11 @@ async fn observe_positive_delivery(
     drop(second);
     let mut fresh = connect_character_once(scope, 0x27, 0).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
-    if fresh_session == session || fresh_session == stow_session || fresh_session == second_session || stash_quantity(database, scope, item).await? != 2 {
+    if fresh_session == session
+        || fresh_session == stow_session
+        || fresh_session == second_session
+        || stash_quantity(database, scope, item).await? != 2
+    {
         return Err("P04 Stash amount did not survive distinct readmission".into());
     }
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
@@ -943,14 +1138,29 @@ async fn observe_positive_delivery(
     verify_delivery_availability(board, &after, item, 2)?;
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
     verify_unchanged_stash(&stash_before_query, &durable_stash(database, scope).await?)?;
-    verify_unchanged_board(&board_before_query, &durable_board(database, character).await?)?;
-    verify_experience(experience_before_query, durable_experience(database, character).await?)?;
+    verify_unchanged_board(
+        &board_before_query,
+        &durable_board(database, character).await?,
+    )?;
+    verify_experience(
+        experience_before_query,
+        durable_experience(database, character).await?,
+    )?;
     verify_query_custody_events(fresh.take_events())?;
-    let maximum = *delivery_oracle()?.get(&item).map(|(_, maximum)| maximum)
+    let maximum = *delivery_oracle()?
+        .get(&item)
+        .map(|(_, maximum)| maximum)
         .ok_or("P04 mixed delivery item has no authored maximum")?;
-    evidence(&format!("FIXTURE row=P04.client item={item} quantity={maximum} phase=mixed"));
-    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(fresh_session.as_bytes()),
-        "--profile", format!("p04-max-item-{item_ref}")).await?;
+    evidence(&format!(
+        "FIXTURE row=P04.client item={item} quantity={maximum} phase=mixed"
+    ));
+    request_fixture_control_at(
+        "NODE_BOOT_CONTROL_SOCKET",
+        uuid_text(fresh_session.as_bytes()),
+        "--profile",
+        format!("p04-max-item-{item_ref}"),
+    )
+    .await?;
     let mixed_carried = durable_carried(database, character).await?;
     if stash_quantity(database, scope, item).await? != 2
         || durable_delivery_amounts(&mixed_carried)?.get(&item) != Some(&maximum)
@@ -961,8 +1171,14 @@ async fn observe_positive_delivery(
     let mixed_experience = experience_before_query;
     let mixed_durable_board = board_before_query;
     verify_unchanged_stash(&mixed_stash, &durable_stash(database, scope).await?)?;
-    verify_unchanged_board(&mixed_durable_board, &durable_board(database, character).await?)?;
-    verify_experience(mixed_experience, durable_experience(database, character).await?)?;
+    verify_unchanged_board(
+        &mixed_durable_board,
+        &durable_board(database, character).await?,
+    )?;
+    verify_experience(
+        mixed_experience,
+        durable_experience(database, character).await?,
+    )?;
     let (mixed_board, mixed_frame) = send(&mut fresh, 4, 0, "p04-master-mixed.json").await?;
     verify_delivery_availability(board, &mixed_board, item, maximum + 2)?;
     logout_released(&mut fresh, database).await?;
@@ -972,7 +1188,10 @@ async fn observe_positive_delivery(
     {
         return Err("P04 mixed Query changed durable Stash custody or Task Board".into());
     }
-    verify_experience(mixed_experience, durable_experience(database, character).await?)?;
+    verify_experience(
+        mixed_experience,
+        durable_experience(database, character).await?,
+    )?;
     verify_query_custody_events(fresh.take_events())?;
     drop(fresh);
     let mut relog = connect_character_once(scope, 0x27, 0).await?;
@@ -991,17 +1210,40 @@ async fn observe_positive_delivery(
     {
         return Err("P04 mixed Stash custody or Task Board changed after readmission".into());
     }
-    verify_experience(mixed_experience, durable_experience(database, character).await?)?;
-    evidence(&format!("P04_DELIVERY_MIXED item={item} carried={maximum} stash=2 current={}", maximum + 2));
-    evidence(&format!("P04_DELIVERY_AVAILABILITY item={item} stash=2 carried=0 after_relog=2"));
-    Ok(format!("{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence, uuid_text(fresh_session.as_bytes()), mixed_frame.command_id, mixed_frame.server_sequence))
+    verify_experience(
+        mixed_experience,
+        durable_experience(database, character).await?,
+    )?;
+    evidence(&format!(
+        "P04_DELIVERY_MIXED item={item} carried={maximum} stash=2 current={}",
+        maximum + 2
+    ));
+    evidence(&format!(
+        "P04_DELIVERY_AVAILABILITY item={item} stash=2 carried=0 after_relog=2"
+    ));
+    Ok(format!(
+        "{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}",
+        uuid_text(fresh_session.as_bytes()),
+        frame.command_id,
+        frame.server_sequence,
+        uuid_text(stow_session.as_bytes()),
+        carried_frame.command_id,
+        carried_frame.server_sequence,
+        uuid_text(fresh_session.as_bytes()),
+        mixed_frame.command_id,
+        mixed_frame.server_sequence
+    ))
 }
 
 fn verify_query_custody_events(events: Vec<SessionEvent>) -> TestResult {
     for event in events {
-        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::OpenContainer(_)
-            | SessionEvent::ContainerViews(_) | SessionEvent::AchievementEarned(_))
-        {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
             return Err(format!("P04 mixed Query published a collateral change: {event:?}").into());
         }
     }
@@ -1012,7 +1254,10 @@ fn verify_locked_difficulty(started: &Reply, refused: &Reply) -> TestResult {
     let mut expected = started.clone();
     expected.refusal = 2;
     if *refused != expected {
-        return Err("P04 changing Weekly difficulty must refuse with WrongState and preserve the board".into());
+        return Err(
+            "P04 changing Weekly difficulty must refuse with WrongState and preserve the board"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -1030,31 +1275,55 @@ async fn admission_weight(
 ) -> TestResult<u64> {
     use crate::content::{ReferenceItemField::Known, native_gameplay::ItemProfilesDocument};
 
-    let source = native_input()?.item_profiles.as_ref().ok_or("P04 Item profiles missing")?;
+    let source = native_input()?
+        .item_profiles
+        .as_ref()
+        .ok_or("P04 Item profiles missing")?;
     let profiles: ItemProfilesDocument = serde_json::from_slice(&source.bytes)?;
-    let weights: std::collections::BTreeMap<_, _> = profiles.records.iter().filter_map(|profile| {
-        let Known(physical) = &profile.semantics.physical else { return None };
-        let Known(weight) = physical.weight else { return None };
-        let definition = &profile.production_definition;
-        Some(((definition.production_key.as_str(), definition.revision_ref.as_str()), weight))
-    }).collect();
+    let weights: std::collections::BTreeMap<_, _> = profiles
+        .records
+        .iter()
+        .filter_map(|profile| {
+            let Known(physical) = &profile.semantics.physical else {
+                return None;
+            };
+            let Known(weight) = physical.weight else {
+                return None;
+            };
+            let definition = &profile.production_definition;
+            Some((
+                (
+                    definition.production_key.as_str(),
+                    definition.revision_ref.as_str(),
+                ),
+                weight,
+            ))
+        })
+        .collect();
     let has_pouch_contents: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations p
          JOIN game_item_instances i USING(item_instance_id)
          JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
          WHERE p.character_id=$1::uuid AND i.definition_production_key='oteryn:item.tibia.i23721')",
-    ).bind(uuid_text(character)).fetch_one(&mut *database).await?;
+    )
+    .bind(uuid_text(character))
+    .fetch_one(&mut *database)
+    .await?;
     if has_pouch_contents {
         return Err("P04 admission expected an empty coin pouch".into());
     }
     durable_carried(database, character).await?.iter().try_fold(
         0u64,
         |total, (_, _, _, key, revision, quantity, _)| {
-            let unit = weights.get(&(key.as_str(), revision.as_str()))
+            let unit = weights
+                .get(&(key.as_str(), revision.as_str()))
                 .ok_or_else(|| format!("P04 missing qualified weight for {key}/{revision}"))?;
-            let weight = u64::from(*unit).checked_mul(u64::try_from(*quantity)?)
+            let weight = u64::from(*unit)
+                .checked_mul(u64::try_from(*quantity)?)
                 .ok_or("P04 item weight overflow")?;
-            total.checked_add(weight).ok_or_else(|| "P04 carried weight overflow".into())
+            total
+                .checked_add(weight)
+                .ok_or_else(|| "P04 carried weight overflow".into())
         },
     )
 }
@@ -1067,10 +1336,15 @@ async fn verify_boundary_transcript(
     capabilities: &[u32],
     // The admitted level and the carried weight at admission.
     (level, carried): (u32, u64),
-    commands: &[(oteryn_dev_client::client_ui::task_board::FullIntent, &GatedCommandResult)],
+    commands: &[(
+        oteryn_dev_client::client_ui::task_board::FullIntent,
+        &GatedCommandResult,
+    )],
 ) -> TestResult {
     use oteryn_dev_client::{client_runtime::raw_feature, client_ui::task_board as ui};
-    use oteryn_protocol_oteryn::inventory_capacity::{CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity};
+    use oteryn_protocol_oteryn::inventory_capacity::{
+        CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+    };
 
     let oteryn_dev_client::WireBytes {
         server,
@@ -1082,9 +1356,15 @@ async fn verify_boundary_transcript(
     // Global Formulae: Sorcerer gains 10 oz per level. The accepted common-base
     // profile starts at 600 oz at level 1. Capacity wire units are centi-ounces.
     let total = (590 + 10 * u64::from(level)) * 100;
-    let committed = InventoryCapacity::from_carried(total, carried).ok_or("P04 capacity out of range")?;
+    let committed =
+        InventoryCapacity::from_carried(total, carried).ok_or("P04 capacity out of range")?;
     let mut capacity = super::harness_support::CapacityAssertions::new(
-        capabilities, committed, carried, snapshot_sequence.checked_add(1).ok_or("P04 sequence overflow")?,
+        capabilities,
+        committed,
+        carried,
+        snapshot_sequence
+            .checked_add(1)
+            .ok_or("P04 sequence overflow")?,
     )?;
     let mut frames = server.as_slice();
     while !frames.is_empty() {
@@ -1116,7 +1396,8 @@ async fn verify_boundary_transcript(
             if session.join_snapshot().game_session_id.as_bytes() != &session_id {
                 return Err("P04 replay admitted a different session".into());
             }
-            let tab = oteryn_protocol_oteryn::cyclopedia_character::CharacterTab::GeneralStats as u8;
+            let tab =
+                oteryn_protocol_oteryn::cyclopedia_character::CharacterTab::GeneralStats as u8;
             let stats = session.gated_command(
                 oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
                 oteryn_protocol_oteryn::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
@@ -1128,27 +1409,43 @@ async fn verify_boundary_transcript(
             {
                 return Err("P04 replay GeneralStats differs from the admitted level".into());
             }
-            let mut panel = ui::TaskBoardPanel { open: true, ..Default::default() };
-            panel.selected = session.selected_capabilities().contains(
-                &task_board::task_board::CAPABILITY_TASK_BOARD_V1,
-            );
+            let mut panel = ui::TaskBoardPanel {
+                open: true,
+                ..Default::default()
+            };
+            panel.selected = session
+                .selected_capabilities()
+                .contains(&task_board::task_board::CAPABILITY_TASK_BOARD_V1);
             for (intent, expected) in commands {
                 if matches!(intent, ui::FullIntent::StartWeekly(3)) {
                     let click = ui::weekly_start_click(&panel, Some(level), 3);
                     if (level == 399 && click.is_some())
                         || (level == 400 && click != Some(ui::FullIntent::StartWeekly(3)))
                     {
-                        return Err("P04 Weekly click eligibility did not match the live admitted level".into());
+                        return Err(
+                            "P04 Weekly click eligibility did not match the live admitted level"
+                                .into(),
+                        );
                     }
                     // The recorded adversarial request still proves the authoritative refusal.
                 }
                 let command = ui::full_request(&mut panel, intent.clone())
                     .ok_or("P04 native panel declined its recorded intent")?;
                 let reply = raw_feature::send(session, &command).await?;
-                if (reply.command_id, reply.server_sequence, reply.status, &reply.payload)
-                    != (expected.command_id, expected.server_sequence, expected.status, &expected.payload)
-                {
-                    return Err("P04 production session result differs from its live capture".into());
+                if (
+                    reply.command_id,
+                    reply.server_sequence,
+                    reply.status,
+                    &reply.payload,
+                ) != (
+                    expected.command_id,
+                    expected.server_sequence,
+                    expected.status,
+                    &expected.payload,
+                ) {
+                    return Err(
+                        "P04 production session result differs from its live capture".into(),
+                    );
                 }
                 ui::apply_full_result(&mut panel, &reply);
                 if ui::panel_text(&panel).is_empty() {
@@ -1157,9 +1454,14 @@ async fn verify_boundary_transcript(
             }
             super::harness_support::asserted_replay_logout(session).await
         },
-    ).await?;
-    evidence(&format!("P04_PRODUCTION_REPLAY session={} level={level} capacity={} free={}",
-        uuid_text(&session_id), committed.capacity, committed.free));
+    )
+    .await?;
+    evidence(&format!(
+        "P04_PRODUCTION_REPLAY session={} level={level} capacity={} free={}",
+        uuid_text(&session_id),
+        committed.capacity,
+        committed.free
+    ));
     Ok(())
 }
 
@@ -1174,7 +1476,10 @@ async fn verify_boundary(
     let clients = identity.clients(scope);
     let mut setup = connect_character_once(&clients, 0x26, 0).await?;
     let setup_session = setup.join_snapshot().game_session_id;
-    evidence(&format!("FIXTURE row=P04.client level={} profile={}", case.level, case.profile));
+    evidence(&format!(
+        "FIXTURE row=P04.client level={} profile={}",
+        case.level, case.profile
+    ));
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
         uuid_text(setup_session.as_bytes()),
@@ -1188,7 +1493,8 @@ async fn verify_boundary(
     let token = character_admission_token(&clients, 0x26, 0).await?;
     let request = character_join_request(&clients, 0, &token)?;
     let wire = oteryn_dev_client::WireCapture::default();
-    let mut client = oteryn_dev_client::connect_session_recording(request, Some(wire.clone())).await?;
+    let mut client =
+        oteryn_dev_client::connect_session_recording(request, Some(wire.clone())).await?;
     let snapshot_sequence = client.last_server_sequence();
     let capabilities = client.selected_capabilities().to_vec();
     verdict::Harness::global().progress("admission");
@@ -1236,7 +1542,11 @@ async fn verify_boundary(
     if case.level == 399 {
         verify_unchanged_board(&board_before_start, &committed_board)?;
     }
-    let durable_baseline = if case.level == 399 { &board_before_start } else { &committed_board };
+    let durable_baseline = if case.level == 399 {
+        &board_before_start
+    } else {
+        &committed_board
+    };
     if let Some(catalogue) = &catalogue {
         if !durable_stash(database, &clients).await?.is_empty() {
             return Err("P04 fresh Master character already has Stash custody".into());
@@ -1259,7 +1569,9 @@ async fn verify_boundary(
         verify_locked_difficulty(&start, &refused)?;
         evidence("P04_WEEKLY_DIFFICULTY_LOCKED selected=2 difficulty=3 refusal=2");
         Some(locked_frame)
-    } else { None };
+    } else {
+        None
+    };
     if seeded_carried(&client)? != projected_before {
         return Err("P04 StartWeekly changed the delivery inventory".into());
     }
@@ -1273,14 +1585,23 @@ async fn verify_boundary(
     )?;
     logout_released(&mut client, database).await?;
     drop(client);
-    let mut replay_commands = vec![(FullIntent::Refresh, &query), (FullIntent::StartWeekly(3), &frame)];
+    let mut replay_commands = vec![
+        (FullIntent::Refresh, &query),
+        (FullIntent::StartWeekly(3), &frame),
+    ];
     if let Some(locked) = &locked_frame {
         replay_commands.push((FullIntent::StartWeekly(2), locked));
     }
     verify_boundary_transcript(
-        request, wire, *session.as_bytes(), snapshot_sequence, &capabilities,
-        (case.level, carried_at_admission), &replay_commands,
-    ).await?;
+        request,
+        wire,
+        *session.as_bytes(),
+        snapshot_sequence,
+        &capabilities,
+        (case.level, carried_at_admission),
+        &replay_commands,
+    )
+    .await?;
     let locked = locked_frame.map_or_else(String::new, |frame| {
         format!(";locked={},{}", frame.command_id, frame.server_sequence)
     });
@@ -1313,7 +1634,10 @@ async fn verify_boundary(
         let proof = observe_positive_delivery(fresh, database, &clients, &after).await?;
         verify_delivery_pool(&catalogue.amounts, &production_delivery_pool()?)?;
         verify_master_pool(&catalogue.races, PRODUCTION_MASTER_CREATURES)?;
-        format!(";availability={proof};relock={},{}", relog_lock.command_id, relog_lock.server_sequence)
+        format!(
+            ";availability={proof};relock={},{}",
+            relog_lock.command_id, relog_lock.server_sequence
+        )
     } else {
         logout_released(&mut fresh, database).await?;
         verify_unchanged_board(durable_baseline, &durable_board(database, character).await?)?;
@@ -1384,7 +1708,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     );
     capture("p04-expected.txt", expected.as_bytes())?;
     // The client replay reads the session and frame binding from the capture itself.
-    capture("p04-binding.txt", format!("below={below};at={at}").as_bytes())?;
+    capture(
+        "p04-binding.txt",
+        format!("below={below};at={at}").as_bytes(),
+    )?;
     Ok(format!(
         "below={below};at={at};{}",
         expected.replace('\n', ";")
@@ -1413,16 +1740,23 @@ mod tests {
     #[test]
     fn p04_capture_reports_written_bytes_once() -> TestResult {
         let root = std::env::temp_dir().join(format!(
-            "p04-capture-{}-{}", std::process::id(), now_seconds()?
+            "p04-capture-{}-{}",
+            std::process::id(),
+            now_seconds()?
         ));
         std::fs::create_dir(&root)?;
         let result = (|| -> TestResult {
             let mut reports = Vec::new();
-            write_capture(&root, "p04-query.json", b"abc", |line| reports.push(line.to_owned()))?;
+            write_capture(&root, "p04-query.json", b"abc", |line| {
+                reports.push(line.to_owned())
+            })?;
             assert_eq!(std::fs::read(root.join("p04-query.json"))?, b"abc");
-            assert!(write_capture(&root, "p04-query.json", b"other", |line| {
-                reports.push(line.to_owned());
-            }).is_err());
+            assert!(
+                write_capture(&root, "p04-query.json", b"other", |line| {
+                    reports.push(line.to_owned());
+                })
+                .is_err()
+            );
             let expected = "P04_CAPTURE_FILE name=p04-query.json sha256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
             if reports != [expected] {
                 return Err(format!("unexpected capture evidence: {reports:?}").into());
@@ -1561,15 +1895,33 @@ mod tests {
         let expected = master_creature_keys(include_str!("p04_master_creature_oracle.txt"));
         let valid = PRODUCTION_MASTER_CREATURES;
         verify_master_pool(&expected, valid)?;
-        assert!(verify_master_pool(&expected, &format!("{valid}oteryn:creature.day_night_harpy\n")).is_err());
-        assert!(verify_master_pool(&expected, &valid.replace(
-            "oteryn:creature.sabretooth",
-            "oteryn:creature.sabretooth_creature",
-        )).is_err());
-        assert!(verify_master_pool(&expected, &valid.replace(
-            "oteryn:creature.cliff_strider",
-            "oteryn:creature.moonspawn_juggernaut",
-        )).is_err());
+        assert!(
+            verify_master_pool(
+                &expected,
+                &format!("{valid}oteryn:creature.day_night_harpy\n")
+            )
+            .is_err()
+        );
+        assert!(
+            verify_master_pool(
+                &expected,
+                &valid.replace(
+                    "oteryn:creature.sabretooth",
+                    "oteryn:creature.sabretooth_creature",
+                )
+            )
+            .is_err()
+        );
+        assert!(
+            verify_master_pool(
+                &expected,
+                &valid.replace(
+                    "oteryn:creature.cliff_strider",
+                    "oteryn:creature.moonspawn_juggernaut",
+                )
+            )
+            .is_err()
+        );
         Ok(())
     }
 
@@ -1629,13 +1981,20 @@ mod tests {
     fn p04_writer_preserves_original_wire_bytes() -> TestResult {
         let session = v7(4, 2);
         let raw = oteryn_protocol_oteryn::encode_command_result(
-            1, 31, 11, CommandStatus::Rejected, &[0, 255, 2],
+            1,
+            31,
+            11,
+            CommandStatus::Rejected,
+            &[0, 255, 2],
         )?;
         let envelope: serde_json::Value = serde_json::from_slice(&frame_envelope(&session, &raw)?)?;
-        assert_eq!(envelope, serde_json::json!({
-            "game_session_id": uuid_text(&session),
-            "wire": raw,
-        }));
+        assert_eq!(
+            envelope,
+            serde_json::json!({
+                "game_session_id": uuid_text(&session),
+                "wire": raw,
+            })
+        );
         Ok(())
     }
 

@@ -12,12 +12,16 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W15A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W15A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
 fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t")
+    text.replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
 }
 
 fn line_text(prefix: &str, line: &journal::QuestLine) -> String {
@@ -95,7 +99,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         other => return Err(format!("step=list view={other:?}").into()),
     };
     let index = list[0].quest_index;
-    let lined = query(&mut client, &journal::QuestLogQuery::Quest { quest_index: index }).await?;
+    let lined = query(
+        &mut client,
+        &journal::QuestLogQuery::Quest { quest_index: index },
+    )
+    .await?;
     let line = match journal::decode_quest_log(&lined.payload)
         .map_err(|error| format!("step=line decode={error:?}"))?
         .view
@@ -105,7 +113,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     };
     let tracked = query(
         &mut client,
-        &journal::QuestLogQuery::Track { quest_indexes: vec![index] },
+        &journal::QuestLogQuery::Track {
+            quest_indexes: vec![index],
+        },
     )
     .await?;
     let track = journal::decode_quest_log(&tracked.payload)
@@ -117,9 +127,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or_else(|| format!("step=track index={index} tracked={track:?}"))?;
     // An unlisted quest is refused with an empty reply and no delta.
     settle_rate(&mut client).await?;
-    let invalid = list.iter().map(|entry| entry.quest_index).max().unwrap_or(0).saturating_add(1);
-    let payload = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index: invalid })
-        .map_err(|error| format!("step=refusal encode={error:?}"))?;
+    let invalid = list
+        .iter()
+        .map(|entry| entry.quest_index)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1);
+    let payload = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest {
+        quest_index: invalid,
+    })
+    .map_err(|error| format!("step=refusal encode={error:?}"))?;
     let refused = client
         .session_mut()
         .gated_command(
@@ -145,22 +162,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         tracked.server_sequence
     );
     for entry in &list {
-        expected.push_str(&format!("list={}\t{}\n", entry.quest_index, u8::from(entry.completed)));
+        expected.push_str(&format!(
+            "list={}\t{}\n",
+            entry.quest_index,
+            u8::from(entry.completed)
+        ));
     }
     expected.push_str(&line_text("line", &line));
     expected.push_str(&line_text("tracked", tracked_line));
-    expected.push_str(&format!("invalid={invalid}\nrefused={:?}\n", refused.status));
+    expected.push_str(&format!(
+        "invalid={invalid}\nrefused={:?}\n",
+        refused.status
+    ));
     capture("w15a-snapshot.bin", &snapshot.payload);
     capture("w15a-list.bin", &listed.payload);
     capture("w15a-line.bin", &lined.payload);
     capture("w15a-track.bin", &tracked.payload);
     capture("w15a-expected.txt", expected.as_bytes());
     super::full_row_p05::logout_after_combat(&mut client).await?;
-    Ok(format!("quests={} line={index} missions={}", list.len(), line.missions.len()))
+    Ok(format!(
+        "quests={} line={index} missions={}",
+        list.len(),
+        line.missions.len()
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W15a.client status=CAPTURED evidence={observed}"
         )),

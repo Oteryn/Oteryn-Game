@@ -344,25 +344,21 @@ async fn select_corridor_target(
         client.last_server_sequence(),
         target
     ));
-    let reply = client
-        .session_mut()
-        .attack_target(Some(&target))
-        .await?;
+    let reply = client.session_mut().attack_target(Some(&target)).await?;
     if reply.status != oteryn_protocol_oteryn::CommandStatus::Accepted
         || reply.disposition != AttackIntentDisposition::Ok
     {
-        return Err(format!(
-            "P11 corridor attack failed target={:?}: {reply:?}",
-            target
-        )
-        .into());
+        return Err(format!("P11 corridor attack failed target={:?}: {reply:?}", target).into());
     }
     Ok(reply.result_server_sequence)
 }
 
 fn corridor_target_lost(
     acknowledgment: u64,
-    observation: Option<(u64, Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>)>,
+    observation: Option<(
+        u64,
+        Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    )>,
     visible: bool,
 ) -> bool {
     visible && matches!(observation, Some((sequence, None)) if sequence > acknowledgment)
@@ -434,7 +430,13 @@ async fn clear_corridor(client: &mut DevClientSession) -> TestResult {
     }
     let potion = provisioning::item_reference(&item_index, POTION_ID)?;
     let mut targets = targets.into_iter().peekable();
-    let mut next_step_x = u16::try_from(targets.peek().ok_or("P11 corridor target missing")?.position.x)?;
+    let mut next_step_x = u16::try_from(
+        targets
+            .peek()
+            .ok_or("P11 corridor target missing")?
+            .position
+            .x,
+    )?;
     while let Some(target) = targets.next() {
         let existing_corpses: Vec<_> = client
             .world_entities()
@@ -501,24 +503,32 @@ async fn clear_corridor(client: &mut DevClientSession) -> TestResult {
             let visible = client
                 .world_entities()
                 .ok_or("P11 corridor entity state disappeared")?;
-            let corpse_handle = if damaged && visible.get(&target.entity).is_none() && loot_report.ends_with('.') {
-                visible.iter().find_map(|row| {
-                    if row.kind != EntityKind::Corpse
-                        || row.position != last
-                        || existing_corpses.contains(&row.entity)
-                    {
-                        return None;
-                    }
-                    match row.detail {
-                        EntityDetail::Object { item_definition_ref, item_handle, .. }
-                        | EntityDetail::ObjectWithAppearance { item_definition_ref, item_handle, .. }
-                            if item_definition_ref == corpse_item.get() => item_handle,
-                        _ => None,
-                    }
-                })
-            } else {
-                None
-            };
+            let corpse_handle =
+                if damaged && visible.get(&target.entity).is_none() && loot_report.ends_with('.') {
+                    visible.iter().find_map(|row| {
+                        if row.kind != EntityKind::Corpse
+                            || row.position != last
+                            || existing_corpses.contains(&row.entity)
+                        {
+                            return None;
+                        }
+                        match row.detail {
+                            EntityDetail::Object {
+                                item_definition_ref,
+                                item_handle,
+                                ..
+                            }
+                            | EntityDetail::ObjectWithAppearance {
+                                item_definition_ref,
+                                item_handle,
+                                ..
+                            } if item_definition_ref == corpse_item.get() => item_handle,
+                            _ => None,
+                        }
+                    })
+                } else {
+                    None
+                };
             if let Some(handle) = corpse_handle {
                 assert_corridor_loot(client, handle, &item_index, &loot_report).await?;
                 evidence(&format!(
@@ -527,9 +537,15 @@ async fn clear_corridor(client: &mut DevClientSession) -> TestResult {
                 ));
                 break;
             }
-            let vitals = client.actor_vitals().cloned().ok_or("P11 corridor vitals missing")?;
+            let vitals = client
+                .actor_vitals()
+                .cloned()
+                .ok_or("P11 corridor vitals missing")?;
             if vitals.health == 0 || tokio::time::Instant::now() >= deadline {
-                let lock = client.session_mut().combat_state().and_then(|state| state.target);
+                let lock = client
+                    .session_mut()
+                    .combat_state()
+                    .and_then(|state| state.target);
                 return Err(format!(
                     "P11 corridor kill failed target={:?} lock={lock:?} attack_sequence={attack_sequence} recovered_target={recovered_target} damaged={damaged} remaining_percent={last_health} loot_report={loot_report:?} vitals={vitals:?}",
                     target.entity
@@ -542,10 +558,15 @@ async fn clear_corridor(client: &mut DevClientSession) -> TestResult {
                 visible.get(&target.entity).is_some(),
             ) {
                 if recovered_target {
-                    return Err(format!("P11 corridor lost the same target again: {:?}", target.entity).into());
+                    return Err(format!(
+                        "P11 corridor lost the same target again: {:?}",
+                        target.entity
+                    )
+                    .into());
                 }
                 recovered_target = true;
-                attack_sequence = select_corridor_target(client, target.entity, "observed-target-loss").await?;
+                attack_sequence =
+                    select_corridor_target(client, target.entity, "observed-target-loss").await?;
                 continue;
             }
             if vitals.max_health - vitals.health >= 1200 {
@@ -582,7 +603,9 @@ async fn clear_corridor(client: &mut DevClientSession) -> TestResult {
                 .await?;
             }
         }
-        let entities = client.world_entities().ok_or("P11 corridor entity state missing")?;
+        let entities = client
+            .world_entities()
+            .ok_or("P11 corridor entity state missing")?;
         if let Some(next_target) = targets.peek()
             && entities
                 .get(&next_target.entity)
@@ -616,15 +639,29 @@ async fn assert_corridor_loot(
         return Err(format!("P11 corpse owner USE refused: {reply:?}").into());
     }
     wait_for_inventory(client, "P11 corpse view", |client| {
-        client.open_container().is_some_and(|view| view.container_handle == Some(handle))
-    }).await?;
-    let entries = &client.open_container().ok_or("P11 corpse view missing")?.entries;
-    let descriptions = entries.iter().map(|entry| corridor_loot_description(index, entry))
+        client
+            .open_container()
+            .is_some_and(|view| view.container_handle == Some(handle))
+    })
+    .await?;
+    let entries = &client
+        .open_container()
+        .ok_or("P11 corpse view missing")?
+        .entries;
+    let descriptions = entries
+        .iter()
+        .map(|entry| corridor_loot_description(index, entry))
         .collect::<Result<Vec<_>, _>>()?;
-    let loot = if descriptions.is_empty() { "nothing".to_owned() } else { descriptions.join(", ") };
+    let loot = if descriptions.is_empty() {
+        "nothing".to_owned()
+    } else {
+        descriptions.join(", ")
+    };
     let expected = format!("Loot of an angry demon: {loot}.");
     if observed != expected {
-        return Err(format!("P11 corpse loot report expected={expected:?} observed={observed:?}").into());
+        return Err(
+            format!("P11 corpse loot report expected={expected:?} observed={observed:?}").into(),
+        );
     }
     evidence(&format!("P11_LOOT {observed}"));
     Ok(())
@@ -634,18 +671,26 @@ fn corridor_loot_description(
     index: &crate::content::item_ref::ItemDefinitionIndex,
     entry: &ItemEntry,
 ) -> TestResult<String> {
-    let (key, _) = index.definition_at(entry.item_definition_ref).ok_or("P11 corpse item ref missing")?;
-    let id = key.strip_prefix("oteryn:item.tibia.i").ok_or("P11 corpse item lacks Global ID")?;
+    let (key, _) = index
+        .definition_at(entry.item_definition_ref)
+        .ok_or("P11 corpse item ref missing")?;
+    let id = key
+        .strip_prefix("oteryn:item.tibia.i")
+        .ok_or("P11 corpse item lacks Global ID")?;
     let names = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../crates/gameplay/dispatch/src/gameplay_transport/kill_reward/loot_item_names.tsv"
     ));
-    let forms = names.lines().find_map(|line| {
-        let (row_id, forms) = line.split_once('\t')?;
-        (row_id == id).then_some(forms)
-    }).ok_or_else(|| format!("P11 Global loot item name missing for {key}"))?;
+    let forms = names
+        .lines()
+        .find_map(|line| {
+            let (row_id, forms) = line.split_once('\t')?;
+            (row_id == id).then_some(forms)
+        })
+        .ok_or_else(|| format!("P11 Global loot item name missing for {key}"))?;
     let mut forms = forms.split('\t');
-    let (Some(name), Some(article), Some(plural)) = (forms.next(), forms.next(), forms.next()) else {
+    let (Some(name), Some(article), Some(plural)) = (forms.next(), forms.next(), forms.next())
+    else {
         return Err(format!("P11 invalid Global loot item forms for {key}").into());
     };
     Ok(match (entry.count.get(), article, plural) {
@@ -836,7 +881,9 @@ async fn authored_granter(
                 == (REWARD_CHEST.x, REWARD_CHEST.y, REWARD_CHEST.floor)
         })
     });
-    let claim = claims.next().ok_or("P11 missing authored Annihilator claim")?;
+    let claim = claims
+        .next()
+        .ok_or("P11 missing authored Annihilator claim")?;
     if claims.next().is_some() || claim.placements.len() != 4 {
         return Err("P11 expected one shared claim with four rewards".into());
     }
@@ -846,7 +893,9 @@ async fn authored_granter(
                 == (x, REWARD_CHEST.y, REWARD_CHEST.floor)
                 && placement.placement.achievement.as_deref() == Some(ACHIEVEMENT)
         });
-        let placement = placements.next().ok_or("P11 missing fixed authored chest")?;
+        let placement = placements
+            .next()
+            .ok_or("P11 missing fixed authored chest")?;
         if placements.next().is_some() {
             return Err("P11 ambiguous fixed authored chest");
         }
@@ -928,14 +977,21 @@ async fn leave_reward_room(
     // captured display and statue require the walk below the display.
     use StepDirection::{East, North, South};
     corridor_step(client, East, 33228, 31657).await?;
-    let before_inventory = client.inventory().ok_or("P11 missing carried inventory")?.clone();
+    let before_inventory = client
+        .inventory()
+        .ok_or("P11 missing carried inventory")?
+        .clone();
     let alternate_reply = client.session_mut().use_object(alternate, 0).await?;
-    if alternate_reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse
+    if alternate_reply.disposition
+        != oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse
         || page(client, 0).await? != *granted
         || client.inventory() != Some(&before_inventory)
         || bag_count(client, reward) != Some(1)
     {
-        return Err(format!("P11 shared alternative chest changed the reward: {alternate_reply:?}").into());
+        return Err(format!(
+            "P11 shared alternative chest changed the reward: {alternate_reply:?}"
+        )
+        .into());
     }
     reject_earned_notices(client)?;
     evidence("P11_CHECK alternative_chest=NothingToUse inventory=unchanged page=unchanged");
@@ -1180,7 +1236,8 @@ pub(super) async fn earn_and_logout(
     if bag_count(&client, reward) != Some(0) {
         return Err("P11 reward inventory pre-state must be zero".into());
     }
-    let (placement, alternate, achievement, world) = authored_granter(&mut client, clients, core).await?;
+    let (placement, alternate, achievement, world) =
+        authored_granter(&mut client, clients, core).await?;
     if achievement != ACHIEVEMENT {
         return Err(
             format!("P11 expected the authored Annihilator claim, got {achievement}").into(),
@@ -1198,10 +1255,13 @@ pub(super) async fn earn_and_logout(
     // The Server may defer notice delivery to its next liveness refresh.
     let notice_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let earned = loop {
-        let mut notices = client.take_events().into_iter().filter_map(|event| match event {
-            SessionEvent::AchievementEarned(delta) => Some(delta.value),
-            _ => None,
-        });
+        let mut notices = client
+            .take_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                SessionEvent::AchievementEarned(delta) => Some(delta.value),
+                _ => None,
+            });
         if let Some(earned) = notices.next() {
             if notices.next().is_some() {
                 return Err("P11 chest emitted multiple earned notices".into());
@@ -1333,7 +1393,10 @@ mod tests {
     fn p11_retargets_only_a_live_target_cleared_after_the_acknowledgment() {
         use super::corridor_target_lost;
         use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-        let target = EntityRef { identity: [7; 16], generation: 1 };
+        let target = EntityRef {
+            identity: [7; 16],
+            generation: 1,
+        };
         assert!(corridor_target_lost(10, Some((11, None)), true));
         assert!(!corridor_target_lost(10, Some((11, None)), false));
         assert!(!corridor_target_lost(10, Some((10, None)), true));

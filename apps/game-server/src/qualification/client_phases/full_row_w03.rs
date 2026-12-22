@@ -18,9 +18,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::{boss_encounter, boss_rewards};
-use oteryn_protocol_oteryn::boss_rewards::{
-    BossRewardStatus, BrowseRequest, CollectAllRequest,
-};
+use oteryn_protocol_oteryn::boss_rewards::{BossRewardStatus, BrowseRequest, CollectAllRequest};
 use std::collections::BTreeMap;
 
 const ACTIONS: &[&str] = &[
@@ -46,14 +44,18 @@ impl Row {
 
     fn pass(&mut self, action: &'static str, observed: impl std::fmt::Debug) {
         if ACTIONS.contains(&action) && self.passed.insert(action) {
-            evidence(&format!("W03_CHECK step={action} status=PASS observed={observed:?}"));
+            evidence(&format!(
+                "W03_CHECK step={action} status=PASS observed={observed:?}"
+            ));
         }
     }
 
     fn finish(self, result: TestResult) {
         for action in ACTIONS {
             if !self.passed.contains(action) {
-                evidence(&format!("W03_CHECK step={action} status=FAIL observed=not-proven"));
+                evidence(&format!(
+                    "W03_CHECK step={action} status=FAIL observed=not-proven"
+                ));
             }
         }
         if let Err(error) = &result {
@@ -89,10 +91,16 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
         "Earn one boss reward and collect it at an authored chest within the row budget",
     );
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients, fixture))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(420),
+        verdict::observe(journey(&mut row, clients, fixture)),
+    )
+    .await;
     row.finish(match result {
         Ok(result) => result,
-        Err(_) => Err("step=journey observed=timeout need=reachable-eligible-boss-and-reward-chest".into()),
+        Err(_) => Err(
+            "step=journey observed=timeout need=reachable-eligible-boss-and-reward-chest".into(),
+        ),
     });
 }
 
@@ -131,15 +139,22 @@ async fn approach_chest(
     world: &BundleWorld,
 ) -> TestResult {
     const CHEST: &str = "oteryn:item.tibia.i19250";
-    const OWNER: &str = "crates/gameplay/dispatch/src/gameplay_transport/boss_rewards/physical.rs:10";
+    const OWNER: &str =
+        "crates/gameplay/dispatch/src/gameplay_transport/boss_rewards/physical.rs:10";
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let mut placements = Vec::new();
     oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
         for tile in sector.tiles {
-            if tile.items.iter().any(|item| {
-                item.depth == 0 && manifest.palette[item.palette as usize].key == CHEST
-            }) {
-                placements.push(TilePos { x: tile.x, y: tile.y, floor: sector.floor });
+            if tile
+                .items
+                .iter()
+                .any(|item| item.depth == 0 && manifest.palette[item.palette as usize].key == CHEST)
+            {
+                placements.push(TilePos {
+                    x: tile.x,
+                    y: tile.y,
+                    floor: sector.floor,
+                });
             }
         }
         Ok(())
@@ -153,7 +168,9 @@ async fn approach_chest(
         .iter()
         .find_map(|&chest| character_prep::placement_start(world, chest, beside))
         .ok_or_else(|| format!("step=walk-to-reward-chest observed=no-fixture-approach authored={} need={CHEST} source={OWNER}", placements.len()))?;
-    fixture.relocate(clients, client, start, "reward-chest").await?;
+    fixture
+        .relocate(clients, client, start, "reward-chest")
+        .await?;
     let path = route(world, start, beside)
         .ok_or("step=walk-to-reward-chest observed=no-route-from-fixture-start")?;
     walk(client, world, &path).await
@@ -177,8 +194,13 @@ async fn journey(
     let death = group.death;
     approach_chest(clients, fixture, &mut client, world).await?;
     {
-        row.pass("open-after-player-boss-kill", (&group.boss_key, group.death));
-        if group.expires_at_unix_ms.saturating_sub(group.minted_at_unix_ms)
+        row.pass(
+            "open-after-player-boss-kill",
+            (&group.boss_key, group.death),
+        );
+        if group
+            .expires_at_unix_ms
+            .saturating_sub(group.minted_at_unix_ms)
             != boss_encounter::BOSS_REWARD_EXPIRY_MS
             || group.expires_at_unix_ms <= before.now
         {
@@ -277,9 +299,7 @@ async fn journey(
         let inventory_after = inventory_quantities(&client)?;
         let repeated = boss_rewards::send(
             client.session_mut(),
-            &boss_rewards::BossRewardsCommand::CollectAll(CollectAllRequest {
-                death: Some(death),
-            }),
+            &boss_rewards::BossRewardsCommand::CollectAll(CollectAllRequest { death: Some(death) }),
         )
         .await?;
         match repeated.reply {
@@ -308,8 +328,16 @@ async fn journey(
     }
     let mut fresh = connect_world(clients, 0xf9).await?;
     let after = open(&mut fresh).await?;
-    if repeated_collection.is_some() && !after.entries.iter().eq(before.entries.iter().filter(|group| group.death != death)) {
-        return Err("step=fresh-admission observed=collected-death-retained-or-uncollected-group-changed".into());
+    if repeated_collection.is_some()
+        && !after
+            .entries
+            .iter()
+            .eq(before.entries.iter().filter(|group| group.death != death))
+    {
+        return Err(
+            "step=fresh-admission observed=collected-death-retained-or-uncollected-group-changed"
+                .into(),
+        );
     }
     if repeated_collection.is_none() && !same_chest(&before, &after) {
         return Err("step=fresh-admission observed=reward-chest-snapshot-changed-without-accepted-collection".into());
@@ -343,10 +371,7 @@ fn inventory_quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u
     Ok(quantities)
 }
 
-fn same_chest(
-    left: &boss_encounter::RewardChest,
-    right: &boss_encounter::RewardChest,
-) -> bool {
+fn same_chest(left: &boss_encounter::RewardChest, right: &boss_encounter::RewardChest) -> bool {
     left.entries == right.entries
 }
 
@@ -363,11 +388,17 @@ mod tests {
             expires_at_unix_ms: 9 + boss_encounter::BOSS_REWARD_EXPIRY_MS,
             item_count: 1,
         };
-        let prior = boss_encounter::RewardChest { now: 10, entries: vec![reward.clone()] };
+        let prior = boss_encounter::RewardChest {
+            now: 10,
+            entries: vec![reward.clone()],
+        };
         let mut other = reward.clone();
         other.death = v7(7, 2);
         other.boss_key = "oteryn:boss.the_primal_menace".into();
-        let mut opened = boss_encounter::RewardChest { now: 11, entries: vec![reward.clone(), other] };
+        let mut opened = boss_encounter::RewardChest {
+            now: 11,
+            entries: vec![reward.clone(), other],
+        };
         assert_eq!(earned_group(&prior, &opened), None);
         let mut new = reward;
         new.death = v7(7, 3);

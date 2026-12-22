@@ -108,9 +108,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let received = ObservedWire::default();
     let mut pusher =
-        client_row_i12::connect_for_capture(clients, 0x94, 0, PUSH_CAPABILITIES, |tls| RecordingWire {
-            tls,
-            received: received.clone(),
+        client_row_i12::connect_for_capture(clients, 0x94, 0, PUSH_CAPABILITIES, |tls| {
+            RecordingWire {
+                tls,
+                received: received.clone(),
+            }
         })
         .await?;
     let mut target = connect_character(clients, 0x95, 1).await?;

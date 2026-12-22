@@ -356,18 +356,20 @@ fn p11_rejects_a_premature_notice_in_the_raw_wire_probe() -> TestResult {
     use oteryn_protocol_oteryn::{achievement_notices, encode_state_delta};
     let ordinary = encode_state_delta(1, 1, 1, 0, 1, 1, &[8, 1])?;
     let premature = encode_state_delta(
-        1, 1, achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
-        0, 1, achievement_notices::DELTA_TYPE_ACHIEVEMENT_EARNED_V1, &[8, 1],
+        1,
+        1,
+        achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
+        0,
+        1,
+        achievement_notices::DELTA_TYPE_ACHIEVEMENT_EARNED_V1,
+        &[8, 1],
     )?;
     reject_earned_wire(decode_wire_envelope(&ordinary)?.payload())?;
     assert!(reject_earned_wire(decode_wire_envelope(&premature)?.payload()).is_err());
     Ok(())
 }
 
-pub(super) async fn malformed_live(
-    clients: &SeamClients<'_>,
-    index: usize,
-) -> TestResult<Vec<u8>> {
+pub(super) async fn malformed_live(clients: &SeamClients<'_>, index: usize) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::{
         MessageType, decode_command_result, decode_server_accepted, logout,
     };
@@ -381,7 +383,10 @@ pub(super) async fn malformed_live(
         )
         .await?;
     let bytes = Mutex::new(Vec::new());
-    let mut stream = Recording { stream, bytes: &bytes };
+    let mut stream = Recording {
+        stream,
+        bytes: &bytes,
+    };
     stream
         .write_all(&framed(&bootstrap_supporting(
             1,
@@ -504,7 +509,9 @@ pub(super) async fn malformed_live(
         return Err(format!("P11 malformed test changed the pre-grant page: {pages:?}").into());
     }
     drop(stream);
-    bytes.into_inner().map_err(|_| "P11 malformed capture lock poisoned".into())
+    bytes
+        .into_inner()
+        .map_err(|_| "P11 malformed capture lock poisoned".into())
 }
 
 async fn journey(clients: &SeamClients<'_>, core: &SeamClients<'_>) -> TestResult<String> {
@@ -578,7 +585,13 @@ pub(super) async fn capture_relog(
         .into_inner()
         .map_err(|_| "P11 capture lock poisoned")?;
     let envelopes = command_envelopes(&transcript, live.session)?;
-    let metadata = provenance(&transcript, &live, &clients.characters[index], &envelopes, &malformed)?;
+    let metadata = provenance(
+        &transcript,
+        &live,
+        &clients.characters[index],
+        &envelopes,
+        &malformed,
+    )?;
     let envelopes_json = serde_json::to_vec(&envelopes)?;
     let page = wire::encode_account_achievements_result(&live.page)
         .map_err(|error| format!("P11 captured page: {error:?}"))?;

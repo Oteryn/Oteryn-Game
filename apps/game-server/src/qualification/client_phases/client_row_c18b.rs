@@ -14,7 +14,8 @@ const SPELLS: [&str; 5] = [
 ];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(capture(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(capture(clients))).await;
     match result {
         Ok(Ok(())) => evidence(
             "SEAM_EVIDENCE e2e_all scenario=C18b.client status=PASS evidence=real-position-cast-payloads",
@@ -90,9 +91,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             let path = Path::new(&path);
             write_capture(
                 path.join("c18b-result.bin"),
-                &oteryn_protocol_oteryn::actor_spell::encode_spell_cast_result(
-                    outcome.disposition,
-                ),
+                &oteryn_protocol_oteryn::actor_spell::encode_spell_cast_result(outcome.disposition),
             );
             let payload = oteryn_protocol_oteryn::actor_spell::encode_actor_vitals(&delta.value)
                 .map_err(|error| format!("C18b.client vitals encode: {error:?}"))?;
@@ -138,10 +137,7 @@ fn spell_book() -> TestResult<crate::spell::SpellBook> {
     Ok(catalog.into_spell_book_with_selections(&selections)?)
 }
 
-fn spell_index(
-    book: &crate::spell::SpellBook,
-    words: &str,
-) -> TestResult<std::num::NonZeroU32> {
+fn spell_index(book: &crate::spell::SpellBook, words: &str) -> TestResult<std::num::NonZeroU32> {
     let key = &book
         .spoken(words)
         .ok_or("C18b.client spell words absent")?
@@ -158,8 +154,8 @@ fn spell_index(
 }
 
 async fn ready(client: &mut oteryn_dev_client::DevClientSession, micros: u64) -> TestResult {
-    let deadline = tokio::time::Instant::now()
-        + Duration::from_micros(micros.saturating_add(200_000));
+    let deadline =
+        tokio::time::Instant::now() + Duration::from_micros(micros.saturating_add(200_000));
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();

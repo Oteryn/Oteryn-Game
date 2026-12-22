@@ -76,7 +76,10 @@ pub(super) fn observer_route(
         town_action_route_avoiding(
             world,
             from,
-            |at| at.floor == caster.floor && at.x.abs_diff(caster.x).max(at.y.abs_diff(caster.y)) == 1,
+            |at| {
+                at.floor == caster.floor
+                    && at.x.abs_diff(caster.x).max(at.y.abs_diff(caster.y)) == 1
+            },
             true,
             |at| at != caster,
         )

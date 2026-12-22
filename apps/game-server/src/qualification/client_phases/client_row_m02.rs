@@ -17,8 +17,7 @@ pub(super) fn plain_doors(world: &BundleWorld) -> impl Iterator<Item = (TilePos,
     let doors = world.facts().doors();
     doors.keys().filter_map(|key| {
         let (at, ordinal) = crate::map::view::placement_of(key)?;
-        (doors.authored_closed(key) == Some(AuthoredClosedDoor::Plain))
-            .then_some((at, ordinal))
+        (doors.authored_closed(key) == Some(AuthoredClosedDoor::Plain)).then_some((at, ordinal))
     })
 }
 
@@ -55,8 +54,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("M02 client capture has no reachable plain door")?;
     walk(&mut client, world, &path).await?;
     client.take_events();
-    let key = crate::map::view::placement_key(door, ordinal)
-        .ok_or("M02 client capture placement")?;
+    let key =
+        crate::map::view::placement_key(door, ordinal).ok_or("M02 client capture placement")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let result = client.use_object(&placement, 0).await?;
@@ -67,9 +66,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if distance(tile(expected)?, door) > 1 {
         return Err("M02 far use did not walk into range".into());
     }
-    let payload = oteryn_protocol_oteryn::world_spatial::encode_world_spatial(
-        client.world_spatial(),
-    );
+    let payload =
+        oteryn_protocol_oteryn::world_spatial::encode_world_spatial(client.world_spatial());
     capture(&payload, expected);
     super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(

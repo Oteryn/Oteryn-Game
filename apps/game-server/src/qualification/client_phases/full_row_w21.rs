@@ -28,9 +28,11 @@ async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::Positio
         "Enter and win a level-gated difficulty room within the row budget",
     );
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients, fixture)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(300),
+        verdict::observe(journey(clients, fixture)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",

@@ -28,10 +28,14 @@ const FIELD_ID: u32 = 2118;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(560), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(560), verdict::observe(journey(clients)))
+            .await;
     let result = match result {
         Ok(result) => result,
-        Err(_) => Err("step=journey observed=timeout-560s need=server-complete-field-lifecycle".into()),
+        Err(_) => {
+            Err("step=journey observed=timeout-560s need=server-complete-field-lifecycle".into())
+        }
     };
     if let Err(error) = &result {
         evidence(&format!("C07_GAP {error}"));
@@ -40,7 +44,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         "SEAM_EVIDENCE e2e_all scenario=C07.full status={} seconds={:.3}{}",
         if result.is_ok() { "PASS" } else { "FAIL" },
         started.elapsed().as_secs_f64(),
-        if result.is_ok() { "" } else { " evidence=required-actions-unproven-see-C07_GAP" },
+        if result.is_ok() {
+            ""
+        } else {
+            " evidence=required-actions-unproven-see-C07_GAP"
+        },
     ));
 }
 
@@ -63,96 +71,195 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check("acquire", purchase_sequence);
 
     use oteryn_protocol_oteryn::actor_spell_catalog as spell_wire;
-    let catalogue = client.session_mut().gated_snapshot(spell_wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
+    let catalogue = client
+        .session_mut()
+        .gated_snapshot(spell_wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
         .ok_or("step=rune-eligibility observed=no-served-spell-catalog")?;
     let entry = spell_wire::decode_catalog(&catalogue.payload)
         .map_err(|error| format!("step=rune-eligibility observed=invalid-catalog:{error:?}"))?
-        .into_iter().find(|entry| entry.rune_item == Some(RUNE_ID))
+        .into_iter()
+        .find(|entry| entry.rune_item == Some(RUNE_ID))
         .ok_or("step=rune-eligibility observed=fire-field-absent need=served-fire-field-rune")?;
     if !entry.available {
         return Err(format!("step=rune-eligibility item={RUNE_ID} observed=unavailable required-level={} need=player-earned-fire-field-level-and-magic-level", entry.level).into());
     }
 
     let pz_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|t| t.protection_zone())
             && adjacent(world, at).is_some()
     })
-    .ok_or("step=protection-zone-refusal observed=no-reachable-pz-corridor need=compiled-pz-route")?;
+    .ok_or(
+        "step=protection-zone-refusal observed=no-reachable-pz-corridor need=compiled-pz-route",
+    )?;
     walk(&mut client, world, &pz_path).await?;
     let pz_target = adjacent(world, tile(client.world_spatial().actor_position)?)
-        .ok_or("step=protection-zone-refusal observed=no-adjacent-tile need=walkable-pz-target")?.1;
+        .ok_or("step=protection-zone-refusal observed=no-adjacent-tile need=walkable-pz-target")?
+        .1;
     let before_count = quantity(&client, reference)?;
-    let before_vitals = *client.actor_vitals().ok_or("step=protection-zone-refusal observed=no-vitals-frame need=actor-vitals")?;
+    let before_vitals = *client
+        .actor_vitals()
+        .ok_or("step=protection-zone-refusal observed=no-vitals-frame need=actor-vitals")?;
     let (disposition, refusal_sequence) =
         use_rune(&mut client, reference, actor_position(pz_target)).await?;
     if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::ProtectionZone {
-        return Err(format!("step=protection-zone-refusal observed={disposition:?} need=ProtectionZone").into());
+        return Err(format!(
+            "step=protection-zone-refusal observed={disposition:?} need=ProtectionZone"
+        )
+        .into());
     }
     later_frame(&mut client).await?;
-    if quantity(&client, reference)? != before_count || client.actor_vitals() != Some(&before_vitals) {
-        return Err("step=protection-zone-refusal observed=state-changed need=no-payment-or-vitals-delta".into());
+    if quantity(&client, reference)? != before_count
+        || client.actor_vitals() != Some(&before_vitals)
+    {
+        return Err(
+            "step=protection-zone-refusal observed=state-changed need=no-payment-or-vitals-delta"
+                .into(),
+        );
     }
     check("pz-refusal", refusal_sequence);
 
     let site_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| !t.protection_zone())
-            && adjacent(world, at).is_some_and(|(_, next)| world.base().tile(next.x, next.y, next.floor).is_some_and(|t| !t.protection_zone()))
-    }).ok_or("step=field-cast observed=no-reachable-non-pz-corridor need=compiled-field-site")?;
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|t| !t.protection_zone())
+            && adjacent(world, at).is_some_and(|(_, next)| {
+                world
+                    .base()
+                    .tile(next.x, next.y, next.floor)
+                    .is_some_and(|t| !t.protection_zone())
+            })
+    })
+    .ok_or("step=field-cast observed=no-reachable-non-pz-corridor need=compiled-field-site")?;
     walk(&mut client, world, &site_path).await?;
     let from = tile(client.world_spatial().actor_position)?;
-    let (direction, target_tile) = adjacent(world, from).ok_or("step=field-cast observed=no-adjacent-target need=walkable-target")?;
+    let (direction, target_tile) = adjacent(world, from)
+        .ok_or("step=field-cast observed=no-adjacent-target need=walkable-target")?;
     let target = actor_position(target_tile);
-    let map = client.session_mut().world_map_snapshot().ok_or("step=field-site observed=no-live-map")?;
-    if map.tiles.iter().find(|tile| tile.position == target).is_none_or(|tile| tile.more || tile.items.len() != 1) {
-        return Err("step=field-site observed=nonempty-target-stack need=bare-ground-before-placement".into());
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("step=field-site observed=no-live-map")?;
+    if map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == target)
+        .is_none_or(|tile| tile.more || tile.items.len() != 1)
+    {
+        return Err(
+            "step=field-site observed=nonempty-target-stack need=bare-ground-before-placement"
+                .into(),
+        );
     }
     client.take_events();
     let (disposition, cast_sequence) = use_rune(&mut client, reference, target).await?;
     if disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-        return Err(format!("step=field-cast observed={disposition:?} need=Committed-and-field-delta").into());
+        return Err(format!(
+            "step=field-cast observed={disposition:?} need=Committed-and-field-delta"
+        )
+        .into());
     }
-    let placed = field_frame(&mut client, target, field, true, cast_sequence, Duration::from_secs(5)).await?;
+    let placed = field_frame(
+        &mut client,
+        target,
+        field,
+        true,
+        cast_sequence,
+        Duration::from_secs(5),
+    )
+    .await?;
     inventory_count(&mut client, reference, before_count - 1).await?;
     check("attack-rune", placed);
 
     use oteryn_protocol_oteryn::condition_status as condition;
-    let conditions = client.session_mut().gated_command(
-        condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
-    ).await?;
+    let conditions = client
+        .session_mut()
+        .gated_command(
+            condition::CAPABILITY_CONDITION_STATUS_V1,
+            condition::COMMAND_TYPE_CONDITION_STATUS_QUERY,
+            &[],
+        )
+        .await?;
     if conditions.status != CommandStatus::Accepted
-        || condition::ConditionStatus::decode(&conditions.payload).is_none_or(|status| !status.conditions.is_empty())
+        || condition::ConditionStatus::decode(&conditions.payload)
+            .is_none_or(|status| !status.conditions.is_empty())
         || !field_site_isolated(&client, target)
     {
-        return Err("step=field-step observed=unisolated-site need=no-other-actors-or-active-conditions".into());
+        return Err(
+            "step=field-step observed=unisolated-site need=no-other-actors-or-active-conditions"
+                .into(),
+        );
     }
-    let health_before = client.actor_vitals().ok_or("step=field-step observed=no-vitals need=vitals-frame")?.health;
+    let health_before = client
+        .actor_vitals()
+        .ok_or("step=field-step observed=no-vitals need=vitals-frame")?
+        .health;
     client.take_events();
     let step = client.step_retrying(direction).await?;
-    if step.disposition != StepDisposition::Moved || tile(client.world_spatial().actor_position)? != target_tile {
+    if step.disposition != StepDisposition::Moved
+        || tile(client.world_spatial().actor_position)? != target_tile
+    {
         return Err(format!("step=field-step observed={step:?} need=Moved-position-delta").into());
     }
-    observe_safe_contact(&mut client, health_before, target, step.result_server_sequence).await?;
-    let after = client.session_mut().gated_command(
-        condition::CAPABILITY_CONDITION_STATUS_V1, condition::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
-    ).await?;
+    observe_safe_contact(
+        &mut client,
+        health_before,
+        target,
+        step.result_server_sequence,
+    )
+    .await?;
+    let after = client
+        .session_mut()
+        .gated_command(
+            condition::CAPABILITY_CONDITION_STATUS_V1,
+            condition::COMMAND_TYPE_CONDITION_STATUS_QUERY,
+            &[],
+        )
+        .await?;
     if after.status != CommandStatus::Accepted
-        || condition::ConditionStatus::decode(&after.payload).is_none_or(|status| !status.conditions.is_empty())
-        || client.actor_vitals().is_none_or(|vitals| !safe_field_health(health_before, vitals.health))
+        || condition::ConditionStatus::decode(&after.payload)
+            .is_none_or(|status| !status.conditions.is_empty())
+        || client
+            .actor_vitals()
+            .is_none_or(|vitals| !safe_field_health(health_before, vitals.health))
     {
-        return Err("step=safe-field-contact observed=condition-or-vital-debit need=harmless-2118".into());
+        return Err(
+            "step=safe-field-contact observed=condition-or-vital-debit need=harmless-2118".into(),
+        );
     }
-    check("safe-field-contact-no-damage", client.last_server_sequence());
+    check(
+        "safe-field-contact-no-damage",
+        client.last_server_sequence(),
+    );
     // Regular Fire decays through 200 s, 148 s and 98 s stages.
-    let expired = field_frame(&mut client, target, field, false, placed, Duration::from_secs(465)).await?;
+    let expired = field_frame(
+        &mut client,
+        target,
+        field,
+        false,
+        placed,
+        Duration::from_secs(465),
+    )
+    .await?;
     check("field-expiry", expired);
 
-    let back = route(world, target_tile, |at| at == from).ok_or("step=post-expiry-step observed=no-return-route need=adjacent-route")?;
+    let back = route(world, target_tile, |at| at == from)
+        .ok_or("step=post-expiry-step observed=no-return-route need=adjacent-route")?;
     walk(&mut client, world, &back).await?;
-    let stable = client.actor_vitals().ok_or("step=post-expiry-step observed=no-vitals need=vitals-frame")?.health;
+    let stable = client
+        .actor_vitals()
+        .ok_or("step=post-expiry-step observed=no-vitals need=vitals-frame")?
+        .health;
     walk(&mut client, world, &[direction]).await?;
     client.service_liveness(Duration::from_millis(250)).await?;
     if client.actor_vitals().is_none_or(|v| v.health != stable) {
-        return Err("step=post-expiry-step observed=health-changed need=expired-field-no-contact-tick".into());
+        return Err(
+            "step=post-expiry-step observed=health-changed need=expired-field-no-contact-tick"
+                .into(),
+        );
     }
     check("field-step-expiry", client.last_server_sequence());
 
@@ -169,12 +276,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=fresh-admission observed=session-position-or-rune-mismatch need=durable-payment-custody".into());
     }
-    let map = fresh.session_mut().world_map_snapshot()
+    let map = fresh
+        .session_mut()
+        .world_map_snapshot()
         .ok_or("step=fresh-admission observed=no-map-snapshot need=world-map-view")?;
     let former_field = map.tiles.iter().find(|tile| tile.position == target)
         .ok_or("step=fresh-admission observed=expired-field-tile-not-visible need=observed-retired-site")?;
-    if former_field.items.iter().any(|item| item.definition == MapDefinition::Item(field)) {
-        return Err("step=fresh-admission observed=expired-field-present need=decay-remain-retired".into());
+    if former_field
+        .items
+        .iter()
+        .any(|item| item.definition == MapDefinition::Item(field))
+    {
+        return Err(
+            "step=fresh-admission observed=expired-field-present need=decay-remain-retired".into(),
+        );
     }
     check("fresh-admission", fresh.last_server_sequence());
     logout(&mut fresh).await?;
@@ -182,40 +297,103 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 fn adjacent(world: &BundleWorld, at: TilePos) -> Option<(StepDirection, TilePos)> {
-    [StepDirection::North, StepDirection::East, StepDirection::South, StepDirection::West]
-        .into_iter().find_map(|direction| destination(world, at, direction).filter(|next| next.floor == at.floor).map(|next| (direction, next)))
+    [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ]
+    .into_iter()
+    .find_map(|direction| {
+        destination(world, at, direction)
+            .filter(|next| next.floor == at.floor)
+            .map(|next| (direction, next))
+    })
 }
-fn actor_position(at: TilePos) -> ActorPosition { ActorPosition { x: i32::from(at.x), y: i32::from(at.y), floor: -i16::from(at.floor) } }
-fn check(step: &str, sequence: u64) { evidence(&format!("C07_CHECK {step} PASS server_sequence={sequence}")); }
+fn actor_position(at: TilePos) -> ActorPosition {
+    ActorPosition {
+        x: i32::from(at.x),
+        y: i32::from(at.y),
+        floor: -i16::from(at.floor),
+    }
+}
+fn check(step: &str, sequence: u64) {
+    evidence(&format!("C07_CHECK {step} PASS server_sequence={sequence}"));
+}
 fn quantity(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestResult<u64> {
-    Ok(client.inventory().ok_or("C07 inventory absent")?.entries.iter().filter(|e| e.item_definition_ref == reference).map(|e| u64::from(e.count.get())).sum())
+    Ok(client
+        .inventory()
+        .ok_or("C07 inventory absent")?
+        .entries
+        .iter()
+        .filter(|e| e.item_definition_ref == reference)
+        .map(|e| u64::from(e.count.get()))
+        .sum())
 }
-fn handle(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
-    client.inventory().and_then(|v| v.entries.iter().find(|e| e.item_definition_ref == reference)).map(|e| e.handle).ok_or_else(|| "step=rune-use observed=no-carried-handle need=purchased-rune-inventory-frame".into())
+fn handle(
+    client: &DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
+    client
+        .inventory()
+        .and_then(|v| {
+            v.entries
+                .iter()
+                .find(|e| e.item_definition_ref == reference)
+        })
+        .map(|e| e.handle)
+        .ok_or_else(|| {
+            "step=rune-use observed=no-carried-handle need=purchased-rune-inventory-frame".into()
+        })
 }
 
 fn rune_budget(unit_price: u64) -> TestResult<u64> {
-    unit_price.checked_mul(2).ok_or_else(|| "step=acquire observed=price-overflow".into())
+    unit_price
+        .checked_mul(2)
+        .ok_or_else(|| "step=acquire observed=price-overflow".into())
 }
 
-async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oteryn_world_bundle::npc::Table, reference: std::num::NonZeroU32) -> TestResult<u64> {
+async fn acquire(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    reference: std::num::NonZeroU32,
+) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
     let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{RUNE_ID}");
-    let sellers: std::collections::BTreeMap<String, u64> = trades["records"].as_array().ok_or("C07 trade records absent")?.iter().filter_map(|r| {
-        let offer = r["declaration"]["offers"].as_array()?.iter().find(|o| o["direction"] == "SellToPlayer" && o["item"]["key"] == key)?;
-        let name = r["declaration"]["identity"]["key"].as_str()?.strip_prefix("oteryn:service.trade.")?;
-        Some((format!("oteryn:npc.{name}"), offer["unit_price"].as_u64()?))
-    }).collect();
+    let sellers: std::collections::BTreeMap<String, u64> = trades["records"]
+        .as_array()
+        .ok_or("C07 trade records absent")?
+        .iter()
+        .filter_map(|r| {
+            let offer = r["declaration"]["offers"]
+                .as_array()?
+                .iter()
+                .find(|o| o["direction"] == "SellToPlayer" && o["item"]["key"] == key)?;
+            let name = r["declaration"]["identity"]["key"]
+                .as_str()?
+                .strip_prefix("oteryn:service.trade.")?;
+            Some((format!("oteryn:npc.{name}"), offer["unit_price"].as_u64()?))
+        })
+        .collect();
     let here = tile(client.world_spatial().actor_position)?;
     let route_to_vendor = |here, npc: &oteryn_world_bundle::npc::Npc| {
-        route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))
+        route(world, here, |at| {
+            npc.placements
+                .iter()
+                .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
+        })
     };
-    let (npc, price, _) = npcs.npcs.iter().filter_map(|npc| {
-        let price = *sellers.get(&npc.key)?;
-        Some((npc, price, route_to_vendor(here, npc)?.len()))
-    }).min_by_key(|&(_, price, length)| (price, length))
+    let (npc, price, _) = npcs
+        .npcs
+        .iter()
+        .filter_map(|npc| {
+            let price = *sellers.get(&npc.key)?;
+            Some((npc, price, route_to_vendor(here, npc)?.len()))
+        })
+        .min_by_key(|&(_, price, length)| (price, length))
         .ok_or("step=acquire observed=no-reachable-rune-seller need=compiled-vendor-route")?;
     let budget = rune_budget(price)?;
     full_e2ef7::earn_gold(client, world, budget).await
@@ -225,62 +403,167 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oter
     walk(client, world, &path).await?;
     let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
-        let reply = npc_shop::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
-        if reply != wire::NpcIntentDisposition::Ok { return Err(format!("step=acquire-{text} observed={reply:?} need=Ok").into()); }
+        let reply = npc_shop::talk(
+            client.session_mut(),
+            &wire::NpcTalkIntent {
+                npc_actor: actor,
+                text: text.into(),
+            },
+        )
+        .await?;
+        if reply != wire::NpcIntentDisposition::Ok {
+            return Err(format!("step=acquire-{text} observed={reply:?} need=Ok").into());
+        }
     }
-    let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
+    let delta = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
+        .await?;
     let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|e| format!("C07 trade window: {e:?}"))?;
-    let (index, offer) = window.offers.iter().enumerate().find(|(_,o)| o.side == wire::NpcTradeSide::Buy && o.item_definition_ref == reference.get()).ok_or("step=acquire observed=rune-not-offered need=live-3188-offer")?;
+    let (index, offer) = window
+        .offers
+        .iter()
+        .enumerate()
+        .find(|(_, o)| {
+            o.side == wire::NpcTradeSide::Buy && o.item_definition_ref == reference.get()
+        })
+        .ok_or("step=acquire observed=rune-not-offered need=live-3188-offer")?;
     let before = quantity(client, reference)?;
-    let reply = npc_shop::buy(client.session_mut(), &wire::NpcTradeIntent { npc_actor: actor, catalogue_revision: window.open.ok_or("C07 trade closed")?.1, offer_index: u32::try_from(index)?, side: offer.side, quantity: 2, expected_unit_price: offer.unit_price }).await?;
-    if reply != wire::NpcIntentDisposition::Ok { return Err(format!("step=acquire-buy observed={reply:?} need=Ok-and-earned-funds unit_price={}", offer.unit_price).into()); }
+    let reply = npc_shop::buy(
+        client.session_mut(),
+        &wire::NpcTradeIntent {
+            npc_actor: actor,
+            catalogue_revision: window.open.ok_or("C07 trade closed")?.1,
+            offer_index: u32::try_from(index)?,
+            side: offer.side,
+            quantity: 2,
+            expected_unit_price: offer.unit_price,
+        },
+    )
+    .await?;
+    if reply != wire::NpcIntentDisposition::Ok {
+        return Err(format!(
+            "step=acquire-buy observed={reply:?} need=Ok-and-earned-funds unit_price={}",
+            offer.unit_price
+        )
+        .into());
+    }
     inventory_count(client, reference, before + u64::from(offer.count) * 2).await
 }
 
-async fn use_rune(client: &mut DevClientSession, reference: std::num::NonZeroU32, target: ActorPosition) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition,u64)> {
+async fn use_rune(
+    client: &mut DevClientSession,
+    reference: std::num::NonZeroU32,
+    target: ActorPosition,
+) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
     use oteryn_protocol_oteryn::{actor_spell::SpellTargetPosition, world_object as wire};
-    let payload = wire::encode_item_use_intent(&wire::UseIntent { target: wire::UseTarget::Item(handle(client, reference)?), use_with: None, use_with_map_item: None, use_with_position: Some(SpellTargetPosition { x: target.x, y: target.y, floor: target.floor }) }).map_err(|e| format!("C07 rune encode: {e:?}"))?;
+    let payload = wire::encode_item_use_intent(&wire::UseIntent {
+        target: wire::UseTarget::Item(handle(client, reference)?),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: Some(SpellTargetPosition {
+            x: target.x,
+            y: target.y,
+            floor: target.floor,
+        }),
+    })
+    .map_err(|e| format!("C07 rune encode: {e:?}"))?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload).map_err(|e| format!("C07 refusal: {e:?}"))?;
-    let disposition = wire::decode_use_result(payload).map_err(|e| format!("C07 use result: {e:?}"))?;
-    if reply.status != CommandStatus::Accepted { return Err(format!("step=rune-use observed=status:{:?}/disposition:{disposition:?} need=Accepted-command-frame", reply.status).into()); }
+    let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+        .map_err(|e| format!("C07 refusal: {e:?}"))?;
+    let disposition =
+        wire::decode_use_result(payload).map_err(|e| format!("C07 use result: {e:?}"))?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("step=rune-use observed=status:{:?}/disposition:{disposition:?} need=Accepted-command-frame", reply.status).into());
+    }
     Ok((disposition, reply.server_sequence))
 }
 
-async fn inventory_count(client: &mut DevClientSession, reference: std::num::NonZeroU32, expected: u64) -> TestResult<u64> {
+async fn inventory_count(
+    client: &mut DevClientSession,
+    reference: std::num::NonZeroU32,
+    expected: u64,
+) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop { for event in client.take_events() { if let SessionEvent::Inventory(delta) = event && quantity(client, reference)? == expected { return Ok(delta.server_sequence); } } if tokio::time::Instant::now() >= deadline { return Err(format!("step=inventory-delta observed={} need={expected}", quantity(client, reference)?).into()); } client.service_liveness(Duration::from_millis(20)).await?; }
+    loop {
+        for event in client.take_events() {
+            if let SessionEvent::Inventory(delta) = event
+                && quantity(client, reference)? == expected
+            {
+                return Ok(delta.server_sequence);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step=inventory-delta observed={} need={expected}",
+                quantity(client, reference)?
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
 }
-async fn later_frame(client: &mut DevClientSession) -> TestResult { client.service_liveness(Duration::from_millis(100)).await.map_err(Into::into) }
+async fn later_frame(client: &mut DevClientSession) -> TestResult {
+    client
+        .service_liveness(Duration::from_millis(100))
+        .await
+        .map_err(Into::into)
+}
 fn field_actor_interferes(
     entry: &oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntity,
     own_identity: &[u8; 16],
     at: ActorPosition,
 ) -> bool {
     entry.entity.identity != *own_identity
-        && matches!(entry.kind, oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Player)
+        && matches!(
+            entry.kind,
+            oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Player
+        )
         && entry.position.floor == at.floor
-        && entry.position.x.abs_diff(at.x).max(entry.position.y.abs_diff(at.y)) <= 8
+        && entry
+            .position
+            .x
+            .abs_diff(at.x)
+            .max(entry.position.y.abs_diff(at.y))
+            <= 8
 }
 
 fn field_site_isolated(client: &DevClientSession, at: ActorPosition) -> bool {
     client.world_entities().is_some_and(|entities| {
-        entities.iter().all(|entry| !field_actor_interferes(entry, entities.own_identity(), at))
+        entities
+            .iter()
+            .all(|entry| !field_actor_interferes(entry, entities.own_identity(), at))
     })
 }
 
-async fn observe_safe_contact(client: &mut DevClientSession, mut health: u32, at: ActorPosition, step_sequence: u64) -> TestResult {
+async fn observe_safe_contact(
+    client: &mut DevClientSession,
+    mut health: u32,
+    at: ActorPosition,
+    step_sequence: u64,
+) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
     loop {
-        let isolated = field_site_isolated(client, at) && client.world_spatial().actor_position == at;
+        let isolated =
+            field_site_isolated(client, at) && client.world_spatial().actor_position == at;
         if !isolated {
-            return Err("step=field-step observed=other-actor-or-movement need=isolated-field-contact".into());
+            return Err(
+                "step=field-step observed=other-actor-or-movement need=isolated-field-contact"
+                    .into(),
+            );
         }
-        let own_identity = *client.world_entities().ok_or("step=field-step observed=no-spatial-entities")?.own_identity();
+        let own_identity = *client
+            .world_entities()
+            .ok_or("step=field-step observed=no-spatial-entities")?
+            .own_identity();
         let events = client.take_events();
         if events.iter().any(|event| match event {
-            SessionEvent::WorldSpatialEntities(delta) => delta.value.enter.iter().chain(&delta.value.update)
+            SessionEvent::WorldSpatialEntities(delta) => delta
+                .value
+                .enter
+                .iter()
+                .chain(&delta.value.update)
                 .any(|entry| field_actor_interferes(entry, &own_identity, at)),
             _ => false,
         }) {
@@ -291,7 +574,9 @@ async fn observe_safe_contact(client: &mut DevClientSession, mut health: u32, at
                 && delta.server_sequence > step_sequence
             {
                 if !safe_field_health(health, delta.value.health) {
-                    return Err("step=safe-field-contact observed=health-debit need=harmless-2118".into());
+                    return Err(
+                        "step=safe-field-contact observed=health-debit need=harmless-2118".into(),
+                    );
                 }
                 health = delta.value.health;
             }
@@ -302,18 +587,63 @@ async fn observe_safe_contact(client: &mut DevClientSession, mut health: u32, at
         client.service_liveness(Duration::from_millis(20)).await?;
     }
 }
-async fn field_frame(client: &mut DevClientSession, at: ActorPosition, reference: std::num::NonZeroU32, present: bool, after: u64, wait: Duration) -> TestResult<u64> {
+async fn field_frame(
+    client: &mut DevClientSession,
+    at: ActorPosition,
+    reference: std::num::NonZeroU32,
+    present: bool,
+    after: u64,
+    wait: Duration,
+) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + wait;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    loop { for event in client.take_events() { if let SessionEvent::WorldMap(delta) = event && delta.server_sequence > after && let Some(tile) = delta.value.tiles.iter().find(|t| t.position == at) && (if present { tile.items.iter().any(|item| item.definition == MapDefinition::Item(reference)) } else { !tile.more && tile.items.len() == 1 }) { return Ok(delta.server_sequence); } } if tokio::time::Instant::now() >= deadline { return Err(format!("step={} observed=missing-map-delta tile={at:?} need=field-{present}", if present {"field-cast"} else {"field-expiry"}).into()); } client.service_liveness(Duration::from_millis(25)).await?; }
+    loop {
+        for event in client.take_events() {
+            if let SessionEvent::WorldMap(delta) = event
+                && delta.server_sequence > after
+                && let Some(tile) = delta.value.tiles.iter().find(|t| t.position == at)
+                && (if present {
+                    tile.items
+                        .iter()
+                        .any(|item| item.definition == MapDefinition::Item(reference))
+                } else {
+                    !tile.more && tile.items.len() == 1
+                })
+            {
+                return Ok(delta.server_sequence);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step={} observed=missing-map-delta tile={at:?} need=field-{present}",
+                if present {
+                    "field-cast"
+                } else {
+                    "field-expiry"
+                }
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(75);
-    loop { let reply = client.session_mut().logout().await?; if reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) { return Ok(()); } else if tokio::time::Instant::now() >= deadline { return Err(format!("step=logout observed={:?} need=Accepted", reply.result).into()); } client.service_liveness(Duration::from_millis(250)).await?; }
+    loop {
+        let reply = client.session_mut().logout().await?;
+        if reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Ok(());
+        } else if tokio::time::Instant::now() >= deadline {
+            return Err(format!("step=logout observed={:?} need=Accepted", reply.result).into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
 }
 
-fn safe_field_health(before: u32, after: u32) -> bool { after >= before }
+fn safe_field_health(before: u32, after: u32) -> bool {
+    after >= before
+}
 
 #[cfg(test)]
 mod tests {
@@ -333,5 +663,11 @@ mod tests {
     }
 
     #[test]
-    fn field_ids_resolve_from_the_production_item_index() -> TestResult { let index = provisioning::item_index()?; let rune = provisioning::item_reference(&index, RUNE_ID)?; let field = provisioning::item_reference(&index, FIELD_ID)?; assert_ne!(rune, field); Ok(()) }
+    fn field_ids_resolve_from_the_production_item_index() -> TestResult {
+        let index = provisioning::item_index()?;
+        let rune = provisioning::item_reference(&index, RUNE_ID)?;
+        let field = provisioning::item_reference(&index, FIELD_ID)?;
+        assert_ne!(rune, field);
+        Ok(())
+    }
 }

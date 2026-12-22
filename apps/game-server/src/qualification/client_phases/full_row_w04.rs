@@ -79,7 +79,11 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(190), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(190),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err(
@@ -152,7 +156,8 @@ fn take_raid_notice(
                 | ServerMessage::Advance(_)
                 | ServerMessage::StatusText(_)
                 | ServerMessage::BossDefeated(_)
-                | ServerMessage::PartyLoot(_) | ServerMessage::LeaderMonsterKilled { .. } => None,
+                | ServerMessage::PartyLoot(_)
+                | ServerMessage::LeaderMonsterKilled { .. } => None,
             },
             _ => None,
         })

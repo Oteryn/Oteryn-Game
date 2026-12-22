@@ -11,7 +11,11 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::quest_log as journal;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-const SHRINE: TilePos = TilePos { x: 32454, y: 32292, floor: -7 };
+const SHRINE: TilePos = TilePos {
+    x: 32454,
+    y: 32292,
+    floor: -7,
+};
 const APPEARANCE: u16 = 50242;
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -19,7 +23,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W15D_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W15D_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -113,7 +119,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     walk(&mut client, world, &path).await?;
     let (placement, revision) = shrine_placement(world)?;
     let before = list(&mut client).await?;
-    let used = client.session_mut().use_object(&placement, revision).await?;
+    let used = client
+        .session_mut()
+        .use_object(&placement, revision)
+        .await?;
     let outcome = match (used.status, used.disposition) {
         (CommandStatus::Accepted, UseDisposition::Committed) => "Committed",
         (CommandStatus::Rejected, UseDisposition::Rejected) => "Rejected",
@@ -142,11 +151,20 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     capture("w15d-after.bin", &after.payload);
     capture("w15d-expected.txt", expected.as_bytes());
     super::full_row_p05::logout_after_combat(&mut client).await?;
-    Ok(format!("use={outcome} before={} after={}", list_text(&before.entries), list_text(&after.entries)))
+    Ok(format!(
+        "use={outcome} before={} after={}",
+        list_text(&before.entries),
+        list_text(&after.entries)
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    match verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients, world))).await {
+    match verdict::indexed_timeout(
+        Duration::from_secs(180),
+        verdict::observe(journey(clients, world)),
+    )
+    .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W15d.client status=CAPTURED evidence={observed}"
         )),

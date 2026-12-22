@@ -14,7 +14,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P07_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "P07_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -44,10 +46,15 @@ async fn send(
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let supported = capture_capabilities();
     let mut session = connect_capture_session(clients, 0x29, &supported).await?;
-    let expected = capture_journey(&mut session, &|name, bytes| {
-        capture(name, bytes);
-        Ok(())
-    }, &evidence).await?;
+    let expected = capture_journey(
+        &mut session,
+        &|name, bytes| {
+            capture(name, bytes);
+            Ok(())
+        },
+        &evidence,
+    )
+    .await?;
     super::harness_support::asserted_session_logout(&mut session, clients.url).await?;
     Ok(expected)
 }
@@ -60,7 +67,11 @@ pub(super) async fn capture_journey(
     if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Atelier capability 148".into());
     }
-    let frames = WheelCapture { row: "p07", write: capture, diagnostic };
+    let frames = WheelCapture {
+        row: "p07",
+        write: capture,
+        diagnostic,
+    };
     let (_, initial, balances) = send(
         &frames,
         session,
@@ -92,8 +103,8 @@ pub(super) async fn capture_journey(
         "stale",
     )
     .await?;
-    let receipt = atelier::decode_reply(&receipt)
-        .map_err(|error| format!("stale receipt: {error:?}"))?;
+    let receipt =
+        atelier::decode_reply(&receipt).map_err(|error| format!("stale receipt: {error:?}"))?;
     if !receipt.refused || after != initial {
         return Err(format!("stale Reveal was not refused unchanged: {receipt:?}").into());
     }
@@ -113,7 +124,9 @@ pub(super) async fn capture_journey(
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P07.client status=CAPTURED evidence={expected}"
         )),

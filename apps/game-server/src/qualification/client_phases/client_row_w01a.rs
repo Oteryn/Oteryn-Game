@@ -5,7 +5,9 @@
 //! the view at the segment start. The consumer is `Session::apply_state_delta` and
 //! `Session::world_entities` in `crates/session`.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityDetail, EntityRef, SessionEvent, WorldSpatialEntity};
+use oteryn_dev_client::{
+    DevClientSession, EntityDetail, EntityRef, SessionEvent, WorldSpatialEntity,
+};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     WorldSpatialEntitiesSnapshot, encode_world_spatial_entities_delta,
@@ -17,7 +19,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W01A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W01A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -70,11 +74,7 @@ struct Segment {
 }
 
 impl Segment {
-    fn begin(
-        client: &DevClientSession,
-        name: &'static str,
-        target: EntityRef,
-    ) -> TestResult<Self> {
+    fn begin(client: &DevClientSession, name: &'static str, target: EntityRef) -> TestResult<Self> {
         let view = client.world_entities().ok_or("entity view absent")?;
         let observation = client.world_spatial();
         let snapshot = encode_world_spatial_entities_snapshot(&WorldSpatialEntitiesSnapshot {
@@ -176,7 +176,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let target_tile = tile(target.position)?;
     let retreat = route(world, tile(here)?, |at| {
         at.floor == target_tile.floor
-            && at.x.abs_diff(target_tile.x).max(at.y.abs_diff(target_tile.y)) >= 3
+            && at
+                .x
+                .abs_diff(target_tile.x)
+                .max(at.y.abs_diff(target_tile.y))
+                >= 3
     })
     .ok_or("W01a client capture: no retreat lane")?;
     walk(&mut client, world, &retreat).await?;
@@ -204,7 +208,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let chased_tile = tile(chased)?;
     let approach = route(world, tile(client.world_spatial().actor_position)?, |at| {
         at.floor == chased_tile.floor
-            && at.x.abs_diff(chased_tile.x).max(at.y.abs_diff(chased_tile.y)) <= 1
+            && at
+                .x
+                .abs_diff(chased_tile.x)
+                .max(at.y.abs_diff(chased_tile.y))
+                <= 1
     })
     .ok_or("W01a client capture: rat unreachable")?;
     walk(&mut client, world, &approach).await?;
@@ -278,7 +286,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=W01a.client status=CAPTURED evidence={:?}",
             expected.replace('\n', ";")

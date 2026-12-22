@@ -24,9 +24,8 @@ fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
                 floor: sector.floor,
             };
             for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let appearance = crate::map::palette_appearance(
-                    &manifest.palette[item.palette as usize].key,
-                );
+                let appearance =
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
                 if appearance == Some(1628) && world.facts().doors().at(at) {
                     found.push(Door {
                         at,
@@ -43,8 +42,8 @@ fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
 }
 
 fn target(world: &BundleWorld, door: Door) -> TestResult<WorldObjectTarget> {
-    let key = crate::map::view::placement_key(door.at, door.ordinal)
-        .ok_or("M06 client placement key")?;
+    let key =
+        crate::map::view::placement_key(door.at, door.ordinal).ok_or("M06 client placement key")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     Ok(WorldObjectTarget {
@@ -55,7 +54,9 @@ fn target(world: &BundleWorld, door: Door) -> TestResult<WorldObjectTarget> {
 
 fn capture(path: &Path, name: &str, bytes: &[u8]) {
     if let Err(error) = std::fs::write(path.join(name), bytes) {
-        evidence(&format!("M06_CLIENT_CAPTURE_WRITE name={name} error={error}"));
+        evidence(&format!(
+            "M06_CLIENT_CAPTURE_WRITE name={name} error={error}"
+        ));
     }
 }
 
@@ -93,10 +94,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         use_with_position: None,
     };
     let payload = encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
-    let result = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let result = client.session_mut().world_context_use(&payload).await?;
     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&result.payload)
         .map_err(|error| format!("{error:?}"))?;
     if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -113,10 +111,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             1,
         )
         .await?;
-    let entry = oteryn_protocol_oteryn::world_object::decode_world_object_overlay_delta(
-        &delta.payload,
-    )
-    .map_err(|error| format!("{error:?}"))?;
+    let entry =
+        oteryn_protocol_oteryn::world_object::decode_world_object_overlay_delta(&delta.payload)
+            .map_err(|error| format!("{error:?}"))?;
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = Path::new(&root);
         capture(root, "m06-overlay.bin", &delta.payload);

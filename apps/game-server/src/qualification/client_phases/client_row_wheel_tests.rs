@@ -1,18 +1,23 @@
 use super::super::{
-    client_row_p06, client_row_p07, client_row_wheel::{CaptureStream, capture_capabilities},
+    client_row_p06, client_row_p07,
+    client_row_wheel::{CaptureStream, capture_capabilities},
 };
 use super::{CommandStatus, TestResult, capture_journey, wheel};
 use oteryn_dev_client::native_session::{
-    Admission, CharacterId, Session, SessionError, atelier,
-    read_frame, write_frame,
+    Admission, CharacterId, Session, SessionError, atelier, read_frame, write_frame,
 };
 use oteryn_protocol_oteryn::{
-    ChannelId, DomainSnapshot, FrameLength, GameSessionId, ServerAcceptedValue, WorldId, decode_wire_envelope,
-    encode_command_result, encode_server_accepted, encode_single_chunk_snapshot,
+    ChannelId, DomainSnapshot, FrameLength, GameSessionId, ServerAcceptedValue, WorldId,
+    decode_wire_envelope, encode_command_result, encode_server_accepted,
+    encode_single_chunk_snapshot,
 };
 use oteryn_protocol_oteryn::{world_object, world_spatial};
 use std::{
-    cell::RefCell, collections::BTreeMap, io, pin::Pin, task::{Context, Poll, ready},
+    cell::RefCell,
+    collections::BTreeMap,
+    io,
+    pin::Pin,
+    task::{Context, Poll, ready},
     time::Duration,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
@@ -98,7 +103,11 @@ fn identity(marker: u8) -> [u8; 16] {
     id
 }
 
-async fn admit_peer(stream: &mut DuplexStream, generation: u64, offer_v2: bool) -> TestResult<bool> {
+async fn admit_peer(
+    stream: &mut DuplexStream,
+    generation: u64,
+    offer_v2: bool,
+) -> TestResult<bool> {
     let bootstrap = read_frame(stream).await?;
     let bootstrap = decode_wire_envelope(&bootstrap)?;
     let offered = bootstrap.client_bootstrap()?.supported_capabilities;
@@ -127,7 +136,11 @@ async fn admit_peer(stream: &mut DuplexStream, generation: u64, offer_v2: bool) 
     .await?;
     let spatial = world_spatial::encode_world_spatial(&world_spatial::WorldSpatialObservation {
         content_generation: [0x11; 32],
-        actor_position: world_spatial::ActorPosition { x: 1, y: 2, floor: 7 },
+        actor_position: world_spatial::ActorPosition {
+            x: 1,
+            y: 2,
+            floor: 7,
+        },
     });
     let overlay = world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("overlay: {error:?}"))?;
@@ -158,7 +171,10 @@ async fn peer(
     resource_reply: ResourceReply,
 ) -> TestResult<wheel::WheelAllocationReply> {
     let mut generation = 1;
-    let offer_v2 = matches!(resource_reply, ResourceReply::AtelierDisconnect | ResourceReply::Replay);
+    let offer_v2 = matches!(
+        resource_reply,
+        ResourceReply::AtelierDisconnect | ResourceReply::Replay
+    );
     let mut v2 = admit_peer(&mut stream, generation, offer_v2).await?;
     let mut fresh_stream = fresh_stream;
     let mut state = INITIAL;
@@ -201,9 +217,17 @@ async fn peer(
     for operation in 0..=last_operation {
         let stale_reveal = operation == 1 && resource_reply.is_p07();
         for (offset, kind) in [
-            if stale_reveal { atelier::COMMAND_TYPE_ATELIER_MUTATE } else { wheel::COMMAND_TYPE_WHEEL_ALLOCATION },
+            if stale_reveal {
+                atelier::COMMAND_TYPE_ATELIER_MUTATE
+            } else {
+                wheel::COMMAND_TYPE_WHEEL_ALLOCATION
+            },
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
-            if v2 { atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY } else { atelier::COMMAND_TYPE_ATELIER_QUERY },
+            if v2 {
+                atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY
+            } else {
+                atelier::COMMAND_TYPE_ATELIER_QUERY
+            },
             atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
         ]
         .into_iter()
@@ -212,12 +236,19 @@ async fn peer(
             let frame = read_frame(&mut stream).await?;
             let command = decode_wire_envelope(&frame)?.client_command(generation)?;
             assert_eq!(command.command_type, kind);
-            if offset == 3 && ((operation == 0 && resource_reply == ResourceReply::WrongCommand)
-                || (stale_reveal && resource_reply == ResourceReply::P07WrongCommand)) {
+            if offset == 3
+                && ((operation == 0 && resource_reply == ResourceReply::WrongCommand)
+                    || (stale_reveal && resource_reply == ResourceReply::P07WrongCommand))
+            {
                 write_frame(
                     &mut stream,
-                    &encode_command_result(generation, 10 + command.command_id, command.command_id + 1,
-                        CommandStatus::Accepted, &resources)?,
+                    &encode_command_result(
+                        generation,
+                        10 + command.command_id,
+                        command.command_id + 1,
+                        CommandStatus::Accepted,
+                        &resources,
+                    )?,
                 )
                 .await?;
                 assert_eq!(stream.read(&mut [0]).await?, 0);
@@ -227,11 +258,20 @@ async fn peer(
                 // No plaintext from the resource reply reaches the session.
                 return Ok(state);
             }
-            if operation == 1 && offset == 3
-                && matches!(resource_reply, ResourceReply::TruncatedPrefix | ResourceReply::TruncatedBody)
+            if operation == 1
+                && offset == 3
+                && matches!(
+                    resource_reply,
+                    ResourceReply::TruncatedPrefix | ResourceReply::TruncatedBody
+                )
             {
-                let reply = encode_command_result(generation, 10 + command.command_id,
-                    command.command_id, CommandStatus::Accepted, &resources)?;
+                let reply = encode_command_result(
+                    generation,
+                    10 + command.command_id,
+                    command.command_id,
+                    CommandStatus::Accepted,
+                    &resources,
+                )?;
                 let prefix = FrameLength::new(u32::try_from(reply.len())?)?.to_prefix();
                 if resource_reply == ResourceReply::TruncatedPrefix {
                     stream.write_all(&prefix[..2]).await?;
@@ -256,9 +296,7 @@ async fn peer(
             } else {
                 operation == usize::from(n02) && offset == 3
             };
-            if disconnect
-                && let Some(fresh) = fresh_stream.take()
-            {
+            if disconnect && let Some(fresh) = fresh_stream.take() {
                 if resource_reply == ResourceReply::WrongGeneration {
                     write_frame(
                         &mut stream,
@@ -293,8 +331,11 @@ async fn peer(
                     assert!(request.expected_revision > atelier_reply.revision);
                     let mut refused = atelier_reply.clone();
                     refused.refused = true;
-                    (CommandStatus::Accepted, atelier::encode_reply(&refused)
-                        .map_err(|error| format!("Atelier refusal: {error:?}"))?)
+                    (
+                        CommandStatus::Accepted,
+                        atelier::encode_reply(&refused)
+                            .map_err(|error| format!("Atelier refusal: {error:?}"))?,
+                    )
                 }
                 0 | 1 => {
                     let request = wheel::decode_wheel_request(command.payload)
@@ -321,7 +362,14 @@ async fn peer(
                             .map_err(|error| format!("Wheel reply: {error:?}"))?,
                     )
                 }
-                2 => (CommandStatus::Accepted, if v2 { atelier_v2.clone() } else { atelier.clone() }),
+                2 => (
+                    CommandStatus::Accepted,
+                    if v2 {
+                        atelier_v2.clone()
+                    } else {
+                        atelier.clone()
+                    },
+                ),
                 _ if operation == 0 => (CommandStatus::Accepted, resources.clone()),
                 _ => (CommandStatus::Rejected, Vec::new()),
             };
@@ -360,8 +408,15 @@ fn exercise(n02: bool, resource_reply: ResourceReply) -> TestResult {
 
 async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     let (client, server) = tokio::io::duplex(16 * 1024);
-    let disconnect = matches!(resource_reply, ResourceReply::Disconnect | ResourceReply::Replay);
-    let (fresh_client, fresh_server) = if disconnect || matches!(resource_reply, ResourceReply::WrongGeneration | ResourceReply::AtelierDisconnect) {
+    let disconnect = matches!(
+        resource_reply,
+        ResourceReply::Disconnect | ResourceReply::Replay
+    );
+    let (fresh_client, fresh_server) = if disconnect
+        || matches!(
+            resource_reply,
+            ResourceReply::WrongGeneration | ResourceReply::AtelierDisconnect
+        ) {
         let (client, server) = tokio::io::duplex(16 * 1024);
         (Some(client), Some(server))
     } else {
@@ -369,7 +424,9 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     };
     let captures = RefCell::new(BTreeMap::new());
     let capture = |name: &str, bytes: &[u8]| {
-        captures.borrow_mut().insert(name.to_owned(), bytes.to_vec());
+        captures
+            .borrow_mut()
+            .insert(name.to_owned(), bytes.to_vec());
         Ok(())
     };
     let diagnostics = RefCell::new(Vec::new());
@@ -377,22 +434,26 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     let (journey, state) = tokio::join!(
         async move {
             let mut streams = [Some(client), fresh_client].into_iter().flatten();
-            let mut connect = async |supported: &[u32]| -> TestResult<Session<CaptureStream<TestStream>>> {
-                let stream = streams.next().ok_or("unexpected additional admission")?;
-                Ok(Session::admit(
-                    CaptureStream::new(TestStream { stream, error_on_eof: resource_reply.is_tls_eof() }),
-                    Admission {
-                        appearance_items: None,
-                        schema_revision: 1,
-                        character_id: CharacterId::decode(&identity(4))?,
-                        admission_material: b"grant",
-                        client_build_id: "qualification-wheel-test",
-                        supported_capabilities: supported,
-                        deadline: Duration::from_secs(5),
-                    },
-                )
-                .await?)
-            };
+            let mut connect =
+                async |supported: &[u32]| -> TestResult<Session<CaptureStream<TestStream>>> {
+                    let stream = streams.next().ok_or("unexpected additional admission")?;
+                    Ok(Session::admit(
+                        CaptureStream::new(TestStream {
+                            stream,
+                            error_on_eof: resource_reply.is_tls_eof(),
+                        }),
+                        Admission {
+                            appearance_items: None,
+                            schema_revision: 1,
+                            character_id: CharacterId::decode(&identity(4))?,
+                            admission_material: b"grant",
+                            client_build_id: "qualification-wheel-test",
+                            supported_capabilities: supported,
+                            deadline: Duration::from_secs(5),
+                        },
+                    )
+                    .await?)
+                };
             if n02 {
                 capture_journey(connect, |session| session, &capture, &diagnostic).await
             } else if resource_reply.is_p07() {
@@ -410,19 +471,28 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     let diagnostics = diagnostics.into_inner();
     let records = diagnostics.iter().map(String::as_str).collect::<Vec<_>>();
     if n02 && resource_reply == ResourceReply::Normal {
-        assert_eq!(records, [
-            "N02_CLIENT_RESOURCE_REFUSED operation=save status=Rejected",
-            "N02_CLIENT_RESOURCE_REFUSED operation=restore status=Rejected",
-        ]);
+        assert_eq!(
+            records,
+            [
+                "N02_CLIENT_RESOURCE_REFUSED operation=save status=Rejected",
+                "N02_CLIENT_RESOURCE_REFUSED operation=restore status=Rejected",
+            ]
+        );
     } else if !n02 && resource_reply == ResourceReply::Normal {
-        assert_eq!(records, ["P06_CLIENT_RESOURCE_REFUSED operation=stale status=Rejected"]);
+        assert_eq!(
+            records,
+            ["P06_CLIENT_RESOURCE_REFUSED operation=stale status=Rejected"]
+        );
     } else if resource_reply == ResourceReply::Disconnect {
         let prefix = if n02 {
             "N02_CLIENT_RESOURCE_DISCONNECTED operation=save error="
         } else {
             "P06_CLIENT_RESOURCE_DISCONNECTED operation=query error="
         };
-        assert!(records.iter().any(|line| line.starts_with(prefix)), "{records:?}");
+        assert!(
+            records.iter().any(|line| line.starts_with(prefix)),
+            "{records:?}"
+        );
     }
     if !n02 && (disconnect || resource_reply == ResourceReply::WrongCommand) {
         for kind in ["receipt", "wheel"] {
@@ -439,41 +509,83 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     let state = state?;
     assert_eq!(state.points, INITIAL.points);
     if resource_reply.is_tls_eof() {
-        let error = journey.err().ok_or("row accepted a TLS EOF error as a clean disconnect")?;
-        assert!(matches!(error.downcast_ref::<SessionError>(),
+        let error = journey
+            .err()
+            .ok_or("row accepted a TLS EOF error as a clean disconnect")?;
+        assert!(
+            matches!(error.downcast_ref::<SessionError>(),
             Some(SessionError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof
-                && error.to_string() == TLS_EOF), "{error}");
-        assert!(!records.iter().any(|line| line.contains("RESOURCE_DISCONNECTED")), "{records:?}");
+                && error.to_string() == TLS_EOF),
+            "{error}"
+        );
+        assert!(
+            !records
+                .iter()
+                .any(|line| line.contains("RESOURCE_DISCONNECTED")),
+            "{records:?}"
+        );
         if n02 {
             assert_eq!(state.revision, INITIAL.revision + 2);
             assert!(captures.contains_key("n02-save-wheel.bin"));
             assert!(captures.contains_key("n02-save-receipt.bin"));
         } else {
-            let row = if resource_reply.is_p07() { "p07" } else { "p06" };
+            let row = if resource_reply.is_p07() {
+                "p07"
+            } else {
+                "p06"
+            };
             assert_eq!(state, INITIAL);
-            let bytes = captures.get(&format!("{row}-stale-wheel.bin")).ok_or("missing captured Wheel state")?;
-            assert_eq!(wheel::decode_wheel_reply(bytes).map_err(|error| format!("Wheel capture: {error:?}"))?, INITIAL);
+            let bytes = captures
+                .get(&format!("{row}-stale-wheel.bin"))
+                .ok_or("missing captured Wheel state")?;
+            assert_eq!(
+                wheel::decode_wheel_reply(bytes)
+                    .map_err(|error| format!("Wheel capture: {error:?}"))?,
+                INITIAL
+            );
             assert!(captures.contains_key(&format!("{row}-stale-receipt.bin")));
             assert!(!captures.contains_key(&format!("{row}-stale-resources.bin")));
             assert!(!captures.contains_key(&format!("{row}-expected.txt")));
         }
         return Ok(());
     }
-    if matches!(resource_reply,
-        ResourceReply::TruncatedPrefix | ResourceReply::TruncatedBody | ResourceReply::P07WrongCommand)
-    {
+    if matches!(
+        resource_reply,
+        ResourceReply::TruncatedPrefix
+            | ResourceReply::TruncatedBody
+            | ResourceReply::P07WrongCommand
+    ) {
         let p07 = resource_reply == ResourceReply::P07WrongCommand;
         let row = if p07 { "p07" } else { "p06" };
-        let error = journey.err().ok_or("row accepted a malformed resource reply")?;
+        let error = journey
+            .err()
+            .ok_or("row accepted a malformed resource reply")?;
         if p07 {
-            assert!(matches!(error.downcast_ref::<SessionError>(),
-                Some(SessionError::CommandIdMismatch { expected: 8, actual: 9 })), "{error}");
+            assert!(
+                matches!(
+                    error.downcast_ref::<SessionError>(),
+                    Some(SessionError::CommandIdMismatch {
+                        expected: 8,
+                        actual: 9
+                    })
+                ),
+                "{error}"
+            );
         } else {
-            assert!(matches!(error.downcast_ref::<SessionError>(),
-                Some(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof), "{error}");
+            assert!(
+                matches!(error.downcast_ref::<SessionError>(),
+                Some(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof),
+                "{error}"
+            );
         }
-        let bytes = captures.get(&format!("{row}-stale-wheel.bin")).ok_or("missing captured Wheel state")?;
-        assert_eq!(wheel::decode_wheel_reply(bytes).map_err(|error| format!("Wheel capture: {error:?}"))?, INITIAL);
+        let bytes = captures
+            .get(&format!("{row}-stale-wheel.bin"))
+            .ok_or("missing captured Wheel state")?;
+        assert_eq!(
+            wheel::decode_wheel_reply(bytes)
+                .map_err(|error| format!("Wheel capture: {error:?}"))?,
+            INITIAL
+        );
         assert!(captures.contains_key(&format!("{row}-stale-receipt.bin")));
         assert!(!captures.contains_key(&format!("{row}-stale-resources.bin")));
         assert!(!captures.contains_key(&format!("{row}-expected.txt")));
@@ -481,9 +593,19 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
         return Ok(());
     }
     if resource_reply == ResourceReply::WrongCommand {
-        let error = journey.err().ok_or("row accepted the wrong resource command ID")?;
-        assert!(matches!(error.downcast_ref::<SessionError>(),
-            Some(SessionError::CommandIdMismatch { expected: 4, actual: 5 })), "{error}");
+        let error = journey
+            .err()
+            .ok_or("row accepted the wrong resource command ID")?;
+        assert!(
+            matches!(
+                error.downcast_ref::<SessionError>(),
+                Some(SessionError::CommandIdMismatch {
+                    expected: 4,
+                    actual: 5
+                })
+            ),
+            "{error}"
+        );
         assert!(!captures.contains_key("p06-stale-receipt.bin"));
         assert!(!captures.contains_key("p06-expected.txt"));
         assert!(records.is_empty(), "{records:?}");
@@ -497,9 +619,14 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     };
     assert_eq!(state.revision, expected_revision);
     if resource_reply == ResourceReply::AtelierDisconnect {
-        let error = journey.err().ok_or("row accepted an incomplete Atelier capture")?;
-        assert!(matches!(error.downcast_ref::<SessionError>(),
-            Some(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof), "{error}");
+        let error = journey
+            .err()
+            .ok_or("row accepted an incomplete Atelier capture")?;
+        assert!(
+            matches!(error.downcast_ref::<SessionError>(),
+            Some(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof),
+            "{error}"
+        );
         assert!(captures.contains_key("n02-save-receipt.bin"));
         assert!(captures.contains_key("n02-save-wheel.bin"));
         assert!(!captures.contains_key("n02-save-atelier.bin"));
@@ -507,17 +634,41 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     }
     match resource_reply {
         ResourceReply::WrongGeneration => {
-            let error = journey.err().ok_or("row accepted a wrong-generation resource reply")?;
-            assert!(matches!(
-                error.downcast_ref::<SessionError>(),
-                Some(SessionError::ConnectionGenerationMismatch { expected: 1, actual: 2 })
-            ), "{error}");
-            assert!(!records.iter().any(|line| line.contains("RESOURCE_DISCONNECTED")), "{records:?}");
+            let error = journey
+                .err()
+                .ok_or("row accepted a wrong-generation resource reply")?;
+            assert!(
+                matches!(
+                    error.downcast_ref::<SessionError>(),
+                    Some(SessionError::ConnectionGenerationMismatch {
+                        expected: 1,
+                        actual: 2
+                    })
+                ),
+                "{error}"
+            );
+            assert!(
+                !records
+                    .iter()
+                    .any(|line| line.contains("RESOURCE_DISCONNECTED")),
+                "{records:?}"
+            );
         }
         ResourceReply::Timeout => {
             let error = journey.err().ok_or("row accepted a resource timeout")?;
-            assert!(matches!(error.downcast_ref::<SessionError>(), Some(SessionError::Timeout(_))), "{error}");
-            assert!(!records.iter().any(|line| line.contains("RESOURCE_DISCONNECTED")), "{records:?}");
+            assert!(
+                matches!(
+                    error.downcast_ref::<SessionError>(),
+                    Some(SessionError::Timeout(_))
+                ),
+                "{error}"
+            );
+            assert!(
+                !records
+                    .iter()
+                    .any(|line| line.contains("RESOURCE_DISCONNECTED")),
+                "{records:?}"
+            );
         }
         _ => {
             journey?;
@@ -525,16 +676,18 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
     }
     if resource_reply == ResourceReply::Replay {
         for op in ["query", operation] {
-            let frame = captures.get(&format!("{row}-{op}-atelier.bin"))
+            let frame = captures
+                .get(&format!("{row}-{op}-atelier.bin"))
                 .ok_or("missing Atelier replay frame")?;
-            atelier::decode_reply(frame).map_err(|error| format!("{row} {op} v1 Atelier decoder: {error:?}"))?;
+            atelier::decode_reply(frame)
+                .map_err(|error| format!("{row} {op} v1 Atelier decoder: {error:?}"))?;
         }
     }
     let receipt = captures
         .get(&format!("{row}-{operation}-receipt.bin"))
         .ok_or("Wheel receipt missing after resource refusal")?;
-    let receipt = wheel::decode_wheel_reply(receipt)
-        .map_err(|error| format!("Wheel capture: {error:?}"))?;
+    let receipt =
+        wheel::decode_wheel_reply(receipt).map_err(|error| format!("Wheel capture: {error:?}"))?;
     assert_eq!(receipt.refused, !n02);
     assert_eq!(receipt.revision, INITIAL.revision + u64::from(n02));
     assert!(captures.contains_key(&format!("{row}-{operation}-wheel.bin")));

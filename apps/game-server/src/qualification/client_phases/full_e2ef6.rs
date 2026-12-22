@@ -265,9 +265,7 @@ pub(super) async fn run_blessing_death(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> bool {
-    use pvp_fixture::{
-        ADVENTURER, CONSUMPTION_KILLER, CONSUMPTION_VICTIM, PvpWorld, TWIST_KILLER,
-    };
+    use pvp_fixture::{ADVENTURER, CONSUMPTION_KILLER, CONSUMPTION_VICTIM, PvpWorld, TWIST_KILLER};
     declare_pvp_fixtures("C20c");
     let mut consumption = Row::new("C20c", BLESSING_DEATH);
     let prepared = async {
@@ -290,7 +288,14 @@ pub(super) async fn run_blessing_death(
         .bound(
             Duration::from_secs(1500),
             "blessing consumption journey deadline; remaining actions unproven",
-            blessing_death(&mut consumption, &adventurers, &victims, world, spawns, npcs),
+            blessing_death(
+                &mut consumption,
+                &adventurers,
+                &victims,
+                world,
+                spawns,
+                npcs,
+            ),
         )
         .await;
     let verified = result.is_ok() && consumption.complete();
@@ -333,7 +338,6 @@ pub(super) async fn run_blessing_services(
         .await;
     services.finish(result);
 }
-
 
 // P10 owns its connection and never borrows the fixture-provisioned character.
 const RESTING_BONUSES: &[&str] = &[
@@ -650,16 +654,23 @@ async fn resting_deficits(
     Ok(())
 }
 
-async fn rest_status(client: &mut DevClientSession) -> TestResult<oteryn_protocol_oteryn::rest_status::RestStatus> {
+async fn rest_status(
+    client: &mut DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::rest_status::RestStatus> {
     use oteryn_protocol_oteryn::rest_status as wire;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_REST_STATUS_V1, wire::COMMAND_TYPE_REST_STATUS_QUERY, &[])
+        .gated_command(
+            wire::CAPABILITY_REST_STATUS_V1,
+            wire::COMMAND_TYPE_REST_STATUS_QUERY,
+            &[],
+        )
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("P10 rest status refused: {reply:?}").into());
     }
-    wire::RestStatus::decode(&reply.payload).ok_or_else(|| "P10 rest status reply is malformed".into())
+    wire::RestStatus::decode(&reply.payload)
+        .ok_or_else(|| "P10 rest status reply is malformed".into())
 }
 
 async fn resting_bonuses(
@@ -1065,7 +1076,14 @@ async fn temple_respawn(
             y: i32::from(home.y),
             floor: basis.floor(home.floor),
         };
-        approach_spawn(&mut client, Slot::shared(clients, "C20d"), world, spawns, "oteryn:creature.poison_spider").await?;
+        approach_spawn(
+            &mut client,
+            Slot::shared(clients, "C20d"),
+            world,
+            spawns,
+            "oteryn:creature.poison_spider",
+        )
+        .await?;
         let encounter = client.world_spatial().actor_position;
         if encounter.floor == temple.floor
             && encounter
@@ -1168,10 +1186,7 @@ fn require_level(stats: GeneralStats) -> TestResult<GeneralStats> {
     Ok(stats)
 }
 
-async fn current_stats(
-    client: &mut DevClientSession,
-    limit: u8,
-) -> TestResult<GeneralStats> {
+async fn current_stats(client: &mut DevClientSession, limit: u8) -> TestResult<GeneralStats> {
     require_level(general_stats::query(client, limit).await?.0)
 }
 
@@ -2041,7 +2056,11 @@ async fn experience_loss(
 /// XP and level before, then after, and the blessings held at the death.
 type StoredDeath = ((u64, u32), (u64, u32), Vec<String>);
 
-async fn death_receipts(clients: &SeamClients<'_>, character: &[u8], count: usize) -> TestResult<Vec<StoredDeath>> {
+async fn death_receipts(
+    clients: &SeamClients<'_>,
+    character: &[u8],
+    count: usize,
+) -> TestResult<Vec<StoredDeath>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let rows: Vec<(i64, i64, i64, i64, i64, Vec<String>, Vec<String>)> = sqlx::query_as(
         "SELECT experience_before, level_before, experience_after, level_after, experience_lost,
@@ -2068,16 +2087,27 @@ async fn death_receipts(clients: &SeamClients<'_>, character: &[u8], count: usiz
 }
 
 /// Opens one container and returns what the server shows in it, or `None` when it refuses.
-async fn opened_container(client: &mut DevClientSession, handle: std::num::NonZeroU64) -> TestResult<Option<Vec<items::ItemEntry>>> {
+async fn opened_container(
+    client: &mut DevClientSession,
+    handle: std::num::NonZeroU64,
+) -> TestResult<Option<Vec<items::ItemEntry>>> {
     use oteryn_protocol_oteryn::container_tree as tree;
-    let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open { handle, replace_view: None })
-        .map_err(|error| format!("container open encode: {error:?}"))?;
+    let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
+        handle,
+        replace_view: None,
+    })
+    .map_err(|error| format!("container open encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(tree::CAPABILITY_CONTAINER_TREE_V1, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload)
+        .gated_command(
+            tree::CAPABILITY_CONTAINER_TREE_V1,
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            &payload,
+        )
         .await?;
     if reply.status != CommandStatus::Accepted
-        || tree::decode_container_view_result(&reply.payload).map_err(|error| format!("container open result: {error:?}"))?
+        || tree::decode_container_view_result(&reply.payload)
+            .map_err(|error| format!("container open result: {error:?}"))?
             != tree::ContainerViewOutcome::Opened
     {
         return Ok(None);
@@ -2085,7 +2115,10 @@ async fn opened_container(client: &mut DevClientSession, handle: std::num::NonZe
     loop {
         let delta = client
             .session_mut()
-            .read_gated_delta(tree::STATE_DOMAIN_CONTAINER_VIEWS, tree::DELTA_TYPE_CONTAINER_VIEWS_V1)
+            .read_gated_delta(
+                tree::STATE_DOMAIN_CONTAINER_VIEWS,
+                tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
+            )
             .await?;
         if delta.server_sequence <= reply.server_sequence {
             continue;
@@ -2864,7 +2897,11 @@ async fn blessing_death(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
-    let adventurer = Slot { clients: adventurers, index: 0, row: "C20c" };
+    let adventurer = Slot {
+        clients: adventurers,
+        index: 0,
+        row: "C20c",
+    };
     adventurer_journey(row, adventurer, world, spawns, npcs, 0xa0).await?;
     let slot = Slot::shared(clients, "C20c");
     let mut client = connect_world(clients, 0xa3).await?;
@@ -2933,7 +2970,11 @@ async fn blessing_services(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
-    let adventurer = Slot { clients: adventurers, index: 0, row: "P16" };
+    let adventurer = Slot {
+        clients: adventurers,
+        index: 0,
+        row: "P16",
+    };
     adventurer_journey(row, adventurer, world, spawns, npcs, 0xb0).await?;
     let slot = Slot::shared(clients, "P16");
     let mut client = connect_world(clients, 0xb3).await?;
@@ -3149,7 +3190,13 @@ mod tests {
         assert!(stats_frame(&truncated, &[]).is_err());
         let speed = [CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1];
         assert!(stats_frame(&reply, &speed).is_err());
-        MovementSpeed::encode_suffix(Some(MovementSpeed { current: 220, base: 220 }), &mut reply.payload);
+        MovementSpeed::encode_suffix(
+            Some(MovementSpeed {
+                current: 220,
+                base: 220,
+            }),
+            &mut reply.payload,
+        );
         assert!(stats_frame(&reply, &[]).is_err());
         assert_eq!(stats_frame(&reply, &speed)?, stats);
         reply.payload[0] = 2;

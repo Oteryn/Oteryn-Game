@@ -39,13 +39,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    travel_to_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.rat",
-    )
-    .await?;
+    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let position = client.world_spatial().actor_position;
     let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
@@ -54,12 +48,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             entities.others().find(|entity| {
                 creature_sweep::creature_named(entity, rat)
                     && entity.position.floor == position.floor
-                    && entity.position.x.abs_diff(position.x).max(entity.position.y.abs_diff(position.y)) <= 1
+                    && entity
+                        .position
+                        .x
+                        .abs_diff(position.x)
+                        .max(entity.position.y.abs_diff(position.y))
+                        <= 1
             })
         })
         .copied()
         .ok_or("I06 adjacent rat absent")?;
-    let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
     if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("I06 attack refused: {attack:?}").into());
     }
@@ -70,7 +72,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let mut found = None;
         for event in client.take_events() {
             if let SessionEvent::WorldSpatialEntities(delta) = event
-                && let Some(corpse) = delta.value.enter.iter().find(|entity| entity.kind == EntityKind::Corpse)
+                && let Some(corpse) = delta
+                    .value
+                    .enter
+                    .iter()
+                    .find(|entity| entity.kind == EntityKind::Corpse)
             {
                 found = Some((*corpse, delta.value));
             }
@@ -82,7 +88,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err("I06 kill produced no corpse entity payload".into());
         }
     };
-    let EntityDetail::Object { item_handle: Some(handle), .. } = corpse.detail else {
+    let EntityDetail::Object {
+        item_handle: Some(handle),
+        ..
+    } = corpse.detail
+    else {
         return Err("I06 corpse has no item handle".into());
     };
     let used = client.use_item(handle).await?;
@@ -90,25 +100,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("I06 corpse open refused: {used:?}").into());
     }
     let open_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while client.open_container().is_none_or(|container| container.container_handle != Some(handle)) {
+    while client
+        .open_container()
+        .is_none_or(|container| container.container_handle != Some(handle))
+    {
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
         if tokio::time::Instant::now() >= open_deadline {
             return Err("I06 corpse container payload absent".into());
         }
     }
-    let remaining = client.open_container().map_or(0, |container| container.entries.len());
+    let remaining = client
+        .open_container()
+        .map_or(0, |container| container.entries.len());
     if remaining == 0 {
         return Err("I06 corpse had no remaining loot to retire".into());
     }
     let decay_deadline = tokio::time::Instant::now() + Duration::from_secs(75);
     let retired = loop {
         client.service_liveness(Duration::from_millis(200)).await?;
-        let found = client.take_events().into_iter().find_map(|event| match event {
-            SessionEvent::WorldSpatialEntities(delta)
-                if delta.value.leave.contains(&corpse.entity) => Some(delta.value),
-            _ => None,
-        });
+        let found = client
+            .take_events()
+            .into_iter()
+            .find_map(|event| match event {
+                SessionEvent::WorldSpatialEntities(delta)
+                    if delta.value.leave.contains(&corpse.entity) =>
+                {
+                    Some(delta.value)
+                }
+                _ => None,
+            });
         if let Some(found) = found {
             break found;
         }

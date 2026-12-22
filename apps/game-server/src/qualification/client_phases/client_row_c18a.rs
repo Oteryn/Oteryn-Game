@@ -27,13 +27,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
     )?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let mut client = connect_character(clients, 0xca, 1).await?;
-    travel_to_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.rat",
-    )
-    .await?;
+    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
@@ -52,7 +46,11 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("C18a server did not retain selected target".into());
     }
     let result = client
-        .cast_spell(std::num::NonZeroU32::MIN, actor_spell::SpellTarget::AttackTarget, true)
+        .cast_spell(
+            std::num::NonZeroU32::MIN,
+            actor_spell::SpellTarget::AttackTarget,
+            true,
+        )
         .await?;
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return Err("E2E_ALL_CAPTURE_DIR is not set".into());

@@ -9,7 +9,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("C19A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "C19A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -33,10 +35,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let mut expected = format!(
         "revision={}\nbackpack={} {} {}\n",
-        snapshot.revision,
-        backpack.handle,
-        backpack.item_definition_ref,
-        backpack.count
+        snapshot.revision, backpack.handle, backpack.item_definition_ref, backpack.count
     );
     for entry in &inventory.entries {
         expected.push_str(&format!(
@@ -59,7 +58,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=C19a.client status=CAPTURED evidence={observed}"
         )),

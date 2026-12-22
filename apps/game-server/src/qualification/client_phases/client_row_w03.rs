@@ -13,7 +13,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W03_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W03_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -48,8 +50,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .map_err(|error| format!("browse encode: {error:?}"))?,
         )
         .await?;
-    let browsed = boss_rewards::boss_rewards::decode_browse_reply(&browse.payload)
-        .map_err(|error| format!("browse reply malformed: {error:?} status={:?}", browse.status))?;
+    let browsed =
+        boss_rewards::boss_rewards::decode_browse_reply(&browse.payload).map_err(|error| {
+            format!(
+                "browse reply malformed: {error:?} status={:?}",
+                browse.status
+            )
+        })?;
     let collect = client
         .session_mut()
         .gated_command(
@@ -61,8 +68,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .map_err(|error| format!("collect encode: {error:?}"))?,
         )
         .await?;
-    let collected = boss_rewards::boss_rewards::decode_collect_reply(&collect.payload)
-        .map_err(|error| format!("collect reply malformed: {error:?} status={:?}", collect.status))?;
+    let collected =
+        boss_rewards::boss_rewards::decode_collect_reply(&collect.payload).map_err(|error| {
+            format!(
+                "collect reply malformed: {error:?} status={:?}",
+                collect.status
+            )
+        })?;
     if browse.status != CommandStatus::Accepted || collect.status != CommandStatus::Accepted {
         return Err(format!("browse={:?} collect={:?}", browse.status, collect.status).into());
     }
@@ -92,7 +104,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W03.client status=CAPTURED evidence={observed}"
         )),

@@ -10,7 +10,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W12_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W12_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -28,7 +30,8 @@ async fn exchange(
         return Err(format!("map operation {operation} status={:?}", reply.status).into());
     }
     capture(file, &reply.payload);
-    wire::decode_result(&reply.payload).map_err(|_| format!("operation {operation} result malformed").into())
+    wire::decode_result(&reply.payload)
+        .map_err(|_| format!("operation {operation} result malformed").into())
 }
 
 fn describe(prefix: &str, result: &wire::MapResult) -> String {
@@ -55,7 +58,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let start = exchange(&mut client, 1, "w12-start.bin").await?;
     if !matches!(start.code, 0 | 2) {
-        return Err(format!("START returned neither success nor premium refusal: {start:?}").into());
+        return Err(
+            format!("START returned neither success nor premium refusal: {start:?}").into(),
+        );
     }
     let refused = client
         .session_mut()
@@ -80,7 +85,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W12.client status=CAPTURED evidence={observed}"
         )),

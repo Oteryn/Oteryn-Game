@@ -64,9 +64,13 @@ async fn required_hunt(
         .inventory()
         .cloned()
         .ok_or_else(|| format!("step-{step}: {target} hunt had no inventory before combat"))?;
-    client_hunt::hunt(client)
-        .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-{step}: {target} combat/loot observed {error}"), error) })?;
+    client_hunt::hunt(client).await.map_err(|error| {
+        verdict::record_error(verdict::IndexedError::as_error(&error));
+        verdict::context(
+            format!("step-{step}: {target} combat/loot observed {error}"),
+            error,
+        )
+    })?;
     let after = client
         .inventory()
         .cloned()
@@ -91,7 +95,12 @@ async fn prepare_hunter(
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
 
     let session = client.join_snapshot().game_session_id;
-    request_fixture_control(uuid_text(session.as_bytes()), "--profile", "q_w13".to_owned()).await?;
+    request_fixture_control(
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "q_w13".to_owned(),
+    )
+    .await?;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
@@ -106,32 +115,48 @@ async fn prepare_hunter(
     let (stats, vocation) = general_stats::query(&mut hunter, 1).await?;
     let level = stats.level;
     let sword = stats.skills[2];
-    if level != crate::qualification_w13::W13_HUNTER_LEVEL || vocation != stats::vocation_id("knight")
+    if level != crate::qualification_w13::W13_HUNTER_LEVEL
+        || vocation != stats::vocation_id("knight")
         || sword != crate::qualification_w13::W13_SWORD_SKILL
     {
-        return Err(format!("W13 hunter build differs: vocation={vocation:?} level={level} sword={sword}").into());
+        return Err(format!(
+            "W13 hunter build differs: vocation={vocation:?} level={level} sword={sword}"
+        )
+        .into());
     }
     let index = provisioning::item_index()?;
-    let definition = provisioning::item_reference(
-        &index,
-        crate::qualification_w13::W13_HUNTER_SWORD_ID,
-    )?;
-    let source = hunter.inventory().and_then(|inventory| {
-        inventory.entries.iter().find(|entry| entry.item_definition_ref == definition)
-    }).ok_or("W13 Relic Sword missing from backpack after readmission")?.handle;
-    let moved = hunter.session_mut().move_item_counted(MoveRequest {
-        source,
-        destination: ItemMoveDestination::Equipment(EquipmentSlot::RightHand),
-        count: None,
-    }).await?;
+    let definition =
+        provisioning::item_reference(&index, crate::qualification_w13::W13_HUNTER_SWORD_ID)?;
+    let source = hunter
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == definition)
+        })
+        .ok_or("W13 Relic Sword missing from backpack after readmission")?
+        .handle;
+    let moved = hunter
+        .session_mut()
+        .move_item_counted(MoveRequest {
+            source,
+            destination: ItemMoveDestination::Equipment(EquipmentSlot::RightHand),
+            count: None,
+        })
+        .await?;
     if moved.outcome != ItemMoveOutcome::Moved {
         return Err(format!("W13 fixture sword equip observed {moved:?}").into());
     }
     full_row_p05::wait_for_inventory(&mut hunter, "w13-fixture-sword-equip", |client| {
-        client.inventory().is_some_and(|inventory| inventory.equipment.iter().any(|entry| {
-            entry.slot == EquipmentSlot::RightHand && entry.item.item_definition_ref == definition
-        }))
-    }).await?;
+        client.inventory().is_some_and(|inventory| {
+            inventory.equipment.iter().any(|entry| {
+                entry.slot == EquipmentSlot::RightHand
+                    && entry.item.item_definition_ref == definition
+            })
+        })
+    })
+    .await?;
     Ok(hunter)
 }
 
@@ -178,32 +203,40 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence("W13_CHECK step=3 malformed-query-rejected");
     let mut client = prepare_hunter(clients, client).await?;
 
-    travel_to_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        &selected.creature_key,
-    )
-    .await
-    .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-4: selected creature route/spawn observed {error}"), error) })?;
+    travel_to_spawn(&mut client, world, &metadata.spawns, &selected.creature_key)
+        .await
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(
+                format!("step-4: selected creature route/spawn observed {error}"),
+                error,
+            )
+        })?;
     required_hunt(&mut client, 4, "selected creature").await?;
     evidence("W13_CHECK step=4 selected-creature-killed-and-looted");
 
     // A second real approach waits through the owner's respawn mechanism rather
     // than manufacturing an actor. The bounded helper reports the missing actor.
-    travel_to_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        &selected.creature_key,
-    )
-    .await
-    .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-5: boosted creature respawn observed {error}"), error) })?;
+    travel_to_spawn(&mut client, world, &metadata.spawns, &selected.creature_key)
+        .await
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(
+                format!("step-5: boosted creature respawn observed {error}"),
+                error,
+            )
+        })?;
     let step_5_observed = required_hunt(&mut client, 5, "respawned selected creature").await?;
 
     travel_to_spawn(&mut client, world, &metadata.spawns, &selected.boss_key)
         .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-6: selected boss route/spawn observed {error}"), error) })?;
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(
+                format!("step-6: selected boss route/spawn observed {error}"),
+                error,
+            )
+        })?;
     let step_6_observed = required_hunt(&mut client, 6, "selected boss").await?;
 
     // The player protocol currently exposes neither the XP award nor which
@@ -216,7 +249,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     full_row_p05::logout_after_combat(&mut client)
         .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-7: {error}"), error) })?;
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(format!("step-7: {error}"), error)
+        })?;
     let mut fresh = connect_world(clients, 0xd4).await?;
     let durable = query(&mut fresh, 7).await?;
     if durable != selected {
@@ -251,7 +287,9 @@ async fn report(clients: &SeamClients<'_>) {
         "Hunt the day's boosted creature and boss within the row budget",
     );
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
+            .await;
     let (status, gap) = match result {
         Ok(Ok(())) => ("PASS", None),
         Ok(Err(error)) => ("FAIL", Some(error.to_string())),

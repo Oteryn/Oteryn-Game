@@ -12,7 +12,9 @@ const WRITTEN: u32 = 2834;
 const REWRITABLE: u32 = 2817;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     match result.unwrap_or_else(|_| Err("I04 client capture timed out".into())) {
         Ok(()) => evidence(
             "e2e_all scenario=I04.client status=PASS evidence=mail-write-once-too-long-and-rewrite",
@@ -67,8 +69,7 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
-        else {
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await else {
             continue;
         };
         for text in ["hi", "trade"] {
@@ -93,11 +94,9 @@ async fn acquire(
             if text == "hi" {
                 continue;
             }
-            let window = qualification_npc_trade_window(
-                &delta.payload,
-                client.selected_capabilities(),
-            )
-                .map_err(|e| format!("trade window: {e:?}"))?;
+            let window =
+                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+                    .map_err(|e| format!("trade window: {e:?}"))?;
             let Some((index, offer)) = window.offers.iter().enumerate().find(|(_, offer)| {
                 offer.side == npc_service::NpcTradeSide::Buy
                     && offer.item_definition_ref == definition.get()
@@ -206,7 +205,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let too_long = write(&mut client, rewrite_item.handle.get(), "x".repeat(7_996)).await?;
     let rewrite_first = write(&mut client, rewrite_item.handle.get(), "first".into()).await?;
     let rewrite_second = write(&mut client, rewrite_item.handle.get(), "second".into()).await?;
-    if first != [2] || too_long != [10] || rewrite_first != [2] || rewrite_second != [2] || refused == [2]
+    if first != [2]
+        || too_long != [10]
+        || rewrite_first != [2]
+        || rewrite_second != [2]
+        || refused == [2]
     {
         return Err(format!(
             "I04 unexpected mail replies: first={first:?} refused={refused:?} too_long={too_long:?} rewrite_first={rewrite_first:?} rewrite_second={rewrite_second:?}"

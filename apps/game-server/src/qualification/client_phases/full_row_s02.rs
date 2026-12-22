@@ -431,8 +431,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         let released = release_row_characters(&pvp).await;
         outcome.and(released)
     })
-        .await
-        .unwrap_or_else(|_| Err("step lifecycle timeout observed=no-reply-or-delta".into()));
+    .await
+    .unwrap_or_else(|_| Err("step lifecycle timeout observed=no-reply-or-delta".into()));
     row.finish(&result);
 }
 

@@ -11,12 +11,18 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("S10_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "S10_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
 fn identity(npc: EntityRef) -> String {
-    let hex: String = npc.identity.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex: String = npc
+        .identity
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("{hex}:{}", npc.generation)
 }
 
@@ -69,7 +75,11 @@ async fn talk(
         }
     };
     if previous.is_some_and(|new| new != delta.base_revision) {
-        return Err(format!("step={text} conversation revision gap at {}", delta.base_revision).into());
+        return Err(format!(
+            "step={text} conversation revision gap at {}",
+            delta.base_revision
+        )
+        .into());
     }
     *previous = Some(delta.new_revision);
     let conversation = wire::decode_npc_conversation(&delta.payload)
@@ -124,11 +134,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 break delta;
             }
         };
-        let window = qualification_npc_trade_window(
-            &window_delta.payload,
-            client.selected_capabilities(),
-        )
-            .map_err(|error| format!("step=trade window: {error:?}"))?;
+        let window =
+            qualification_npc_trade_window(&window_delta.payload, client.selected_capabilities())
+                .map_err(|error| format!("step=trade window: {error:?}"))?;
         let revision = match window.open {
             Some((opened, revision)) if opened == actor => revision,
             other => return Err(format!("step=trade window opened {other:?}").into()),
@@ -148,7 +156,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 offer.side, offer.item_definition_ref, offer.count, offer.unit_price
             ));
         }
-        capture("s10-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
+        capture(
+            "s10-capabilities.txt",
+            &client_npc_shop::capture_capabilities(client.selected_capabilities()),
+        );
         capture("s10-trade-window.bin", &window_delta.payload);
         expected.push_str(&format!(
             "trade\t{}\t{}\t{}\t{}\t{}\t{}\n",
@@ -171,7 +182,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=S10.client status=CAPTURED evidence={observed}"
         )),

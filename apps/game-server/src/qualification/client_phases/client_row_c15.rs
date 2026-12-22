@@ -27,7 +27,11 @@ async fn progress(client: &mut DevClientSession) -> TestResult<(Progress, Vec<u8
         || reply.payload.first() != Some(&(character::CharacterTab::GeneralStats as u8))
         || reply.payload[33] > 1
     {
-        return Err(format!("C15 client malformed GeneralStats: {} bytes", reply.payload.len()).into());
+        return Err(format!(
+            "C15 client malformed GeneralStats: {} bytes",
+            reply.payload.len()
+        )
+        .into());
     }
     let value = Progress {
         xp: u64::from_le_bytes(reply.payload[1..9].try_into()?),
@@ -44,7 +48,9 @@ fn capture(name: &str, bytes: &[u8]) {
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         && let Err(error) = std::fs::write(Path::new(&path).join(name), bytes)
     {
-        evidence(&format!("C15_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "C15_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -63,10 +69,17 @@ async fn hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult 
                 .get(point.creature as usize)
                 .is_some_and(|creature| creature.key == "oteryn:creature.rat")
         })
-        .map(|(floor, point)| TilePos { x: point.x, y: point.y, floor })
+        .map(|(floor, point)| TilePos {
+            x: point.x,
+            y: point.y,
+            floor,
+        })
         .collect();
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone())
             && rats.iter().any(|rat| {
                 rat.floor == at.floor && rat.x.abs_diff(at.x).max(rat.y.abs_diff(at.y)) <= 1
             })
@@ -81,12 +94,20 @@ async fn hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult 
             entities.iter().find(|entity| {
                 creature_sweep::creature_named(entity, rat)
                     && entity.position.floor == at.floor
-                    && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y)) <= 1
+                    && entity
+                        .position
+                        .x
+                        .abs_diff(at.x)
+                        .max(entity.position.y.abs_diff(at.y))
+                        <= 1
             })
         })
         .copied()
         .ok_or("C15 client rat reached without an adjacent creature")?;
-    let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
     if attack.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C15 client ATTACK refused: {attack:?}").into());
     }
@@ -94,7 +115,10 @@ async fn hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult 
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
-        if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
+        if client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target.entity).is_none())
+        {
             client.session_mut().attack_target(None).await?;
             return Ok(());
         }
@@ -112,7 +136,10 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
         let reply = client.session_mut().logout().await?;
         match reply.result {
             Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-                if reply.status == CommandStatus::Accepted => return Ok(()),
+                if reply.status == CommandStatus::Accepted =>
+            {
+                return Ok(());
+            }
             Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. })
                 if tokio::time::Instant::now() < deadline =>
             {
@@ -135,7 +162,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0xc7).await?;
     let (before, before_payload) = progress(&mut client).await?;
-    general_stats::record_selection("c15-before.bin", &before_payload, general_stats::selected(&client))?;
+    general_stats::record_selection(
+        "c15-before.bin",
+        &before_payload,
+        general_stats::selected(&client),
+    )?;
     capture("c15-before.bin", &before_payload);
 
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -152,12 +183,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if after.xp <= before.xp || after.level < before.level || after.stamina + 1 != before.stamina {
         return Err(format!("C15 client kill mismatch: before={before:?} after={after:?}").into());
     }
-    general_stats::record_selection("c15-after.bin", &after_payload, general_stats::selected(&client))?;
+    general_stats::record_selection(
+        "c15-after.bin",
+        &after_payload,
+        general_stats::selected(&client),
+    )?;
     capture("c15-after.bin", &after_payload);
     logout(&mut client).await?;
     drop(client);
 
-    verdict::Harness::global().bounded_wait(tokio::time::Instant::now() + Duration::from_secs(780), "offline-recovery");
+    verdict::Harness::global().bounded_wait(
+        tokio::time::Instant::now() + Duration::from_secs(780),
+        "offline-recovery",
+    );
     tokio::time::sleep(Duration::from_secs(780)).await;
     let mut fresh = connect_world(clients, 0xc8).await?;
     let (recovered, recovered_payload) = progress(&mut fresh).await?;
@@ -165,9 +203,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || recovered.level != after.level
         || recovered.stamina != after.stamina + 1
     {
-        return Err(format!("C15 client recovery mismatch: saved={after:?} fresh={recovered:?}").into());
+        return Err(
+            format!("C15 client recovery mismatch: saved={after:?} fresh={recovered:?}").into(),
+        );
     }
-    general_stats::record_selection("c15-recovered.bin", &recovered_payload, general_stats::selected(&fresh))?;
+    general_stats::record_selection(
+        "c15-recovered.bin",
+        &recovered_payload,
+        general_stats::selected(&fresh),
+    )?;
     capture("c15-recovered.bin", &recovered_payload);
     capture(
         "c15-expected.txt",
@@ -190,7 +234,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result = verdict::indexed_timeout(Duration::from_secs(1_800), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(1_800),
+        verdict::observe(journey(clients)),
+    )
+    .await;
     let result = result.unwrap_or_else(|_| Err("C15 client journey deadline".into()));
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=C15.client status={}{}",

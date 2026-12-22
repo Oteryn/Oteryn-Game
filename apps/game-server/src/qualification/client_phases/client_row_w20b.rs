@@ -18,7 +18,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W20B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W20B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -42,7 +44,13 @@ pub(super) async fn connect_player_caster(
     {
         // The packet capture reuses this Character after the full journey.
         let cleanup = fixture_logout_retrying_busy(&mut client).await;
-        if !matches!(cleanup, Ok((Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted), ..))) {
+        if !matches!(
+            cleanup,
+            Ok((
+                Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
+                ..
+            ))
+        ) {
             return Err(format!("{error}; personal-light preflight logout: {cleanup:?}").into());
         }
         return Err(error);
@@ -59,10 +67,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .spoken(WORDS)
         .ok_or("missing authored Light spell")?
         .spell;
-    let mut client = connect_player_caster(
-        clients, spell.level, spell.premium, Duration::from_secs(60),
-    ).await?;
-    let own = *client.world_entities().ok_or("step=entities absent")?.own_identity();
+    let mut client =
+        connect_player_caster(clients, spell.level, spell.premium, Duration::from_secs(60)).await?;
+    let own = *client
+        .world_entities()
+        .ok_or("step=entities absent")?
+        .own_identity();
     let before = client
         .session_mut()
         .visible_appearances()
@@ -74,10 +84,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     client.take_events();
     let cast = client
-        .chat(&ChatIntent::Say { mode: ChatSpeechMode::Say, text: WORDS.into() })
+        .chat(&ChatIntent::Say {
+            mode: ChatSpeechMode::Say,
+            text: WORDS.into(),
+        })
         .await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
-        return Err(format!("step=cast status={:?} disposition={:?}", cast.status, cast.disposition).into());
+        return Err(format!(
+            "step=cast status={:?} disposition={:?}",
+            cast.status, cast.disposition
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     let (entity, light) = loop {
@@ -93,7 +110,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             break (entry.entity, light);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("step=light the Character's own light did not appear after the cast".into());
+            return Err(
+                "step=light the Character's own light did not appear after the cast".into(),
+            );
         }
     };
     let position = client.world_spatial().actor_position;
@@ -107,7 +126,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let payload = encode_world_spatial_entities_delta_with_fields(
         &delta,
         EntityFields::selected(&[6, 19]),
-        &EntityLights::from([(own, EntityLight { level: light.0, color: light.1 })]),
+        &EntityLights::from([(
+            own,
+            EntityLight {
+                level: light.0,
+                color: light.1,
+            },
+        )]),
     )
     .map_err(|error| format!("step=encode {error:?}"))?;
     capture("w20b-entities.bin", &payload);
@@ -128,8 +153,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
-        Ok(Ok(observed)) => evidence(&format!("e2e_all scenario=W20b.client status=CAPTURED evidence={observed}")),
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
+        .await
+    {
+        Ok(Ok(observed)) => evidence(&format!(
+            "e2e_all scenario=W20b.client status=CAPTURED evidence={observed}"
+        )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=W20b.client status=FAIL evidence={}",
             error.to_string().replace(' ', "_")
@@ -144,13 +173,19 @@ fn qualification_review_w20b_never_uses_privileged_profile() -> TestResult {
     let (_, journey) = include_str!("full_e2ef7.rs")
         .split_once("async fn light_journey(")
         .ok_or("missing W20b full journey")?;
-    let (journey, _) = journey.split_once("\nasync fn ").ok_or("missing W20b journey boundary")?;
+    let (journey, _) = journey
+        .split_once("\nasync fn ")
+        .ok_or("missing W20b journey boundary")?;
     assert!(!capture.contains(concat!("provisioning::", "provision_profile")));
     assert!(!journey.contains(concat!("client_row_w20b::", "connect_caster")));
     assert!(journey.contains(concat!("client_row_w20b::", "connect_player_caster")));
-    let (setup, packet) = capture.split_once("async fn journey(").ok_or("missing W20b packet journey")?;
+    let (setup, packet) = capture
+        .split_once("async fn journey(")
+        .ok_or("missing W20b packet journey")?;
     assert!(setup.contains(concat!("full_e2ef7::", "earn_player_level")));
-    let (packet, _) = packet.split_once("pub(super) async fn run_packet(").ok_or("missing W20b runner")?;
+    let (packet, _) = packet
+        .split_once("pub(super) async fn run_packet(")
+        .ok_or("missing W20b runner")?;
     assert!(packet.contains(concat!("connect_player_", "caster(")));
     Ok(())
 }

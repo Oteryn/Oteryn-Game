@@ -47,10 +47,16 @@ impl Journey {
 
     fn pass(&mut self, step: usize, observed: impl std::fmt::Debug) -> TestResult {
         if step != self.completed + 1 {
-            return Err(format!("W17 step order invalid: expected {}, got {step}", self.completed + 1).into());
+            return Err(format!(
+                "W17 step order invalid: expected {}, got {step}",
+                self.completed + 1
+            )
+            .into());
         }
         self.completed = step;
-        evidence(&format!("W17_CHECK step={step} status=PASS observed={observed:?}"));
+        evidence(&format!(
+            "W17_CHECK step={step} status=PASS observed={observed:?}"
+        ));
         Ok(())
     }
 
@@ -99,7 +105,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut journey = Journey::new();
     let result = verdict::indexed_timeout(Duration::from_secs(240), run(&mut journey, clients))
         .await
-        .unwrap_or_else(|_| Err(format!("step-{}-timeout waiting for native arena reply", journey.completed + 1).into()));
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "step-{}-timeout waiting for native arena reply",
+                journey.completed + 1
+            )
+            .into())
+        });
     journey.finish(result);
 }
 
@@ -111,30 +123,53 @@ async fn command(
         .map_err(|error| format!("arena request encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
+        .gated_command(
+            wire::CAPABILITY_ARENA_V1,
+            wire::COMMAND_TYPE_ARENA_MATCH,
+            &payload,
+        )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("native command {action:?} status={:?} payload={:?}", reply.status, reply.payload).into());
+        return Err(format!(
+            "native command {action:?} status={:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
     }
-    wire::decode_match_result(&reply.payload)
-        .map_err(|error| format!("native command {action:?} malformed reply={:?}: {error:?}", reply.payload).into())
+    wire::decode_match_result(&reply.payload).map_err(|error| {
+        format!(
+            "native command {action:?} malformed reply={:?}: {error:?}",
+            reply.payload
+        )
+        .into()
+    })
 }
 
-async fn drome(
-    client: &mut DevClientSession,
-    action: DromeAction,
-) -> TestResult<DromeResult> {
+async fn drome(client: &mut DevClientSession, action: DromeAction) -> TestResult<DromeResult> {
     let payload = wire::encode_match_request(ArenaAction::Drome(action))
         .map_err(|error| format!("Tibiadrome request encoding: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_MATCH, &payload)
+        .gated_command(
+            wire::CAPABILITY_ARENA_V1,
+            wire::COMMAND_TYPE_ARENA_MATCH,
+            &payload,
+        )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("native Tibiadrome {action:?} status={:?} payload={:?}", reply.status, reply.payload).into());
+        return Err(format!(
+            "native Tibiadrome {action:?} status={:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
     }
-    DromeResult::decode(&reply.payload)
-        .map_err(|error| format!("native Tibiadrome {action:?} malformed reply={:?}: {error:?}", reply.payload).into())
+    DromeResult::decode(&reply.payload).map_err(|error| {
+        format!(
+            "native Tibiadrome {action:?} malformed reply={:?}: {error:?}",
+            reply.payload
+        )
+        .into()
+    })
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
@@ -160,19 +195,34 @@ fn arena_entrance(at: TilePos) -> bool {
 
 async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xb7).await?;
-    if !client.selected_capabilities().contains(&wire::CAPABILITY_ARENA_V1) {
+    if !client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_ARENA_V1)
+    {
         return Err("step-1 selected-capabilities missing arena-v1".into());
     }
 
     let catalogue = client
         .session_mut()
-        .gated_command(wire::CAPABILITY_ARENA_V1, wire::COMMAND_TYPE_ARENA_CATALOGUE, &[])
+        .gated_command(
+            wire::CAPABILITY_ARENA_V1,
+            wire::COMMAND_TYPE_ARENA_CATALOGUE,
+            &[],
+        )
         .await?;
     if catalogue.status != CommandStatus::Accepted {
-        return Err(format!("step-1 catalogue status={:?} payload={:?}", catalogue.status, catalogue.payload).into());
+        return Err(format!(
+            "step-1 catalogue status={:?} payload={:?}",
+            catalogue.status, catalogue.payload
+        )
+        .into());
     }
-    let challenges = wire::decode_catalogue(&catalogue.payload)
-        .map_err(|error| format!("step-1 catalogue payload={:?} error={error:?}", catalogue.payload))?;
+    let challenges = wire::decode_catalogue(&catalogue.payload).map_err(|error| {
+        format!(
+            "step-1 catalogue payload={:?} error={error:?}",
+            catalogue.payload
+        )
+    })?;
     if challenges != wire::SVARGROND_CHALLENGES {
         return Err(format!("step-1 catalogue delta mismatch observed={challenges:?}").into());
     }
@@ -239,7 +289,8 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         path.is_some(),
         after_relog.state,
         command(&mut client, ArenaAction::Enter),
-    ).await?;
+    )
+    .await?;
     if entered.disposition != ArenaDisposition::Applied
         || entered.state.active_rank == 0
         || entered.state.pit != 1
@@ -286,17 +337,24 @@ mod tests {
     async fn review_regression_missing_route_still_sends_enter() -> TestResult {
         let mut sent = false;
         let state = ArenaState::default();
-        let reply = wire::ArenaResult { disposition: ArenaDisposition::WrongState, state };
+        let reply = wire::ArenaResult {
+            disposition: ArenaDisposition::WrongState,
+            state,
+        };
         let result = probe_entry(false, state, async {
             sent = true;
             Ok(reply)
-        }).await;
+        })
+        .await;
         assert!(sent);
-        assert!(result.err().is_some_and(|error| error.to_string().contains("observed=WrongState")));
+        assert!(
+            result
+                .err()
+                .is_some_and(|error| error.to_string().contains("observed=WrongState"))
+        );
         assert_eq!(probe_entry(true, state, async { Ok(reply) }).await?, reply);
         Ok(())
     }
-
 
     #[test]
     fn journey_regression_names_the_first_unobserved_arena_step() {
