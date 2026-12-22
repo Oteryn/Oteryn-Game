@@ -49,6 +49,10 @@ fn row_line(row: &house::Row) -> String {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = *WorldId::decode(&clients.world)?.as_bytes();
+    // A character no other row touches has no guild, so the bid refusal is exactly NotGuildLeader.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_S05_BIDDER_ACCOUNT")]).await?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let mut client = connect_character(clients, 0x44, 1).await?;
     let result: TestResult<String> = async {
         let mut cursor: Option<String> = None;
@@ -93,7 +97,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }
         let (disposition, _) = house::result(&refusal.payload)
             .map_err(|error| format!("step=refusal payload: {error}"))?;
-        if !(4..=10).contains(&disposition) {
+        if disposition != oteryn_protocol_oteryn::house::HouseDisposition::NotGuildLeader as u64 {
             return Err(format!("step=refusal disposition {disposition}").into());
         }
         let mut expected: String = page.rows.iter().map(row_line).collect();

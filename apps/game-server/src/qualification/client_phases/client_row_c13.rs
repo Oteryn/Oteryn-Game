@@ -61,6 +61,15 @@ async fn next_delta(
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C13_OWNER_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -69,6 +78,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The summon needs a level the starting Character does not have.
+    super::character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let mut owner = connect_world(clients, 0x2d).await?;
     let mut observer = connect_character(clients, 0x2e, 0).await?;
     if !FIELD_CAPABILITIES

@@ -94,7 +94,10 @@ async fn talk(
     ))
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(
+    clients: &SeamClients<'_>,
+    fixture: &mut super::character_prep::PositionFixture,
+) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let npc = metadata
@@ -116,7 +119,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The NPC is farther from town than one TARGET_WALK covers, so the row starts nearby.
     let mut client = connect_world(clients, 0x89).await?;
+    let at = super::character_prep::npc_fixture_tile(world, npc)
+        .ok_or("step=fixture no walkable start outside speech range")?;
+    fixture.relocate(clients, &mut client, at, NPC).await?;
     let walk = client.session_mut().target_walk(target).await?;
     if walk.status != CommandStatus::Accepted {
         return Err(format!("step=target-walk status={:?}", walk.status).into());
@@ -153,8 +160,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     Ok(format!("frames={}", STEPS.len()))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    fixture: &mut super::character_prep::PositionFixture,
+) {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients, fixture))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W16.client status=CAPTURED evidence={observed}"
         )),

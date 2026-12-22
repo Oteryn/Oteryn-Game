@@ -262,6 +262,8 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$S13_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$S13C_ACCOUNT" && "$account" != "$M11B_ACCOUNT" && "$account" != "$M11B_CLIENT_ACCOUNT" && "$account" != "$S04C_ACCOUNT" && "$account" != "$S04C_CLIENT_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$P22D_CLIENT_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C17D_CLIENT_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C13_OWNER_ACCOUNT" && "$account" != "$C20A_CLIENT_ACCOUNT" && "$account" != "$C17A_CLIENT_ACCOUNT" && "$account" != "$C17B_CLIENT_ACCOUNT" && "$account" != "$S13_CLIENT_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
     if ! timeout --kill-after=5s 60s python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -405,7 +407,23 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_S13_CASTER_ACCOUNT=$S13_CASTER_ACCOUNT"
       "NODE_BOOT_S13C_ACCOUNT=$S13C_ACCOUNT" "NODE_BOOT_M11B_ACCOUNT=$M11B_ACCOUNT" "NODE_BOOT_M11B_CLIENT_ACCOUNT=$M11B_CLIENT_ACCOUNT"
       "NODE_BOOT_I19_ACCOUNT=$I19_ACCOUNT" "NODE_BOOT_S04C_ACCOUNT=$S04C_ACCOUNT" "NODE_BOOT_S04C_CLIENT_ACCOUNT=$S04C_CLIENT_ACCOUNT"
-      "NODE_BOOT_P22D_CLIENT_ACCOUNT=$P22D_CLIENT_ACCOUNT")
+      "NODE_BOOT_P22D_CLIENT_ACCOUNT=$P22D_CLIENT_ACCOUNT"
+      "NODE_BOOT_C13_OWNER_ACCOUNT=$C13_OWNER_ACCOUNT"
+      "NODE_BOOT_M01_WALKER_ACCOUNT=$M01_WALKER_ACCOUNT"
+      "NODE_BOOT_M01_PEER_ACCOUNT=$M01_PEER_ACCOUNT"
+      "NODE_BOOT_C03_CLIENT_ACCOUNT=$C03_CLIENT_ACCOUNT"
+      "NODE_BOOT_C20A_CLIENT_ACCOUNT=$C20A_CLIENT_ACCOUNT"
+      "NODE_BOOT_E05_SELLER_ACCOUNT=$E05_SELLER_ACCOUNT"
+      "NODE_BOOT_E05_BUYER_ACCOUNT=$E05_BUYER_ACCOUNT"
+      "NODE_BOOT_E04_FIRST_ACCOUNT=$E04_FIRST_ACCOUNT"
+      "NODE_BOOT_E04_SECOND_ACCOUNT=$E04_SECOND_ACCOUNT"
+      "NODE_BOOT_P14_CLIENT_ACCOUNT=$P14_CLIENT_ACCOUNT"
+      "NODE_BOOT_C17A_CLIENT_ACCOUNT=$C17A_CLIENT_ACCOUNT"
+      "NODE_BOOT_C17B_CLIENT_ACCOUNT=$C17B_CLIENT_ACCOUNT"
+      "NODE_BOOT_C17D_CLIENT_ACCOUNT=$C17D_CLIENT_ACCOUNT"
+      "NODE_BOOT_S13_CLIENT_CASTER_ACCOUNT=$S13_CLIENT_CASTER_ACCOUNT"
+      "NODE_BOOT_S05_BIDDER_ACCOUNT=$S05_BIDDER_ACCOUNT"
+      "NODE_BOOT_N04_REPORTER_ACCOUNT=$N04_REPORTER_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT" "NODE_BOOT_G02_ACCOUNT=$G02_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")

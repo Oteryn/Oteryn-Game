@@ -1,7 +1,7 @@
 //! C17c client replay capture: casting Creature Illusion (`utevo res ina "rat"`) as a player
 //! changes the caster's own appearance binding. Client owner: `AppearanceState` in
 //! `crates/session` (`Session::visible_appearances`). The raw appearance join snapshot is the
-//! server payload; the Mappings delta is session-owned and re-encoded with the production encoder.
+//! server payload, and so is the Mappings delta the session retains (`raw_appearance_deltas`).
 use super::*;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode, DevClientSession};
 use oteryn_protocol_oteryn::appearance::{self, Look};
@@ -68,8 +68,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    // The applied look is read from the session's own visible appearance; the Mappings delta that
-    // carries it is session-owned, so it is re-encoded with the production encoder.
+    // The applied look is read from the session's own visible appearance; the replay gets the
+    // server's own Mappings payload as the session retained it, never a re-encoded one.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let look = loop {
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -88,16 +88,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err("own visible look did not change after the cast".into());
         }
     };
-    let mut binding = baseline.clone();
-    binding.root_revision = binding.root_revision.saturating_add(1);
-    binding.look = look;
-    let mapping_payload = appearance::Mappings {
-        context: decoded.catalogue.context,
-        upserts: vec![binding.clone()],
-        forgets: Vec::new(),
+    let (base_revision, mapping_payload) = client
+        .session_mut()
+        .raw_appearance_deltas()
+        .iter()
+        .filter(|delta| delta.delta_type == appearance::DELTA_TYPE_APPEARANCE_MAPPINGS)
+        .find(|delta| {
+            appearance::Mappings::decode(&delta.payload).is_ok_and(|mappings| {
+                mappings
+                    .upserts
+                    .iter()
+                    .any(|binding| binding.entity.identity == own && binding.look == look)
+            })
+        })
+        .map(|delta| (delta.base_revision, delta.payload.to_vec()))
+        .ok_or("no retained server Mappings delta carries the new own look")?;
+    // The replay admits the admission snapshot and applies this one delta on top of it.
+    if base_revision != snapshot.revision {
+        return Err(format!(
+            "intervening appearance delta: snapshot revision {} but look delta base {base_revision}",
+            snapshot.revision
+        )
+        .into());
     }
-    .encode()
-    .map_err(|error| format!("mapping encode: {error:?}"))?;
     let sequence = cast.result_server_sequence;
     let expected = format!(
         "revision={}\nidentity={}\ngeneration={}\nref={}\nbaseline={}\nlook={}\n",
@@ -106,13 +119,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         baseline.entity.generation,
         baseline.appearance_ref,
         outfit(&baseline.look)?,
-        outfit(&binding.look)?
+        outfit(&look)?
     );
     capture("c17c-snapshot.bin", &snapshot.payload);
     capture("c17c-mapping.bin", &mapping_payload);
     capture("c17c-expected.txt", expected.as_bytes());
     let _ = client.session_mut().logout().await;
-    Ok(format!("look={} sequence={sequence}", outfit(&binding.look)?))
+    Ok(format!("look={} sequence={sequence}", outfit(&look)?))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

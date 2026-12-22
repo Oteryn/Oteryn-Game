@@ -18,7 +18,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult<inspect::InspectedItem> {
-    let mut client = connect_character(clients, 0xd6, 1).await?;
+    // A sword (3264) has one imbuement slot and weight; no earlier row has to leave one.
+    super::character_prep::declare_seeded("I16.client", "item-3264", "carried_imbuable_item");
+    let mut client =
+        super::character_prep::connect_world_with_items(clients, 0xd6, &[(3264, 1)]).await?;
     let inventory = client.inventory().ok_or("I16 client inventory absent")?;
     let handles = inventory
         .entries

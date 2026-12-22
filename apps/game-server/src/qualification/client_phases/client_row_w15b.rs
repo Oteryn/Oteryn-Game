@@ -168,6 +168,12 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         }
     }
     let chest = claimed.ok_or("step=use no reachable unclaimed quest reward chest committed")?;
+    // The reward can follow the use result; the claim check below reports a reward that
+    // never arrives.
+    let _ = super::character_prep::await_state(&mut client, "claimed reward", |client, _| {
+        (units(client).ok()? != before_units).then_some(())
+    })
+    .await;
     let after_units = units(&client)?;
     let after_payload = inventory_payload(&client)?;
     let after = list(&mut client).await?;

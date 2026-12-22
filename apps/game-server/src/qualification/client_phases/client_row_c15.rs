@@ -73,19 +73,21 @@ async fn hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult 
     })
     .ok_or("C15 client no route to an unprotected rat")?;
     walk(client, world, &path).await?;
-    let at = client.world_spatial().actor_position;
     let rat = creature_sweep::display_name("oteryn:creature.rat")?;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                creature_sweep::creature_named(entity, rat)
-                    && entity.position.floor == at.floor
-                    && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y)) <= 1
-            })
+    let target = super::character_prep::await_state(client, "C15 adjacent rat", |client, _| {
+        let at = client.world_spatial().actor_position;
+        client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .find(|entity| {
+                    creature_sweep::creature_named(entity, rat)
+                        && entity.position.floor == at.floor
+                        && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y)) <= 1
+                })
+                .copied()
         })
-        .copied()
-        .ok_or("C15 client rat reached without an adjacent creature")?;
+    })
+    .await?;
     let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
     if attack.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C15 client ATTACK refused: {attack:?}").into());

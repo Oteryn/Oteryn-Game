@@ -45,6 +45,20 @@ async fn connect(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<(&'static str, String)> {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) = super::character_prep::dedicated_slots(
+        clients,
+        &[
+            (0, "NODE_BOOT_E04_FIRST_ACCOUNT"),
+            (1, "NODE_BOOT_E04_SECOND_ACCOUNT"),
+        ],
+    )
+    .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let folder = std::env::var_os("E2E_ALL_CAPTURE_DIR");
     let index = provisioning::item_index()?;
     let item = |id| provisioning::item_reference(&index, id);

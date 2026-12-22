@@ -23,6 +23,16 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // Haste needs level 14 and Strong Haste level 20.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C17A_CLIENT_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    super::character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let mut client = connect_character(clients, 0xca, 1).await?;
     let (haste, haste_payload) = cast_and_query(&mut client, "utani hur").await?;
     wait_support_cooldown(&mut client).await?;

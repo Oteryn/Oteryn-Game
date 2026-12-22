@@ -87,6 +87,52 @@ pub(super) async fn dedicated_named_character(
     })
 }
 
+/// Give the named slots their own untouched bootstrap characters, so that no earlier row's
+/// walk, loot or build changes what the row proves.
+pub(super) async fn dedicated_slots(
+    clients: &SeamClients<'_>,
+    slots: &[(usize, &str)],
+) -> TestResult<(Vec<String>, Vec<[u8; 16]>)> {
+    let mut accounts = clients.accounts.to_vec();
+    let mut characters = clients.characters.to_vec();
+    for &(index, account_env) in slots {
+        let identity = dedicated_character(clients, account_env).await?;
+        let replaced = identity.replace_slot(
+            &SeamClients {
+                accounts: &accounts,
+                characters: &characters,
+                ..*clients
+            },
+            index,
+        )?;
+        (accounts, characters) = replaced;
+    }
+    Ok((accounts, characters))
+}
+
+/// Read the session until `found` names the awaited state, instead of reading it once.
+/// `found` also gets the events that arrived since its last call.
+pub(super) async fn await_state<T>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    what: &str,
+    mut found: impl FnMut(
+        &mut oteryn_dev_client::DevClientSession,
+        Vec<oteryn_dev_client::SessionEvent>,
+    ) -> Option<T>,
+) -> TestResult<T> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = client.take_events();
+        if let Some(value) = found(client, events) {
+            return Ok(value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{what} not observed within 5s").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,

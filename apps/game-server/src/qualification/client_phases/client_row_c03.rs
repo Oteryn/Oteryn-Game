@@ -675,6 +675,15 @@ pub(super) async fn stored_custody(clients: &SeamClients<'_>) -> TestResult<Vec<
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C03_CLIENT_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let parent =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C03 live capture directory absent")?;
     let index = provisioning::item_index()?;

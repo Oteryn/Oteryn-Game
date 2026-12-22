@@ -1,6 +1,7 @@
 //! N04 client replay capture: a real player bug report (category "Other issue", no map position)
-//! and an immediate second report. Client owner: `apps/client/src/features/0076-player-report`
-//! (`bug.rs` builds the request, `protocol.rs` `apply` turns the reply into feedback).
+//! and the reports that follow until the burst refusal, which is captured as the second reply.
+//! Client owner: `apps/client/src/features/0076-player-report` (`bug.rs` builds the request,
+//! `protocol.rs` `apply` turns the reply into feedback).
 //!
 //! The request bytes the server accepted are captured too, so the client test can require its own
 //! request to be byte-identical.
@@ -39,6 +40,10 @@ async fn report(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    // A reporter no other row touches has the whole report burst left.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_N04_REPORTER_ACCOUNT")]).await?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let mut client = connect_world(clients, 0xae).await?;
     let request = wire::PlayerReportRequest {
         kind: wire::KIND_BUG,
@@ -58,12 +63,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if first.code != wire::PlayerReportCode::Accepted || first.report == 0 || first.wait_seconds != 0 {
         return Err(format!("first report not accepted: {first:?}").into());
     }
+    // REPORT1-RL-03: the burst takes three reports; the fourth is refused with a typed wait.
+    for number in 2..=3 {
+        let (burst, _) = report(&mut client, &payload).await?;
+        if burst.code != wire::PlayerReportCode::Accepted || burst.report == 0 {
+            return Err(format!("report {number} inside the burst not accepted: {burst:?}").into());
+        }
+    }
     let (second, second_bytes) = report(&mut client, &payload).await?;
-    if !matches!(
-        second.code,
-        wire::PlayerReportCode::Accepted | wire::PlayerReportCode::RateLimited
-    ) {
-        return Err(format!("second report unexpected reply: {second:?}").into());
+    if second.code != wire::PlayerReportCode::RateLimited
+        || second.report != 0
+        || !(1..=60).contains(&second.wait_seconds)
+    {
+        return Err(format!("fourth report not rate limited: {second:?}").into());
     }
     let expected = format!(
         "comment={COMMENT}\nfirst_code={:?}\nfirst_report={}\nsecond_code={:?}\nsecond_report={}\n\

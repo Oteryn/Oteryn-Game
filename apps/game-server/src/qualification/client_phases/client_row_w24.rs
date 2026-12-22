@@ -19,8 +19,11 @@ fn capture(name: &str, bytes: &[u8]) {
 }
 
 fn batches(client: &mut DevClientSession) -> Vec<Vec<PresentationEvent>> {
-    client
-        .take_events()
+    ambient(client.take_events())
+}
+
+fn ambient(events: Vec<SessionEvent>) -> Vec<Vec<PresentationEvent>> {
+    events
         .into_iter()
         .filter_map(|event| match event {
             SessionEvent::Presentation(delta) => Some(delta.value),
@@ -71,12 +74,16 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     {
         return Err("step=admission ambient capability 288 not selected".into());
     }
-    let initial = batches(&mut client);
-    let outside = initial
-        .iter()
-        .find(|events| cue(events) == Some(0))
-        .ok_or_else(|| format!("step=outside observed={:?}", initial.iter().map(|e| cue(e)).collect::<Vec<_>>()))?
-        .clone();
+    let outside = super::character_prep::await_state(
+        &mut client,
+        "step=outside ambient cue 0",
+        |_, events| {
+            ambient(events)
+                .into_iter()
+                .find(|events| cue(events) == Some(0))
+        },
+    )
+    .await?;
     let from = tile(client.world_spatial().actor_position)?;
     let path = route(world, from, |at| city(world, at))
         .ok_or("step=city-entry no compiled player route into a supported city")?;
@@ -92,7 +99,21 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             }
         }
     }
-    let entry = entry.ok_or("step=city-entry no non-zero ambient replacement after walking into the city")?;
+    let entry = match entry {
+        Some(entry) => entry,
+        None => {
+            super::character_prep::await_state(
+                &mut client,
+                "step=city-entry non-zero ambient replacement after walking into the city",
+                |_, events| {
+                    ambient(events)
+                        .into_iter()
+                        .find(|events| cue(events).is_some_and(|cue| cue != 0))
+                },
+            )
+            .await?
+        }
+    };
     let city_cue = cue(&entry).ok_or("step=city-entry cue absent")?;
     let outside_payload = encode_presentation_batch(&outside).map_err(|error| format!("encode {error:?}"))?;
     let entry_payload = encode_presentation_batch(&entry).map_err(|error| format!("encode {error:?}"))?;

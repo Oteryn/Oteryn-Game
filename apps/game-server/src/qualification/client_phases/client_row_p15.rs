@@ -163,6 +163,12 @@ fn dummy_positions(bytes: &[u8]) -> TestResult<std::collections::BTreeSet<TilePo
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_character(clients, 0x41, 0).await?;
+    if carried_weapon(&client).is_err() {
+        super::character_prep::declare_seeded("P15.client", "item-28540", "carried_exercise_weapon");
+        super::character_prep::grant_item(&client, 28540, 1).await?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
+        client = connect_character(clients, 0x41, 0).await?;
+    }
     let (status_bytes, status) = exercise(&mut client, wire::ExerciseIntent::Status).await?;
     if status.disposition != 2 || status.revision == 0 {
         return Err(format!("STATUS reply={status:?}").into());
