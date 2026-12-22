@@ -42,8 +42,8 @@ owned_paths:
   refused leave or room close, Report offered only when it can open.
 - Offline party members obey the Players filter; the icon poll keeps the PvP feedback; an account
   reply keeps the VIP list revision.
-
-
+- Round 3: Clear Messages also hides the guild message of the day, a re-pointed mirror starts at
+  its end, and an icon reply removes the waiting text of an unsent PvP request.
 
 ## Open gaps
 
@@ -52,7 +52,6 @@ owned_paths:
 - An invalid team finder level still makes Search do nothing silently (`team_finder.rs`, owned
   by CRV-7).
 - A PvP request made during an icon poll is not sent; the window's next poll asks again.
-
 - The closed-dock party poll in `play/tick.rs` still replaces the dock feedback; opening the dock
   refreshes it anyway.
 - The party icon poll still shares `pending` with the PvP query, so it can briefly block Refresh;

@@ -151,6 +151,7 @@ fn auto_mode_enter_with_an_edit_in_the_same_frame_still_sends() -> TestResult {
     text.queue_edit(TextEdit::Insert("!".into()));
     press_enter(&mut app);
     app.update();
+    app.update();
     let sent = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
         PlayCommand::ChatComposer(intent, _) => Some(intent),
         _ => None,
@@ -313,8 +314,19 @@ fn the_guild_tab_shows_the_message_of_the_day() -> TestResult {
     panel.console.open_channel(ChannelTab::Guild);
     let mut cleared = panel.clone();
     cleared.clear_current_transcript();
-    let view = cleared.transcript_after_clear(cleared.console.tab, Some(&ChannelTab::Guild));
-    assert_eq!(view.guild_motd_notice, None);
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, skins: Res<Skins>| {
+            for row in widgets::transcript_rows(&cleared) {
+                widgets::message_row(&mut commands, &skins, 1, &row);
+            }
+        })
+        .map_err(|error| format!("cleared rows: {error:?}"))?;
+    assert!(
+        !app.world_mut()
+            .query::<&EditableText>()
+            .iter(app.world())
+            .any(|text| text.value().to_string().contains("Message of the Day"))
+    );
     app.world_mut()
         .run_system_once(move |mut commands: Commands, skins: Res<Skins>| {
             for row in widgets::transcript_rows(&panel) {
