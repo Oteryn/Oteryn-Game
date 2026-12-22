@@ -441,7 +441,7 @@ impl Drop for Active<'_> {
 }
 
 /// Process-wide health of declared needs and the run's fail-fast settings.
-pub(super) struct Harness {
+pub(crate) struct Harness {
     failfast: bool,
     no_progress: Option<Duration>,
     health: Mutex<BTreeMap<Need, String>>,
@@ -472,7 +472,7 @@ impl Harness {
         Ok(Self::new(failfast, no_progress))
     }
 
-    pub(super) fn global() -> &'static Self {
+    pub(crate) fn global() -> &'static Self {
         static GLOBAL: OnceLock<Harness> = OnceLock::new();
         GLOBAL.get_or_init(|| {
             let value = |name| std::env::var(name).ok();
