@@ -2,12 +2,23 @@ use super::*;
 use bevy_tasks::{IoTaskPool, Task, futures::check_ready};
 
 type Load = Task<(Option<CacheAccess>, io::Result<Option<Saved>>)>;
+/// An import with the cells seen while it runs.
+type Import = (Task<io::Result<Saved>>, BTreeMap<CellPosition, Seen>);
+
+/// What the player last saw of one cell.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Seen {
+    Cleared,
+    Colour(u8),
+    /// Ground without a known colour, with the colour remembered for it.
+    Ground(u8),
+}
+
 #[derive(Default, Debug)]
 pub(super) struct CacheIo {
     load: Option<(PathBuf, Load)>,
     retry_at: Option<Instant>,
-    /// Each import with the cells it started from.
-    imports: BTreeMap<PathBuf, (Task<io::Result<Saved>>, BTreeMap<CellPosition, u8>)>,
+    imports: BTreeMap<PathBuf, Import>,
 }
 
 impl Minimap {
@@ -120,34 +131,58 @@ impl Minimap {
         });
         self.cache_io
             .imports
-            .insert(path, (task, self.cells.clone()));
+            .insert(path, (task, BTreeMap::new()));
         Ok(true)
+    }
+
+    pub(super) fn record_seen(&mut self, cells: Vec<(CellPosition, Seen)>) {
+        if self.cache_io.imports.is_empty() {
+            return;
+        }
+        if let Some(path) = self.path()
+            && let Some((_, seen)) = self.cache_io.imports.get_mut(&path)
+        {
+            seen.extend(cells);
+        }
     }
 
     pub(in crate::play) fn poll_background_import(&mut self) -> Option<io::Result<()>> {
         let active = self.path();
         let mut result = None;
-        self.cache_io.imports.retain(|path, (task, before)| {
+        self.cache_io.imports.retain(|path, (task, seen)| {
             let Some(completed) = check_ready(task) else {
                 return true;
             };
             if active.as_ref() == Some(path) {
-                result = Some(completed.map(|saved| (saved, std::mem::take(before))));
+                result = Some(completed.map(|saved| (saved, std::mem::take(seen))));
             } else if let Err(error) = completed {
                 eprintln!("Minimap import failed: {error}");
             }
             false
         });
         result.map(|completed| {
-            completed.map(|(saved, before)| {
+            completed.map(|(saved, seen)| {
                 // Ground seen while the import ran is newer than the file.
-                let mut seen = std::mem::take(&mut self.cells);
-                seen.retain(|position, color| before.get(position) != Some(&*color));
                 self.install_import(saved);
-                for (position, color) in seen {
-                    if self.cells.len() < MAX_CELLS || self.cells.contains_key(&position) {
-                        self.cells_dirty |= self.cells.insert(position, color) != Some(color);
+                for (position, seen) in seen {
+                    let imported = self.cells.get(&position).copied();
+                    let color = match seen {
+                        Seen::Cleared => None,
+                        Seen::Colour(color) => Some(color),
+                        Seen::Ground(color) => imported.or(Some(color)),
+                    };
+                    if color == imported {
+                        continue;
                     }
+                    if let Some(color) = color {
+                        if imported.is_none() && self.cells.len() >= MAX_CELLS {
+                            continue;
+                        }
+                        self.cells.insert(position, color);
+                    } else {
+                        self.cells.remove(&position);
+                    }
+                    self.cells_dirty = true;
                 }
             })
         })

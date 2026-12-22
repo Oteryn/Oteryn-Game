@@ -106,15 +106,27 @@ fn background_import_keeps_ground_seen_while_it_ran() -> Result<(), Box<dyn std:
     map.root = Some(root.path().into());
     map.bind_world("11111111-1111-4111-8111-111111111111");
     map.observe(&joined_window(100, 200));
-    map.cells.insert((7, 300, 300), 30);
+    map.cells.extend([
+        ((7, 300, 300), 30),
+        ((7, 101, 200), 77),
+        ((7, 103, 200), 90),
+        ((7, 400, 400), 91),
+    ]);
     let source = root.path().join("source.json");
     map.export_to(&source)?;
-    // Forgotten before the import starts, so only the file still has it.
-    map.cells.remove(&(7, 300, 300));
+    // Forgotten before the import starts, so only the file still has them.
+    for position in [(7, 300, 300), (7, 103, 200), (7, 400, 400)] {
+        map.cells.remove(&position);
+    }
     map.cells.insert((7, 310, 310), 40);
+    map.cells.insert((7, 101, 200), 180);
     map.enable_background_save();
     assert!(map.start_background_import(&source)?);
-    map.cells.insert((7, 101, 200), 180);
+    map.observe(&joined_window(400, 400));
+    map.observe_colours(
+        &joined_window(101, 200),
+        &BTreeMap::from([((7, 101, 200), 180)]),
+    );
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         if let Some(result) = map.poll_background_import() {
@@ -127,7 +139,19 @@ fn background_import_keeps_ground_seen_while_it_ran() -> Result<(), Box<dyn std:
         std::thread::yield_now();
     }
     assert_eq!(map.cells.get(&(7, 300, 300)), Some(&30));
-    assert_eq!(map.cells.get(&(7, 101, 200)), Some(&180));
+    assert_eq!(
+        map.cells.get(&(7, 101, 200)),
+        Some(&180),
+        "seen again with the colour it had before the import"
+    );
+    for position in [(7, 100, 200), (7, 103, 200)] {
+        assert_eq!(map.cells.get(&position), None, "seen without ground");
+    }
+    assert_eq!(
+        map.cells.get(&(7, 400, 400)),
+        Some(&91),
+        "ground without a known colour keeps the colour of the file"
+    );
     assert_eq!(
         map.cells.get(&(7, 310, 310)),
         None,
