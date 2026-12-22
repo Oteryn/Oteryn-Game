@@ -451,8 +451,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let objects = objects(&bytes)?;
-    let mut client = connect_world(clients, 0xd8).await?;
-    // Provision a spending budget through live gameplay before traveling to the shops.
+    character_prep::declare_seeded(
+        "M08.full",
+        "6 carried platinum coins",
+        "the six tools cost more than the starter gold",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xd8, &[(3035, 6)]).await?;
     // This is a funding floor. Individual purchases still use their live quoted prices.
     full_e2ef7::earn_gold(&mut client, world, 600).await?;
     let mut pick = None;
