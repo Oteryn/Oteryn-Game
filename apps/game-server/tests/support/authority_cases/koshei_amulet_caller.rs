@@ -1142,7 +1142,11 @@ async fn exercise_catacomb(
         y: 32458,
         floor: -8,
     };
-    assert!(!scene.enterable(coffin));
+    assert_eq!(
+        step_onto_coffin(owner, admitted).await?.2,
+        8,
+        "the closed coffin must keep the player on its floor"
+    );
     assert_eq!(
         world_use(owner, admitted, scene, sundial, 1, true).await?,
         (UseDisposition::Rejected, Some("Nothing happens".into()))
@@ -1171,6 +1175,50 @@ async fn exercise_catacomb(
         world_use(owner, admitted, scene, sundial, 1, true).await?,
         (UseDisposition::Rejected, Some("Nothing happens".into()))
     );
+    let at = step_onto_coffin(owner, admitted).await?;
+    assert_eq!(
+        at.2, 9,
+        "the opened coffin must project its floor-change mask"
+    );
+    assert!(catacomb_path(scene, (33281, 32444, 7), (33273, 32457, 8)));
+    assert!(catacomb_path(
+        scene,
+        at,
+        (CORPSE.x, CORPSE.y, i32::from(CORPSE.floor))
+    ));
+    assert_eq!(
+        world_use(owner, admitted, scene, expertise, 1, false)
+            .await?
+            .0,
+        UseDisposition::Committed
+    );
+    assert!(!scene.enterable(expertise));
+    let due = scene
+        .facts()
+        .next_movement_decay_time()
+        .ok_or("coffin deadline")?;
+    assert_eq!(scene.facts().expire_movement_items(due - 1), 0);
+    assert_eq!(scene.facts().expire_movement_items(due), 1);
+    assert_eq!(
+        step_onto_coffin(owner, admitted).await?.2,
+        8,
+        "the expired coffin must keep the player on its floor"
+    );
+    assert_eq!(
+        world_use(owner, admitted, scene, ordinary, 1, false)
+            .await?
+            .0,
+        UseDisposition::Committed
+    );
+    assert!(!scene.enterable(ordinary));
+    Ok(())
+}
+
+/// Step south onto the coffin tile and return where the player ends.
+async fn step_onto_coffin(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<(i32, i32, i32)> {
     place(
         owner,
         *admitted,
@@ -1189,38 +1237,7 @@ async fn exercise_catacomb(
         .read_actor_position(admitted.runtime_actor.ok_or("player")?)
         .map_err(debug)?
         .position();
-    assert_eq!(
-        at.floor, 9,
-        "the opened coffin must project its floor-change mask"
-    );
-    assert!(catacomb_path(scene, (33281, 32444, 7), (33273, 32457, 8)));
-    assert!(catacomb_path(
-        scene,
-        (at.x, at.y, i32::from(at.floor)),
-        (CORPSE.x, CORPSE.y, i32::from(CORPSE.floor))
-    ));
-    assert_eq!(
-        world_use(owner, admitted, scene, expertise, 1, false)
-            .await?
-            .0,
-        UseDisposition::Committed
-    );
-    assert!(!scene.enterable(expertise));
-    let due = scene
-        .facts()
-        .next_movement_decay_time()
-        .ok_or("coffin deadline")?;
-    assert_eq!(scene.facts().expire_movement_items(due - 1), 0);
-    assert_eq!(scene.facts().expire_movement_items(due), 1);
-    assert!(!scene.enterable(coffin));
-    assert_eq!(
-        world_use(owner, admitted, scene, ordinary, 1, false)
-            .await?
-            .0,
-        UseDisposition::Committed
-    );
-    assert!(!scene.enterable(ordinary));
-    Ok(())
+    Ok((at.x, at.y, i32::from(at.floor)))
 }
 
 fn catacomb_path(scene: &BundleWorld, start: (i32, i32, i32), goal: (i32, i32, i32)) -> bool {

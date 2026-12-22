@@ -254,17 +254,29 @@ async fn expect_rejected(pool: &sqlx::PgPool, case: &str, script: &str, rule: &s
 
 fn run<F>(tag: &'static str, body: F) -> TestResult
 where
-    F: AsyncFnOnce(&Harness) -> TestResult,
+    F: AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
 {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
-    runtime()?.block_on(async move {
-        let harness = Harness::create(admin, tag, true).await?;
-        let outcome = body(&harness).await;
-        harness.cleanup().await?;
-        outcome
-    })
+    // The catalogue and transition futures overflow the default test-thread stack.
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            runtime()
+                .and_then(|runtime| {
+                    runtime.block_on(async move {
+                        let harness = Harness::create(admin, tag, true).await?;
+                        let outcome = body(&harness).await;
+                        harness.cleanup().await?;
+                        outcome
+                    })
+                })
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    Ok(())
 }
 
 /// The root and typed-state successor of one semantic Character transaction.
