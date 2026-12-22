@@ -16,14 +16,7 @@ pub(super) fn action(offer:&HirelingOffer,customization:Option<&StoreHirelingCus
 }
 
 pub(super) fn request_binding(base:[u8;32],action:Option<&HirelingStoreAction>)->Option<Vec<u8>> {
-    let mut bytes=base.to_vec();
-    if let Some(action)=action {
-        let customization=serde_json::to_vec(action).ok()?;
-        bytes.extend(b"\0hireling-v1\0");
-        bytes.extend(u32::try_from(customization.len()).ok()?.to_be_bytes());
-        bytes.extend(customization);
-    }
-    Some(bytes)
+    action.map_or_else(||Some(base.to_vec()),|action|action.purchase_binding(&base))
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

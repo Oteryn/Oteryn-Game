@@ -1352,6 +1352,17 @@
       "note": "Store delivery reconciliation could not read a page or confirm an operation. Operation ID is present only for operation-level diagnostics."
     },
     {
+      "event": "store_service_unsettled",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "subject",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A paid Store service needs an operator. Subject is the operation or purchase id, or the page (receipts, purchases) that could not be read, reason a fixed code. Logged once per subject and reason in a process."
+    },
+    {
       "event": "transport_close",
       "level": "info",
       "span": false,
