@@ -58,7 +58,11 @@ fn scenario(
             let channel = ChannelId::decode(&id(43)).map_err(debug)?;
             let (_, pin) =
                 crate::content::native_gameplay::test_support::activated_with_loot_tables(
-                    world, None,
+                    world,
+                    // Reset publication needs a room with proven absent House tiles.
+                    Some(include_bytes!(
+                        "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
+                    )),
                 );
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h

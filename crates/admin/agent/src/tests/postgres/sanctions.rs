@@ -264,24 +264,31 @@ async fn node_claim_refuses_other_bindings(pool: &sqlx::PgPool) -> Result<(), Wi
     preview.dry_run = true;
     resign(&mut preview)?;
 
-    // The preview rolls back. The node can claim this same operation ID afterward.
+    // The preview rolls back its effects, but its journal keeps the operation ID.
     let planned = agent.process(&preview).await.map_err(code)?;
     assert_eq!(planned.status, Status::Succeeded);
     assert!(planned.dry_run_preview.is_some());
     assert_eq!(evidence(pool, &preview).await?, (0, 0, 0, 0));
     let mut node = command(Operation::WorldStateSet, json!({"world_id":WORLD}), json!({"state":"closed"}))?;
     node.params.as_object_mut().ok_or("expected world state parameters")?.remove("operation_id");
-    node.admin_operation_id.clone_from(&preview.admin_operation_id);
     resign(&mut node)?;
     let receipt = json!({
         "ledger_id": uuid::Uuid::now_v7().to_string(), "request_id": node.request_id,
         "operation_id": node.admin_operation_id, "completed_at": node.issued_at, "preview": null,
         "result": {"operation":"world.state.set","result":{"previous_state":"open","state":"closed","sessions_kicked":0}}
     });
-    sqlx::query("INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
-                 VALUES($1::uuid,$2::uuid,$3,$4)")
-        .bind(&node.admin_operation_id).bind(&node.request_id)
-        .bind(oteryn_admin_contracts::node_command_binding(&node)?).bind(receipt).execute(pool).await?;
+    let binding = oteryn_admin_contracts::node_command_binding(&node)?;
+    let insert_node = |operation: &str| {
+        sqlx::query("INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
+                     VALUES($1::uuid,$2::uuid,$3,$4)")
+            .bind(operation.to_owned()).bind(node.request_id.clone())
+            .bind(binding.clone()).bind(receipt.clone()).execute(pool)
+    };
+    let reused = insert_node(&preview.admin_operation_id).await.err().ok_or("node claimed a previewed operation")?;
+    assert_eq!(reused.as_database_error().and_then(|e| e.code()).as_deref(), Some("23505"));
+    insert_node(&node.admin_operation_id).await?;
+    preview.admin_operation_id.clone_from(&node.admin_operation_id);
+    preview.params["operation_id"] = json!(node.admin_operation_id);
 
     let mut execute = preview.clone();
     execute.dry_run = false;
@@ -1057,13 +1064,22 @@ fn postgres_activated_refusals_and_expiry_post_terminal_ledger_receipts() -> Res
             .execute(pool)
             .await?;
         agent.deliver(json!([&conflict])).await.map_err(code)?;
-        assert_terminal(
-            pool,
-            &agent.transport.take_results().map_err(code)?,
-            &conflict,
-            "ADM_IDEMPOTENCY_CONFLICT",
+        // The retained result already occupies this operation, so the refusal
+        // is audited without opening an effect attempt.
+        let posts = agent.transport.take_results().map_err(code)?;
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0]["request_id"], conflict.request_id);
+        assert_eq!(posts[0]["error"]["code"], "ADM_IDEMPOTENCY_CONFLICT");
+        let refused: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM admin_effect_attempts WHERE operation_id=$1::uuid),
+                    (SELECT count(*) FROM admin_command_ledger
+                     WHERE ledger_id=$2::uuid AND error_code='ADM_IDEMPOTENCY_CONFLICT')",
         )
+        .bind(&conflict.admin_operation_id)
+        .bind(posts[0]["game_ledger_id"].as_str().ok_or("missing refusal ledger")?)
+        .fetch_one(pool)
         .await?;
+        assert_eq!(refused, (0, 1));
 
         let op = Operation::PlayerKick;
         let mut kick = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
@@ -1373,7 +1389,8 @@ async fn assert_terminal(
     .bind(sqlx::types::Json(r))
     .bind(&posts[0])
     .fetch_one(pool)
-    .await?;
+    .await
+    .map_err(|e| format!("{} {error}: {e}", r.operation))?;
     assert_eq!(linked, ("no_effect".into(), error.into(), true, true, true));
     Ok(())
 }

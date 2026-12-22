@@ -340,3 +340,28 @@ fn app_shutdown_drains_the_file_layer() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn a_spawning_child_does_not_keep_the_log_locked() -> TestResult {
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let directory = fixture.join("logs");
+    fs::create_dir_all(&directory)?;
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(directory.join(".lock"))?;
+    // Stands for the copy a child process holds between its fork and its program.
+    let inherited = lock.try_clone()?;
+    with_lock(&lock, || Ok(()))?;
+    drop(lock);
+    RollingFile::new(directory.clone(), KEEP_FILES, TOTAL_CAP)
+        .write_dated("2030-01-02", "next line\n")?;
+    drop(inherited);
+    assert_eq!(
+        fs::read_to_string(directory.join("client-2030-01-02.log"))?,
+        "next line\n"
+    );
+    Ok(())
+}

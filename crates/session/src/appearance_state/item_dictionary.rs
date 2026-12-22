@@ -2,7 +2,8 @@
 use super::*;
 
 /// Item references exported by one verified client artifact. The loader supplies the artifact
-/// generation and its complete sorted reference set; absence fails closed for Item looks.
+/// generation and its complete sorted reference set. Without one the client cannot tell which Item
+/// looks it is able to draw, so it accepts them and leaves the placeholder to the renderer.
 #[derive(Debug, Clone, Copy)]
 pub struct AppearanceItemDictionary<'a> {
     pub content_generation: [u8; 32],
@@ -36,10 +37,10 @@ pub(super) fn admit(
 impl AppearanceState {
     pub(super) fn validate_item(&self, reference: u32, selected: bool) -> Result<(), SessionError> {
         if !selected
-            || !self
+            || self
                 .items
                 .as_ref()
-                .is_some_and(|items| items.references.contains(&reference))
+                .is_some_and(|items| !items.references.contains(&reference))
         {
             return Err(invalid());
         }

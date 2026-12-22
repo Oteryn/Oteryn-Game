@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.the_lightbearer",
+      "title": "The Lightbearer",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/lightbearer/mission",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Keep the Lights Burning",
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Renew the world's basins with your magical torch. If every basin survives the event, return to the Temple of Light for your reward."
+            },
+            {
+              "value": 2,
+              "text": "The flames survived and you claimed Fafnar's reward."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

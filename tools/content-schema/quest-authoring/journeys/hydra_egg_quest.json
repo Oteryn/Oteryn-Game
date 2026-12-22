@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.hydra_egg_quest",
+  "coverage": "journey",
+  "scope": "The way through the nest cave starts the Quest. The player takes the egg from the nest and uses the nest, which completes the Quest and keeps the egg. The guardian Hydra is not placed.",
+  "start": [33000, 32644, -3],
+  "steps": [
+    {
+      "walk": [33003, 32665, -3],
+      "reach": 0,
+      "tracks": {
+        "oteryn:quest-progress/questpc7/hydra/programme": 1,
+        "oteryn:quest-progress/questpc7/hydra/kills": 0
+      }
+    },
+    {"take": [33004, 32664, -3], "gives": [{"item": "oteryn:item.tibia.i4839", "quantity": 1}]},
+    {"use": [33004, 32664, -3], "ordinal": 1, "expect": "committed"}
+  ],
+  "end": {
+    "completes": true,
+    "tracks": {
+      "oteryn:quest-progress/questpc7/hydra/programme": 2,
+      "oteryn:quest-progress/questpc7/hydra/kills": 0
+    }
+  }
+}

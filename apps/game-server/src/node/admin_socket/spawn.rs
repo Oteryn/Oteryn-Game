@@ -542,6 +542,7 @@ pub(crate) async fn reconcile_spawn_fixture(
         bundle,
         allowlist: &allowlist,
     };
+    h.root.await_ready().await?;
     let mut holder = match h.root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
         _ => return Err("spawn reconcile holder unavailable".into()),

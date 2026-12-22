@@ -317,8 +317,10 @@ async fn enter_house_as_guest(
         .execute(&mut *tx)
         .await?;
     sqlx::query(
+        // The closed entrance door admits a guest only through its own door list.
         "INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
-         VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)",
+         SELECT encode($1,'hex')::uuid,$2,entry,encode($3,'hex')::uuid
+         FROM unnest(ARRAY['guest','door:32309:32804:-7']) AS lists(entry)",
     )
     .bind(id(42).as_slice())
     .bind(TRANSFER_TEST_HOUSE)

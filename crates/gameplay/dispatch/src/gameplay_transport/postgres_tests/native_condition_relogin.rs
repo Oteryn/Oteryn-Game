@@ -516,7 +516,7 @@ async fn logout_with_late_contention(
         owner.logout_command(admitted, 1),
     );
     let (reply, contention) = tokio::time::timeout(Duration::from_secs(15), async {
-        tokio::join!(release, probe.contend(&h.root))
+        tokio::join!(release, probe.contend_until_waiting(&h.root))
     }).await?;
     contention?;
     assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));

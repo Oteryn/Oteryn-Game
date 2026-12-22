@@ -7,6 +7,8 @@ use crate::foundation::{ChannelId, WorldId};
 
 const PRIVATE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const HALL: &str = "oteryn:content.house.blessed_shield_guildhall";
+const BIDDER: u8 = 201;
+const BIDDER_ACCOUNT: u8 = 202;
 
 #[test]
 fn content_activation_lists_authored_houses_and_preserves_owner_and_auction() -> TestResult {
@@ -204,19 +206,30 @@ async fn activation_case(h: &Harness) -> TestResult {
     ]);
 
     // Empty settlement step zero can vacate the property while later steps
-    // still owe refunds. Seed that successor with a held bid.
+    // still owe refunds. Seed that successor with a held bid of another account:
+    // an account that owns a house cannot hold a personal bid.
     let mut tx = h.pool.begin().await?;
     sqlx::query("UPDATE game_house_auctions SET settled=true WHERE auction_id=$1::text::uuid")
         .bind(&auction).execute(&mut *tx).await?;
     sqlx::query("UPDATE game_house_properties SET state=1,revision=revision+1
         WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
         .bind(world.as_bytes().as_slice()).bind(HALL).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_account_guards VALUES(encode($1,'hex')::uuid)")
+        .bind(id(BIDDER_ACCOUNT).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,
+        character_revision,profile_revision,ruleset_revision,content_revision,
+        starter_template_revision,name)
+        SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,world_id,1,1,profile_revision,
+         ruleset_revision,content_revision,starter_template_revision,'House Bidder'
+        FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid")
+        .bind(id(BIDDER).as_slice()).bind(id(BIDDER_ACCOUNT).as_slice())
+        .bind(id(CHARACTER).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_house_bids(auction_id,account_id,world_id,character_id,
         maximum,first_rent,reached_order,escrow_gold)
         SELECT a.auction_id,c.account_id,c.world_id,c.character_id,1,a.first_rent,1,a.first_rent+1
         FROM game_house_auctions a JOIN game_character_roots c USING(world_id)
         WHERE a.auction_id=$1::text::uuid AND c.character_id=encode($2,'hex')::uuid")
-        .bind(&auction).bind(id(CHARACTER).as_slice()).execute(&mut *tx).await?;
+        .bind(&auction).bind(id(BIDDER).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
 
     for (offset, expected) in [(2, "guildhall"), (3, "private_house")] {

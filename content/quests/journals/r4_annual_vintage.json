@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.annual_autumn_vintage",
+      "title": "Annual Autumn Vintage",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The winterberry vintage",
+          "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+          "start_value": 0,
+          "end_value": 12,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Gather ten winterberry bunches and show Emilie at least three to enter the cellar."
+            },
+            {
+              "value": 1,
+              "text": "Winterberry bunches in the mould: 1/10."
+            },
+            {
+              "value": 2,
+              "text": "Winterberry bunches in the mould: 2/10."
+            },
+            {
+              "value": 3,
+              "text": "Winterberry bunches in the mould: 3/10."
+            },
+            {
+              "value": 4,
+              "text": "Winterberry bunches in the mould: 4/10."
+            },
+            {
+              "value": 5,
+              "text": "Winterberry bunches in the mould: 5/10."
+            },
+            {
+              "value": 6,
+              "text": "Winterberry bunches in the mould: 6/10."
+            },
+            {
+              "value": 7,
+              "text": "Winterberry bunches in the mould: 7/10."
+            },
+            {
+              "value": 8,
+              "text": "Winterberry bunches in the mould: 8/10."
+            },
+            {
+              "value": 9,
+              "text": "Winterberry bunches in the mould: 9/10."
+            },
+            {
+              "value": 10,
+              "text": "Tread the berries in the cellar vat."
+            },
+            {
+              "value": 11,
+              "text": "Bring the finished vintage to Gruffy."
+            },
+            {
+              "value": 12,
+              "text": "Gruffy awarded your health and mana potions."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

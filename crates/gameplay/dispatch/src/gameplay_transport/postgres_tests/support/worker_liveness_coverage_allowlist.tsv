@@ -37,9 +37,10 @@ retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:476	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:117	Needs two independently recoverable Characters under the node recovery locator.
 run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:769	Needs scripted clock ticks over two separately acknowledged raid firings.
-Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:365	Needs retained purchase and Platform answer fixtures crossing a page boundary.
+Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:393	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:32	Needs a peer that returns distinct terminal answers for two retained receipt publications.
-Store restore reconciliation	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:95	Needs a restored generation with two independently retained decisions.
+Store reopened services	crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs:748	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.
+Store restore reconciliation	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:116	Needs a restored generation with two independently retained decisions.
 training login clock locked	crates/gameplay/durability/src/durability/fresh_admission/training_lineage.rs:34	Resolves one Character training lineage. Needs a caller-level recovery case.
 transferred loss history locked	crates/gameplay/durability/src/durability/fresh_admission/house_lifecycle.rs:208	Reads one transferred session history under its fence. Needs a caller-level recovery case.
 try lock job book	crates/gameplay/durability/src/durability/market/book.rs:22	Acquires a single market book lock. Its locked-book behavior needs a separate settlement fixture.

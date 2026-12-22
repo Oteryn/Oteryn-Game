@@ -212,6 +212,7 @@ pub(super) fn initialize<T: Stepper>(
         guild_extension(
             oteryn_client_runtime::guild::guild::activity::CAPABILITY_GUILD_ACTIVITY_V1,
         ),
+        guild_extension(oteryn_client_runtime::guild::guild::CAPABILITY_GUILD_BY_NAME_V1),
     );
     let party_selected = session.party_selected();
     let party_chat_selected = session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1);

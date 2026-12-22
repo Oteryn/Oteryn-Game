@@ -54,6 +54,8 @@ struct State {
     original: Option<(AdmittedSession, CommandRef, u32, Vec<u8>)>,
     recovering: bool,
     delivery_refused: bool,
+    /// Platform has accepted the refusal. The refund appears in the coin history.
+    refusal: Option<wire::StoreRefusalReason>,
     restore_conflict: bool,
     modal: Option<Completion>,
 }
@@ -414,11 +416,10 @@ pub(in crate::gameplay_transport) async fn recover(
             if status == CommandStatus::Accepted
                 && command_type == wire::COMMAND_TYPE_STORE_PURCHASE
             {
-                wire::decode_purchase_result_selected(
-                    admitted
-                        .continuity
-                        .selected_capabilities
-                        .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
+                let selected = |id| admitted.continuity.selected_capabilities.contains(id);
+                wire::decode_purchase_result_with_reason(
+                    selected(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
+                    selected(wire::CAPABILITY_STORE_REFUSAL_REASON_V1),
                     &payload,
                 )
                 .ok()?;
@@ -478,6 +479,23 @@ pub(in crate::gameplay_transport) fn purchase_refusal(
     }
 }
 
+/// The paid purchase is neither applied nor refused yet. The command settles with
+/// that answer, and the same purchase request answers with the outcome later.
+pub(super) fn processing() {
+    update(|state| state.delivery_refused = true);
+}
+
+pub(super) fn refused(reason: wire::StoreRefusalReason) {
+    update(|state| state.refusal = Some(reason));
+}
+
+pub(super) fn refusal_reason() -> Option<wire::StoreRefusalReason> {
+    PURCHASE
+        .try_with(|recovery| recovery.0.lock().ok().and_then(|state| state.refusal))
+        .ok()
+        .flatten()
+}
+
 pub(super) fn restore_conflict() {
     update(|state| state.restore_conflict = true);
 }
@@ -522,6 +540,11 @@ mod tests {
             offered
                 .iter()
                 .any(|cap| cap.id == 753 && cap.requires == [154])
+        );
+        assert!(
+            offered
+                .iter()
+                .any(|cap| cap.id == 802 && cap.requires == [154])
         );
         assert!(
             !super::super::with_store_offer(&[], false)

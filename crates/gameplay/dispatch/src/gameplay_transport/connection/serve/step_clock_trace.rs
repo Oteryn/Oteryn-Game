@@ -90,19 +90,24 @@ pub(super) fn logout_released(
 }
 
 /// Scope the release observation to this logout authority call, including any activity handoff.
-pub(super) async fn observe_logout<T>(logout: impl Future<Output = T>) -> (T, Option<Instant>) {
-    let tracing = enabled();
-    #[cfg(test)]
-    let tracing = tracing || TEST_LOGOUT_TRACE.try_with(|()| ()).is_ok();
-    if !tracing {
-        return (logout.await, None);
+pub(super) fn observe_logout<T>(
+    logout: impl Future<Output = T>,
+) -> impl Future<Output = (T, Option<Instant>)> {
+    let logout = Box::pin(logout);
+    async move {
+        let tracing = enabled();
+        #[cfg(test)]
+        let tracing = tracing || TEST_LOGOUT_TRACE.try_with(|()| ()).is_ok();
+        if !tracing {
+            return (logout.await, None);
+        }
+        LOGOUT_RELEASE
+            .scope(Cell::new(None), async {
+                let reply = logout.await;
+                (reply, LOGOUT_RELEASE.with(Cell::get))
+            })
+            .await
     }
-    LOGOUT_RELEASE
-        .scope(Cell::new(None), async {
-            let reply = logout.await;
-            (reply, LOGOUT_RELEASE.with(Cell::get))
-        })
-        .await
 }
 
 #[cfg(test)]

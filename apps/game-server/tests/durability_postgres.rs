@@ -1777,8 +1777,14 @@ fn wp3_shared_root_deadline_retires_and_rearms_on_configured_postgres()
                     result,
                     Err(DurabilityError::RootPassDeadlineExceeded)
                 ));
-                assert!(!root.is_ready());
-                assert!(root.has_ready_demand());
+                // A pass that ends at its deadline without using the holder gives a
+                // healthy holder back, so the next pass needs no new connection.
+                assert!(root.is_ready());
+                assert!(!root.has_ready_demand());
+                assert!(matches!(
+                    root.checkout_semantic_pass().checkout_outcome(),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(_)
+                ));
                 Ok::<(), Box<dyn std::error::Error>>(())
             }
             .await;

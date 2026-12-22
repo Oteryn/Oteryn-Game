@@ -285,8 +285,8 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
         owner.active_generation = Some(active);
         enter(&owner, &dependencies).await?;
 
-        // A fresh actor has no training checkpoint to replay. Its native save
-        // still reads the current session and Character before discovering that.
+        // A fresh actor has no due training checkpoint, so its native save needs
+        // no durable read and completes while the holder is busy.
         let before = revision(&harness).await?;
         let before_build_receipts: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_character_build_receipts")
@@ -294,29 +294,19 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
                 .await?;
         let held =
             crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
-        let mut training = Box::pin(owner.save_spell_training(
-            dependencies.actor,
-            dependencies.admitted.game_session_id,
-            true,
-        ));
-        let polled = std::future::poll_fn(|cx| {
-            std::task::Poll::Ready(std::future::Future::poll(training.as_mut(), cx))
-        })
-        .await;
-        assert!(
-            polled.is_pending(),
-            "native training reads must await the holder"
+        assert_eq!(
+            owner
+                .save_spell_training(
+                    dependencies.actor,
+                    dependencies.admitted.game_session_id,
+                    true,
+                )
+                .await,
+            TrainingSave::NotApplicable
         );
         assert!(owner.runtime.try_lock().is_ok());
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        assert!(matches!(
-            crate::gameplay_transport::fixture_checkout(
-                owner.root.checkout_background_semantic_pass()
-            ),
-            Err(DurabilityError::RootNotReady)
-        ));
-        assert_eq!(training.await, TrainingSave::NotApplicable);
         assert_eq!(revision(&harness).await?, before);
 
         // Cancelling an owner that is still waiting releases only its demand.
@@ -848,51 +838,57 @@ fn logout_pvp_refresh_stage_has_typed_outcome() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("logout-pvp-refresh", || {
-        let mut result = Ok(());
-        let mut reply = None;
-        let lines = oteryn_error_codes::capture(|| {
-            result = super::fixture::run(async |admin| {
-                use crate::gameplay_transport::connection::{
-                    FreshAdmissionAuthority, with_connection_trace,
-                };
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_with_stack(
+        "logout-pvp-refresh",
+        scenario_thread::LARGE_STACK_BYTES,
+        || {
+            let mut result = Ok(());
+            let mut reply = None;
+            let lines = oteryn_error_codes::capture(|| {
+                result = super::fixture::run(async |admin| {
+                    use crate::gameplay_transport::connection::{
+                        FreshAdmissionAuthority, with_connection_trace,
+                    };
 
-                reset();
-                let h = Harness::create_with_admission_seed(admin, "logout_pvp_kind", true, false)
-                    .await?;
-                prepare_current_session(&h).await?;
-                let seal = h.recovery.seal_current().map_err(debug)?;
-                let authority = h
-                    .root
-                    .open_character_authority(&seal)
-                    .await
-                    .map_err(debug)?;
-                let deps = Dependencies::new()?;
-                let owner = deps.owner(&h, &authority);
-                enter(&owner, &deps).await?;
-                set_pvp_readable(&h, false).await?;
-                reply = Some(
-                    with_connection_trace(id(81), owner.logout_command(deps.admitted, 1)).await,
-                );
-                set_pvp_readable(&h, true).await?;
-                assert_eq!(session_state(&h, &deps).await?, GameSessionState::Active);
-                drop(owner);
-                drop(authority);
-                drop(seal);
-                h.cleanup().await?;
-                Ok(())
+                    reset();
+                    let h =
+                        Harness::create_with_admission_seed(admin, "logout_pvp_kind", true, false)
+                            .await?;
+                    prepare_current_session(&h).await?;
+                    let seal = h.recovery.seal_current().map_err(debug)?;
+                    let authority = h
+                        .root
+                        .open_character_authority(&seal)
+                        .await
+                        .map_err(debug)?;
+                    let deps = Dependencies::new()?;
+                    let owner = deps.owner(&h, &authority);
+                    enter(&owner, &deps).await?;
+                    set_pvp_readable(&h, false).await?;
+                    reply = Some(
+                        with_connection_trace(id(81), owner.logout_command(deps.admitted, 1)).await,
+                    );
+                    set_pvp_readable(&h, true).await?;
+                    assert_eq!(session_state(&h, &deps).await?, GameSessionState::Active);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    h.cleanup().await?;
+                    Ok(())
+                });
             });
-        });
-        result?;
-        assert!(
-            lines.iter().any(|line| line.contains("event=logout_busy")
-                && line.contains("stage=pvp_refresh kind=storage")
-                && line.contains("trace=51020304-0506-7008-800a-0b0c0d0e0f51")),
-            "{lines:?}"
-        );
-        assert_eq!(reply, Some(LogoutReply::Result(LogoutResult::Busy)));
-        Ok(())
-    })
+            result?;
+            assert!(
+                lines.iter().any(|line| line.contains("event=logout_busy")
+                    && line.contains("stage=pvp_refresh kind=storage")
+                    && line.contains("trace=51020304-0506-7008-800a-0b0c0d0e0f51")),
+                "{lines:?}"
+            );
+            assert_eq!(reply, Some(LogoutReply::Result(LogoutResult::Busy)));
+            Ok(())
+        },
+    )
 }
 
 async fn set_pvp_readable(h: &Harness, readable: bool) -> TestResult {
@@ -1296,6 +1292,8 @@ fn an_uncommitted_unknown_logout_becomes_an_ordinary_loss() -> TestResult {
             LogoutReply::Unknown
         );
         sqlx::query("ALTER TABLE logout_fixture_unavailable_positions RENAME TO game_character_last_positions").execute(&harness.pool).await?;
+        // The failed release can retire its holder; the loss below is a single attempt.
+        harness.root.await_ready().await?;
         assert_eq!(
             session_state(&harness, &dependencies).await?,
             GameSessionState::Active

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "quest": "oteryn:quest.awash_world_change",
+      "callback": "oteryn:quest-callback/authored-awash-pump-north",
+      "item": "oteryn:item.tibia.i12600",
+      "counter": {
+        "awash_coal": {
+          "position": {
+            "x": 32558,
+            "y": 32007,
+            "floor": -9
+          },
+          "appearance": 12666
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.awash_world_change",
+      "callback": "oteryn:quest-callback/authored-awash-pump-middle",
+      "item": "oteryn:item.tibia.i12600",
+      "counter": {
+        "awash_coal": {
+          "position": {
+            "x": 32560,
+            "y": 32014,
+            "floor": -9
+          },
+          "appearance": 12667
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.awash_world_change",
+      "callback": "oteryn:quest-callback/authored-awash-pump-south",
+      "item": "oteryn:item.tibia.i12600",
+      "counter": {
+        "awash_coal": {
+          "position": {
+            "x": 32567,
+            "y": 32024,
+            "floor": -9
+          },
+          "appearance": 12666
+        }
+      }
+    },
+    {
+      "quest": "oteryn:quest.steamship_world_change",
+      "callback": "oteryn:quest-reward/authored/steamship/donation",
+      "item": "oteryn:item.tibia.i12600",
+      "counter": {
+        "steamship_coal": {
+          "npc": "oteryn:npc.junkar_thais"
+        }
+      }
+    }
+  ]
+}

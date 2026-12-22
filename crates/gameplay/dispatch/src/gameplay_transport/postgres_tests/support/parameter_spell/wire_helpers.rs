@@ -122,9 +122,9 @@ pub(super) async fn verify_runtime_staff_access(
         .await
         .ok_or("spell lane")?;
     let command = CommandRef::new(session, CommandId::new(1).map_err(debug)?);
-    let mut context = (owner, permit);
+    let mut context = (h, owner, permit);
     crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
-        .run_with_context(&mut context, move |holder, deadline, (owner, permit)| {
+        .run_with_context(&mut context, move |holder, deadline, (h, owner, permit)| {
             Box::pin(async move {
                 let mut tx = items::begin_spell_owner_transaction(holder, deadline).await?;
                 let authority = items::assert_spell_item_authority_in_transaction(
@@ -140,14 +140,29 @@ pub(super) async fn verify_runtime_staff_access(
                 )
                 .await;
                 assert!(matches!(result, Ok(ExivaDecision::HiddenStaff)), "{result:?}");
-                let projection_locked: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() \
-                     AND relation='game_character_spell_access'::regclass \
-                     AND mode='ShareLock' AND granted)",
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                assert!(projection_locked, "control writes must wait until the cast ends");
+                // The runtime read locks exactly the caster and target projection rows.
+                for character in [id(41), id(101)] {
+                    let mut writer = h.pool.begin().await?;
+                    sqlx::query("SET LOCAL ROLE oteryn_game_control").execute(&mut *writer).await?;
+                    let blocked = sqlx::query(
+                        "SELECT 1 FROM game_character_spell_access \
+                         WHERE character_id=encode($1,'hex')::uuid FOR UPDATE NOWAIT",
+                    )
+                    .bind(character.as_slice())
+                    .fetch_one(&mut *writer)
+                    .await;
+                    writer.rollback().await?;
+                    assert_eq!(
+                        blocked
+                            .as_ref()
+                            .err()
+                            .and_then(sqlx::Error::as_database_error)
+                            .and_then(sqlx::error::DatabaseError::code)
+                            .as_deref(),
+                        Some("55P03"),
+                        "control writes must wait until the cast ends",
+                    );
+                }
                 let can_update: bool = sqlx::query_scalar(
                     "SELECT has_column_privilege(current_user,'game_character_spell_access','staff_access','UPDATE')",
                 )

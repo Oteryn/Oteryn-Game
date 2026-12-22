@@ -601,6 +601,11 @@ async fn scenario(
         };
 
         let mut progress = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        // The first poll claims the run. The claim window closes at the wave's own deadline.
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, fired_at, &mut progress)
+            .await
+            .map_err(|_| "claim the Badger raid")?;
         owner
             .drive_raid_firing(firing, &key, &catalogue, bundle_digest, due?, &mut progress)
             .await

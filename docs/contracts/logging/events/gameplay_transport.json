@@ -78,7 +78,7 @@
         "generation"
       ],
       "codes": [],
-      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census or companion_snapshot_unavailable. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
+      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census, player_hidden, peer_appearance_unavailable, companion_snapshot_unavailable or object_look_unpinned. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
     },
     {
       "event": "arena_portal_gate_busy",
@@ -1350,6 +1350,17 @@
       ],
       "codes": [],
       "note": "Store delivery reconciliation could not read a page or confirm an operation. Operation ID is present only for operation-level diagnostics."
+    },
+    {
+      "event": "store_service_unsettled",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "subject",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A paid Store service needs an operator. Subject is the operation or purchase id, or the page (receipts, purchases) that could not be read, reason a fixed code. Logged once per subject and reason in a process."
     },
     {
       "event": "transport_close",

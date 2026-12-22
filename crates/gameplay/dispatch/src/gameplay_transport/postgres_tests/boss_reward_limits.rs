@@ -183,13 +183,14 @@ async fn insert_census(
     )?)
     .execute(&mut **tx)
     .await?;
+    // The admission that opened each session advanced the lease from 1 to 2.
     for ((row, session), eligible) in census.iter().zip(sessions).zip(awarded) {
         sqlx::query(
             "INSERT INTO game_boss_reward_contributors
                 (character_id, world_id, death_id, source_game_session_id, source_lease_generation,
                  damage_dealt, damage_received, healing_others, eligible, item_count)
              VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, encode($3,'hex')::uuid,
-                     encode($4,'hex')::uuid, 1, $5, $6, $7, $8, 0)",
+                     encode($4,'hex')::uuid, 2, $5, $6, $7, $8, 0)",
         )
         .bind(row.character.as_slice())
         .bind(id(42).as_slice())

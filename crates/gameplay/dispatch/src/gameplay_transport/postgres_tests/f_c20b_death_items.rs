@@ -24,6 +24,7 @@ use sqlx::types::Uuid;
 const AMULET: &str = "oteryn:item.tibia.i3057";
 const HEAD: &str = "oteryn:item.tibia.i3354";
 const ARMOR: &str = "oteryn:item.tibia.i3359";
+const REPLACEMENT_BAG: &str = "oteryn:item.tibia.i2853";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -430,10 +431,18 @@ async fn item_records(h: &Harness) -> TestResult<Vec<[u8; 16]>> {
     Ok(ids.into_iter().map(|value| *value.as_bytes()).collect())
 }
 
+/// The dropped items. The one Ground row a death may create is the corpse that holds all of them.
 async fn ground_items(h: &Harness) -> TestResult<Vec<[u8; 16]>> {
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT item_instance_id FROM game_item_ground_locations ORDER BY item_instance_id LIMIT 11")
+    let ground: Vec<Uuid> = sqlx::query_scalar("SELECT item_instance_id FROM game_item_ground_locations ORDER BY item_instance_id LIMIT 11")
         .fetch_all(&h.pool).await?;
-    Ok(ids.into_iter().map(|value| *value.as_bytes()).collect())
+    let held: Vec<(Uuid, Uuid)> = sqlx::query_as("SELECT item_instance_id,parent_item_instance_id FROM game_item_corpse_container_entries ORDER BY item_instance_id LIMIT 11")
+        .fetch_all(&h.pool).await?;
+    assert_eq!(ground.len(), usize::from(!held.is_empty()));
+    assert!(held.iter().all(|(_, corpse)| ground.contains(corpse)));
+    Ok(held
+        .into_iter()
+        .map(|(value, _)| *value.as_bytes())
+        .collect())
 }
 
 async fn custody(h: &Harness) -> TestResult<Vec<(Uuid, i16, String, Option<i16>)>> {
@@ -664,7 +673,23 @@ fn connected_death(skull: i16, name: &str) -> TestResult {
                         ..initial
                     }
                 } else {
-                    CharacterInventory::default()
+                    // The lost backpack is replaced by an empty bag, the fifth projected handle.
+                    let bag = native
+                        .item_index()
+                        .and_then(|index| {
+                            index.definition_ref("Item", REPLACEMENT_BAG, "definition-r1")
+                        })
+                        .ok_or("replacement bag reference")?;
+                    CharacterInventory {
+                        main_backpack: Some(item_view::ItemEntry {
+                            appearance_id: 0,
+                            handle: std::num::NonZeroU64::new(5).ok_or("handle")?,
+                            item_definition_ref: bag,
+                            count: std::num::NonZeroU32::MIN,
+                            sub_type: 0,
+                        }),
+                        ..CharacterInventory::default()
+                    }
                 };
                 assert_eq!(published, expected);
                 let command_id = admitted.continuity.next_command_id;

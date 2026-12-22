@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.orc_shaman_quest",
+  "coverage": "journey",
+  "scope": "Cave mouth, two floors down on foot, and the chest once. The quest has no entry callback.",
+  "start": [33058, 32030, -7],
+  "steps": [
+    {"walk": [33089, 32030, -9], "reach": 1},
+    {"claim": [33089, 32030, -9], "ordinal": 2, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3046", "quantity": 1}, {"item": "oteryn:item.tibia.i3092", "quantity": 1}, {"item": "oteryn:item.tibia.i3147", "quantity": 1}]}]}
+  ],
+  "end": {"completes": false, "tracks": {}}
+}

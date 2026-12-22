@@ -98,7 +98,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut map_marks_world = None;
         let (copy, retry) = match fence {
             Ok(Some(fence)) => {
-                let mut admission =
+                // Every owner refresh holds this future, so the durable calls stay on the heap.
+                let mut admission = Box::pin(
                     crate::durability::quest_state::admit_character_quest_state_with(
                         &self.revision_sequencer,
                         self.root,
@@ -108,8 +109,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.quest_catalogue.as_ref(),
                         &self.premium_coordinator,
                         makeshift_recovery,
-                    )
-                    .await;
+                    ),
+                )
+                .await;
                 let mut retry = admission.retry || admission.copy.is_none();
                 if let Some(copy) = admission.copy.as_mut() {
                     if let Some(binding) = self.progression_binding(session) {
@@ -137,10 +139,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
                 map_marks_world = Some(fence.runtime_scope.world_id());
-                match self
-                    .root
-                    .read_character_quest_map_marks(self.character, self.holder, fence)
-                    .await
+                match Box::pin(self.root.read_character_quest_map_marks(
+                    self.character,
+                    self.holder,
+                    fence,
+                ))
+                .await
                 {
                     Ok(snapshot) => {
                         map_marks = Some(
@@ -204,11 +208,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if log_deferred {
             operator_event("quest_experience_deferred reason=no_progression_binding");
         }
-        self.refresh_grizzly_kill_snapshot(session).await;
-        let _ = self.bounty_talisman_for_session(session).await;
-        self.refresh_native_objective_snapshot(session).await;
-        let disguise_retry = self.refresh_quest_disguise(session).await;
-        if (self.refresh_quest_guardians(session).await || disguise_retry)
+        Box::pin(self.refresh_grizzly_kill_snapshot(session)).await;
+        let _ = Box::pin(self.bounty_talisman_for_session(session)).await;
+        Box::pin(self.refresh_native_objective_snapshot(session)).await;
+        let disguise_retry = Box::pin(self.refresh_quest_disguise(session)).await;
+        if (Box::pin(self.refresh_quest_guardians(session)).await || disguise_retry)
             && let Ok(mut sessions) = self.states.quest_sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
         {

@@ -307,7 +307,8 @@ pub use seam_rooms::SeamRooms;
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
 pub use store::{
-    StorePurchaseMode, drain_prey_store_recovery, prey_store_price_list_pair,
+    ReopenedStoreServices, StorePurchaseMode, StoreServiceRestoreError, drain_prey_store_recovery,
+    prey_store_price_list_pair, reopened_store_services, restore_store_services,
     run_prey_store_recovery, run_retained_store_reconciliation,
     run_store_delivery_status_reconciliation, run_store_receipt_outbox, with_store_offer,
 };
@@ -1694,21 +1695,34 @@ fn operation_deadline(window: Duration) -> tokio::time::Instant {
     crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
 }
 
-async fn with_fresh_command_window<F: std::future::Future>(operation: F) -> F::Output {
-    let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
-    crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
-        deadline,
-        crate::durability::fresh_pass_issuance_deadline(deadline, operation),
-    ))
-    .await
+fn with_fresh_command_window<F: std::future::Future>(
+    operation: F,
+) -> impl std::future::Future<Output = F::Output> {
+    let operation = Box::pin(operation);
+    async move {
+        let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+        crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
+            deadline,
+            crate::durability::fresh_pass_issuance_deadline(deadline, operation),
+        ))
+        .await
+    }
 }
 
-async fn within_operation<F: std::future::Future>(
+/// Boxed before the timeout wraps it, so a caller holds a pointer and not three copies of
+/// the operation (`crate::durability::with_holder_deadline`).
+fn within_operation<F: std::future::Future>(
     deadline: tokio::time::Instant,
     operation: F,
-) -> Result<F::Output, tokio::time::error::Elapsed> {
-    crate::durability::with_holder_deadline(deadline, tokio::time::timeout_at(deadline, operation))
+) -> impl std::future::Future<Output = Result<F::Output, tokio::time::error::Elapsed>> {
+    let operation = Box::pin(operation);
+    async move {
+        crate::durability::with_holder_deadline(
+            deadline,
+            tokio::time::timeout_at(deadline, operation),
+        )
         .await
+    }
 }
 
 struct HolderAttempt {
@@ -1768,31 +1782,30 @@ async fn without_command_parking<F: std::future::Future>(follow_up: F) -> F::Out
         .await
 }
 
-async fn detect_parked_command<T>(
+fn detect_parked_command<T>(
     attempt: impl std::future::Future<Output = T>,
-) -> Result<T, HolderBusy> {
-    holder_attempt(false, attempt).await
+) -> impl std::future::Future<Output = Result<T, HolderBusy>> {
+    holder_attempt(false, attempt)
 }
 
-async fn holder_attempt<T>(
+fn holder_attempt<T>(
     guarded: bool,
     attempt: impl std::future::Future<Output = T>,
-) -> Result<T, HolderBusy> {
-    PARK_COMMAND
-        .scope(
-            HolderAttempt {
-                guarded,
-                busy: std::cell::Cell::new(None),
-            },
-            async {
-                let result = attempt.await;
-                match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
-                    Some(busy) => Err(busy),
-                    None => Ok(result),
-                }
-            },
-        )
-        .await
+) -> impl std::future::Future<Output = Result<T, HolderBusy>> {
+    let attempt = Box::pin(attempt);
+    PARK_COMMAND.scope(
+        HolderAttempt {
+            guarded,
+            busy: std::cell::Cell::new(None),
+        },
+        async move {
+            let result = attempt.await;
+            match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
+                Some(busy) => Err(busy),
+                None => Ok(result),
+            }
+        },
+    )
 }
 
 /// The one mapping of a holder checkout error. A refused checkout

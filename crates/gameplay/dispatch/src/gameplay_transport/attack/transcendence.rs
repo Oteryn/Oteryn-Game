@@ -93,7 +93,12 @@ impl ChannelAttackStates {
             return None;
         }
         let avatar = stage_three_avatar(content, state, now.get() / 1_000)?;
-        let next = stage_forge_avatar(state, &avatar, now.get()).ok()?;
+        // Observers see the outfit only through its qualified appearance selection.
+        let selection = content
+            .spell_appearances()
+            .and_then(|registry| registry.for_look_type(avatar.outfit_look_type))
+            .map(|member| member.selection());
+        let next = stage_forge_avatar(state, &avatar, selection, now.get()).ok()?;
         Some((now.get(), next))
     }
 

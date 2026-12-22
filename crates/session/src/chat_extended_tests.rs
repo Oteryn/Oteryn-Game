@@ -115,3 +115,18 @@ fn c0493_selection_requires_chat_and_private_channels() {
     assert!(guild_chat::check_selection(&[7, 494]).is_err());
     assert!(guild_chat::check_selection(&[7, 80, 494, 495, 496, 493]).is_ok());
 }
+
+#[test]
+fn guild_actions_by_name_require_guild_chat_guild_and_guest_access() {
+    assert!(guild_chat::check_selection(&[7, 36, 40, 656, 801]).is_ok());
+    for missing in [36, 40, 656] {
+        let selected: Vec<u32> = [7, 36, 40, 656, 801]
+            .into_iter()
+            .filter(|capability| *capability != missing)
+            .collect();
+        assert!(
+            guild_chat::check_selection(&selected).is_err(),
+            "without {missing}"
+        );
+    }
+}

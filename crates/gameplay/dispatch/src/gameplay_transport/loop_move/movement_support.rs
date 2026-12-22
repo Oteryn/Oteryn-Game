@@ -665,7 +665,7 @@ async fn observe_container_with_house_capacity_inner(
         };
     }
     if matches!(target, ItemKey::MapBase { .. }) {
-        return map_sources::observe(admission, actor, fence, target).await;
+        return map_sources::observe(admission, actor, fence, target, house_capacity_v2).await;
     }
     let fence = fence?;
     // A busy holder met under the lane is retried here, after the lane is released.

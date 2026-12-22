@@ -820,25 +820,6 @@ pub(super) fn append_journals(entries: &mut Vec<super::log::QuestLogQuest>) -> R
             }],
         });
     }
-    let river = &oteryn_gameplay_world_change::fishing::RIVER;
-    entries.retain(|entry| entry.key != river.quest);
-    entries.push(QuestLogQuest {
-        key: river.quest.into(),
-        title: "River Runs Deep Mini World Change".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((river.track.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Desert Fisher".into(),
-            track: river.track.into(),
-            start_value: 1,
-            end_value: 1,
-            journal: QuestJournal::Fixed(JournalText::Template(vec![JournalPiece::Text(
-                "You caught a Sandfish in the flooded river in northern Zao.".into(),
-            )])),
-        }],
-    });
     Ok(())
 }
 

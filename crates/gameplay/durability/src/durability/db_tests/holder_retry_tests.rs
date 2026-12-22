@@ -1267,3 +1267,23 @@ fn an_unknown_commit_stops_pooled_reads_until_the_holder_is_replaced() -> TestRe
         database.cleanup(&root.pool).await
     })
 }
+
+#[test]
+fn deadline_wrappers_keep_the_operation_off_the_callers_stack() {
+    async fn large() -> u8 {
+        let state = [1_u8; 256 * 1024];
+        tokio::task::yield_now().await;
+        state[state.len() - 1]
+    }
+    assert!(std::mem::size_of_val(&large()) >= 256 * 1024);
+    let deadline = tokio::time::Instant::now();
+    let nested = super::outside_holder_deadline(super::with_pass_issuance_deadline(
+        deadline,
+        super::with_holder_deadline(
+            deadline,
+            super::fresh_pass_issuance_deadline(deadline, super::observe_refused_checkout(large())),
+        ),
+    ));
+    let bytes = std::mem::size_of_val(&nested);
+    assert!(bytes < 1024, "nested wrappers hold {bytes} bytes");
+}

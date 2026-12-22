@@ -3,7 +3,10 @@ mod widgets;
 use super::widgets::{FilterApply, FilterDepot, FilterEditor, FilterKind};
 use super::*;
 use bevy::ui::InteractionDisabled;
-use oteryn_client_ui::market::market::{self, MarketRow};
+use oteryn_client_ui::market::{
+    details::DepotCount,
+    market::{self, MarketRow},
+};
 pub(super) use widgets::{editor, list, select_button};
 #[derive(Clone, Copy, Component)]
 struct Control {
@@ -95,44 +98,54 @@ fn amount(panel: &MarketPanel, row: &MarketRow, value: &str) -> Option<u32> {
     }
     Some(value.trim().parse::<u32>().ok()?.clamp(1, maximum))
 }
-fn create(
+/// The open item owns the form; the listed page can hold other wares. A chosen ware
+/// whose book is still opening owns the title already, so nothing can be offered yet.
+fn open_item(state: &State, panel: &MarketPanel) -> Option<u32> {
+    panel.book_definition().filter(|definition| {
+        panel.view == MarketView::Browse
+            && state
+                .selected
+                .as_ref()
+                .is_none_or(|ware| ware.definition == *definition)
+    })
+}
+/// A complete offer for the open item, before its depot stock is checked.
+fn draft(
     state: &State,
     panel: &MarketPanel,
     quantity: &str,
     price: &str,
     anonymous: bool,
 ) -> Option<market::MarketRequest> {
-    let ware = state.selected.as_ref()?;
-    if panel.view != MarketView::Browse || !panel.details.items.contains(ware) {
-        return None;
-    }
     let request = market::MarketRequest {
         action: if state.sell.unwrap_or(panel.sell) {
             6
         } else {
             5
         },
-        definition: ware.definition,
+        definition: open_item(state, panel)?,
         offer: [0; 16],
         amount: quantity.trim().parse().ok()?,
         price: price.trim().parse().ok()?,
         anonymous,
         page: 0,
     };
-    if request.action == 6 && panel.sale_limit(request.definition, request.amount) < request.amount
-    {
-        return None;
-    }
     market::encode_request(request).ok()?;
     Some(request)
+}
+fn stocked(panel: &MarketPanel, request: &market::MarketRequest) -> bool {
+    request.action != 6 || panel.sale_limit(request.definition, request.amount) >= request.amount
+}
+fn stock_unknown(state: &State, panel: &MarketPanel) -> bool {
+    open_item(state, panel)
+        .is_some_and(|definition| panel.details.depot_count(definition) == DepotCount::Unknown)
 }
 fn side_enabled(state: &State, panel: &MarketPanel, sell: bool) -> bool {
     panel.view == MarketView::Browse
         && (!sell
-            || state
-                .selected
-                .as_ref()
-                .is_some_and(|ware| panel.sale_limit(ware.definition, 1) > 0))
+            || stock_unknown(state, panel)
+            || open_item(state, panel)
+                .is_some_and(|definition| panel.sale_limit(definition, 1) > 0))
 }
 fn required(operation: Operation) -> &'static [Field] {
     match operation {
@@ -181,6 +194,9 @@ fn activate(
         Operation::Sell(sell) => {
             if side_enabled(&state, &panel, sell) {
                 state.sell = Some(sell);
+                if sell && let Some(play) = &owner.play {
+                    play.link.market_request_sale_stock(&panel);
+                }
             }
         }
         operation => {
@@ -236,13 +252,14 @@ fn finish(
             let [quantity, price] = values.as_slice() else {
                 return;
             };
-            let Some(request) = create(
+            let Some(request) = draft(
                 &state,
                 &panel,
                 quantity,
                 price,
                 anonymity.value(owner.generation()),
-            ) else {
+            )
+            .filter(|request| stocked(&panel, request)) else {
                 return;
             };
             play.link.market_create_bound(&panel, request);
@@ -312,8 +329,8 @@ fn validate(
             .map(|(_, text)| text.value().to_string())
     };
     let piece_price = value(Field::Price);
-    let request = panel.as_ref().and_then(|panel| {
-        create(
+    let drafted = panel.as_ref().and_then(|panel| {
+        draft(
             &state,
             panel,
             &value(Field::Amount)?,
@@ -321,10 +338,12 @@ fn validate(
             anonymity.value(owner.generation()),
         )
     });
+    let request =
+        drafted.filter(|request| panel.as_ref().is_some_and(|panel| stocked(panel, request)));
     let warning = panel.as_ref().and_then(|panel| {
-        let ware = state.selected.as_ref()?;
+        let definition = open_item(&state, panel)?;
         let stats = panel.details.statistics.as_ref()?;
-        if stats.definition != ware.definition {
+        if stats.definition != definition {
             return None;
         }
         let average = u128::from(stats.average?);
@@ -357,6 +376,18 @@ fn validate(
                     gross + fee
                 )
             }
+        } else if drafted.is_some() {
+            if panel
+                .as_ref()
+                .is_some_and(|panel| stock_unknown(&state, panel))
+            {
+                oteryn_client_ui::tr!(
+                    "Depot stock for this item is not loaded. Choose Sell to check it."
+                )
+            } else {
+                oteryn_client_ui::tr!("You do not have that many of this item in your depot.")
+            }
+            .into()
         } else {
             "Enter an item, amount (1–64000) and price ≥ 1; total ≤ 999999999999 gold.".into()
         };

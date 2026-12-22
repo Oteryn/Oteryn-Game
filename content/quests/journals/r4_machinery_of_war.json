@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.machinery_of_war_quest",
+      "title": "Machinery of War Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "War Plans",
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Study the blackboard in the Orc Fortress."
+            },
+            {
+              "value": 2,
+              "text": "Report the orcs' plans to Baxter."
+            },
+            {
+              "value": 3,
+              "text": "You reported the orcs' plans to Baxter."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
