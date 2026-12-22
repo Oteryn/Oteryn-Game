@@ -74,7 +74,7 @@ Round 2 (review findings and small client P2 findings):
 - Skipped: crash log redaction per line (needs a design decision; per line is weaker for multiline
   records); second pending crash report (a test pins the refusal, delivery reads one fixed name,
   Windows-only caller); `config.rs` findings (one not real, one taste); confirm-logout off with a
-  stalled logout (`controls.rs` belongs to CRV-3); `tools/qualification/login_local/run.sh` follow-up.
+  stalled logout (`controls.rs` belongs to CRV-3).
 
 ## Validation
 

@@ -124,7 +124,6 @@ fn temporarily_unavailable_entry_can_be_repeated_on_the_same_runtime() -> TestRe
                     2
                 );
                 entry.shutdown();
-                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -157,7 +156,6 @@ fn premium_channel_trigger_reaches_the_native_login_error() -> TestResult {
                     "Premium is required to enter this channel."
                 );
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
-                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -222,7 +220,6 @@ fn same_client_enters_again_after_server_drops_the_session() -> TestResult {
                         "{target}"
                     );
                 }
-                entry.shutdown();
                 entry.shutdown();
                 stack.finish();
                 Ok(())
@@ -430,7 +427,6 @@ fn login_form_drives_existing_browser_gateway_and_admission() -> TestResult {
                 );
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
                 entry.shutdown();
-                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -494,7 +490,6 @@ fn confirmed_gateway_update_refusal_reaches_the_login_form() -> TestResult {
                 assert_eq!(request["offer"]["release"]["release_id"], "fixture-release");
                 assert!(logins.next().is_none());
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 0);
-                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -700,7 +695,6 @@ fn native_login_admits_before_stalled_world_information() -> TestResult {
                     );
                     Ok::<_, Box<dyn std::error::Error>>(())
                 })??;
-                entry.shutdown();
                 stack.finish();
                 Ok(())
             };

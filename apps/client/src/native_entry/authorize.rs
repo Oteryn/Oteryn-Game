@@ -74,7 +74,6 @@ struct Pinned {
     pair: TopologySelection,
     character_id: String,
     train: bool,
-    enforce_preselection: bool,
 }
 
 pub(super) async fn authorize(

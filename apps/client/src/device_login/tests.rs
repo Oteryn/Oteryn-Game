@@ -874,9 +874,10 @@ fn a_failed_remembered_login_falls_back_to_the_browser() -> TestResult {
             });
             assert!(authorize_selection(&server.client, &config).await.is_err());
             assert_eq!(opened.load(Ordering::SeqCst), 1);
-            stack.finish();
-            Ok(())
-        })
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })?;
+        stack.finish();
+        Ok(())
     })
 }
 
