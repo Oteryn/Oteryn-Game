@@ -223,6 +223,8 @@ impl SelectedCapabilities {
 
     /// The selection as the `selected_capabilities` wire field: strictly ascending. Use
     /// [`Self::ids`] or [`Self::is_exactly`] where no slice is needed.
+    // By reference: taking `self` would put another copy of the set in every caller's frame.
+    #[allow(clippy::wrong_self_convention)]
     pub fn to_vec(&self) -> Vec<u32> {
         self.ids().collect()
     }
