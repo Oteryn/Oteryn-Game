@@ -12,6 +12,11 @@ pub mod prey_v2;
 #[cfg(test)]
 #[path = "store_prey_v2_tests.rs"]
 mod prey_v2_tests;
+#[path = "store_service.rs"]
+pub mod service;
+#[cfg(test)]
+#[path = "store_service_tests.rs"]
+mod service_tests;
 #[path = "store_wire.rs"]
 mod wire;
 
@@ -57,6 +62,8 @@ pub enum ProtocolError {
     Oversized,
     Conflict,
     NotFound,
+    /// Platform refunded this DELIVER unit, so Game must never apply it.
+    Refunded,
     Transport,
     RateLimited(Duration),
 }
@@ -147,6 +154,9 @@ pub struct DeliveryIntent {
     pub product_version: String,
     pub unit_kind: String,
     pub order_id: Option<String>,
+    pub purchase_request_id: Option<String>,
+    pub character_id: Option<String>,
+    pub world_id: Option<String>,
     pub delivery_operation_id: Option<String>,
     pub catalog_revision: Option<String>,
     pub offer_key: Option<String>,
@@ -404,7 +414,9 @@ fn classify_response(
         409 if raw.is_empty()
             && matches!(
                 operation,
-                Operation::PurchaseStoreOfferV1 | Operation::PublishStoreDeliveryReceiptV1
+                Operation::PurchaseStoreOfferV1
+                    | Operation::PublishStoreDeliveryReceiptV1
+                    | Operation::ReadStoreOperationIntentV1
             ) =>
         {
             Err(TransportFailure::Conflict)
@@ -520,21 +532,50 @@ impl StoreClient {
         ordered(&entries, cursor)?;
         Ok(page)
     }
+    async fn read_intent_bytes(
+        &mut self,
+        kind: OperationKind,
+        id: &str,
+    ) -> Result<Vec<u8>, ProtocolError> {
+        let body = self.body("read-request", serde_json::json!({"issuer_authority":wire::ISSUER,"operation_kind":kind,"operation_id":id}), READ_REQUEST_BYTES)?;
+        self.request(Operation::ReadStoreOperationIntentV1, body)
+            .await
+            .map_err(|error| match error {
+                ProtocolError::Conflict if kind == OperationKind::Deliver => {
+                    ProtocolError::Refunded
+                }
+                ProtocolError::Conflict => ProtocolError::Malformed,
+                error => error,
+            })
+    }
+
     pub async fn read_intent(
         &mut self,
         kind: OperationKind,
         id: &str,
     ) -> Result<DeliveryIntent, ProtocolError> {
-        let body = self.body("read-request", serde_json::json!({"issuer_authority":wire::ISSUER,"operation_kind":kind,"operation_id":id}), READ_REQUEST_BYTES)?;
-        let intent = decode_intent(
-            &self
-                .request(Operation::ReadStoreOperationIntentV1, body)
-                .await?,
-        )?;
+        let intent = decode_intent(&self.read_intent_bytes(kind, id).await?)?;
         if intent.operation_id != id || intent.operation_kind != kind {
             return Err(ProtocolError::Malformed);
         }
         Ok(intent)
+    }
+
+    /// Read a listed operation as a service. `None` is another unit kind.
+    pub async fn read_service(
+        &mut self,
+        kind: OperationKind,
+        id: &str,
+    ) -> Result<Option<service::ServiceIntent>, ProtocolError> {
+        let raw = self.read_intent_bytes(kind, id).await?;
+        let intent = decode_intent(&raw)?;
+        if intent.operation_id != id || intent.operation_kind != kind {
+            return Err(ProtocolError::Malformed);
+        }
+        if intent.unit_kind != "SERVICE" {
+            return Ok(None);
+        }
+        service::ServiceIntent::new(intent, raw).map(Some)
     }
 
     /// Resolve the exact immutable intent named by this reconciliation row.
@@ -670,7 +711,9 @@ impl StoreClient {
         request: &PurchaseStoreOffer,
         expected_unit_kind: &str,
     ) -> Result<PurchaseResult, ProtocolError> {
-        if !matches!(expected_unit_kind, "PREMIUM_TIME" | "COSMETIC" | "ITEM") {
+        if !matches!(expected_unit_kind, "PREMIUM_TIME" | "COSMETIC" | "ITEM")
+            && (expected_unit_kind != "SERVICE" || request.quantity != 1)
+        {
             return Err(ProtocolError::InvalidInput);
         }
         let body = self

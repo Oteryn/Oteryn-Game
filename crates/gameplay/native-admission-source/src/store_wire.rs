@@ -79,7 +79,7 @@ fn primitive(profile: Profile, k: &str, v: &Value, shape: &str) -> bool {
         "issuer_authority" => s == ISSUER,
         "audience" => s == "OTERYN_GAME_STORE",
         "operation_kind" => one(s, "DELIVER CLAIM REVOKE_UNCLAIMED RECLAIM FLAG"),
-        "unit_kind" => one(s, "PREMIUM_TIME COSMETIC ITEM"),
+        "unit_kind" => one(s, "PREMIUM_TIME COSMETIC ITEM SERVICE"),
         "currency" => s == "COINS",
         "reversal_reason" => one(s, "REFUND CHARGEBACK SUPPORT_CORRECTION"),
         "outcome" => one(s, "COMMITTED REJECTED"),
@@ -206,6 +206,7 @@ fn fields(profile: Profile, shape: &str, v: &Value) -> Result<String, ProtocolEr
         "receipt-answer" => "contract_version result".into(),
         "intent" => {
             let middle = match v["operation_kind"].as_str() {
+                Some("DELIVER") if v["unit_kind"] == "SERVICE" => "order_id purchase_request_id entitlement_id account_id character_id world_id product_id product_version unit_kind catalog_revision offer_key grant_key grant_revision quantity".into(),
                 Some("DELIVER") => format!("order_id {ECHO} catalog_revision offer_key grant_key grant_revision quantity"),
                 Some("CLAIM") => format!("delivery_operation_id {ECHO} grant_key grant_revision quantity"),
                 Some("REVOKE_UNCLAIMED") => format!("delivery_operation_id {ECHO} reversal_reason"),
@@ -236,7 +237,10 @@ fn fields(profile: Profile, shape: &str, v: &Value) -> Result<String, ProtocolEr
                     "RECLAIM" | "FLAG" => "STORE_LINE_NOT_FOUND",
                     _ => return Err(ProtocolError::UnknownResult),
                 };
-                check(one(code, specific) || one(code, "STORE_INTENT_INVALID STORE_OPERATION_CONFLICT STORE_UNSUPPORTED"))?;
+                let service = v["product_id"] == super::service::PRODUCT
+                    && kind == "DELIVER"
+                    && one(code, "STORE_SERVICE_NAME_UNAVAILABLE STORE_SERVICE_ALREADY_OWNED STORE_SERVICE_LIMIT_REACHED STORE_SERVICE_TARGET_INELIGIBLE STORE_LINE_REVOKED");
+                check(service || one(code, specific) || one(code, "STORE_INTENT_INVALID STORE_OPERATION_CONFLICT STORE_UNSUPPORTED"))?;
                 ("", code)
             };
             check(one(code, codes))?;
@@ -285,7 +289,26 @@ pub(super) fn encode_profile(
         parts.push(format!("\"{k}\":{encoded}"));
     }
     if shape == "intent" && v["operation_kind"] != "DELIVER" {
-        check(v["unit_kind"] == "ITEM" && v["delivery_operation_id"] != v["operation_id"])?;
+        check(
+            (v["unit_kind"] == "ITEM"
+                || (v["unit_kind"] == "SERVICE" && v["operation_kind"] == "REVOKE_UNCLAIMED"))
+                && v["delivery_operation_id"] != v["operation_id"],
+        )?;
+    }
+    if shape == "intent" && v["unit_kind"] == "SERVICE" {
+        check(
+            v["product_id"] == super::service::PRODUCT
+                && v["product_version"] == "1"
+                && (v["operation_kind"] != "DELIVER"
+                    || (v["grant_revision"] == "1" && v["quantity"] == 1)),
+        )?;
+    }
+    if shape == "receipt" && v["product_id"] == super::service::PRODUCT {
+        check(
+            ["delivered_quantity", "revoked_quantity"]
+                .into_iter()
+                .all(|member| v[member].is_null() || v[member] == 1),
+        )?;
     }
     if shape == "state-entry" {
         let pending = v["state"] == "PENDING" || v["state"] == "REOPENED";
