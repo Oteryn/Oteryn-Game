@@ -7,9 +7,7 @@ use crate::durability::character_authority::ReconciledCharacterAuthority;
 
 use oteryn_gameplay_quests::quest::reward_callbacks::{ItemAmount, RewardCallback};
 
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
-};
+use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
@@ -208,24 +206,6 @@ pub(super) async fn exercise(
         parents, expected_parents,
         "exact separate prerequisite owners"
     );
-    let mut setup = vec![];
-    for (index, (key, value)) in parents.iter().enumerate() {
-        let track = tracks.get(key).ok_or("parent owner")?;
-        let transition = format!("oteryn:quest-transition/qengine2-story/l11-parent-{index}");
-        transitions.push(QuestTransition {
-            world_change: None,
-            key: transition.clone(),
-            quest: track.quest.clone(),
-            effects: vec![QuestEffect {
-                track: key.clone(),
-                from: QuestComparison::Eq(track.initial),
-                effect: QuestEffectKind::Set(*value),
-            }],
-            completes: false,
-            experience: None,
-        });
-        setup.push(transition);
-    }
     owner.quest_catalogue = Some(Arc::new(
         QuestStateCatalogue::new(
             canonical.content_revision(),
@@ -279,15 +259,15 @@ pub(super) async fn exercise(
         before,
         "no level or prerequisite shortcut"
     );
-    for (index, key) in setup.iter().enumerate() {
-        super::qengine_outfit_stories_fixtures::commit_fixture(
-            owner,
-            admitted,
-            key,
-            9800 + u64::try_from(index)?,
-        )
-        .await?;
-    }
+    // The parent quests own these tracks, so their progress is arranged as saved state.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &parents.into_iter().collect::<Vec<_>>(),
+        106,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

@@ -46,7 +46,7 @@ pub(super) async fn exercise(
     assert_eq!(carried(h, 10217).await?, 0, "no seeded books");
     let shared_claim = name.ends_with("-legacy-first") || name.ends_with("-world-first");
     let horizons = name.ends_with("-new-horizons");
-    prerequisites::install(owner, admitted, !shared_claim, horizons).await?;
+    prerequisites::install(owner, admitted, h, !shared_claim, horizons).await?;
     let mut selected = admitted
         .continuity
         .selected_capabilities
@@ -96,7 +96,7 @@ pub(super) async fn exercise(
             None,
         )
     };
-    prerequisites::apply(owner, admitted, "frontier-ready", 18_000).await?;
+    prerequisites::frontier_ready(owner, admitted, h, horizons).await?;
     assert_eq!(
         grant(owner, admitted, cael, "l2-cael-tome-1").await?.0,
         NpcIntentDisposition::Rejected,
@@ -154,7 +154,7 @@ pub(super) async fn exercise(
         if n == 7 {
             refuse_busy_offer(owner, admitted, cael).await?;
             assert_eq!(carried(h, 10217).await?, 6);
-            prerequisites::apply(owner, admitted, "frontier-finished", 18_005).await?;
+            prerequisites::frontier_finished(owner, admitted, h, horizons).await?;
             if let Some((chrak, ongulf, _)) = reports {
                 let before = extra::xp(h).await?;
                 let catalogue = owner.quest_catalogue.clone().ok_or("catalogue")?;

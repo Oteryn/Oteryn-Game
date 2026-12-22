@@ -11,62 +11,26 @@ use std::collections::BTreeMap;
 pub(super) async fn install(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
+    h: &Harness,
     stage_ready: bool,
     horizons: bool,
 ) -> TestResult {
     let canonical = owner.quest_catalogue.clone().ok_or("catalogue")?;
     if horizons {
-        let mut catalogue = canonical.as_ref().clone();
-        for (key, quest, values) in [
-            (
-                "alliance-ready",
-                "an_uneasy_alliance_quest",
-                vec![(
-                    "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline".into(),
-                    4,
-                )],
-            ),
-            (
-                "children-ready",
-                "children_of_the_revolution_quest",
-                vec![
-                    (
-                        "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline"
-                            .into(),
-                        17,
-                    ),
-                    (
-                        "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04"
-                            .into(),
-                        5,
-                    ),
-                ],
-            ),
-            (
-                "frontier-ready",
-                "the_new_frontier_quest",
-                vec![(format!("{FRONTIER}mission08"), 2)],
-            ),
-            (
-                "frontier-finished",
-                "the_new_frontier_quest",
-                vec![
-                    (format!("{FRONTIER}questline"), 27),
-                    (format!("{FRONTIER}mission09_1"), 2),
-                ],
-            ),
-        ] {
-            catalogue = catalogue
-                .with_fixture_transition(transition(key, quest, values))
-                .map_err(debug)?;
-        }
-        owner.quest_catalogue = Some(std::sync::Arc::new(catalogue));
-        owner
-            .refresh_quest_session(admitted.game_session_id, false)
-            .await;
-        apply(owner, admitted, "alliance-ready", 17_998).await?;
-        apply(owner, admitted, "children-ready", 17_999).await?;
-        return Ok(());
+        // The production catalogue binds these tracks to their quests' own routes,
+        // so prior progress is arranged as saved state.
+        return seed(
+            h,
+            owner,
+            admitted,
+            &[
+                ("oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline".into(), 4),
+                ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline".into(), 17),
+                ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04".into(), 5),
+            ],
+            106,
+        )
+        .await;
     }
     let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::offered_for(&canonical)?;
     let mut tracks = BTreeMap::new();
@@ -158,6 +122,51 @@ pub(super) async fn install(
     Ok(())
 }
 
+pub(super) async fn frontier_ready(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    horizons: bool,
+) -> TestResult {
+    if horizons {
+        return seed(h, owner, admitted, &[(format!("{FRONTIER}mission08"), 2)], 107).await;
+    }
+    apply(owner, admitted, "frontier-ready", 18_000).await
+}
+
+pub(super) async fn frontier_finished(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    horizons: bool,
+) -> TestResult {
+    if horizons {
+        let values = [
+            (format!("{FRONTIER}questline"), 27),
+            (format!("{FRONTIER}mission09_1"), 2),
+        ];
+        return seed(h, owner, admitted, &values, 108).await;
+    }
+    apply(owner, admitted, "frontier-finished", 18_005).await
+}
+
+async fn seed(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    values: &[(String, i64)],
+    occurrence: u8,
+) -> TestResult {
+    super::super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, values, occurrence,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    Ok(())
+}
+
 fn transition(key: &str, quest: &str, values: Vec<(String, i64)>) -> QuestTransition {
     QuestTransition {
         world_change: None,
@@ -176,7 +185,7 @@ fn transition(key: &str, quest: &str, values: Vec<(String, i64)>) -> QuestTransi
     }
 }
 
-pub(super) async fn apply(
+async fn apply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     key: &str,
