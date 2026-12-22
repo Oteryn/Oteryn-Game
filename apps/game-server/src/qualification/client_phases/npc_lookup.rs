@@ -58,6 +58,7 @@ pub(super) async fn live_npc(
 ) -> TestResult<EntityRef> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     verdict::Harness::global().bounded_wait(deadline, "NPC in talk range");
+    let mut refused_step = None;
     loop {
         let here = tile(client.world_spatial().actor_position)?;
         let seen = client.world_entities().and_then(|entities| {
@@ -78,18 +79,22 @@ pub(super) async fn live_npc(
             if within(here, at, TALK_RANGE_TILES) {
                 return Ok(actor);
             }
+            let blocked = visible_blocking_tiles(client);
             let step = route_with_landings(
                 here,
                 |cell| within(cell, at, TALK_RANGE_TILES),
-                |cell| cell != at && within(cell, here, u32::from(APPROACH_WINDOW)),
+                |cell| !blocked.contains(&cell) && within(cell, here, u32::from(APPROACH_WINDOW)),
                 |cell, direction| destination(world, cell, direction),
             )
             .and_then(|path| path.first().copied());
             if let Some(direction) = step
                 && tokio::time::Instant::now() < deadline
             {
-                walk(client, world, &[direction]).await?;
-                continue;
+                // Someone may step onto the tile first: look again until the deadline.
+                match walk(client, world, &[direction]).await {
+                    Ok(()) => continue,
+                    Err(error) => refused_step = Some(error.to_string()),
+                }
             }
         }
         if tokio::time::Instant::now() >= deadline {
@@ -101,7 +106,7 @@ pub(super) async fn live_npc(
                 .map(|entry| (entry.display_name, entry.position))
                 .collect();
             return Err(format!(
-                "npc={} observed=not-in-talk-range from={here:?} visible={visible:?}",
+                "npc={} observed=not-in-talk-range from={here:?} visible={visible:?} refused_step={refused_step:?}",
                 npc.key
             )
             .into());

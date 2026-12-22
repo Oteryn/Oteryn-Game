@@ -367,6 +367,8 @@ pub(super) async fn indexed_with_position_restore(
 
 /// Run a row that changes its character for good (level, home town, boss cooldown) as a
 /// dedicated bootstrap character in slot 1, so the shared character keeps its state.
+/// No other row uses that character, so its position is not restored: a restore that a
+/// lingering session refuses would stop every later row.
 pub(super) async fn indexed_with_dedicated_character(
     row: &'static str,
     clients: &SeamClients<'_>,
@@ -389,10 +391,17 @@ pub(super) async fn indexed_with_dedicated_character(
         characters: &characters,
         ..*clients
     };
-    indexed_with_position_restore(row, &scoped, 1, async |fixture| {
-        run(&scoped, fixture).await;
+    let mut fixture = PositionFixture {
+        row,
+        index: 1,
+        origin: None,
+    };
+    verdict::indexed(row, async {
+        run(&scoped, &mut fixture).await;
+        release_row_characters(&scoped).await
     })
-    .await
+    .await;
+    Ok(())
 }
 
 pub(super) fn spawn_start(

@@ -773,7 +773,7 @@ async fn buy_talisman_from_hanna(
     clients: &SeamClients<'_>,
     reference: std::num::NonZeroU32,
 ) -> TestResult {
-    use oteryn_dev_client::{EntityKind, client_runtime::npc_shop};
+    use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as npc;
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;

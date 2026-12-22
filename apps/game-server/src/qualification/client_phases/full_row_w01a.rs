@@ -264,6 +264,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
             target = visible_adjacent_rat(&client)?;
             last_position = target.position;
+            // The dead rat's health proves nothing about this one.
+            low = None;
             client.take_events();
             let reply = client
                 .session_mut()
