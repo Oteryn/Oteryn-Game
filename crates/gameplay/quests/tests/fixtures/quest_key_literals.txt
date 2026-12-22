@@ -112,7 +112,7 @@ quest/world_callbacks.rs 39
 quest/world_callbacks/arbaziloth.rs 2
 quest/world_callbacks/asura_authored.rs 24
 quest/world_callbacks/character_requirements.rs 4
-quest/world_callbacks/clock.rs 2
+quest/world_callbacks/clock.rs 3
 quest/world_callbacks/completed_quests.rs 7
 quest/world_callbacks/court_warlock.rs 2
 quest/world_callbacks/effects.rs 15
