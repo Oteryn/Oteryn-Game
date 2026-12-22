@@ -600,7 +600,7 @@ const INVENTORY: &[Worker] = &[
         name: "read paid scroll scenes",
         owner: "read_paid_scroll_scenes",
         source: "crates/gameplay/durability/src/durability/quest_world_callback/paid_projection.rs",
-        line: 146,
+        line: 147,
         case: None,
         finding: "",
     },

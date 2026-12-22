@@ -269,8 +269,11 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                                 drive_session(&JoinAuthority(observed), admitted, &[]).await
                             })
                             .await?;
-                        if refused {
+                        if entry == FirstEntryOutcome::RefusedUnavailable {
                             assert_eq!(frames, [error_frame(FoundationProtocolError::SessionJoinUnavailable, 1)]);
+                        } else if entry == FirstEntryOutcome::RefusedByChannel {
+                            // A Channel refusal without a join deadline is held in silence.
+                            assert!(frames.is_empty());
                         } else if entry==FirstEntryOutcome::AwaitingSpellRepair {
                             assert_eq!(frames,[error_frame(FoundationProtocolError::NotSupported,1)]);
                         } else {
