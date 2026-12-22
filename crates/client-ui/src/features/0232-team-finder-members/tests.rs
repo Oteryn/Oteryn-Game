@@ -150,3 +150,131 @@ fn team_finder_members_distinguishes_malformed_and_wrong_pages() -> Result<(), T
     );
     Ok(())
 }
+
+#[test]
+fn an_announced_change_reads_the_open_list_again_and_keeps_the_selection() {
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+    let reply = |result: &TeamFinderResult| ServerMechanicResponse {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: encode_result(result).unwrap_or_default(),
+    };
+    let mut panel = browse(Some(9));
+    panel.selected_row = 1;
+    panel.open = true;
+    assert_eq!(refresh(&mut panel), None);
+    panel.refresh_due = true;
+    panel.pending = Some(445);
+    assert_eq!(refresh(&mut panel), None);
+    panel.pending = None;
+    panel.open = false;
+    assert_eq!(refresh(&mut panel), None);
+    panel.open = true;
+    let shown = panel.result.clone();
+    let first = encode_query(TeamFinderQuery::Browse { after: None }).ok();
+    assert_eq!(refresh(&mut panel).map(|command| command.payload), first);
+    assert_eq!((&panel.result, panel.selected_row), (&shown, 1));
+    assert!(!panel.refresh_due);
+    // The first team has gone; the selected leader moves up and stays selected.
+    let mut listings = match shown {
+        Some(TeamFinderResult::Browse { listings, .. }) => listings,
+        _ => Vec::new(),
+    };
+    assert_eq!(listings.len(), 2);
+    listings.remove(0);
+    let page = TeamFinderResult::Browse {
+        listings: listings.clone(),
+        next: None,
+    };
+    assert!(apply_result(&mut panel, &reply(&page)));
+    assert_eq!((panel.selected_row, panel.handle()), (0, Some(9)));
+    // A selected leader who left falls back to the first row.
+    panel.refresh_due = true;
+    assert!(refresh(&mut panel).is_some());
+    listings[0].leader_handle = 11;
+    let page = TeamFinderResult::Browse {
+        listings,
+        next: None,
+    };
+    assert!(apply_result(&mut panel, &reply(&page)));
+    assert_eq!((panel.selected_row, panel.handle()), (0, Some(11)));
+}
+
+#[test]
+fn an_announced_change_leaves_a_later_page_and_its_selection_in_place() {
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+    let reply = |payload| ServerMechanicResponse {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload,
+    };
+    for applicants in [false, true] {
+        let page = if applicants {
+            let member = |handle| Applicant {
+                handle,
+                name: format!("Applicant {handle}"),
+                level: 55,
+                vocation: 2,
+                status: MemberStatus::Pending,
+            };
+            Some(TeamFinderResult::Applicants {
+                listing: Some(listing()),
+                occupied_slots: 1,
+                members: vec![member(5), member(9)],
+                next: Some(9),
+            })
+        } else {
+            browse(Some(9)).result
+        };
+        let payload = page.as_ref().and_then(|page| encode_result(page).ok());
+        let payload = payload.unwrap_or_default();
+        let mut panel = Panel {
+            applicants,
+            result: page.clone(),
+            open: true,
+            ..browse(None)
+        };
+        assert!(query(&mut panel, applicants, true).is_some());
+        assert!(apply_result(&mut panel, &reply(payload.clone())));
+        panel.selected_row = 1;
+        panel.refresh_due = true;
+        assert_eq!(refresh(&mut panel), None);
+        assert_eq!((&panel.result, panel.handle()), (&page, Some(9)));
+        assert!(panel_text(&panel).contains(outdated_text()));
+        // Going back to the first page reads the change and ends the hint.
+        assert!(query(&mut panel, applicants, false).is_some());
+        assert!(apply_result(&mut panel, &reply(payload)));
+        assert!(!panel.refresh_due && !panel_text(&panel).contains(outdated_text()));
+        panel.refresh_due = true;
+        assert!(refresh(&mut panel).is_some());
+    }
+}
+
+#[test]
+fn a_failed_reading_again_leaves_no_rows_to_act_on() {
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+    for (status, payload) in [
+        (CommandStatus::Rejected, vec![]),
+        (CommandStatus::DuplicateOutcomeExpired, vec![]),
+        (CommandStatus::Accepted, vec![255]),
+    ] {
+        let mut panel = Panel {
+            open: true,
+            refresh_due: true,
+            ..browse(None)
+        };
+        assert!(refresh(&mut panel).is_some() && panel.handle().is_some());
+        let reply = ServerMechanicResponse {
+            command_id: 1,
+            status,
+            server_sequence: 1,
+            payload,
+        };
+        assert!(!apply_result(&mut panel, &reply));
+        assert_eq!(panel.result, None, "{status:?}");
+        assert_eq!(member(&mut panel, false), None);
+        assert!(!panel.feedback.is_empty());
+    }
+}

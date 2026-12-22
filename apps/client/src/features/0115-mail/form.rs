@@ -81,7 +81,7 @@ const FORMS: &[FeatureForm] = &[
         crate::play::feature_0039_timed_item::view::form,
         Some(crate::play::feature_0039_timed_item::input::tick),
     ),
-    entry(crate::play::feature_0040_guild::view::form, None),
+    entry(crate::play::feature_0040_guild::view::form, None).with_localized_captions(),
     entry(crate::play::feature_0043_vip::input::account::form, None),
     entry(crate::play::feature_0051_staff::view::form, None),
     entry(crate::play::feature_0053_world_event::view::form, None),
@@ -359,6 +359,7 @@ impl crate::play::Outbox {
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.guild;
         panel.pending = false;
+        panel.by_name = true;
         panel.own = Some(guild::GuildSummary {
             guild: [1; 16],
             name: "Own".into(),

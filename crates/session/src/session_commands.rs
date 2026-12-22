@@ -438,14 +438,58 @@ impl<S: SessionStream> Session<S> {
         }
         guild_chat::check_intent(intent, &self.selected_capabilities)?;
         let payload = chat::encode_chat_intent(intent)?;
-        let outcome = self.exchange_chat(&payload, intent, progress).await;
+        let outcome = self.exchange_chat(&payload, Some(intent), progress).await;
+        self.poison_on_error(outcome)
+    }
+
+    /// Speaks in the chat of a guild that invited this session as a guest (capability 656).
+    /// The room list, not the session, says which guilds those are; the server decides.
+    pub async fn guild_guest_say(
+        &mut self,
+        guild: [u8; 16],
+        text: &str,
+    ) -> Result<ChatOutcome, SessionError> {
+        self.guild_guest(&guild_guest::GuildGuestIntent::Send {
+            guild,
+            text: text.to_owned(),
+        })
+        .await
+    }
+
+    /// Invites a character to the chat of the own guild as a guest, or excludes it again, by
+    /// name (capability 801). The server decides who may do that and whom it finds.
+    pub async fn guild_guest_edit(
+        &mut self,
+        name: &str,
+        invite: bool,
+    ) -> Result<ChatOutcome, SessionError> {
+        let name = name.to_owned();
+        self.guild_guest(&if invite {
+            guild_guest::GuildGuestIntent::InviteByName { name }
+        } else {
+            guild_guest::GuildGuestIntent::ExcludeByName { name }
+        })
+        .await
+    }
+
+    async fn guild_guest(
+        &mut self,
+        intent: &guild_guest::GuildGuestIntent,
+    ) -> Result<ChatOutcome, SessionError> {
+        self.ensure_usable()?;
+        let capability = intent.required_capability();
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        let payload = guild_guest::encode_intent(intent)?;
+        let outcome = self.exchange_chat(&payload, None, None).await;
         self.poison_on_error(outcome)
     }
 
     async fn exchange_chat(
         &mut self,
         payload: &[u8],
-        intent: &ChatIntent,
+        intent: Option<&ChatIntent>,
         progress: Option<&ExchangeProgress>,
     ) -> Result<ChatOutcome, SessionError> {
         let result = match progress {
@@ -468,11 +512,14 @@ impl<S: SessionStream> Session<S> {
         } else {
             chat::decode_chat_intent_result(&result.payload)?
         };
-        guild_chat::check_result_for_intent(
-            decoded.disposition,
-            &self.selected_capabilities,
-            intent,
-        )?;
+        match intent {
+            Some(intent) => guild_chat::check_result_for_intent(
+                decoded.disposition,
+                &self.selected_capabilities,
+                intent,
+            )?,
+            None => guild_chat::check_result(decoded.disposition, &self.selected_capabilities)?,
+        }
         check_status_pairing(
             result.command_id,
             result.status,

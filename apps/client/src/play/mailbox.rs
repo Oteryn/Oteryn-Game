@@ -387,6 +387,7 @@ impl Mailbox {
             self.properties.raid_schedule.announcements;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
+        destination.chat.follow_handoff(&self.chat);
         self.carry_exchanges_to(&mut destination);
         *self = destination;
         #[cfg(bevy_shell)]

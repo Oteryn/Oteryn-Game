@@ -1,18 +1,21 @@
 {
   "mechanic": "0591-stash-actions",
   "kind": "handlers",
-  "id": "0591-stash-actions-wire",
-  "status": "unsupported",
+  "id": "0591-stash-actions-handler",
+  "status": "supported",
   "commands": [
     6345
   ],
   "direction": "client_to_server",
-  "reason": "Stash row actions and expanded stow intents await client wiring.",
+  "capability": 591,
+  "entry_owner": "native",
+  "entry": "features/0062-stash/row_actions.rs::PlayLink::stash_row_action",
+  "test": "bevy_shell/game_ui/stash/tests.rs::stash_row_context_sends_market_and_loot_actions",
   "not_applicable": {
-    "state": "The server owns the command outcome and any durable consequences.",
-    "protocol": "Stash row actions and expanded stow intents await client wiring.",
-    "view": "The client lane owns presentation of this capability.",
-    "input": "The client lane owns input handling for this capability.",
-    "settings": "This capability introduces no client setting."
+    "state": "The existing stash state keeps the rows and the pending action.",
+    "protocol": "Session sends the row intent on the negotiated capability.",
+    "view": "The stash window shows the row menu and the result.",
+    "input": "The stash row menu sends the action.",
+    "settings": "This capability adds no client settings."
   }
 }

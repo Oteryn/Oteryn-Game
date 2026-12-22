@@ -22,6 +22,8 @@ struct ShopPeer {
     events: Vec<SessionEvent>,
     calls: Vec<u64>,
     fail_request: bool,
+    /// Purchase command ids the inventory reports; `Some` selects capability 629.
+    delivered: Option<Vec<u64>>,
 }
 
 impl Default for ShopPeer {
@@ -34,6 +36,7 @@ impl Default for ShopPeer {
             events: Vec::new(),
             calls: Vec::new(),
             fail_request: false,
+            delivered: None,
         }
     }
 }
@@ -46,6 +49,19 @@ impl Stepper for ShopPeer {
     fn feature_selected(&self, capability: u32) -> bool {
         matches!(capability, 3 | npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1)
             || capability == 272 && self.balances.is_some()
+            || capability == npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1
+                && self.delivered.is_some()
+    }
+
+    fn next_command_id(&self) -> u64 {
+        40 + self.calls.len() as u64
+    }
+
+    fn take_delivered_npc_purchases(&mut self) -> Vec<u64> {
+        self.delivered
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     async fn npc_trade(
@@ -499,5 +515,61 @@ async fn npc_shop_command_errors_rollback_every_entry() -> TestResult {
         );
         assert_eq!(peer.calls, [7]);
     }
+    Ok(())
+}
+
+#[test]
+fn npc_shop_names_the_purchase_each_result_and_delivery_belongs_to() -> TestResult {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(purchase_attribution())
+}
+
+async fn purchase_attribution() -> TestResult {
+    let mut peer = ShopPeer {
+        delivered: Some(Vec::new()),
+        ..Default::default()
+    };
+    let (link, mut commands, outbox) = setup(&peer);
+    let line = || link.npc_shop_panel().live.purchase_text();
+    let [sell, buy] = link.npc_shop_panel().live.quotes()[..] else {
+        return Err("two quotes expected".into());
+    };
+    link.npc_trade_request(buy, 3);
+    assert_eq!(line().as_deref(), Some("Buying 3 × item #42"));
+    run(&outbox, &mut peer, commands.try_recv()?).await?;
+    assert_eq!(line().as_deref(), Some("Bought 3 × item #42"));
+    link.npc_trade_request(buy, 5);
+    run(&outbox, &mut peer, commands.try_recv()?).await?;
+    // Command 40 was the first purchase; its late delivery is not the second one's.
+    peer.delivered = Some(vec![40]);
+    outbox.npc_purchases_publish(&mut peer);
+    assert_eq!(line().as_deref(), Some("Bought 5 × item #42"));
+    peer.delivered = Some(vec![41]);
+    outbox.npc_purchases_publish(&mut peer);
+    assert_eq!(
+        line().as_deref(),
+        Some("Bought 5 × item #42: now in your inventory")
+    );
+    peer.reply = NpcIntentDisposition::InsufficientFunds;
+    link.npc_trade_request(buy, 2);
+    run(&outbox, &mut peer, commands.try_recv()?).await?;
+    assert_eq!(line().as_deref(), Some("Not bought: 2 × item #42"));
+    // A sale is no purchase, and a lost exchange leaves no claim behind.
+    peer.fail_request = true;
+    link.npc_trade_request(buy, 1);
+    assert!(run(&outbox, &mut peer, commands.try_recv()?).await.is_err());
+    assert_eq!(line(), None);
+    peer.fail_request = false;
+    link.npc_trade_request(sell, 1);
+    run(&outbox, &mut peer, commands.try_recv()?).await?;
+    assert_eq!(line(), None);
+
+    let mut legacy = ShopPeer::default();
+    let (link, mut commands, outbox) = setup(&legacy);
+    link.npc_trade_request(buy, 1);
+    run(&outbox, &mut legacy, commands.try_recv()?).await?;
+    assert_eq!(link.npc_shop_panel().live.purchase_text(), None);
     Ok(())
 }

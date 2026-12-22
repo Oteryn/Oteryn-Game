@@ -512,7 +512,7 @@ fn project(
             }
         }
     }
-    let status = if !play.link.npc_shop_is_open() {
+    let mut status = if !play.link.npc_shop_is_open() {
         String::new()
     } else if !state.feedback.is_empty() {
         state.feedback.clone()
@@ -538,6 +538,12 @@ fn project(
     } else {
         "Select goods, then use Look to request their details.".into()
     };
+    if play.link.npc_shop_is_open()
+        && let Some(purchase) = panel.live.purchase_text()
+    {
+        status.push('\n');
+        status.push_str(&purchase);
+    }
     if let Ok(mut caption) = text.get_mut(widgets.status) {
         caption.0 = status;
     }

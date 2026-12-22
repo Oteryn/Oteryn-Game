@@ -3,18 +3,21 @@
     "mechanic": "0694-inbox-container",
     "kind": "handlers",
     "id": "0694-inbox-container-open",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [
       6467
     ],
     "direction": "client_to_server",
-    "reason": "Opening the depot locker Inbox is delivered by the client lane.",
+    "capability": 694,
+    "entry_owner": "native",
+    "entry": "features/0037-depot/input.rs::enqueue_inbox",
+    "test": "bevy_shell/game_ui/depot/tests.rs::depot_inbox_button_sends_the_received_mail_container_command",
     "not_applicable": {
       "state": "The server publishes the Inbox through existing container view state.",
-      "protocol": "The native client has no sender for command 6467.",
+      "protocol": "Session sends the open request on the negotiated capability.",
       "view": "The existing container window renders the domain 14 rows.",
-      "input": "The depot locker Inbox action belongs to the client lane.",
-      "settings": "The Inbox has no client setting."
+      "input": "The Inbox button of the depot window sends the command.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

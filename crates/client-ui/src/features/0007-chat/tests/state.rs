@@ -497,6 +497,67 @@ mod channels {
     }
 
     #[test]
+    fn a_draft_for_a_channel_the_server_ended_is_discarded() {
+        use oteryn_client_runtime::chat_guild_room::GuildRoomState;
+        let member = |id: u8| GuildRoomState::Member {
+            guild_id: [id; 16],
+            rank: 1,
+            motd: String::new(),
+        };
+        let guest = ChannelTab::GuildGuest([9; 16]);
+        // Another guild instead of none ends the old guild's channel too.
+        for (tab, next_guild) in [
+            (ChannelTab::Room(ChatRoom::Help), GuildRoomState::Absent),
+            (ChannelTab::Private(205), GuildRoomState::Absent),
+            (guest.clone(), GuildRoomState::Absent),
+            (ChannelTab::Guild, GuildRoomState::Absent),
+            (ChannelTab::Guild, member(2)),
+        ] {
+            for selected_tab in [true, false] {
+                let (mut chat, _, _) = selected();
+                crate::chat_guild_room::replace_state(&mut chat, true, member(1));
+                chat.console
+                    .sync_rooms(rooms(&[ChatRoom::World, ChatRoom::Help]));
+                chat.console.open_channel(tab.clone());
+                if !selected_tab {
+                    chat.console.open_channel(ChannelTab::Room(ChatRoom::World));
+                }
+                let current = chat.console.current.clone();
+                chat.text = "a draft".into();
+                match &tab {
+                    ChannelTab::Room(_) => chat.console.sync_rooms(rooms(&[ChatRoom::World])),
+                    ChannelTab::Private(_) => chat.console.sync_private(Some(&list(None, &[]))),
+                    ChannelTab::GuildGuest(_) => {
+                        crate::chat_guild_guest::replace_rooms(&mut chat.console, Vec::new());
+                    }
+                    _ => {
+                        let next = next_guild.clone();
+                        crate::chat_guild_room::replace_state(&mut chat, true, next);
+                    }
+                }
+                chat.discard_ended_draft();
+                assert!(!chat.console.channels.contains(&tab), "{tab:?}");
+                assert_eq!(chat.console.drafts, u64::from(selected_tab), "{tab:?}");
+                if selected_tab {
+                    assert_ne!(chat.console.current, current);
+                    assert_eq!(chat.text, "", "{tab:?}");
+                    assert_eq!(
+                        chat.feedback.take().as_deref(),
+                        Some("The channel closed. Unsent text was discarded.")
+                    );
+                    // Said once: text typed afterwards is the player's next message.
+                    chat.text = "typed later".into();
+                    chat.discard_ended_draft();
+                    assert_eq!((chat.text.as_str(), chat.feedback), ("typed later", None));
+                } else {
+                    assert_eq!(chat.console.current, current);
+                    assert_eq!((chat.text.as_str(), chat.feedback), ("a draft", None));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn chat_channels_create_own_channel_selects_it_when_the_list_arrives() {
         let (mut chat, mut public, mut private) = selected();
         assert_eq!(
@@ -663,7 +724,7 @@ mod channels {
         use oteryn_client_runtime::chat_guild_room::{GuildChatLine, GuildRoomState};
         let (mut chat, mut public, mut private) = selected();
         let entry = ChannelEntry::Local(ChannelTab::Guild);
-        assert!(!dialog_entries(None, ChatRoomSet::default(), false, false).contains(&entry));
+        assert!(!dialog_entries(None, ChatRoomSet::default(), false, &[], false).contains(&entry));
         chat.guild_selected = true;
         chat.guild = GuildRoomState::Member {
             guild_id: [1; 16],
@@ -671,7 +732,7 @@ mod channels {
             motd: "".into(),
         };
         assert!(crate::chat_guild_room::available(&chat));
-        let entries = dialog_entries(None, ChatRoomSet::default(), true, false);
+        let entries = dialog_entries(None, ChatRoomSet::default(), true, &[], false);
         assert!(entries.contains(&entry));
         assert_eq!(
             open_entry(&mut chat, &mut public, &mut private, &entry),
@@ -705,7 +766,13 @@ mod channels {
     #[test]
     fn chat_local_tabs_open_from_the_dialog_rows_and_close_without_wire() {
         let (mut chat, mut public, mut private) = selected();
-        let entries = dialog_entries(Some(&list(None, &[])), ChatRoomSet::default(), false, false);
+        let entries = dialog_entries(
+            Some(&list(None, &[])),
+            ChatRoomSet::default(),
+            false,
+            &[],
+            false,
+        );
         let local: Vec<_> = entries
             .iter()
             .filter(|entry| matches!(entry, ChannelEntry::Local(_)))
@@ -783,7 +850,7 @@ mod channels {
     #[test]
     fn chat_dialog_selects_steps_and_confirms_rows_or_a_typed_name() {
         let channels = list(Some(100), &[(205, "Ana")]);
-        let entries = dialog_entries(Some(&channels), ChatRoomSet::default(), false, false);
+        let entries = dialog_entries(Some(&channels), ChatRoomSet::default(), false, &[], false);
         let console = Console::default();
         let rows = dialog_rows(&entries, &console);
         assert_eq!(rows.len(), entries.len());

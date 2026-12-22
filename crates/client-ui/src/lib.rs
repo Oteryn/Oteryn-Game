@@ -275,6 +275,8 @@ pub mod boss_encounter;
 /// Personal boss reward browsing and custody collection.
 #[path = "features/0224-boss-rewards/mod.rs"]
 pub mod boss_rewards;
+#[path = "features/0656-chat-guild-guest/mod.rs"]
+pub mod chat_guild_guest;
 /// Daily reward wall and one-click claim controls.
 #[path = "features/0182-daily-reward/mod.rs"]
 pub mod daily_reward;
@@ -284,6 +286,8 @@ pub mod gem_atelier;
 /// Guild state and actions.
 #[path = "features/0040-guild/mod.rs"]
 pub mod guild;
+#[path = "features/0657-guild-activity/mod.rs"]
+pub mod guild_activity;
 /// Server-confirmed party membership controls.
 #[path = "features/0042-party/mod.rs"]
 pub mod party;

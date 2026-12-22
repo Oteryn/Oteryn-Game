@@ -315,6 +315,8 @@ impl Page {
                 Tab::Join => tr!("Refresh to search for teams."),
                 Tab::Manage => tr!("Refresh to see your applicants."),
             }
+        } else if panel.outdated() {
+            oteryn_client_ui::team_finder::outdated_text()
         } else if panel.result.is_some() && names.is_empty() {
             match tab {
                 Tab::Join => {

@@ -445,3 +445,103 @@ fn raid_subscribe_and_ack_require_the_server_message_stream() -> Result<(), BoxE
         Ok::<(), BoxError>(())
     })?
 }
+
+#[test]
+fn a_selected_notice_category_precedes_its_message() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, ServerNotification, encode_server_notification,
+    };
+    const WITH: &[u32] = &[92, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1];
+    for (selected, category) in [
+        (WITH, ServerMessageCategory::Global),
+        (WITH, ServerMessageCategory::Raid),
+        (WITH, ServerMessageCategory::System),
+        (WITH, ServerMessageCategory::TeamFinder),
+        (WITH, ServerMessageCategory::Default),
+        (&[92], ServerMessageCategory::TeamFinder),
+    ] {
+        block_on(async {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let peer = tokio::spawn(async move {
+                join_peer_with(
+                    &mut server,
+                    selected,
+                    selected,
+                    &[],
+                    (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                    &[(57, 0, 1, vec![8, 1])],
+                )
+                .await
+            });
+            let mut session = Session::admit(client, admission_with(selected)?).await?;
+            peer.await??;
+            session.events.clear();
+            let message = ServerMessage::StatusText("Your team list changed.".into());
+            let notice = encode_server_notification(&ServerNotification {
+                message: message.clone(),
+                category,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let frame = encode_state_delta(1, 41, 57, 0, 1, 1, &notice)?;
+            let event = session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload())?;
+            assert!(matches!(event, SessionEvent::ServerMessage(delta) if delta.value == message));
+            let queued = std::mem::take(&mut session.events);
+            if category == ServerMessageCategory::Default || selected != WITH {
+                assert!(queued.is_empty());
+            } else {
+                assert!(matches!(queued.as_slice(), [SessionEvent::ServerMessageCategory(delta)]
+                    if delta.server_sequence == 41 && delta.value == category));
+                assert!(queued.iter().all(|event| event.domain_id() == 57));
+            }
+            Ok::<(), BoxError>(())
+        })??;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_categorized_notice_takes_one_place_in_the_event_queue() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, ServerNotification, encode_server_notification,
+    };
+    const WITH: &[u32] = &[92, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1];
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer_with(
+                &mut server,
+                WITH,
+                WITH,
+                &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                &[(57, 0, 1, vec![8, 1])],
+            )
+            .await
+        });
+        let mut session = Session::admit(client, admission_with(WITH)?).await?;
+        peer.await??;
+        session.events.clear();
+        let notice = encode_server_notification(&ServerNotification {
+            message: ServerMessage::StatusText("A raid approaches.".into()),
+            category: ServerMessageCategory::Raid,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let limit = u64::try_from(MAX_QUEUED_EVENTS)?;
+        let mut receive = |base: u64| -> Result<Result<(), SessionError>, BoxError> {
+            let sequence = 41 + base;
+            let frame = encode_state_delta(1, sequence, 57, base, base + 1, 1, &notice)?;
+            let applied =
+                session.apply_state_delta(sequence, decode_wire_envelope(&frame)?.payload());
+            Ok(applied.and_then(|event| session.queue_event(event)))
+        };
+        for base in 0..limit {
+            receive(base)??;
+        }
+        assert!(matches!(
+            receive(limit)?,
+            Err(SessionError::EventQueueOverflow { .. })
+        ));
+        assert_eq!(session.take_events().len(), 2 * MAX_QUEUED_EVENTS);
+        Ok::<(), BoxError>(())
+    })?
+}
