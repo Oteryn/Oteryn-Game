@@ -1097,7 +1097,7 @@ pub(super) fn decode_receipt(
     })
 }
 
-fn decode_state(
+pub(super) fn decode_state(
     row: &sqlx::postgres::PgRow,
     character_id: CharacterId,
 ) -> std::result::Result<CharacterProgressionState, DurabilityError> {
