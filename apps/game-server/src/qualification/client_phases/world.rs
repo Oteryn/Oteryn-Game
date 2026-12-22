@@ -159,6 +159,9 @@ include!("client_row_s08_mount.rs");
 include!("client_row_s13c_mount.rs");
 include!("client_row_s13b_mount.rs");
 include!("client_row_s13a_mount.rs");
+include!("client_row_s14a_mount.rs");
+include!("client_row_s14b_mount.rs");
+include!("client_row_s14c_mount.rs");
 include!("client_row_s15b_mount.rs");
 include!("client_row_s04c_mount.rs");
 include!("client_row_s07_mount.rs");
@@ -3553,6 +3556,27 @@ pub(super) async fn journeys(
             if e2e_row_selected(319) {
                 verdict::indexed("P22d.client", async {
                     client_row_p22::run_packet(clients, client_row_p22::Row::LiveRefresh).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(320) {
+                verdict::indexed("S14a.client", async {
+                    client_row_s14a::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(321) {
+                verdict::indexed("S14b.client", async {
+                    client_row_s14b::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(322) {
+                verdict::indexed("S14c.client", async {
+                    client_row_s14c::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
