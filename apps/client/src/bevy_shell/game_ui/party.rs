@@ -123,6 +123,8 @@ pub(super) fn install(app: &mut App) {
             rename::finish.after(bevy::text::EditableTextSystems),
         );
 }
+// The paired dock and control queries are one system parameter; a `SystemParam` type adds nothing.
+#[allow(clippy::type_complexity)]
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,

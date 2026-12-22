@@ -38,4 +38,9 @@ owned_paths:
 
 ## Validation
 
-Recorded in the pull request.
+- Red first: 6 new cases failed on the tests-only head.
+- At `44b1af927c`: `cargo test --locked -p oteryn-client --features bevy-shell --lib` 4398 passed,
+  `cargo test --locked -p oteryn-client -p oteryn-client-ui` passed, `cargo fmt --all --check` and
+  the workspace boundary check passed.
+- Clippy at that head reported one `type_complexity` on the party dock system, allowed with a
+  reason in the next commit; clippy was not run again there.
