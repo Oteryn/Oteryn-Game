@@ -253,6 +253,9 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" && "$account" != "$W15D_ACCOUNT" ]] || requested_vocation=Monk
     [[ "$account" != "$I17_ACCOUNT" ]] || requested_vocation=Paladin
     [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" && "$account" != "$E2EF5_CASTER_ACCOUNT" && "$account" != "$C20A_ACCOUNT" && "$account" != "$C20B_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C02_SORCERER_ACCOUNT" && "$account" != "$C10_ACCOUNT" && "$account" != "$C17B_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C02_DRUID_ACCOUNT" ]] || requested_vocation=Druid
+    [[ "$account" != "$C08_ACCOUNT" ]] || requested_vocation=Knight
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -385,7 +388,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_E2EF5_CASTER_ACCOUNT=$E2EF5_CASTER_ACCOUNT" "NODE_BOOT_C17D_ACCOUNT=$C17D_ACCOUNT"
       "NODE_BOOT_C20A_ACCOUNT=$C20A_ACCOUNT"
       "NODE_BOOT_P10_ACCOUNT=$P10_ACCOUNT"
-      "NODE_BOOT_W09_ACCOUNT=$W09_ACCOUNT" "NODE_BOOT_W15C_ACCOUNT=$W15C_ACCOUNT")
+      "NODE_BOOT_W09_ACCOUNT=$W09_ACCOUNT" "NODE_BOOT_W15C_ACCOUNT=$W15C_ACCOUNT"
+      "NODE_BOOT_C02_SORCERER_ACCOUNT=$C02_SORCERER_ACCOUNT" "NODE_BOOT_C02_DRUID_ACCOUNT=$C02_DRUID_ACCOUNT"
+      "NODE_BOOT_C08_ACCOUNT=$C08_ACCOUNT" "NODE_BOOT_C10_ACCOUNT=$C10_ACCOUNT" "NODE_BOOT_C17B_ACCOUNT=$C17B_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
@@ -395,7 +400,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_EXIVA_ACCOUNT_ID=$C05_EXIVA_ACCOUNT" "NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
     test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT" "NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT"
       "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_G13_MONK_ACCOUNT=$G13_MONK_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
-      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT")
+      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then

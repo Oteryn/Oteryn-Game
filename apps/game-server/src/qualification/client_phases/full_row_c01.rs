@@ -168,7 +168,10 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
             if let SessionEvent::Presentation(delta) = event {
                 for shown in delta.value {
                     if let PresentationEventKind::ValueText { target, attacker: Some(attacker), primary, .. } = shown.kind
-                        && target == own && attacker == creature && primary.value > 0 { attributed = Some(primary.value); }
+                        && target == own && attacker == creature && primary.value > 0 {
+                        // The vitals delta covers every hit taken in this window, not the last one.
+                        attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
+                    }
                 }
             }
         }
@@ -352,7 +355,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=relog observed=session/xp/loot-mismatch xp={after_xp:?}->{durable_xp:?} need=durable-state").into());
     }
     row.pass("relog-xp-loot", "fresh-session-identical-xp-and-loot");
-    let _ = fresh.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut fresh).await?;
     if let Some(gap) = row.armor_gap {
         return Err(gap.into());
     }

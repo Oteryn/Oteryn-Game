@@ -188,6 +188,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    character_prep::declare_seeded("C08", "level-100-knight", "cast exana pox");
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_C08_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    character_prep::prepare_build(clients, 1, 100, "knight").await?;
     let mut client = connect_world(clients, 0xc8)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;

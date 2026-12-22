@@ -65,7 +65,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -430,6 +430,8 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
     -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" -v c12_monk="$C12_MONK_ACCOUNT" \
     -v light="$LIGHT_ACCOUNT_ID" -v e2ef5_caster="$E2EF5_CASTER_ACCOUNT" -v c17d="$C17D_ACCOUNT" \
     -v c20a="$C20A_ACCOUNT" -v p10="$P10_ACCOUNT" \
+    -v c02_sorcerer="$C02_SORCERER_ACCOUNT" -v c02_druid="$C02_DRUID_ACCOUNT" -v c08="$C08_ACCOUNT" \
+    -v c10="$C10_ACCOUNT" -v c17b="$C17B_ACCOUNT" \
     -v w09="$W09_ACCOUNT" -v w15c="$W15C_ACCOUNT" -v p04_400="$P04_400_ACCOUNT_ID" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
@@ -437,6 +439,7 @@ WITH accounts AS (
         (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid), (:'c12_monk'::uuid),
         (:'light'::uuid), (:'e2ef5_caster'::uuid), (:'c17d'::uuid),
         (:'c20a'::uuid), (:'p10'::uuid),
+        (:'c02_sorcerer'::uuid), (:'c02_druid'::uuid), (:'c08'::uuid), (:'c10'::uuid), (:'c17b'::uuid),
         (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'pvp_caster'::uuid)
     ) AS selected(account_id)
     RETURNING account_id
