@@ -46,11 +46,22 @@ impl Record {
     }
 
     fn load(&self) -> Option<Confirmation> {
-        let read = || -> io::Result<Confirmation> {
-            let mut bytes = Vec::new();
-            std::fs::File::open(&self.0)?
-                .take(32_769)
-                .read_to_end(&mut bytes)?;
+        self.read().unwrap_or_else(|error| {
+            eprintln!("Store: could not read the pending confirmation: {error}");
+            None
+        })
+    }
+
+    /// An error means the file could not be read, so it can still hold a sent purchase and is
+    /// kept. Only readable contents that are no confirmation are discarded.
+    fn read(&self) -> io::Result<Option<Confirmation>> {
+        let mut bytes = Vec::new();
+        match std::fs::File::open(&self.0) {
+            Ok(file) => file.take(32_769).read_to_end(&mut bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let decode = || -> io::Result<Confirmation> {
             if bytes.len() > 32_768 {
                 return Err(io::Error::other("oversized confirmation"));
             }
@@ -63,15 +74,12 @@ impl Record {
             }
             Ok(record)
         };
-        match read() {
-            Ok(record) => Some(record),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => {
-                eprintln!("Store: discarding unreadable pending confirmation: {error}");
+        Ok(decode()
+            .inspect_err(|error| {
+                eprintln!("Store: discarding invalid pending confirmation: {error}");
                 let _ = std::fs::remove_file(&self.0);
-                None
-            }
-        }
+            })
+            .ok())
     }
 
     fn save(&self, command: &ServerMechanicCommand) -> io::Result<()> {
@@ -86,7 +94,7 @@ impl Record {
             .write(true)
             .open(self.0.with_extension("lock"))?;
         guard.lock()?;
-        if let Some(original) = self.load() {
+        if let Some(original) = self.read()? {
             return if original.kind == command.command_type && original.bytes == command.payload {
                 Ok(())
             } else {
@@ -178,6 +186,17 @@ impl crate::play::mailbox::Mailbox {
                 restored.kind == COMMAND_TYPE_HIRELING_STORE_SELECTION;
             // Keep the exact original bytes; no quote or offer is reconstructed.
             self.store.confirmed_purchase = Some(restored.bytes);
+            self.store.purchase_unsent = false;
+        }
+    }
+
+    /// Releases a new purchase that was not retained, and so was never sent. A purchase sent
+    /// before stays locked: only its exact retry can settle it.
+    fn release_unsent_purchase(&mut self) {
+        self.store.pending = false;
+        if std::mem::take(&mut self.store.purchase_unsent) {
+            self.store.confirmed_purchase = None;
+            self.restore_store_confirmation();
         }
     }
 }
@@ -193,9 +212,10 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let Some(record) = &mailbox.connection.store_receipt else {
             if !mailbox.connection.store_receipt_required {
+                mailbox.store.purchase_unsent = false;
                 return true;
             }
-            mailbox.store.pending = false;
+            mailbox.release_unsent_purchase();
             mailbox.store.feedback = Some(
                 "Could not retain the Store confirmation. Check local storage before purchasing."
                     .into(),
@@ -203,11 +223,12 @@ impl Outbox {
             return false;
         };
         if let Err(error) = record.save(command) {
-            mailbox.store.pending = false;
+            mailbox.release_unsent_purchase();
             mailbox.store.feedback =
                 Some(format!("Could not retain the Store confirmation: {error}"));
             return false;
         }
+        mailbox.store.purchase_unsent = false;
         true
     }
 }

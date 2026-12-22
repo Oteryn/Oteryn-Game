@@ -57,6 +57,8 @@ impl Panel {
             self.list_house = self.row_house(&self.fields[2]);
         } else if self.model.guild_acl_snapshot_selected {
             self.drop_list();
+        } else {
+            self.fields[6].clear();
         }
     }
     /// The house at the typed row, or none while the row names no loaded house.

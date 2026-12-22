@@ -134,6 +134,7 @@ impl ExchangeProjection for GiftExchange {
                 && store.gift.last_operation == Some(self.request.operation)
                 && store.feedback.as_ref() == Some(&store.gift.receipt)
             {
+                store.balance_refresh = true;
                 mailbox.connection.notices.confirm(ExchangeSlot::Gift, &store.gift.receipt);
             }
         }
