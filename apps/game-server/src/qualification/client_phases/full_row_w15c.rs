@@ -192,30 +192,7 @@ async fn reach(
             && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
     })
     .await?;
-    let display = if key == CAPTAIN {
-        "Captain Bluebear"
-    } else {
-        "Grizzly Adams"
-    };
-    client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && entity
-                        .display_name
-                        .as_ref()
-                        .and_then(|name| name.as_str().ok())
-                        == Some(display)
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("step=reach npc={key} observed=not-visible-after-walk").into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 /// One real talk intent; returns the reply lines the server addressed to this character.

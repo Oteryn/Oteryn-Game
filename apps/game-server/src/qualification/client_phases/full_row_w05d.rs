@@ -14,6 +14,11 @@ use sqlx::{Connection, Row};
 const NEEDED: &str = "needed:seasonal-event-active-in-the-calendar-for-the-run-date";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    character_prep::declare_seeded(
+        "W05d.full",
+        "christmas-event-epoch",
+        "The event epoch is written by christmas_epoch.sql, so this row proves its publication and not its scheduling",
+    );
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {

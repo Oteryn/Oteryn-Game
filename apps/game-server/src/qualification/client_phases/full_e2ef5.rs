@@ -1202,7 +1202,6 @@ pub(super) async fn acquire_rune(
     world: &BundleWorld,
     id: u32,
 ) -> TestResult<(std::num::NonZeroU32, u64)> {
-    let basis = spatial_basis::current(client)?;
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
@@ -1257,20 +1256,7 @@ pub(super) async fn acquire_rune(
             })
         }).ok_or_else(|| format!("rune {id}: return walking route to {} unavailable", npc.key))?;
         walk(client, world, &vendor_route).await?;
-        let actor = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == oteryn_dev_client::EntityKind::Npc
-                        && npc.placements.iter().any(|p| {
-                            entity.position.x == i32::from(p.x)
-                                && entity.position.y == i32::from(p.y)
-                                && entity.position.floor == basis.floor(p.floor)
-                        })
-                })
-            })
-            .map(|entry| entry.entity)
-            .ok_or("rune vendor not visible at compiled placement")?;
+        let actor = npc_lookup::live_npc(client, world, npc).await?;
         for text in ["hi", "trade"] {
             let reply = runtime::talk(
                 client.session_mut(),

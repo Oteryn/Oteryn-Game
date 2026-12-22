@@ -544,7 +544,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 31), ('W11.full', 32)):
+        for w11_rows, count in (('', 37), ('W11.full', 38)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -558,7 +558,17 @@ WORK=.
                             "I17_ACCOUNT"):
                     account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
                     self.assertIn(account, accounts)
-
+                # character_bootstrap reads one operation and one name per account by index.
+                intents = section('readonly INTENT_OPERATIONS=(', 'readonly SOULPIT_INSTANCE_ID=')
+                intents += section('readonly INTENT_NAMES=(', '# Runtime build writers bind')
+                listed = bash('set -Eeuo pipefail\n' + intents
+                              + 'printf "op %s\\n" "${INTENT_OPERATIONS[@]}"\n'
+                              + 'printf "name %s\\n" "${INTENT_NAMES[@]}"\n')
+                self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+                for kind in ('op ', 'name '):
+                    values = [line for line in listed.stdout.splitlines() if line.startswith(kind)]
+                    self.assertGreaterEqual(len(values), count, kind)
+                    self.assertEqual(len(set(values)), len(values), kind)
 
 
 class SecretLoggingTests(unittest.TestCase):
@@ -707,7 +717,7 @@ class ReuseTests(unittest.TestCase):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
         rows = dict((name, index) for index, name in re.findall(
             r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?'
-            r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w15c::run_packet)\(\s*"([^"]+)"', world,
+            r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_\w+::run_packet)\(\s*"([^"]+)"', world,
         ))
         with tempfile.TemporaryDirectory() as temp:
             for row in ("E06.full", "C12.full", "S07.full", "W12.full", "S13c.full",

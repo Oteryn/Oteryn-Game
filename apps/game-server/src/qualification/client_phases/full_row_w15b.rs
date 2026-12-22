@@ -165,7 +165,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0xb5, 1).await?;
-    let before_quests = query_quest_journal(&mut client, false).await?;
+    let mut quests = None;
+    let before_quests = query_quest_journal(&mut client, &mut quests, false).await?;
     let before_items = custody(&client)?;
 
     let (chest, path) = select_route(world, tile(client.world_spatial().actor_position)?)?;
@@ -194,7 +195,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
     };
-    let advanced = query_quest_journal(&mut client, false).await?;
+    let advanced = query_quest_journal(&mut client, &mut quests, false).await?;
     let receipts_after = quest_receipts(&mut database, clients, &chest.transition).await?;
     if receipts_after != (receipts_before.0 + 1, receipts_before.1 + 1) {
         return Err(format!("step-3: exact quest receipt missing or unrelated transition committed: expected={} before={receipts_before:?} after={receipts_after:?}", chest.transition).into());
@@ -207,12 +208,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if second != UseDisposition::NothingToUse {
         return Err(format!("step-4: duplicate USE reply={second:?} claim={}", chest.claim).into());
     }
-    if custody(&client)? != awarded || query_quest_journal(&mut client, false).await? != advanced {
+    if custody(&client)? != awarded || query_quest_journal(&mut client, &mut quests, false).await? != advanced {
         return Err("step-4: refused duplicate changed inventory or quest state".into());
     }
 
     let mut fresh = fresh_admission(&mut client, clients).await?;
-    if custody(&fresh)? != awarded || query_quest_journal(&mut fresh, false).await? != advanced {
+    let mut quests = None;
+    if custody(&fresh)? != awarded || query_quest_journal(&mut fresh, &mut quests, false).await? != advanced {
         return Err("step-5: reward custody or quest advance did not survive fresh admission".into());
     }
     let back = route(world, tile(fresh.world_spatial().actor_position)?, |at| {
@@ -224,7 +226,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if after_relog != UseDisposition::NothingToUse {
         return Err(format!("step-5: post-relog duplicate USE reply={after_relog:?}").into());
     }
-    if custody(&fresh)? != awarded || query_quest_journal(&mut fresh, false).await? != advanced {
+    if custody(&fresh)? != awarded || query_quest_journal(&mut fresh, &mut quests, false).await? != advanced {
         return Err("step-5: post-relog refusal changed durable inventory or quest state".into());
     }
     if quest_receipts(&mut database, clients, &chest.transition).await? != receipts_after {

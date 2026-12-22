@@ -119,9 +119,12 @@ async fn journey(
             .map_err(|error| failed(1, error, "a valid channel id"))?,
     )
     .map_err(|error| failed_error(1, error, "the production world loader to accept the bundle"))?;
-    let mut client = connect_character(clients, 0xd0, W10_CHARACTER)
+    client_row_w10::reset_kept_hazard_fixture(clients)
         .await
-        .map_err(|error| failed_error(1, error, "fresh native admission"))?;
+        .map_err(|error| failed_error(1, error, "a level-1 Hazard fixture"))?;
+    let mut client = client_row_w10::provision_boss_knight(clients, W10_CHARACTER)
+        .await
+        .map_err(|error| failed_error(1, error, "a level-1000 knight fixture"))?;
 
     accepted(
         1,
@@ -219,7 +222,7 @@ async fn journey(
     }
     let loot = verdict::indexed_timeout(
         Duration::from_secs(45),
-        full_row_w22a::kill_and_open(&mut client, clients, GORE_HORN, GORE_HORN_NAME),
+        full_row_w22a::kill_and_open(&mut client, clients, W10_CHARACTER, GORE_HORN, GORE_HORN_NAME),
     )
     .await
     .map_err(|error| failed_error(4, error, "a completable Hazard-area combat target"))?
@@ -242,16 +245,9 @@ async fn journey(
     evidence("W10_CHECK step=4 status=PASS scaled-combat=kill loot-delta=present");
 
     let old_session = client.join_snapshot().game_session_id;
-    if client
-        .session_mut()
-        .logout()
+    full_row_p05::logout_after_combat(&mut client)
         .await
-        .map_err(|error| failed_error(5, error, "an accepted logout reply"))?
-        .result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(failed(5, "logout_refused", "an accepted logout reply"));
-    }
+        .map_err(|error| failed_error(5, error, "an accepted logout reply"))?;
     drop(client);
     let mut client = connect_character(clients, 0xd1, W10_CHARACTER)
         .await

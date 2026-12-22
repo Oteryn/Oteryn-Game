@@ -1467,7 +1467,11 @@ impl Journey<'_, '_> {
     }
 }
 
-async fn write_track(tx: &mut sqlx::PgConnection, character: &[u8], row: &SeedRow) -> TestResult {
+pub(super) async fn write_track(
+    tx: &mut sqlx::PgConnection,
+    character: &[u8],
+    row: &SeedRow,
+) -> TestResult {
     let changed = sqlx::query(
         "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
          SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
@@ -1909,10 +1913,10 @@ fn receipt_matches(
 
 /// One offline track write of an isolated run: the quest that owns the track, the track, its value.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct SeedRow {
-    quest: String,
-    track: String,
-    value: i64,
+pub(super) struct SeedRow {
+    pub(super) quest: String,
+    pub(super) track: String,
+    pub(super) value: i64,
 }
 
 /// The tracks that the earlier stages leave behind, as the checked evaluator folds them. Only the

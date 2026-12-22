@@ -194,7 +194,7 @@ async fn talk(
     }
 }
 
-fn actor_at(
+fn rashid_at(
     client: &DevClientSession,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> Option<oteryn_dev_client::EntityRef> {
@@ -210,16 +210,12 @@ fn actor_at(
                         .abs_diff(i32::from(p.x))
                         .max(entry.position.y.abs_diff(i32::from(p.y)));
                     entry.position.floor == -i16::from(p.floor)
-                        && if npc.key == "oteryn:npc.rashid" {
-                            distance <= 3
-                                && entry
-                                    .display_name
-                                    .as_ref()
-                                    .and_then(|name| name.as_str().ok())
-                                    == Some("Rashid")
-                        } else {
-                            distance == 0
-                        }
+                        && distance <= 3
+                        && entry
+                            .display_name
+                            .as_ref()
+                            .and_then(|name| name.as_str().ok())
+                            == Some("Rashid")
                 })
         })
         .map(|entry| entry.entity)
@@ -240,13 +236,7 @@ async fn approach(
     }
         .ok_or_else(|| format!("step approach-{}: no legitimate walking route inside the compiled town window; need authored reachable placement/travel chain", npc.key))?;
     walk(client, world, &path).await?;
-    actor_at(client, npc).ok_or_else(|| {
-        format!(
-            "step approach-{}: walked to authored placement but no NPC entity delta was served",
-            npc.key
-        )
-        .into()
-    })
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 fn walking_approach(
@@ -302,7 +292,7 @@ async fn approach_rashid(
         if utc_rashid_destination()? != today {
             return Err("step=rashid-gate observed=weekday-changed-on-route".into());
         }
-        let actor = actor_at(client, &npc)
+        let actor = rashid_at(client, &npc)
             .ok_or("step=rashid-gate need=live-Rashid-at-weekday-placement")?;
         let visible = client
             .world_entities()

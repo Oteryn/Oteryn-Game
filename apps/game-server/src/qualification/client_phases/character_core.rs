@@ -9,7 +9,7 @@ async fn character_core(
     use oteryn_protocol_oteryn::target_move;
 
     let journal_started = std::time::Instant::now();
-    let journal = query_quest_journal(&mut client, true).await?;
+    let journal = query_quest_journal(&mut client, &mut None, true).await?;
     let journal_seconds = journal_started.elapsed().as_secs_f64();
     let started = std::time::Instant::now();
     let initial = client.world_spatial().actor_position;
@@ -120,7 +120,7 @@ async fn character_core(
         return Err("core fresh admission did not load the saved non-spawn position".into());
     }
     let journal_started = std::time::Instant::now();
-    if query_quest_journal(&mut client, false).await? != journal {
+    if query_quest_journal(&mut client, &mut None, false).await? != journal {
         return Err(
             "quest journal list changed across fresh admission without a quest action".into(),
         );

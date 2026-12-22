@@ -1676,35 +1676,7 @@ async fn acquire_pema(
     .await?;
     let path = route_to_seller(tile(client.world_spatial().actor_position)?)?;
     walk_exact_route(client, world, &path).await?;
-    let here = tile(client.world_spatial().actor_position)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            let mut matches = entities.iter().filter(|entry| {
-                entry.kind == EntityKind::Npc
-                    && entry.display_name.is_some_and(|name| {
-                        name.as_str().is_ok_and(|name| name == "Enpa-Deia Pema")
-                    })
-                    && placements.clone().any(|placement| {
-                        near_placement(here, placement)
-                            && tile(entry.position).ok() == Some(placement)
-                    })
-            });
-            let actor = matches.next()?.entity;
-            matches.next().is_none().then_some(actor)
-        })
-        .ok_or_else(|| {
-            let visible: Vec<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|entities| entities.iter())
-                .filter(|entry| entry.kind == EntityKind::Npc)
-                .map(|entry| (entry.display_name, entry.position))
-                .collect();
-            format!(
-                "expected one live Enpa-Deia Pema at a compiled placement; visible NPCs={visible:?}"
-            )
-        })?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
 
     let conversation_before = client
         .session_mut()
