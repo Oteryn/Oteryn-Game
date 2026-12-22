@@ -46,9 +46,15 @@ async fn check_ack(h: &Harness) -> TestResult {
         cause: 1,
         effective_at_ms: 1_700_000_000_000,
     };
+    // A ban covers only the grants issued up to its effective time.
+    let banned_at_ms: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
+            .fetch_one(&h.pool)
+            .await?;
     let sanction = SecurityRevocation {
         revocation_id: id(211),
         cause: 3,
+        effective_at_ms: banned_at_ms,
         ..first.clone()
     };
     let apply = |after: Option<&str>, items, next: Option<&str>| {

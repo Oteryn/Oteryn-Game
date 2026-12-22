@@ -132,10 +132,11 @@ pub(super) async fn check_buffs(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
+    retained: &mut crate::gameplay_transport::connection::SessionContinuity,
     spell: &str,
     affected: bool,
 ) -> TestResult {
-    use crate::gameplay_transport::connection::{FirstEntryOutcome, SessionContinuity};
+    use crate::gameplay_transport::connection::FirstEntryOutcome;
     let fence = owner
         .current_quest_fence(session)
         .await
@@ -174,7 +175,8 @@ pub(super) async fn check_buffs(
         !has_skull_policy,
         "the party effects fixture has no skull policy"
     );
-    let mut continuity = SessionContinuity::FRESH;
+    // The Channel keeps this session's command stream, so a later join continues it.
+    let mut continuity = *retained;
     continuity.connection_generation = fence.connection_generation.get();
     continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 42, 280])
@@ -236,12 +238,16 @@ pub(super) async fn check_buffs(
             break Ok::<_, Box<dyn std::error::Error>>(snapshot);
         }
     };
-    let (_end, result) = tokio::time::timeout(
+    let (end, result) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         super::fixture::join_two(serving, driving),
     )
     .await?;
     let snapshot = result?;
+    let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+        return Err(format!("party buff connection: {end:?}").into());
+    };
+    *retained = ended.continuity;
     let index = match spell {
         "train_party" => 0,
         "protect_party" => 1,

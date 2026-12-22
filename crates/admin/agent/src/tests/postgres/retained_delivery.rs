@@ -208,14 +208,26 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
             (Some(&receipt), expires_at, true),
         ] {
             agent.clock.0 = now;
+            // Bodies written before the identity registry could be missing or
+            // mismatched; its guard (4155) refuses to rebuild that state today.
+            let mut legacy = pool.begin().await?;
+            sqlx::query("ALTER TABLE admin_result_delivery DISABLE TRIGGER admin_identity_journal_immutable")
+                .execute(&mut *legacy)
+                .await?;
             sqlx::query(
                 "UPDATE admin_result_delivery SET body=$2,retry_at=clock_timestamp()
                          WHERE request_id=$1::uuid",
             )
             .bind(&retry.request_id)
             .bind(saved)
-            .execute(pool)
+            .execute(&mut *legacy)
             .await?;
+            sqlx::query(
+                "ALTER TABLE admin_result_delivery ENABLE TRIGGER admin_identity_journal_immutable",
+            )
+            .execute(&mut *legacy)
+            .await?;
+            legacy.commit().await?;
             agent.reconcile().await.map_err(code)?;
             assert_disposition(agent.transport.take_results().map_err(code)?, expired)?;
             let stored: Value = sqlx::query_scalar(

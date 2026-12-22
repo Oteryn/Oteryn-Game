@@ -567,21 +567,37 @@ pub(super) async fn exercise(
         .ok_or("active capacity")?;
     let free = base.free % unit;
     assert!(free < unit && active.free >= unit);
+    // Charge the wear of the setup above, so the failing debit starts here.
+    let settle_started = std::time::Instant::now();
+    assert!(
+        owner
+            .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
+            .await,
+        "settle before the failure"
+    );
+    let settle_finished = std::time::Instant::now();
     // Inject a real transaction failure. Featherweight pauses while its unchanged
     // request is retried.
     sqlx::raw_sql("CREATE FUNCTION imbuetime_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$; CREATE CONSTRAINT TRIGGER imbuetime_fail AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION imbuetime_fail();").execute(&h.pool).await?;
     owner.clock_origin -= Duration::from_secs(2);
     let before = budget(h, 70).await?;
-    {
+    let failure_debit = {
         // The first failure settles through the failed write before suspending
         // the retained occurrence. Keep that write from accruing a fresh debit.
+        let freeze_started = std::time::Instant::now();
         let _clock = owner.freeze_owner_clock_for_test();
+        let freeze_finished = std::time::Instant::now();
         assert!(
             !owner
                 .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
                 .await
         );
-    }
+        // The 2s clock advance plus the real time since the settled sample, and
+        // one millisecond each for its remainder and for truncation.
+        let min_ms = 2_000 + i64::try_from((freeze_started - settle_finished).as_millis())?;
+        let max_ms = 2_002 + i64::try_from((freeze_finished - settle_started).as_millis())?;
+        min_ms..=max_ms
+    };
     assert_eq!(budget(h, 70).await?, before, "failed commit rolls back");
     {
         let pending = owner
@@ -723,7 +739,7 @@ pub(super) async fn exercise(
     assert_eq!(charges, 1, "recovery records one Snake Skin debit");
     let recovered = budget(h, 70).await?.ok_or("recovered")?;
     assert!(
-        (1_900..3_000).contains(&(before.ok_or("before")? - recovered)),
+        failure_debit.contains(&(before.ok_or("before")? - recovered)),
         "failure interval is paused"
     );
     assert_eq!(

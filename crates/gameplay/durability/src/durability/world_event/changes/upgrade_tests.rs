@@ -47,14 +47,18 @@ fn q115_counter_migrations_upgrade_a_populated_world() -> TestResult {
                 .await?;
             crate::GAME_MIGRATOR.run(&mut connection).await?;
             let keys: Vec<String> = sqlx::query_scalar(
-                "SELECT change_key FROM game_world_change_counters WHERE world_id=$1 ORDER BY change_key",
+                "SELECT change_key FROM game_world_change_counters WHERE world_id=$1 ORDER BY change_key COLLATE \"C\"",
             )
             .bind(world_id)
             .fetch_all(&mut connection)
             .await?;
             assert_eq!(
                 keys,
-                [CounterKind::PoacherCaves.key(), CounterKind::Roshamuul.key()]
+                [
+                    CounterKind::Nimmersatt.key(),
+                    CounterKind::PoacherCaves.key(),
+                    CounterKind::Roshamuul.key(),
+                ]
             );
             eprintln!("POSTGRES_CASE_COMPLETED q115_counter_migrations_upgrade_a_populated_world");
             Ok(())
@@ -132,7 +136,7 @@ async fn exercise(root: &DurabilityRoot, pool: &sqlx::PgPool) -> TestResult {
         .await?;
     assert!(root.world_changes(world, 2).await?.is_some());
     let keys: Vec<String> = sqlx::query_scalar(
-        "SELECT change_key FROM game_world_change_counters WHERE world_id=$1 ORDER BY change_key",
+        "SELECT change_key FROM game_world_change_counters WHERE world_id=$1 ORDER BY change_key COLLATE \"C\"",
     )
     .bind(world_id)
     .fetch_all(pool)

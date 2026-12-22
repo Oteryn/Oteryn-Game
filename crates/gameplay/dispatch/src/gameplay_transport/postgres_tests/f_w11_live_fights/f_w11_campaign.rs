@@ -324,9 +324,11 @@ async fn grant_access(
     let (npc, lines): (&str, &[&str]) = if soul {
         ("oteryn:npc.flickering_soul", &["hi", "task", "yes"])
     } else {
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
-            .execute(&h.pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING",
+        )
+        .execute(&h.pool)
+        .await?;
         (
             "oteryn:npc.bloodshade_sacrifice",
             &["hi", "quest", "detour", "yes", "yes"],

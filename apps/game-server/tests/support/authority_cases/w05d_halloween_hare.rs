@@ -86,8 +86,6 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         })
         .to_string(),
     )?;
-    // This fixture starts without a session or readiness. Seed the guard the replacement fences.
-    fixture::publish_readiness_for_scope(&h.pool, &h.root, &h.node, 1, fixture::scope()?).await?;
     let seal = h.recovery.seal_current().map_err(fixture::debug)?;
     let authority = h
         .root
@@ -101,12 +99,21 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     sqlx::query("INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
         .execute(&h.pool).await?;
-    // This World owns one House. The production activation also registers the
-    // whole authored catalogue, whose tiles this small bundle does not carry.
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
-        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-        .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice())
-        .execute(&h.pool).await?;
+    assert!(
+        h.root
+            .record_content_activation(
+                &crate::durability::content_activation::ContentActivationRequest {
+                    world_id: world,
+                    channel_id: channel,
+                    activation_sequence: 1,
+                    previous_sequence: None,
+                    server_artifact_digest: server,
+                    client_artifact_digest: client,
+                    frame_binding_digest: frame,
+                },
+            )
+            .await?
+    );
     // Qualify a deterministic October save by replacing only the clock reads
     // in this disposable database. The actual reset owners write all epochs.
     sqlx::raw_sql(
@@ -121,9 +128,18 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
          END LOOP;
          END $test$;",
     ).execute(&h.pool).await?;
-    assert!(sqlx::query_scalar::<_, bool>("SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1)")
-        .bind(world.as_bytes().as_slice()).bind(bundle_digest.as_slice()).bind(&map)
-        .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice()).fetch_one(&h.pool).await?);
+    assert!(sqlx::query_scalar::<_, bool>("SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$6,$3,$2,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1)")
+        .bind(world.as_bytes().as_slice()).bind(server.as_slice()).bind(&map)
+        .bind(client.as_slice()).bind(frame.as_slice()).bind(bundle_digest.as_slice())
+        .fetch_one(&h.pool).await?);
+    let (encoded, digest) = bundle.encoded_bundle();
+    let houses = BundleHouseCatalogue::decode(encoded, digest)?;
+    let tiles = serde_json::to_value(houses.tiles())?;
+    sqlx::query("INSERT INTO game_world_reset_bundle_house_catalogues VALUES($1,$2)")
+        .bind(bundle_digest.as_slice())
+        .bind(&tiles)
+        .execute(&h.pool)
+        .await?;
     let mut house_tx = h.pool.begin().await?;
     sqlx::query("INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
                  VALUES(encode($1,'hex')::uuid,'oteryn:content.house.reset_fixture','private_house',1,0,$2)")
@@ -133,23 +149,14 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                  VALUES(encode($1,'hex')::uuid,'oteryn:content.house.reset_fixture',NULL,1,game_character_uuid_v7())")
         .bind(world.as_bytes().as_slice()).execute(&mut *house_tx).await?;
     house_tx.commit().await?;
-    sqlx::query("INSERT INTO game_house_tiles(world_id,house_key,spatial_position)
-                 VALUES(encode($1,'hex')::uuid,'oteryn:content.house.reset_fixture',$2)")
-        .bind(world.as_bytes().as_slice()).bind(vec![1_u8, 2, 3])
-        .execute(&h.pool).await?;
+    // Content activation registered the authored houses as vacant rows too.
+    let vacant_houses = h.count("game_house_ownership").await?;
+    assert!(vacant_houses > 1);
 
-    // The bundle owns the map and House tiles; the native content keeps its own digests.
-    let (encoded, digest) = bundle.encoded_bundle();
-    let houses = BundleHouseCatalogue::decode(encoded, digest)?;
-    assert!(!houses.tiles().is_empty(), "the bundle places a House tile");
-    sqlx::query("INSERT INTO game_world_reset_bundle_house_catalogues VALUES ($1,$2)")
-        .bind(bundle_digest.as_slice()).bind(sqlx::types::Json(houses.tiles()))
-        .execute(&h.pool).await?;
     let publish = |target_map: String| {
-        sqlx::query_scalar::<_, bool>("SELECT game_world_reset_publish(encode($1,'hex')::uuid,0,$2,$3,$4,$5,$6,$7,1)")
-            .bind(world.as_bytes().as_slice().to_vec()).bind(bundle_digest.to_vec()).bind(target_map)
-            .bind(server.to_vec()).bind(client.to_vec()).bind(frame.to_vec())
-            .bind(sqlx::types::Json(houses.tiles().to_vec()))
+        sqlx::query_scalar::<_, bool>("SELECT game_world_reset_publish(encode($1,'hex')::uuid,0,$6,$3,$2,$4,$5,$7,1)")
+            .bind(world.as_bytes().as_slice().to_vec()).bind(server.to_vec()).bind(target_map)
+            .bind(client.to_vec()).bind(frame.to_vec()).bind(bundle_digest.to_vec()).bind(&tiles)
     };
     assert!(
         publish(format!("sha256:{}", hex_digest([99; 32])))
@@ -157,6 +164,13 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             .await
             .is_err()
     );
+    // A house that left the vacant state still needs its installed tiles.
+    let mut held = h.pool.begin().await?;
+    sqlx::query("UPDATE game_house_properties SET state=2,revision=revision+1
+                 WHERE world_id=encode($1,'hex')::uuid AND house_key='oteryn:content.house.reset_fixture'")
+        .bind(world.as_bytes().as_slice()).execute(&mut *held).await?;
+    assert!(publish(map.clone()).fetch_one(&mut *held).await.is_err());
+    held.rollback().await?;
     assert!(publish(map).fetch_one(&h.pool).await?);
 
     let committed_ms: i64 = sqlx::query_scalar(
@@ -229,7 +243,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     .ok_or("committed bundle reset")?;
     assert_eq!(epoch, 1);
     assert_eq!(h.root.active_world_reset_epoch(world).await?, Some(epoch));
-    assert_eq!(h.count("game_house_ownership").await?, 1);
+    assert_eq!(h.count("game_house_ownership").await?, vacant_houses);
     fixture::publish_readiness_for_scope(
         &h.pool,
         &h.root,

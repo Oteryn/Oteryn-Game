@@ -101,14 +101,9 @@ fn fixture_input(caster: &str) -> TestResult<NativeGameplayInput> {
         // Isolate the exercised spell and hold positions. Keep source cast schedules and formulas.
         behavior.movement.can_walk = false;
         behavior.attacks.clear();
+        // A source Item Ability must stay bound to a scheduled slot, so it leaves with its attack.
+        record.source_item_abilities.clear();
         record.monster_melee = None;
-        // A source Item body is valid only while one of the kept schedules casts it.
-        record.source_item_abilities.retain(|ability| {
-            behavior
-                .defenses
-                .iter()
-                .any(|schedule| schedule.ability == ability.target)
-        });
         if key == CANDY_HORROR {
             // Crystal 201189f data-global/monster/magicals/candy_horror.lua and
             // data/scripts/spells/attack/candy_horror_wave.lua. The content lane's

@@ -44,6 +44,12 @@ async fn exercise(h: &Harness) -> TestResult {
     .bind(epoch.to_string())
     .execute(&h.pool)
     .await?;
+    // The real reset owner records the event epoch before the calendar.
+    sqlx::query("INSERT INTO game_world_event_epochs(world_id,reset_epoch,active,announcement) VALUES(encode($1,'hex')::uuid,$2::text::numeric,false,'')")
+        .bind(world.as_bytes().as_slice())
+        .bind(epoch.to_string())
+        .execute(&h.pool)
+        .await?;
     h.root.world_change_calendar(world, epoch).await?;
     let (controller, pin) =
         crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);

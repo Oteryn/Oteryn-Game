@@ -12,7 +12,7 @@ use oteryn_gameplay_housing::house_management::{
     HOUSE_ACL_MEMBERS_MAX, HouseManagementAction, HouseManagementList,
 };
 
-use super::house_spell_acl::{HOUSE, edit};
+use super::house_spell_acl::{HOUSE, activate_session, edit};
 
 const GUEST_ACCOUNT: u8 = 92;
 const GUEST_NAME: &str = "Fixture Guest";
@@ -83,6 +83,7 @@ async fn managed_house(admin: String, tag: &str, key: &str) -> TestResult<(Harne
         .bind(id(41).as_slice())
         .execute(&h.pool)
         .await?;
+    activate_session(&h).await?;
     Ok((h, guest))
 }
 

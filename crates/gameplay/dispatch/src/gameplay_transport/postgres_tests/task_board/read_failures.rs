@@ -280,10 +280,11 @@ async fn retired_purchase_without_backpack(
     let (reply, _) = wire::full::decode_reply_with_extensions(payload, false, true).map_err(debug)?;
     assert_eq!(reply.refusal, 12);
     assert!(owner.states.command_ingress.resumable(admitted));
-    // This session negotiated the claimed flag, so its follow-up reply carries it too.
-    let query = admitted.continuity.next_command_id;
-    let replies = serve_from(owner, admitted, query, &[full_request(4, 0, "")]).await?;
-    assert_eq!(replies[0].1, CommandStatus::Accepted, "{replies:?}");
+    // The claimed-day capability is selected here, so the refresh carries that extension too.
+    let (_, replies) =
+        serve_attempt(owner, admitted, command + 1, &[full_request(4, 0, "")]).await?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].1, CommandStatus::Accepted);
     let (reply, _) =
         wire::full::decode_reply_with_extensions(&replies[0].2, false, true).map_err(debug)?;
     assert_eq!(reply.refusal, 0);

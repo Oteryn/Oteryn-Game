@@ -136,20 +136,25 @@ pub(super) async fn reconnect_after_drop(
             .map_err(|_| format!("{failure:?}: listener did not observe the failure"))?;
         let mut admitted = match end {
             Some(ConnectionEnd::AdmittedThenClosed(admitted, error))
-                if matches!(failure, Failure::FrameLength | Failure::Envelope) =>
+                if matches!(failure, Failure::Envelope | Failure::FrameLength) =>
             {
-                use crate::foundation::FoundationProtocolError;
-                // The reader refuses the zero prefix itself, so it is a protocol close.
-                let expected = if failure == Failure::FrameLength {
-                    FoundationProtocolError::MalformedFrame
-                } else {
-                    FoundationProtocolError::MalformedEnvelope
-                };
-                assert_eq!(error, expected);
+                assert_eq!(
+                    error,
+                    if failure == Failure::Envelope {
+                        crate::foundation::FoundationProtocolError::MalformedEnvelope
+                    } else {
+                        crate::foundation::FoundationProtocolError::MalformedFrame
+                    }
+                );
                 admitted
             }
+            // The TLS layer reports a broken record as an InvalidData read error.
+            Some(ConnectionEnd::AdmittedThenFrameReadFailed(
+                admitted,
+                std::io::ErrorKind::InvalidData,
+            )) if failure == Failure::TlsRecord => admitted,
             Some(ConnectionEnd::AdmittedThenDisconnected(admitted))
-                if !matches!(failure, Failure::FrameLength | Failure::Envelope) =>
+                if matches!(failure, Failure::Eof | Failure::Write) =>
             {
                 admitted
             }

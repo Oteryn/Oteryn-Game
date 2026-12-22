@@ -691,10 +691,29 @@ pub(super) async fn exercise(
             );
             false
         } else if matches!(case, Case::SharedOccurrenceRace) {
-            let (take_reply, keep_reply) = tokio::join!(
-                owner.atelier_wire(*admitted, v2::COMMAND_TYPE_RESOLVE_RESHAPE, &take),
-                owner.atelier_wire(*admitted, v2::COMMAND_TYPE_RESOLVE_RESHAPE, &keep),
-            );
+            // The winner reloads its projection after it frees the spell lane, so the
+            // other choice can meet a busy holder before its write. Repeat that refusal
+            // inside the command window, as the command router does.
+            let fence = *admitted;
+            let resolve = async |choice: &[u8]| {
+                let retry =
+                    crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
+                loop {
+                    let reply = owner
+                        .atelier_wire(fence, v2::COMMAND_TYPE_RESOLVE_RESHAPE, choice)
+                        .await;
+                    if !matches!(reply, AtelierWireReply::Unavailable)
+                        || !retry
+                            .retries_unavailable(
+                                crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                            )
+                            .await
+                    {
+                        break reply;
+                    }
+                }
+            };
+            let (take_reply, keep_reply) = tokio::join!(resolve(&take), resolve(&keep));
             match (take_reply, keep_reply) {
                 (AtelierWireReply::Payload(bytes), AtelierWireReply::Rejected) if bytes == [0] => {
                     true

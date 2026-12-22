@@ -340,32 +340,34 @@ tokio::task_local! {
     pub(super) static AFTER_COMMAND_INPUT_GUARDS: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-pub(super) async fn with_connection_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
-    with_connection_trace_state(trace, false, future).await
-}
-
-pub(super) async fn with_selected_connection_trace<F: Future>(
+pub(super) fn with_connection_trace<F: Future>(
     trace: [u8; 16],
     future: F,
-) -> F::Output {
-    with_connection_trace_state(trace, true, future).await
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, false, future)
 }
 
-async fn with_connection_trace_state<F: Future>(
+pub(super) fn with_selected_connection_trace<F: Future>(
+    trace: [u8; 16],
+    future: F,
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, true, future)
+}
+
+/// Boxed before the scopes wrap it (`crate::durability::with_holder_deadline`).
+fn with_connection_trace_state<F: Future>(
     trace: [u8; 16],
     enabled: bool,
     future: F,
-) -> F::Output {
-    CONNECTION_TRACE
-        .scope(
-            ConnectionTraceContext {
-                trace,
-                enabled: std::cell::Cell::new(enabled),
-            },
-            // LOGDBG-C: the durable passes this connection issues carry its trace.
-            crate::durability::with_holder_trace(trace, future),
-        )
-        .await
+) -> impl Future<Output = F::Output> {
+    CONNECTION_TRACE.scope(
+        ConnectionTraceContext {
+            trace,
+            enabled: std::cell::Cell::new(enabled),
+        },
+        // LOGDBG-C: the durable passes this connection issues carry its trace.
+        crate::durability::with_holder_trace(trace, Box::pin(future)),
+    )
 }
 
 fn connection_trace() -> Option<[u8; 16]> {
