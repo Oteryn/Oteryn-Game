@@ -6,12 +6,26 @@ pub const CAPABILITY_CHAT_GUILD_GUEST_V1: u32 = 656;
 pub const GUILD_GUEST_RANK: u8 = 0;
 const FIELD: u64 = 15;
 const ROOMS_SECTION: u64 = 5;
+const MAX_CHARACTER_NAME_BYTES: usize = 29;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GuildGuestIntent {
     Invite { character: [u8; 16] },
     Exclude { character: [u8; 16] },
     Send { guild: [u8; 16], text: String },
+    InviteByName { name: String },
+    ExcludeByName { name: String },
+}
+
+impl GuildGuestIntent {
+    pub const fn required_capability(&self) -> u32 {
+        match self {
+            Self::InviteByName { .. } | Self::ExcludeByName { .. } => {
+                crate::guild::CAPABILITY_GUILD_BY_NAME_V1
+            }
+            _ => CAPABILITY_CHAT_GUILD_GUEST_V1,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +47,12 @@ pub fn encode_intent(intent: &GuildGuestIntent) -> WireResult<Vec<u8>> {
             check_text(text, MAX_CHAT_TEXT_BYTES)?;
             push_message_field(&mut send, 2, text.as_bytes());
             push_message_field(&mut body, 3, &send);
+        }
+        GuildGuestIntent::InviteByName { name } => {
+            push_message_field(&mut body, 4, name.as_bytes())
+        }
+        GuildGuestIntent::ExcludeByName { name } => {
+            push_message_field(&mut body, 5, name.as_bytes())
         }
     }
     let mut bytes = Vec::new();
@@ -62,6 +82,12 @@ fn id(bytes: &[u8]) -> WireResult<[u8; 16]> {
     bytes.try_into().map_err(|_| ChatWireError::Malformed)
 }
 
+fn name(bytes: &[u8]) -> WireResult<String> {
+    let name = std::str::from_utf8(bytes).map_err(|_| ChatWireError::Malformed)?;
+    check_text(name, MAX_CHARACTER_NAME_BYTES)?;
+    Ok(name.to_owned())
+}
+
 fn decode_body(body: &[u8]) -> WireResult<GuildGuestIntent> {
     let mut result = None;
     read_fields(body, |field, wire, bytes, cursor| {
@@ -88,6 +114,8 @@ fn decode_body(body: &[u8]) -> WireResult<GuildGuestIntent> {
                     text: text.ok_or(ChatWireError::Malformed)?,
                 }
             }
+            4 => GuildGuestIntent::InviteByName { name: name(value)? },
+            5 => GuildGuestIntent::ExcludeByName { name: name(value)? },
             _ => return Err(ChatWireError::Malformed),
         };
         set_once(&mut result, intent)
@@ -183,6 +211,32 @@ pub fn decode_rooms(bytes: &[u8]) -> WireResult<Vec<GuestRoom>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guests_can_be_named_instead_of_identified() -> WireResult<()> {
+        for (tag, intent) in [
+            (0x22, GuildGuestIntent::InviteByName { name: "Ada".into() }),
+            (0x2a, GuildGuestIntent::ExcludeByName { name: "Ada".into() }),
+        ] {
+            let bytes = [0x7a, 5, tag, 3, b'A', b'd', b'a'];
+            assert_eq!(encode_intent(&intent)?, bytes);
+            assert_eq!(decode_intent(&bytes)?, intent);
+            assert_eq!(intent.required_capability(), 801);
+            // Empty and longer than a Character name.
+            assert!(decode_intent(&[0x7a, 2, tag, 0]).is_err());
+            let long = [&[0x7a, 32, tag, 30][..], &[b'a'; 30]].concat();
+            assert!(decode_intent(&long).is_err());
+        }
+        let invite = GuildGuestIntent::Invite { character: [1; 16] };
+        assert_eq!(invite.required_capability(), 656);
+        assert!(
+            crate::capability_tables::BUNDLE_WORLD_OFFERS_V1
+                .iter()
+                .any(|(id, _)| *id == 801),
+            "by-name guild actions must be offered to bundle-world clients"
+        );
+        Ok(())
+    }
 
     #[test]
     fn legacy_guild_speech_bytes_decode_after_guest_extension() -> WireResult<()> {

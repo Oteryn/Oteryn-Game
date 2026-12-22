@@ -915,7 +915,14 @@ fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
     let mut quests = BTreeSet::from([ARBAZILOTH_QUEST]);
     let mut tracks = BTreeSet::from([HARD_KILLS]);
     for (index, doc) in documents.iter().enumerate() {
-        let entry = index >= SHARED_DOCUMENT_COUNT;
+        let name = index
+            .checked_sub(SHARED_DOCUMENT_COUNT)
+            .and_then(|index| entries.get(index));
+        let entry = name.is_some();
+        let named = |error: String| match name {
+            Some((name, _)) => format!("{name}: {error}"),
+            None => error,
+        };
         let new_quest = quests.insert(&doc.quest);
         if entry
             && (!new_quest
@@ -923,19 +930,25 @@ fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
                 || !super::valid_quest_key(&doc.quest)
                 || doc.rules.is_empty())
         {
-            return Err(format!(
+            return Err(named(format!(
                 "invalid or duplicate source death quest: {}",
                 doc.quest
-            ));
+            )));
         }
         for track in &doc.tracks {
             if !tracks.insert(&track.key) && entry {
-                return Err(format!("duplicate source death track: {}", track.key));
+                return Err(named(format!(
+                    "duplicate source death track: {}",
+                    track.key
+                )));
             }
         }
         for source in &doc.rules {
             if entry && source.matches_creature("oteryn:creature.the_primal_menace") {
-                return Err(format!("reserved source death rule: {}", source.transition));
+                return Err(named(format!(
+                    "reserved source death rule: {}",
+                    source.transition
+                )));
             }
             let new_transition = transitions.insert(source.transition.clone());
             // Already owned atomically by character_hazard/primal.rs.
@@ -944,12 +957,12 @@ fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
             }
             let mut rule = source.clone();
             rule.quest.clone_from(&doc.quest);
-            validate_rule(&rule)?;
+            validate_rule(&rule).map_err(named)?;
             if !new_transition {
-                return Err(format!(
+                return Err(named(format!(
                     "duplicate source death transition: {}",
                     rule.transition
-                ));
+                )));
             }
             rules.push(rule);
         }

@@ -672,3 +672,73 @@ async fn vip_remove_survives_eof_during_first_page_refresh()
     assert!(link.terminal_outcomes().contains("VIP contact removed."));
     Ok(())
 }
+
+/// Answers every VIP command with the next scripted reply through the real codec.
+struct Scripted(std::collections::VecDeque<(u8, &'static str)>);
+impl Stepper for Scripted {
+    fn vip_selected(&self) -> bool {
+        true
+    }
+    async fn vip(&mut self, _: &VipCommand) -> Result<VipResponse, SessionError> {
+        let (code, view) = self.0.pop_front().ok_or(SessionError::SessionUnusable)?;
+        let payload =
+            vip::encode_result(code, 4, 0, 0, view).map_err(|_| SessionError::SessionUnusable)?;
+        Ok(VipResponse {
+            status: CommandStatus::Accepted,
+            result: vip::decode_result(&payload).map_err(|_| SessionError::SessionUnusable)?,
+        })
+    }
+    async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        vec![]
+    }
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn vip_unavailable_detail_reaches_the_panel_and_keeps_the_list()
+-> Result<(), Box<dyn std::error::Error>> {
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.vip_initialize(true);
+    let mut peer = Scripted(
+        [
+            (1, r#"{"entries":[{"entry":1,"name":"Alice"}],"groups":[],"consents":[]}"#),
+            (9, r#"{"reason":"holder_unavailable"}"#),
+            (9, ""),
+        ]
+        .into(),
+    );
+    let query = VipCommand::new(&vip::Request {
+        operation: vip::Operation::Query,
+        number: 0,
+        text: String::new(),
+        icon: 0,
+        notify: false,
+        groups: vec![],
+    })
+    .ok_or("query")?;
+    for message in [
+        None,
+        Some("VIP data is temporarily unavailable. Try again in a moment."),
+        Some("VIP service unavailable"),
+    ] {
+        let sent = crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &query);
+        runtime.block_on(sent)??;
+        let text = panel_text(&link.vip_panel());
+        assert!(message.is_none_or(|message| text.contains(message)), "{text}");
+        assert!(text.contains("Alice"), "{text}");
+    }
+    assert!(peer.0.is_empty());
+    Ok(())
+}

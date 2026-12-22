@@ -13,6 +13,7 @@
 //! get no actor: a catalogue the bundle was not compiled against places no NPC at all, and an
 //! NPC the catalogue does not admit is skipped by key.
 
+use super::super::boot_report::Refusal;
 use super::{BootError, event};
 use crate::foundation::{
     ChannelRuntimeV1, MovementFacing, NpcPlacement, NpcPlacementError, NpcPlacementTable,
@@ -472,22 +473,25 @@ impl LoadedNpcCatalogue {
     pub(super) fn from_catalogue(
         catalogue: &crate::content::NpcDataCatalogue,
         project_root: &Path,
-    ) -> Result<Self, BootError> {
-        let model = catalogue
-            .service_model_for_project()
-            .map_err(|_| BootError::ContentActivation("NPC catalogue service model"))?;
+    ) -> Result<Self, Refusal> {
+        let model = catalogue.service_model_for_project().map_err(|error| {
+            Refusal::content("NPC catalogue service model", format_args!("{error:?}"))
+        })?;
         let content = project_root
             .parent()
             .ok_or(BootError::ContentActivation("NPC catalogue content root"))?;
         let catalogue_sha256 = npc::catalogue_sha256(content)
-            .map_err(|_| BootError::ContentActivation("NPC catalogue digest"))?;
+            .map_err(|error| Refusal::content("NPC catalogue digest", format_args!("{error:?}")))?;
         let programs = oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()
-            .map_err(|_| BootError::ContentActivation("NPC quest programs"))?;
-        let authored_npcs =
-            oteryn_gameplay_quests::quest::authored_bindings::native_dialogue_npcs()
-                .map_err(|_| BootError::ContentActivation("authored NPC dialogue bindings"))?;
-        let rewards = oteryn_gameplay_quests::quest::reward_callbacks::load()
-            .map_err(|_| BootError::ContentActivation("native NPC reward catalogue"))?;
+            .map_err(|error| Refusal::content("NPC quest programs", format_args!("{error:?}")))?;
+        let authored_npcs = oteryn_gameplay_quests::quest::authored_bindings::native_dialogue_npcs(
+        )
+        .map_err(|error| {
+            Refusal::content("authored NPC dialogue bindings", format_args!("{error:?}"))
+        })?;
+        let rewards = oteryn_gameplay_quests::quest::reward_callbacks::load().map_err(|error| {
+            Refusal::content("native NPC reward catalogue", format_args!("{error:?}"))
+        })?;
         let native_npcs = programs
             .programs()
             .iter()
@@ -512,7 +516,7 @@ impl LoadedNpcCatalogue {
                 .ok()
                 .map(|text| text.as_str().to_owned())
         })
-        .map_err(|_| BootError::ContentActivation("NPC source voices"))?;
+        .map_err(|error| Refusal::content("NPC source voices", format_args!("{error:?}")))?;
         Ok(Self {
             admitted: model
                 .npcs()
@@ -567,14 +571,14 @@ pub(super) fn prepare(
     frame: Option<BundleNpcs>,
     catalogue: Option<(&crate::content::NpcDataCatalogue, &Path)>,
     production: bool,
-) -> Result<Option<NpcBoot>, BootError> {
+) -> Result<Option<NpcBoot>, Refusal> {
     let Some(frame) = frame else {
         return Ok(None);
     };
     let loaded = catalogue
         .map(|(catalogue, root)| LoadedNpcCatalogue::from_catalogue(catalogue, root))
         .transpose()?;
-    bind(frame, loaded.as_ref(), production).map(Some)
+    Ok(Some(bind(frame, loaded.as_ref(), production)?))
 }
 
 /// The verified bundle catalogue digest retained by a successful NPC boot binding.

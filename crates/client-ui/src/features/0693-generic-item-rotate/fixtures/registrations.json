@@ -3,18 +3,21 @@
     "mechanic": "0693-generic-item-rotate",
     "kind": "handlers",
     "id": "0693-generic-item-rotate-command",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [
       6466
     ],
     "direction": "client_to_server",
-    "reason": "The generic Rotate action is assigned to the client lane.",
+    "capability": 693,
+    "entry_owner": "native",
+    "entry": "features/0693-generic-item-rotate/protocol.rs::PlayLink::item_rotate",
+    "test": "bevy_shell/gameplay_dialogs/furniture_tests.rs::generic_rotate_on_world_item_sends_live_handle",
     "not_applicable": {
       "state": "Existing inventory, container and map state carry the changed item.",
-      "protocol": "The native client has no sender for command 6466.",
+      "protocol": "Session sends the live item handle on the negotiated capability.",
       "view": "The existing item views render the rotated definition.",
-      "input": "The generic Rotate action belongs to the client lane.",
-      "settings": "Rotation has no client setting."
+      "input": "Rotate in the item menu sends the command.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

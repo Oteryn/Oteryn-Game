@@ -38,7 +38,7 @@ pub fn request(panel: &mut ChatPanel, intent: Intent) -> Option<ChatIntent> {
 
 pub fn apply_result(panel: &mut ChatPanel, outcome: &ChatOutcome) {
     panel.pending = false;
-    panel.feedback = match outcome.disposition {
+    let refusal = match outcome.disposition {
         ChatDisposition::Ok => None,
         ChatDisposition::Muted | ChatDisposition::Exhausted => Some(lfmt!(
             "Wait {} seconds before speaking",
@@ -53,6 +53,7 @@ pub fn apply_result(panel: &mut ChatPanel, outcome: &ChatOutcome) {
         ChatDisposition::NotAllowed => Some(tr!("You are not allowed in this room").into()),
         ChatDisposition::NotInvited => Some(tr!("You are not invited to this channel").into()),
     };
+    panel.show_answer(refusal);
 }
 
 pub fn replace_state(panel: &mut ChatPanel, rooms: ChatRoomSet, lines: Vec<ChatLine>) {

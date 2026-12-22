@@ -320,6 +320,13 @@ pub(super) fn login_success(
         received,
     )?;
     let channels = checked_channels(reply.channels, Some(&admission.world_id)).ok_or(invalid)?;
+    // Platform selects from these candidates.
+    if !channels
+        .iter()
+        .any(|channel| channel.channel_id == admission.channel_id)
+    {
+        return Err(invalid);
+    }
     let recovery = match reply.recovery {
         None => None,
         Some(Object(handle)) => {

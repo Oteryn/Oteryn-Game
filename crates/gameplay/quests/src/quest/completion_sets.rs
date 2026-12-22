@@ -189,12 +189,14 @@ fn parse_entries(
     entries: &[(&str, &str)],
 ) -> Result<BTreeMap<String, CompletionSet>, String> {
     let Declarations(mut rules) = serde_json::from_str(shared).map_err(|e| e.to_string())?;
+    let mut files = BTreeMap::new();
     for &(name, text) in entries {
         let Declarations(entry) = serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))?;
         if entry.len() != 1 {
             return Err(format!("{name}: expected one completion quest"));
         }
         for (quest, rule) in entry {
+            files.insert(quest.clone(), name);
             if rules.insert(quest, rule).is_some() {
                 return Err(format!("{name}: duplicate completion quest"));
             }
@@ -206,9 +208,16 @@ fn parse_entries(
     let mut seen = BTreeSet::new();
     let mut claims = BTreeSet::new();
     let mut events = BTreeSet::new();
-    for (quest, rule) in &rules {
+    // Shared sets come first, so a repeated member or event is refused at its entry.
+    let mut ordered: Vec<_> = rules.iter().collect();
+    ordered.sort_by_key(|(quest, _)| files.contains_key(*quest));
+    for (quest, rule) in ordered {
+        let named = |error: &str| match files.get(quest) {
+            Some(name) => format!("{name}: {error}"),
+            None => error.to_owned(),
+        };
         if !super::valid_quest_key(quest) || rule.groups.is_empty() || rule.groups.len() > 32 {
-            return Err("completion set bounds".into());
+            return Err(named("completion set bounds"));
         }
         if rule.required_progress.len() > 16
             || rule
@@ -216,7 +225,7 @@ fn parse_entries(
                 .iter()
                 .any(|(key, minimum)| !super::valid_quest_key(key) || *minimum <= 0)
         {
-            return Err("completion progress bounds".into());
+            return Err(named("completion progress bounds"));
         }
         if rule.finish.as_ref().is_some_and(|finish| {
             finish
@@ -230,7 +239,7 @@ fn parse_entries(
                     .iter()
                     .any(|(key, minimum)| !super::valid_quest_key(key) || *minimum <= 0)
         }) {
-            return Err("completion finish bounds".into());
+            return Err(named("completion finish bounds"));
         }
         if let Some(key) = rule
             .finish
@@ -244,11 +253,11 @@ fn parse_entries(
                     .any(|marker| *key == format!("oteryn:quest-transition/{marker}/chest")))
             && !events.insert(key.clone())
         {
-            return Err("duplicate completion event".into());
+            return Err(named("duplicate completion event"));
         }
         for group in &rule.groups {
             if group.is_empty() || group.len() > 32 {
-                return Err("completion group bounds".into());
+                return Err(named("completion group bounds"));
             }
             for marker in group {
                 if !super::valid_quest_key(&format!("oteryn:quest-progress/{marker}/claimed"))
@@ -256,7 +265,7 @@ fn parse_entries(
                     || !claims.insert(marker.replace('/', "."))
                     || !events.insert(format!("oteryn:quest-transition/{marker}/chest"))
                 {
-                    return Err("invalid or duplicate completion member".into());
+                    return Err(named("invalid or duplicate completion member"));
                 }
             }
         }

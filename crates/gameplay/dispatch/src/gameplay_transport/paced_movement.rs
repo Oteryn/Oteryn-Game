@@ -10,6 +10,7 @@ mod blocking;
 mod cave_rope;
 pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
+pub(super) use blocking::BlockedStepLog;
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
 mod step_in_effect;
@@ -1400,7 +1401,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         };
         if let Err(error) = outcome {
-            blocking::report(&error, &pvp_blocking, origin, cardinal);
+            blocking::report(
+                &self.states.blocked_step_log,
+                &error,
+                &pvp_blocking,
+                origin,
+                cardinal,
+            );
             if hicks
                 && matches!(
                     error,

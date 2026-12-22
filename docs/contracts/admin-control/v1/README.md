@@ -115,15 +115,21 @@ operation explicitly in the pinned policy.
 ### Sanction executors
 
 For new ADM sanctions, use `sanction.ban.character`, `sanction.mute`,
-`sanction.unmute`, `sanction.namelock`, `sanction.revoke` and `sanction.notation.add`.
+`sanction.unmute`, `sanction.revoke` and `sanction.notation.add`.
 Enable each operation you need in the pinned policy.
-Restrict `sanction.revoke` issuance to the `ban_character` and `namelock` profiles. Mute,
+Restrict `sanction.revoke` issuance to the `ban_character` profile. Mute,
 unmute, and notation use R2. Character ban and namelock applies and lifts use R3 and require an
 unexpired step-up. R3 sanction dry runs use the intent's `params.operation_id`
 for the rolled-back decision and echo the preview's separate
 `admin_operation_id` in the envelope. The signed envelope carries
 `result: null` and the projected effects in `dry_run_preview`. Sanction
 commands reject Node selectors.
+
+Omit `sanction.namelock` from the agent policy for the pinned Platform receiver.
+Its catalogue does not know the name, so it rejects the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. Once the Platform catalogue supports that operation
+and version, enable it, and issue `sanction.revoke` with `profile: "namelock"`
+for its lifts.
 
 The pinned hello catalogue recognizes `sanction.ban.account` and
 `sanction.revoke`. The pinned command lookup refuses `sanction.ban.account`,
@@ -234,12 +240,14 @@ rules apply to the data returned by a future executor.
   and final state. Drain and restart use envelope progress updates. World state
   takes an optional session-kick flag and expected revision.
 - Route new account-ban applies and lifts to Platform enforcement.
-  Use ADM for Character ban and namelock applies and lifts in the Game Enforcement store.
+  Use ADM for Character ban applies and lifts in the Game Enforcement store.
+  Namelock applies and lifts use the same store once the Platform catalogue
+  supports `sanction.namelock`.
 - ADM sanction decisions carry the enforcement operation ID, stream ID, and
   decision revision. Lifts also carry the prior decision revision. The operation
   ID binds to the envelope's `admin_operation_id`. Mute expires, while an omitted
   or null ban expiry represents a permanent ban. Mute and unmute use the
-  existing Enforcement Command v1 MUTE payload. Character ban and namelock applies use
+  existing Enforcement Command v1 MUTE payload. Character ban applies use
   `sanction.ban.character`, and lifts use `sanction.revoke` with `profile: "ban_character"`.
   The operations use the distinct IDs and permissions in ADM-01. Notations are staff
   notes of up to 1,024 characters. ADM decision summaries carry the profile,

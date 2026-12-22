@@ -14,7 +14,7 @@ pub mod profile_b;
 
 use crate::durability::platform_streams::{
     LoyaltySnapshot, PageCounts, PageOutcome, PlatformStream, SanctionDecision, SecurityRevocation,
-    SecurityRevocationAck, StreamPage, security_revocation_cursor_position,
+    SecurityRevocationAck, SecurityRevocationGap, StreamPage, security_revocation_cursor_position,
 };
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::premium::client::{
@@ -645,6 +645,10 @@ enum Failure {
     ApplyRejected,
     Conflict,
     IssuedUnknown,
+    /// Platform's page does not end where its record count requires.
+    PositionGap(SecurityRevocationGap),
+    /// Platform no longer returns the committed record at this cursor position.
+    CounterRewound(i64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -653,17 +657,12 @@ enum Step {
     Wait,
 }
 
-async fn pull_once(
-    root: &DurabilityRoot,
+async fn pull_page(
     puller: &StreamPuller,
-    event: fn(&str),
-) -> Result<Step, Failure> {
-    let after = root
-        .platform_stream_cursor(puller.stream)
-        .await
-        .map_err(|_| Failure::CursorRead)?;
-    let body =
-        request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::RequestEncode)?;
+    after: Option<&str>,
+    limit: usize,
+) -> Result<Page, Failure> {
+    let body = request_body(puller.stream, after, limit).ok_or(Failure::RequestEncode)?;
     let raw = tokio::time::timeout(
         PULL_TIMEOUT,
         post_json(&puller.http, &puller.endpoint, body, MAX_PAGE_BYTES),
@@ -671,7 +670,67 @@ async fn pull_once(
     .await
     .unwrap_or(Err(PullFailure::Timeout))
     .map_err(Failure::Pull)?;
-    let page = decode_page(puller.stream, &raw, PAGE_LIMIT).ok_or(Failure::Malformed)?;
+    decode_page(puller.stream, &raw, limit).ok_or(Failure::Malformed)
+}
+
+/// The cursor just before `position`; `None` is the null origin.
+fn cursor_before(position: i64) -> Option<String> {
+    (position > 1).then(|| format!("v1:{}", position - 1))
+}
+
+/// The record at `position`, from the one-record page read after [`cursor_before`] it.
+fn record_at(position: i64, page: Page) -> Option<SecurityRevocation> {
+    let StreamPage::SecurityRevocations(mut items) = page.records else {
+        return None;
+    };
+    let end = security_revocation_cursor_position(page.next_cursor.as_deref()?)?;
+    (end == position && items.len() == 1)
+        .then(|| items.pop())
+        .flatten()
+}
+
+/// A restored Platform backup rewinds the position counter. Reads after the Game cursor then look
+/// caught up, and later records reuse positions Game has already passed. Platform keeps its whole
+/// journal, so it must still return the committed record at the cursor.
+async fn check_checkpoint(
+    root: &DurabilityRoot,
+    puller: &StreamPuller,
+    cursor: &str,
+) -> Result<(), Failure> {
+    let position = security_revocation_cursor_position(cursor).ok_or(Failure::RequestEncode)?;
+    let page = pull_page(puller, cursor_before(position).as_deref(), 1).await?;
+    let record = record_at(position, page).ok_or(Failure::CounterRewound(position))?;
+    if root
+        .security_revocation_receipted(record)
+        .await
+        .map_err(|_| Failure::CursorRead)?
+    {
+        Ok(())
+    } else {
+        Err(Failure::CounterRewound(position))
+    }
+}
+
+/// `checked` holds only while full or nonempty pages follow each other without a wait. After a wait
+/// or a failure the checkpoint is checked first, so the committed page is the last thing read from
+/// Platform and its commit time never runs ahead of older evidence.
+async fn pull_once(
+    root: &DurabilityRoot,
+    puller: &StreamPuller,
+    event: fn(&str),
+    checked: bool,
+) -> Result<Step, Failure> {
+    let after = root
+        .platform_stream_cursor(puller.stream)
+        .await
+        .map_err(|_| Failure::CursorRead)?;
+    if puller.stream == PlatformStream::SecurityRevocations
+        && let Some(cursor) = after.as_deref()
+        && !checked
+    {
+        check_checkpoint(root, puller, cursor).await?;
+    }
+    let page = pull_page(puller, after.as_deref(), PAGE_LIMIT).await?;
     match root
         .apply_platform_stream_page(after, page.records, page.next_cursor)
         .await
@@ -711,6 +770,7 @@ async fn pull_once(
         PageOutcome::SecurityRevocationConflict => Err(Failure::Conflict),
         PageOutcome::SecurityRevocationNotIssued => Err(Failure::NotIssued),
         PageOutcome::InvalidSecurityRevocationPage => Err(Failure::Malformed),
+        PageOutcome::SecurityRevocationGap(gap) => Err(Failure::PositionGap(gap)),
         PageOutcome::Superseded => Ok(Step::Wait),
     }
 }
@@ -757,7 +817,20 @@ fn revocation_ack_line(ack: &SecurityRevocationAck) -> oteryn_error_codes::Line<
 fn revocation_failure_line(failure: Failure) -> oteryn_error_codes::Line<'static> {
     use oteryn_error_codes::{FieldValue, Level, Line};
 
+    let position = |position: i64| FieldValue::U64(position.unsigned_abs());
     let result = match failure {
+        Failure::PositionGap(gap) => {
+            return Line::new(Level::Error, "social", "security_revocation_stream_halted")
+                .field("result", FieldValue::Token("position_gap"))
+                .field("after", position(gap.after))
+                .field("expected", position(gap.expected))
+                .field("received", position(gap.received));
+        }
+        Failure::CounterRewound(after) => {
+            return Line::new(Level::Error, "social", "security_revocation_stream_halted")
+                .field("result", FieldValue::Token("counter_rewound"))
+                .field("after", position(after));
+        }
         Failure::NotIssued => "not_issued",
         Failure::RequestEncode => "request_encode",
         Failure::CursorRead | Failure::Pull(_) => "read_failed",
@@ -777,9 +850,12 @@ async fn run(
     heartbeat: oteryn_task_supervisor::Heartbeat,
 ) {
     let mut attempt = 0u32;
+    let mut checked = false;
     loop {
         heartbeat.beat();
-        let delay = match pull_once(&root, &puller, event).await {
+        let pulled = pull_once(&root, &puller, event, checked).await;
+        checked = pulled == Ok(Step::More);
+        let delay = match pulled {
             Ok(Step::More) => {
                 attempt = 0;
                 Duration::ZERO

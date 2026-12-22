@@ -13,8 +13,15 @@ pub enum Intent {
     Join([u8; 16]),
     Leave,
     Kick([u8; 16]),
-    SetRank { character: [u8; 16], level: u8 },
+    SetRank {
+        character: [u8; 16],
+        level: u8,
+    },
     RevokeInvite([u8; 16]),
+    /// The newest member activity (capability 657).
+    Activity,
+    /// The activity older than the last entry shown.
+    MoreActivity,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,6 +37,7 @@ pub struct GuildPanel {
     pub next: Option<guild::GuildRosterCursor>,
     /// chsw (capability 513): names of the World's Channels for the roster's Channel column.
     pub channel_names: crate::social_channel::ChannelNames,
+    pub activity: crate::guild_activity::GuildActivity,
 }
 
 pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
@@ -37,6 +45,8 @@ pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
         return None;
     }
     let command = match intent {
+        Intent::Activity => return crate::guild_activity::request(panel, false),
+        Intent::MoreActivity => return crate::guild_activity::request(panel, true),
         Intent::RefreshOwn => GuildCommand::Query(guild::GuildQuery::Own),
         Intent::RefreshInvitations => GuildCommand::Query(guild::GuildQuery::Invitations),
         Intent::RefreshRoster => GuildCommand::Query(guild::GuildQuery::Roster {
@@ -138,10 +148,17 @@ pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {
                 panel.roster.clear();
                 panel.roster_revision = None;
                 panel.next = None;
+                panel.activity.entries = None;
+                panel.activity.next = None;
             }
             panel.own.clone_from(value);
             panel.feedback = None;
         }
+        GuildReply::Activity { before, result } => {
+            crate::guild_activity::apply_result(panel, *before, result.as_ref());
+        }
+        // The chat console owns the guest rooms.
+        GuildReply::GuestRooms { .. } => {}
         GuildReply::Query {
             result: Some(guild::GuildQueryResult::Invitations(value)),
             ..
@@ -202,6 +219,7 @@ pub fn panel_text(panel: &GuildPanel) -> String {
     }));
     lines.push(lfmt!("Invitations ({}):", panel.invitations.len()));
     lines.extend(panel.invitations.iter().map(|i| i.name.clone()));
+    lines.extend(crate::guild_activity::panel_lines(panel));
     if let Some(feedback) = &panel.feedback {
         lines.push(feedback.clone());
     }

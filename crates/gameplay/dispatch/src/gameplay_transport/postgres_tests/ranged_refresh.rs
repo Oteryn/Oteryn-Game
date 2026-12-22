@@ -93,39 +93,58 @@ fn ranged_refresh_leaves_positions_available_while_spell_state_is_busy() -> Test
                             AttackIntentDisposition::Ok
                         );
                     }
-                    {
-                        let _held = owner.states.spell_states.lock().await;
+                    let outcome: TestResult = async {
+                        let held = owner.states.spell_states.lock().await;
                         let mut refresh =
                             std::pin::pin!(owner.refresh_attack_weapon_at(actor, session, now));
-                        tokio::time::timeout(
-                            Duration::from_secs(5),
-                            poll_fn(|cx| {
-                                let refreshed = refresh.as_mut().poll(cx);
-                                let mut position =
-                                    std::pin::pin!(owner.observe_actor_position(actor));
-                                assert!(
-                                    matches!(position.as_mut().poll(cx), Poll::Ready(Some(_))),
-                                    "ranged weapon refresh must leave positions available"
-                                );
-                                refreshed
-                            }),
-                        )
-                        .await?;
-                    }
+                        let mut parked = 0_u32;
+                        tokio::time::timeout(Duration::from_secs(5), async {
+                            // The refresh rests between polls, so a lock it keeps across a
+                            // wait blocks the position read here.
+                            while poll_fn(|cx| Poll::Ready(refresh.as_mut().poll(cx)))
+                                .await
+                                .is_pending()
+                            {
+                                parked += 1;
+                                let position = tokio::time::timeout(
+                                    Duration::from_secs(1),
+                                    owner.observe_actor_position(actor),
+                                )
+                                .await;
+                                if !matches!(position, Ok(Some(_))) {
+                                    return Err("ranged weapon refresh must leave positions available");
+                                }
+                                tokio::time::sleep(Duration::from_millis(1)).await;
+                            }
+                            Ok(())
+                        })
+                        .await??;
+                        drop(held);
+                        if parked == 0 {
+                            return Err("the refresh never waited, so nothing was contended".into());
+                        }
 
-                    owner.drain_auto_attacks_at(now).await;
-                    let quantity: i64 = sqlx::query_scalar(
-                        "SELECT quantity FROM game_item_instances
-                         WHERE item_instance_id=encode($1,'hex')::uuid",
-                    )
-                    .bind(id(71).as_slice())
-                    .fetch_one(&h.pool)
-                    .await?;
-                    assert_eq!(quantity, i64::from(initial_ammo - 1));
+                        owner.drain_auto_attacks_at(now).await;
+                        let quantity: i64 = sqlx::query_scalar(
+                            "SELECT quantity FROM game_item_instances
+                             WHERE item_instance_id=encode($1,'hex')::uuid",
+                        )
+                        .bind(id(71).as_slice())
+                        .fetch_one(&h.pool)
+                        .await?;
+                        if quantity != i64::from(initial_ammo - 1) {
+                            return Err(format!("one shot must use one bolt, {quantity} left").into());
+                        }
+                        Ok(())
+                    }
+                    .await;
                     drop(owner);
                     drop(authority);
                     drop(seal);
-                    h.cleanup().await
+                    // A failed check still removes its database.
+                    let cleanup = h.cleanup().await;
+                    outcome?;
+                    cleanup
                 }
             )
         },

@@ -19,7 +19,12 @@ pub fn emit(process: &str, line: &Line<'_>) {
     if !filter().allows(line.level, line.module, line.code.is_some()) {
         return;
     }
-    let rendered = line.render(process, unix_ms());
+    write_line(process, line, unix_ms());
+}
+
+/// Render `line` at `ts` and write it to stderr, or to the capture sink of this thread.
+pub fn write_line(process: &str, line: &Line<'_>, ts: u64) {
+    let rendered = line.render(process, ts);
     let captured = CAPTURE.with(|sink| {
         let mut sink = sink.borrow_mut();
         if let Some(lines) = sink.as_mut() {

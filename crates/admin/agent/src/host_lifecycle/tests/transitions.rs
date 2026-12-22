@@ -195,7 +195,7 @@ impl NodeRoot {
     pub fn new(launches: &[&str]) -> Result<Self, WireError> {
         let root = Self(TestDirectory::new()?);
         for name in ["activation", "releases", "launches"] {
-            fs::create_dir(root.path(name))?;
+            files::create_dir(root.path(name))?;
         }
         symlink("../launches/launch-1", root.path("activation/launch"))?;
         for binding in launches {
@@ -223,14 +223,14 @@ impl NodeRoot {
 
     fn launch(&self, directory: &str, binding: &str) -> Result<(), WireError> {
         let path = self.path("launches").join(directory);
-        fs::create_dir(&path)?;
+        files::create_dir(&path)?;
         self.authorize(&path, binding, "0".repeat(64))
     }
 
     /// Stage a launch whose authorization carries `secret`.
     pub fn launch_with(&self, binding: &str, secret: [u8; 32]) -> Result<(), WireError> {
         let path = self.path("launches").join(binding);
-        fs::create_dir(&path)?;
+        files::create_dir(&path)?;
         self.authorize(&path, binding, hex(&secret))
     }
 
@@ -243,7 +243,7 @@ impl NodeRoot {
         };
         let bytes = file.encode().map_err(|_| "launch fixture")?;
         let authorization = path.join("authorization.json");
-        fs::write(&authorization, bytes)?;
+        files::write(&authorization, bytes)?;
         // Only root reads the launch secret.
         fs::set_permissions(authorization, fs::Permissions::from_mode(0o600))?;
         Ok(fs::set_permissions(
@@ -357,7 +357,7 @@ impl Bench {
         });
         result(run.await)?;
         drop(state);
-        fs::write(&path, recorded.ok_or("no in-progress receipt")??)?;
+        files::write(&path, recorded.ok_or("no in-progress receipt")??)?;
         self.open()
     }
 
@@ -606,6 +606,14 @@ async fn transitions_refuse_without_current_drain_evidence_or_a_next_launch()
     foreign.launch("launch-2", "launch-3")?;
     let linked = NodeRoot::new(&["launch-1"])?;
     symlink("launch-1", linked.path("launches/launch-2"))?;
+    let (mut roots, mut readable) = (Vec::new(), Vec::new());
+    for (case, mode) in [("group-readable", 0o640), ("world-readable", 0o604)] {
+        let root = NodeRoot::new(&["launch-1", "launch-2"])?;
+        let secret = root.path("launches/launch-2/authorization.json");
+        fs::set_permissions(secret, fs::Permissions::from_mode(mode))?;
+        readable.push((case, "restart", drained(), Host::running(root.store()?)));
+        roots.push(root);
+    }
     let undrained = Host::running(staged.store()?);
     undrained.drained.set(false);
     let no_successor = Host::running(staged.store()?);
@@ -646,7 +654,10 @@ async fn transitions_refuse_without_current_drain_evidence_or_a_next_launch()
             drained(),
             Host::running(linked.store()?),
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(readable)
+    {
         let mut state = bench.open()?;
         let wire = bench.sign(bench.draft(&state, verb, arguments, true)?)?;
         let receipt = result(bench.send(&mut state, &host, &wire).await)?;
@@ -743,7 +754,7 @@ async fn a_launch_name_may_start_with_a_dot_but_must_be_one_directory() -> Resul
         ("..", root.0.0.clone()),
         ("launch-1/nested", launches.join("launch-1/nested")),
     ] {
-        fs::create_dir_all(&directory)?;
+        files::create_dir_all(&directory)?;
         root.authorize(&directory, name, "0".repeat(64))?;
         assert!(store.verify_launch(name).is_err(), "{name:?}");
         fs::remove_file(root.path("activation/launch"))?;

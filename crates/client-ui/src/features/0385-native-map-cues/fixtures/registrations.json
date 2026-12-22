@@ -3,16 +3,23 @@
     "mechanic": "0385-native-map-cues",
     "kind": "handlers",
     "id": "0385-native-map-cues-projection",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [],
     "direction": "server_to_client",
-    "reason": "The strict wire codecs are implemented; current-epoch Session basis and scene delivery remain pending verification.",
+    "capability": 385,
+    "entry_owner": "native",
+    "entry": "features/0023-presentation/view/methods.rs::PlayView::project_presentation",
+    "test": "features/0023-presentation/tests/native_basis.rs::a_native_map_cue_is_drawn_on_the_session_basis_it_was_joined_with",
+    "push_messages": [
+      "Presentation"
+    ],
+    "reducer": "features/0023-presentation/protocol.rs::presentation",
     "not_applicable": {
-      "view": "Native cues reuse the existing map presentation and local speech views after Session basis projection.",
-      "input": "Coordinate basis grants no client command.",
-      "settings": "The current qualified scope selects the basis.",
-      "state": "The existing Session domain revisions retain cue ordering.",
-      "protocol": "Session epoch-basis installation and negotiated native delta routing are not yet enabled."
+      "state": "The Session coordinate basis places each cue; domain revisions retain cue order.",
+      "protocol": "Session installs the epoch basis from the snapshot and projects native deltas.",
+      "view": "The world scene draws native cues through the existing map presentation.",
+      "input": "The coordinate basis grants no client command.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

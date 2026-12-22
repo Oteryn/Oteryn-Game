@@ -269,6 +269,58 @@ pub(super) fn complete<T>(step: Step, result: Result<T, BootError>) -> Result<T,
     result
 }
 
+/// A boot refusal with the text of the loader that caused it, such as the broken file's name.
+#[derive(Debug)]
+pub(super) struct Refusal {
+    error: BootError,
+    detail: Option<String>,
+}
+
+impl Refusal {
+    /// Refuse content activation of `what`, keeping the loader's own error text.
+    pub(super) fn content(what: &'static str, detail: impl std::fmt::Display) -> Self {
+        Self {
+            error: BootError::ContentActivation(what),
+            detail: Some(format!("{what}: {detail}")),
+        }
+    }
+}
+
+impl From<BootError> for Refusal {
+    fn from(error: BootError) -> Self {
+        Self {
+            error,
+            detail: None,
+        }
+    }
+}
+
+impl From<Refusal> for BootError {
+    fn from(refusal: Refusal) -> Self {
+        refusal.error
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(formatter)
+    }
+}
+
+/// Like [`complete`], logging the refusal's detail.
+pub(super) fn complete_detailed<T>(step: Step, result: Result<T, Refusal>) -> Result<T, BootError> {
+    match result {
+        Ok(value) => {
+            ok(step);
+            Ok(value)
+        }
+        Err(Refusal { error, detail }) => {
+            failed_detail(step, error.code(), detail.as_deref());
+            Err(error)
+        }
+    }
+}
+
 pub(super) fn failed(step: Step, code: ErrorCode) {
     failed_detail(step, code, None);
 }

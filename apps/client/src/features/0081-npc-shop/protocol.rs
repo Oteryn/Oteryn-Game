@@ -29,6 +29,9 @@ impl Outbox {
         shop.selected = session.feature_selected(3);
         shop.options_selected = session.feature_selected(CAPABILITY_NPC_SHOP_OPTIONS_V1);
         shop.resources_selected = session.feature_selected(272);
+        shop.attribution_selected =
+            session.feature_selected(npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1);
+        shop.purchase = None;
         if let Some(payload) = session.feature_snapshot(14)
             && let Ok(views) =
                 oteryn_client_runtime::npc_shop::container_tree::decode_container_views_with_appearances(
@@ -170,6 +173,12 @@ impl Outbox {
         }
         refresh.and(balances).map(|_| ())
     }
+    pub(in crate::play) fn npc_purchases_publish<T: Stepper>(&self, session: &mut T) {
+        let delivered = session.take_delivered_npc_purchases();
+        if !delivered.is_empty() {
+            lock(&self.0).npc_shop.live.purchases_delivered(&delivered);
+        }
+    }
     pub(in crate::play) async fn npc_trade_run<T: Stepper>(
         &self,
         session: &mut T,
@@ -192,6 +201,7 @@ impl Outbox {
                 panel.finish_request();
                 return Ok(());
             }
+            panel.live.purchase_sent(session.next_command_id());
             panel.live.pending_pack_in_backpacks.unwrap_or(false)
         };
         let reply = async {
@@ -218,8 +228,8 @@ impl Outbox {
             stale_quote,
             true,
             |panel, refusal| {
-                panel.finish_request();
                 panel.live.result(result);
+                panel.finish_request();
                 if let Some(refusal) = refusal {
                     refresh_refused(&mut panel.live, refusal);
                 }

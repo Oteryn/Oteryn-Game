@@ -769,20 +769,27 @@ fn stampede_pre_refresh_binding(quest: &BoundQuest) -> Option<BoundQuest> {
 impl Stage {
     /// Match the source operation before lowering it into a hashed transition.
     pub(super) fn owns_transition(&self, key: &str) -> bool {
-        match &self.trigger {
+        self.transition_keys().any(|owned| owned == key)
+    }
+
+    fn transition_keys(&self) -> impl Iterator<Item = &str> {
+        let (first, others): (&str, &[RewardCallback]) = match &self.trigger {
             Trigger::NpcDialogue {
                 callback,
                 alternatives,
-            } => callback.key == key || alternatives.iter().any(|other| other.key == key),
-            Trigger::CarriedUse { callback } => callback.key == key,
-            Trigger::MapUse { callback } | Trigger::StepIn { callback } => callback.key == key,
-            Trigger::Kill { counter } => counter.key == key,
-            Trigger::Hit { objective } => objective.key == key,
-            Trigger::Collect { collection } => collection.key == key,
-            Trigger::TerrainUse { usage } => usage.key == key,
-            Trigger::TaskBoardUse { usage } => usage.key == key,
-            Trigger::DoorUse { usage } => usage.key == key,
-        }
+            } => (callback.key.as_str(), alternatives.as_slice()),
+            Trigger::CarriedUse { callback } => (callback.key.as_str(), &[]),
+            Trigger::MapUse { callback } | Trigger::StepIn { callback } => {
+                (callback.key.as_str(), &[])
+            }
+            Trigger::Kill { counter } => (counter.key.as_str(), &[]),
+            Trigger::Hit { objective } => (objective.key.as_str(), &[]),
+            Trigger::Collect { collection } => (collection.key.as_str(), &[]),
+            Trigger::TerrainUse { usage } => (usage.key.as_str(), &[]),
+            Trigger::TaskBoardUse { usage } => (usage.key.as_str(), &[]),
+            Trigger::DoorUse { usage } => (usage.key.as_str(), &[]),
+        };
+        std::iter::once(first).chain(others.iter().map(|other| other.key.as_str()))
     }
 
     /// Native entry mutates the physical owner atomically and grants no quest value.

@@ -13,11 +13,12 @@ pub(super) fn submit(
     current: u64,
     mode: Mode,
     text: &str,
+    drafts: u64,
 ) -> Option<ChatSubmission> {
     if generation != current {
         return None;
     }
-    link.submit_chat_composer(mode, text)
+    link.submit_chat_composer(mode, text, drafts)
 }
 
 pub(super) fn select(link: &PlayLink, tab: &Tab) {

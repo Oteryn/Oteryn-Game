@@ -252,6 +252,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::depot::CAPABILITY_CROSS_TOWN_DEPOT_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::house_podium::CAPABILITY_HOUSE_PODIUM_PROJECTION_V2,
+    guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1,
+    guild::activity::CAPABILITY_GUILD_ACTIVITY_V1,
     oteryn_protocol_oteryn::highscores_loyalty::CAPABILITY_HIGHSCORES_LOYALTY_V2,
     property_services::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
     vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,

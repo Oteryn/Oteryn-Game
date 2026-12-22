@@ -138,6 +138,13 @@ pub(in crate::play) async fn wire_admission_with_scope(
                 .map(oteryn_session::activity_scope::encode_activity_scope)
                 .transpose()
                 .map_err(|error| format!("{error:?}"))?;
+            let cooldowns =
+                wire::presentation::encode_actor_cooldowns(&wire::presentation::ActorCooldowns {
+                    server_now_ms: 1,
+                    rtt_ms: None,
+                    entries: Vec::new(),
+                })
+                .map_err(|error| format!("{error:?}"))?;
             let mut domains = vec![DomainSnapshot {
                 domain_id: 1,
                 revision: 1,
@@ -174,6 +181,21 @@ pub(in crate::play) async fn wire_admission_with_scope(
                     revision: 1,
                     snapshot_type: 1,
                     payload: map,
+                });
+            }
+            if caps.contains(&23) {
+                domains.push(DomainSnapshot {
+                    domain_id: wire::presentation::STATE_DOMAIN_WORLD_PRESENTATION,
+                    revision: 1,
+                    // Snapshot type 2 selects the native coordinate basis of capability 385.
+                    snapshot_type: if caps.contains(&385) { 2 } else { 1 },
+                    payload: &[],
+                });
+                domains.push(DomainSnapshot {
+                    domain_id: wire::presentation::STATE_DOMAIN_ACTOR_COOLDOWNS,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: &cooldowns,
                 });
             }
             if let Some(scope) = &scope {

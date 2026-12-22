@@ -25,6 +25,8 @@ pub enum ChannelTab {
     Conversation(String),
     /// The guild channel, offered in the channel list to guild members.
     Guild,
+    /// Another guild's channel this session was invited to as a guest (capability 656).
+    GuildGuest([u8; 16]),
     /// Client-local views over messages the client already receives; they take no input.
     Loot,
     ServerLog,
@@ -37,7 +39,7 @@ impl ChannelTab {
             ChannelTab::Room(room) => crate::chat_public_channels::room_name(*room).to_owned(),
             ChannelTab::Private(id) => lfmt!("Channel {id}", id = id),
             ChannelTab::Conversation(name) => name.clone(),
-            ChannelTab::Guild => tr!("Guild").to_owned(),
+            ChannelTab::Guild | ChannelTab::GuildGuest(_) => tr!("Guild").to_owned(),
             ChannelTab::Loot => tr!("Loot").to_owned(),
             ChannelTab::ServerLog => tr!("Server Log").to_owned(),
             ChannelTab::Npc => tr!("NPC").to_owned(),
@@ -112,9 +114,16 @@ pub struct Console {
     /// The selected channel tab; `None` while a fixed tab is selected.
     pub current: Option<ChannelTab>,
     pub focus: Option<PendingFocus>,
+    /// Counts the drafts lost with a selected channel that the server ended. An editor holding
+    /// text from an older count clears it, and that text is not sent.
+    pub drafts: u64,
+    /// The latest of them still has to leave the composer text ([`ChatPanel::discard_ended_draft`]).
+    draft_ended: bool,
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
     pub npc_lines: Vec<String>,
     pub dialog: super::ChannelDialog,
+    /// Capability 656: the guild chats this session was invited to.
+    pub guests: crate::chat_guild_guest::GuestChats,
     /// Capability 495: the owner of each private channel, for its tab caption.
     pub owners: std::collections::BTreeMap<u16, String>,
     /// Capability 495: the participants of each private channel the character is in.
@@ -154,8 +163,11 @@ impl Default for Console {
             channels: Vec::new(),
             current: None,
             focus: None,
+            drafts: 0,
+            draft_ended: false,
             npc_lines: Vec::new(),
             dialog: Default::default(),
+            guests: Default::default(),
             owners: Default::default(),
             participants: Default::default(),
             channel_notices: Vec::new(),
@@ -190,7 +202,12 @@ impl Console {
         if let Some(channel) = self
             .channels
             .iter()
-            .find(|tab| super::view::channel_line(tab, line, None))
+            .filter(|tab| {
+                // A guild nobody listed yet is a new invitation, never the own guild's channel.
+                !matches!((tab, line), (ChannelTab::Guild, ChatLine::Guild(line))
+                    if self.guests.unlisted == Some(line.guild_id))
+            })
+            .find(|tab| super::view::channel_line(self, tab, line, None))
         {
             if visible
                 && self.current.as_ref() != Some(channel)
@@ -312,7 +329,16 @@ impl Console {
         self.close_mirror_of(&closed);
         Some(closed)
     }
-    /// Drop a channel tab that the server no longer offers, keeping the selection valid.
+    /// The server ended a channel: its tab closes, and a draft typed for the selected one is lost
+    /// with it, so it never reaches the channel selected next.
+    pub(crate) fn end_channel(&mut self, channel: &ChannelTab) {
+        if self.current.as_ref() == Some(channel) {
+            self.drafts = self.drafts.wrapping_add(1);
+            self.draft_ended = true;
+        }
+        self.drop_channel(channel);
+    }
+    /// Close a channel tab, keeping the selection valid and the draft.
     pub fn drop_channel(&mut self, channel: &ChannelTab) {
         if self.current.as_ref() == Some(channel) {
             self.close_current();
@@ -380,6 +406,8 @@ impl Console {
                 || tab.label(),
                 |owner| crate::chat_channel_participants::channel_label(owner),
             ),
+            ChannelTab::GuildGuest(guild) => crate::chat_guild_guest::room(self, *guild)
+                .map_or_else(|| tab.label(), |room| room.name.clone()),
             _ => tab.label(),
         }
     }
@@ -390,7 +418,7 @@ impl Console {
         for room in ChatRoom::ALL {
             let tab = ChannelTab::Room(room);
             if !rooms.contains(room) {
-                self.drop_channel(&tab);
+                self.end_channel(&tab);
             } else if !self.channels.contains(&tab) {
                 self.channels.push(tab.clone());
             }
@@ -418,7 +446,7 @@ impl Console {
             .cloned()
             .collect();
         for tab in &gone {
-            self.drop_channel(tab);
+            self.end_channel(tab);
         }
         if self.focus == Some(PendingFocus::OwnChannel)
             && let Some(id) = list.and_then(|list| list.own_channel)
@@ -507,6 +535,56 @@ impl Console {
     pub fn sent(&mut self) {
         if self.mode == ComposerMode::Temporary {
             self.mode = ComposerMode::Off;
+        }
+    }
+}
+
+impl ChatPanel {
+    /// Clears the draft typed for a selected channel that the server ended, and says so.
+    pub fn discard_ended_draft(&mut self) {
+        if std::mem::take(&mut self.console.draft_ended) {
+            self.text.clear();
+            self.feedback = Some(tr!("The channel closed. Unsent text was discarded.").into());
+        }
+    }
+    /// Whether that notice is still shown.
+    #[must_use]
+    pub fn draft_discarded(&self) -> bool {
+        let notice = tr!("The channel closed. Unsent text was discarded.");
+        self.feedback
+            .as_ref()
+            .is_some_and(|text| text.starts_with(notice))
+    }
+    /// Shows the answer to a sent line. Every request clears the feedback, so a notice found here
+    /// came after the line: it stays, and a refusal, perhaps for another channel, follows it.
+    pub fn show_answer(&mut self, refusal: Option<String>) {
+        let notice = self
+            .draft_discarded()
+            .then(|| self.feedback.take())
+            .flatten();
+        self.feedback = match (notice, refusal) {
+            (Some(notice), Some(refusal)) => Some(format!("{notice} {refusal}")),
+            (notice, refusal) => notice.or(refusal),
+        };
+    }
+    /// A scope handoff starts a new console on Local Chat. The counts go on from the old one, so
+    /// nothing waits for an answer to a line the handoff dropped. A draft typed for the selected
+    /// channel is lost with it; text typed on a receive-only tab was for Local Chat and stays.
+    pub fn follow_handoff(&mut self, old: &Self) {
+        self.scope = old.scope.wrapping_add(1);
+        self.console.drafts = old.console.drafts;
+        if old.draft_discarded() {
+            self.feedback.clone_from(&old.feedback);
+        }
+        if let Some(channel) = old
+            .console
+            .current
+            .as_ref()
+            .filter(|tab| !tab.receive_only())
+        {
+            self.console.current = Some(channel.clone());
+            self.console.end_channel(channel);
+            self.discard_ended_draft();
         }
     }
 }
