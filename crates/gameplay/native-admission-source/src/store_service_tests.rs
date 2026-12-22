@@ -77,8 +77,13 @@ fn every_platform_fixture_is_accepted_byte_for_byte() {
             let intent = ServiceIntent::decode(&raw).unwrap();
             assert_eq!(intent.raw(), raw, "{name}");
             assert_eq!(intent.binding_digest(), digest(&raw), "{name}");
-        } else {
+        } else if name.starts_with("purchase-answer.") {
+            wire::decode("purchase-answer", &raw, 4096).unwrap();
+        } else if name.starts_with("receipt.") {
             wire::decode("receipt", &raw, 1024).unwrap();
+        } else {
+            // Game writes the price list and never reads one.
+            assert_eq!(name, "price-list.valid.json");
         }
     }
 }
@@ -114,6 +119,10 @@ fn every_invalid_platform_case_is_refused() {
     assert!(!cases.is_empty());
     for case in cases {
         let shape = case["message"].as_str().unwrap();
+        // The price list has no decoder here, so its refusal would prove nothing.
+        if shape == "price-list" {
+            continue;
+        }
         assert!(
             wire::encode(shape, &case["body"]).is_err(),
             "{}",
@@ -201,7 +210,10 @@ fn a_receipt_code_must_fit_the_service_and_the_operation() {
     for code in ServiceCode::ALL {
         assert_eq!(
             encode("intent.revoke-hireling.json", code).is_ok(),
-            matches!(code, ServiceCode::Ok | ServiceCode::LineAlreadyClaimed),
+            matches!(
+                code,
+                ServiceCode::Ok | ServiceCode::LineAlreadyClaimed | ServiceCode::OperationConflict
+            ),
             "{code:?}"
         );
         assert_eq!(ServiceCode::parse(code.as_str()), Some(code));
@@ -228,7 +240,7 @@ fn service_codes_stay_closed_for_other_products() {
 }
 
 #[test]
-fn a_refunded_read_is_typed_for_deliver_only() {
+fn a_refunded_read_is_typed_for_a_delivery_and_its_refund() {
     assert_eq!(
         classify_response(Operation::ReadStoreOperationIntentV1, 409, vec![], None),
         Err(TransportFailure::Conflict)
@@ -247,7 +259,7 @@ fn a_refunded_read_is_typed_for_deliver_only() {
         (
             OperationKind::RevokeUnclaimed,
             REFUND,
-            ProtocolError::Malformed,
+            ProtocolError::Refunded,
         ),
         (OperationKind::Claim, REFUND, ProtocolError::Malformed),
     ] {
@@ -269,6 +281,11 @@ fn a_service_read_keeps_the_exact_platform_bytes() {
         .unwrap()
         .unwrap();
     assert_eq!(read.raw(), raw);
+    // The reader of the other kinds never hands out a service.
+    assert_eq!(
+        block_on(client(Ok(raw.clone())).read_intent(OperationKind::Deliver, DELIVERY)),
+        Err(ProtocolError::UnknownResult)
+    );
     // Another id than the one asked for is not this operation.
     assert_eq!(
         block_on(client(Ok(raw)).read_service(OperationKind::Deliver, REFUND)),

@@ -1,10 +1,10 @@
 # Store service v1 conformance fixtures
 
 Copied verbatim from Platform `docs/contracts/fixtures/store-service-v1/` at
-`8dc4d874afaf8d76611c5d4969f07c46ca97804c`
+`7506c28a1cb541522c749b3fc9884458cdb100df`
 (`docs/contracts/OTERYN_V2_STORE_SERVICE_KIND_AMENDMENT_2026-12-22.md`).
 
-`manifest.json` SHA-256: `1287e206fca115d8faaca72cc252bc071c7dcdf63bf0c521409eaa2229aecfad`.
+`manifest.json` SHA-256: `509bd2c473df99841b8f7d1c91c2c9b0c58e5f75fe0a67c6bee3bdf992215e6b`.
 
 Canonical bytes are compact JSON in file member order, as in `store-wire-v1`.
 Do not edit a file here; copy a new Platform revision instead.

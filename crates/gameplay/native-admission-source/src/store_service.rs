@@ -181,7 +181,10 @@ pub fn receipt(
             _ => true,
         },
         ServiceRequest::Refund { .. } => {
-            matches!(code, ServiceCode::Ok | ServiceCode::LineAlreadyClaimed)
+            matches!(
+                code,
+                ServiceCode::Ok | ServiceCode::LineAlreadyClaimed | ServiceCode::OperationConflict
+            )
         }
     };
     if !valid {

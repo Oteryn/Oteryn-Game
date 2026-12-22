@@ -310,6 +310,12 @@ pub(super) fn encode_profile(
                 .all(|member| v[member].is_null() || v[member] == 1),
         )?;
     }
+    // A service unit is never bundled.
+    if shape == "purchase-answer"
+        && let Some(units) = v["units"].as_array()
+    {
+        check(units.len() == 1 || units.iter().all(|unit| unit["unit_kind"] != "SERVICE"))?;
+    }
     if shape == "state-entry" {
         let pending = v["state"] == "PENDING" || v["state"] == "REOPENED";
         check(

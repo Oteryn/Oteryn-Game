@@ -62,7 +62,8 @@ pub enum ProtocolError {
     Oversized,
     Conflict,
     NotFound,
-    /// Platform refunded this DELIVER unit, so Game must never apply it.
+    /// Platform refunded the unit of this DELIVER or REVOKE_UNCLAIMED, so Game
+    /// must never apply it.
     Refunded,
     Transport,
     RateLimited(Duration),
@@ -541,7 +542,12 @@ impl StoreClient {
         self.request(Operation::ReadStoreOperationIntentV1, body)
             .await
             .map_err(|error| match error {
-                ProtocolError::Conflict if kind == OperationKind::Deliver => {
+                ProtocolError::Conflict
+                    if matches!(
+                        kind,
+                        OperationKind::Deliver | OperationKind::RevokeUnclaimed
+                    ) =>
+                {
                     ProtocolError::Refunded
                 }
                 ProtocolError::Conflict => ProtocolError::Malformed,
@@ -557,6 +563,11 @@ impl StoreClient {
         let intent = decode_intent(&self.read_intent_bytes(kind, id).await?)?;
         if intent.operation_id != id || intent.operation_kind != kind {
             return Err(ProtocolError::Malformed);
+        }
+        // Only a stored service decision may answer a service. A path that does
+        // not know the kind must leave it pending; see `read_service`.
+        if intent.unit_kind == "SERVICE" {
+            return Err(ProtocolError::UnknownResult);
         }
         Ok(intent)
     }
