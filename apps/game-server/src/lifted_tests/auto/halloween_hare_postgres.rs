@@ -205,6 +205,7 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
 
 
 async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
+    use crate::durability::content_activation::ContentActivationRequest;
     use crate::durability::runtime_scope_assignment::{AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey};
     use crate::foundation::RuntimeScopeRefV1;
 
@@ -225,12 +226,10 @@ async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
     let map = room.movement_cells().scope().map_revision.as_str();
     sqlx::query("INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&h.pool).await?;
-    // A native reset with an empty House proof needs a World without Houses. The
-    // production activation registers the whole authored catalogue.
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
-        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-        .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice())
-        .execute(&h.pool).await?;
+    assert!(h.root.record_content_activation(&ContentActivationRequest {
+        world_id: world, channel_id: channel, activation_sequence: 1, previous_sequence: None,
+        server_artifact_digest: server, client_artifact_digest: client, frame_binding_digest: frame,
+    }).await?);
     assert!(sqlx::query_scalar::<_, bool>("SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$2,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1)")
         .bind(world.as_bytes().as_slice()).bind(server.as_slice()).bind(map).bind(client.as_slice()).bind(frame.as_slice()).fetch_one(&h.pool).await?);
     assert!(sqlx::query_scalar::<_, bool>("SELECT game_world_reset_publish(encode($1,'hex')::uuid,0,$2,$3,$2,$4,$5,'[]'::jsonb,1)")
