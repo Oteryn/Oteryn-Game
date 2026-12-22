@@ -404,14 +404,14 @@ stage() { # name prerequisite... -- function
   case "$name" in
     seam_stages|spell_scenarios) start_runtime_diagnostics "$name" ;;
   esac
-  [[ "$name" != seam_stages ]] || start_node_profile
+  if [[ "$name" == seam_stages ]] && declare -F start_node_profile >/dev/null; then start_node_profile; fi
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
   set +e
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
-  [[ "$name" != seam_stages ]] || report_node_profile
+  if [[ "$name" == seam_stages ]] && declare -F report_node_profile >/dev/null; then report_node_profile; fi
   stop_runtime_diagnostics
   # The separate e2e_all runner also consumes these captures after node boot.
   if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
