@@ -615,12 +615,13 @@ WORK=.
 
 
 class SecretLoggingTests(unittest.TestCase):
-    def test_role_passwords_are_created_with_duration_logging_off(self):
+    def test_role_passwords_are_created_with_statement_logging_off(self):
         text = (HERE / 'provision_stack.sh').read_text()
         blocks = [block for block in re.findall(r'<<SQL\n(.*?)\nSQL\n', text, re.DOTALL) if 'PASSWORD' in block]
         self.assertEqual(sum(block.count("LOGIN") for block in blocks), text.count("PASSWORD '$"))
         for block in blocks:
-            self.assertTrue(block.startswith('SET log_min_duration_statement = -1;\n'), block)
+            self.assertTrue(block.startswith(
+                'SET log_min_duration_statement = -1;\nSET log_min_error_statement = panic;\n'), block)
 
 
 class ReuseTests(unittest.TestCase):

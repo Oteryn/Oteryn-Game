@@ -384,9 +384,10 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
 # The dispatch PostgreSQL tests accept only this admin name on the maintenance database;
 # each creates and drops its own database in this disposable cluster.
-# Slow statements are logged with their text, so a statement with a password logs no duration.
+# Slow and failed statements are logged with their text, so one with a password logs neither.
 psql_admin postgres <<SQL
 SET log_min_duration_statement = -1;
+SET log_min_error_statement = panic;
 CREATE ROLE oteryn_test_admin LOGIN SUPERUSER PASSWORD '$PG_ADMIN_PASSWORD';
 SQL
 TEST_ADMIN_URL="postgresql://oteryn_test_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/postgres"
@@ -562,6 +563,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
 fi
 psql_admin oteryn_node_boot <<SQL
 SET log_min_duration_statement = -1;
+SET log_min_error_statement = panic;
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;
