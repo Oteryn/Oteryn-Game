@@ -109,23 +109,23 @@ tokio::task_local! {
     static COMMAND_IDENTITY: PendingCommand;
 }
 
-pub(crate) async fn with_command_identity<F: Future>(
+/// The wrappers box the command first (`crate::durability::with_holder_deadline`).
+pub(crate) fn with_command_identity<F: Future>(
     identity: PendingCommand,
     future: F,
-) -> F::Output {
-    COMMAND_IDENTITY.scope(identity, future).await
+) -> impl Future<Output = F::Output> {
+    COMMAND_IDENTITY.scope(identity, Box::pin(future))
 }
 
-pub(crate) async fn with_command_write<F: Future>(
+pub(crate) fn with_command_write<F: Future>(
     start: WriteState,
     future: F,
-) -> (F::Output, WriteState) {
-    COMMAND_WRITE
-        .scope(Cell::new(start), async move {
-            let output = PREWRITE_CHECKOUT.scope(Cell::new(false), future).await;
-            (output, current_write())
-        })
-        .await
+) -> impl Future<Output = (F::Output, WriteState)> {
+    let future = Box::pin(future);
+    COMMAND_WRITE.scope(Cell::new(start), async move {
+        let output = PREWRITE_CHECKOUT.scope(Cell::new(false), future).await;
+        (output, current_write())
+    })
 }
 
 /// Record provenance and report whether the issued outcome remains unknown.
