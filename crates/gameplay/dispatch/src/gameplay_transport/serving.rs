@@ -98,6 +98,17 @@ fn startup_owner_read_returns_busy_when_budget_is_exhausted()
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
 /// bounded FND-02 framing and fresh admission through the composed owners,
 /// served on `listener` until `shutdown`.
+/// Throwaway diagnosis: names the serving future whose single poll blocks its siblings.
+fn timed_poll<T>(name: &str, poll: impl FnOnce() -> T) -> T {
+    let start = std::time::Instant::now();
+    let result = poll();
+    let ms = start.elapsed().as_millis();
+    if ms >= 15 {
+        super::operator_event(&format!("event=slow_poll name={name} ms={ms}"));
+    }
+    result
+}
+
 pub async fn serve_gameplay(
     listener: &TcpListener,
     config: GameplayListenerConfig,
@@ -426,7 +437,10 @@ pub async fn serve_gameplay(
     let mut cycles_done = false;
     let mut flush_done = false;
     poll_fn(|context| {
-        if !respawns_done && let Poll::Ready((owner, exit)) = respawns.as_mut().poll(context) {
+        if !respawns_done
+            && let Poll::Ready((owner, exit)) =
+                timed_poll("respawns", || respawns.as_mut().poll(context))
+        {
             respawns_done = true;
             if exit != crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown {
                 log_owner_unavailable(
@@ -440,31 +454,37 @@ pub async fn serve_gameplay(
                 return Poll::Ready(());
             }
         }
-        if !countdown_done && countdown.as_mut().poll(context).is_ready() {
+        if !countdown_done
+            && timed_poll("countdown", || countdown.as_mut().poll(context)).is_ready()
+        {
             countdown_done = true;
         }
-        if !quiesced && quiesce.as_mut().poll(context).is_ready() {
+        if !quiesced && timed_poll("quiesce", || quiesce.as_mut().poll(context)).is_ready() {
             quiesced = true;
         }
         if shutdown.is_cancelled() {
             cycles_stop.cancel();
         }
-        if !flush_done && flush.as_mut().poll(context).is_ready() {
+        if !flush_done && timed_poll("flush", || flush.as_mut().poll(context)).is_ready() {
             flush_done = true;
         }
         // Never ends on its own; it parks once shutdown is requested.
-        let _ = positions.as_mut().poll(context);
+        let _ = timed_poll("positions", || positions.as_mut().poll(context));
         // Never ends: it parks once shutdown is requested.
-        let _ = relay.as_mut().poll(context);
-        let _ = party_icon_listener.as_mut().poll(context);
-        if !serving_done && serving.as_mut().poll(context).is_ready() {
+        let _ = timed_poll("relay", || relay.as_mut().poll(context));
+        let _ = timed_poll("party_icon_listener", || {
+            party_icon_listener.as_mut().poll(context)
+        });
+        if !serving_done && timed_poll("serving", || serving.as_mut().poll(context)).is_ready() {
             serving_done = true;
             cycles_stop.cancel();
         }
-        if !cycles_done && cycles.as_mut().poll(context).is_ready() {
+        if !cycles_done && timed_poll("cycles", || cycles.as_mut().poll(context)).is_ready() {
             cycles_done = true;
         }
-        if !activities_done && activities.as_mut().poll(context).is_ready() {
+        if !activities_done
+            && timed_poll("activities", || activities.as_mut().poll(context)).is_ready()
+        {
             activities_done = true;
         }
         if serving_done && cycles_done && activities_done {

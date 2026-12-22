@@ -352,6 +352,29 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+# Throwaway diagnosis: sample the serving node while the seam stage runs.
+start_node_profile() {
+  local pid perf
+  sudo apt-get install -y "linux-tools-$(uname -r)" linux-tools-generic >"$WORK/perf-install.log" 2>&1 ||
+    { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y linux-tools-generic >>"$WORK/perf-install.log" 2>&1; } || true
+  perf=$(ls /usr/lib/linux-tools/*/perf /usr/lib/linux-tools-*/perf 2>/dev/null | tail -n 1)
+  pid=$(pgrep -x oteryn-game-ser | tail -n 1)
+  echo "NODE_PROFILE perf=${perf:-none} pid=${pid:-none}"
+  [[ -n "$perf" && -n "$pid" ]] || { tail -n 5 "$WORK/perf-install.log"; return 0; }
+  NODE_PERF=$perf
+  sudo "$perf" record -F 99 --call-graph dwarf,32768 -p "$pid" -o "$WORK/perf.data" -- sleep 100 \
+    >"$WORK/perf-record.log" 2>&1 < /dev/null &
+}
+report_node_profile() {
+  [[ -n "${NODE_PERF:-}" ]] || return 0
+  sudo pkill -INT -f '[p]erf record -F 99' || true
+  sleep 5
+  tail -n 3 "$WORK/perf-record.log" || true
+  sudo timeout 900 "$NODE_PERF" script --no-inline -F comm,tid,time,ip,sym -i "$WORK/perf.data" 2>/dev/null |
+    python3 "$GAME_SOURCE/tools/qualification/node_boot/profile_node.py" || true
+  sudo rm -f "$WORK/perf.data"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -381,12 +404,14 @@ stage() { # name prerequisite... -- function
   case "$name" in
     seam_stages|spell_scenarios) start_runtime_diagnostics "$name" ;;
   esac
+  [[ "$name" != seam_stages ]] || start_node_profile
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
   set +e
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
+  [[ "$name" != seam_stages ]] || report_node_profile
   stop_runtime_diagnostics
   # The separate e2e_all runner also consumes these captures after node boot.
   if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
