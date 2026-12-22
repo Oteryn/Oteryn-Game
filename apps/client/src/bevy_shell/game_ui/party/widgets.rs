@@ -115,7 +115,7 @@ pub(super) fn build(
                 state
                     .members
                     .iter()
-                    .filter(|m| m.list.is_empty())
+                    .filter(|m| m.list.is_empty() && !panel.list_hidden[0])
                     .map(|m| (m.handle, m.name.as_str(), Some(m), None)),
             );
         for (handle, member_name, member, combat_row) in entries {
@@ -167,7 +167,8 @@ pub(super) fn build(
                 .observe(activate);
             }
             if !summon && pending {
-                row.try_insert(InteractionDisabled);
+                row.try_insert(InteractionDisabled)
+                    .remove::<bevy::ui::Pressed>();
             }
             let button = row.id();
             let mut caption = match (member.filter(|_| panel.own_channel.is_some()), combat_row) {
@@ -439,7 +440,10 @@ pub(super) fn button(
             .id()
     };
     if !enabled {
-        commands.entity(entity).try_insert(InteractionDisabled);
+        commands
+            .entity(entity)
+            .try_insert(InteractionDisabled)
+            .remove::<bevy::ui::Pressed>();
     }
     let caption = commands
         .spawn(source::button_caption(label, skin.font.clone()))

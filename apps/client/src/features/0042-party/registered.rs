@@ -187,13 +187,17 @@ impl PartyExchange {
         }
     }
 
-    fn apply_roster(mailbox: &mut Mailbox, response: GatedCommandResult) -> ExchangeReduction {
+    fn apply_roster(
+        mailbox: &mut Mailbox,
+        response: GatedCommandResult,
+    ) -> (bool, ExchangeReduction) {
         let response = PartyResponse {
             status: response.status,
             view: accepted(response.status).then(|| response.payload.clone()),
             operation: response.payload,
         };
-        if mailbox.apply_party_response(&response)
+        let applied = mailbox.apply_party_response(&response);
+        let reduction = if applied
             && mailbox.party_icon_enrichment
             && let Some(state) = mailbox
                 .party
@@ -204,7 +208,8 @@ impl PartyExchange {
             ExchangeReduction::Continue(Self::Icons(state.clone()).request())
         } else {
             ExchangeReduction::Applied
-        }
+        };
+        (applied, reduction)
     }
 }
 
@@ -225,6 +230,7 @@ impl ExchangeProjection for PartyExchange {
         {
             return false;
         }
+        panel.refresh_asked = false;
         match self {
             Self::Roster {
                 quiet, automatic, ..
@@ -304,9 +310,11 @@ impl ExchangeProjection for PartyExchange {
     ) -> ExchangeReduction {
         match (self, reply) {
             (Self::Roster { quiet, .. }, ExchangeReply::Feature(reply)) if current => {
+                let quiet = *quiet && !mailbox.party.refresh_asked;
                 let held = quiet.then_some(mailbox.party.feedback);
-                let refused = !accepted(reply.status);
-                let reduction = Self::apply_roster(mailbox, reply);
+                let accepted = accepted(reply.status);
+                let (applied, reduction) = Self::apply_roster(mailbox, reply);
+                let refused = !accepted || !applied;
                 if let Some(held) = held {
                     if refused {
                         mailbox.party.refresh_feedback =

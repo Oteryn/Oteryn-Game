@@ -32,6 +32,8 @@ pub struct PartyPanel {
     /// Exact visible invitees from the observer-relative party icons query.
     pub outgoing_invitations: Vec<EntityRef>,
     pub pending: Option<PartyCommand>,
+    /// The player pressed Refresh while a periodic roster query was in flight.
+    pub refresh_asked: bool,
     pub awaiting_shared_feedback: bool,
     pub server_feedback: Option<String>,
     pub feedback: Option<&'static str>,

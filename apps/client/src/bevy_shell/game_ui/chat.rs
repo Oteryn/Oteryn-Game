@@ -4,6 +4,7 @@ use super::{
     super::{owner::HostOwner, ui::Skins},
     GameRegions,
 };
+use crate::bevy_shell::gameplay_dialogs::scale::{Module, ModuleScale};
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
@@ -191,7 +192,7 @@ pub(super) fn install(app: &mut App) {
             submission::finish.after(bevy::text::EditableTextSystems),
         )
         // Update arrow captions after UI layout and the shared button caption styling.
-        .add_systems(Last, widgets::overflow_colors);
+        .add_systems(Last, (widgets::overflow_colors, widgets::reveal_tab));
     widgets::copy_link::install(app);
     widgets::messages::install(app);
     install_history(app);
@@ -254,11 +255,18 @@ fn keyboard(
                 play.link.chat_channel_dialog_cancel();
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
+                // A clicked transcript row is no input: Enter returns to the composer.
+                let focused = focused.filter(|entity| !state.row_entities.contains(entity));
                 if let Some(entity) = focused {
                     if let Ok((_, field, mut text)) = fields.get_mut(entity) {
+                        // This Enter belongs to the input method.
+                        if text.is_composing() {
+                            continue;
+                        }
                         request(&owner, &mut state, entity, *field, &mut text, false);
                         // Chat Auto: sending hands the keyboard back to the game.
                         if *field == Field::Message
+                            && state.pending.is_none()
                             && play.link.chat_panel().console.mode
                                 == oteryn_client_ui::chat::ComposerMode::Auto
                         {
@@ -304,7 +312,11 @@ fn keyboard(
 /// rest, so neither covers the other and each scrolls within its own width.
 fn mirror(
     owner: NonSend<HostOwner>,
-    mut panes: Query<&mut Node, (With<MirrorPane>, Without<HistoryScroll>)>,
+    scale: Option<Res<ModuleScale>>,
+    mut panes: Query<
+        (&mut Node, &ComputedNode, &mut ScrollPosition),
+        (With<MirrorPane>, Without<HistoryScroll>),
+    >,
     mut histories: Query<&mut Node, (With<HistoryScroll>, Without<MirrorPane>)>,
     mut texts: Query<&mut Text, With<MirrorText>>,
 ) {
@@ -317,9 +329,19 @@ fn mirror(
     } else {
         Display::None
     };
-    for mut node in &mut panes {
+    // The pane lies between the tab and input rows, which follow the chat module's scale.
+    let factor = scale.map_or(1., |scale| scale.get(Module::Chat));
+    let (top, bottom) = (
+        px(widgets::TAB_HEIGHT * factor),
+        px(widgets::INPUT_HEIGHT * factor),
+    );
+    for (mut node, _, _) in &mut panes {
         if node.display != display {
             node.display = display;
+        }
+        if node.top != top || node.bottom != bottom {
+            node.top = top;
+            node.bottom = bottom;
         }
     }
     let width = if value.is_some() {
@@ -336,8 +358,19 @@ fn mirror(
     for mut text in &mut texts {
         if text.0 != value {
             text.0.clone_from(&value);
+            for (_, node, mut position) in &mut panes {
+                if at_end(node, &position) {
+                    position.y = 1_000_000.;
+                }
+            }
         }
     }
+}
+
+/// Whether a scrolled log shows its last line.
+fn at_end(node: &ComputedNode, position: &ScrollPosition) -> bool {
+    let max = ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.);
+    position.y >= max - 3.
 }
 
 // Queries describe independent retained console widgets, not separate chat owners.
@@ -417,6 +450,9 @@ fn project(
         }
     }
     let mut changed = false;
+    let switched = previous.as_ref().is_some_and(|old| {
+        old.console.tab != panel.console.tab || old.console.current != panel.console.current
+    });
     // Cache only the last projection; all edits and commands still belong to PlayLink.
     let selection_ended = state.selection.is_some()
         && (state.selection != focus.get()
@@ -455,11 +491,11 @@ fn project(
             changed = true;
         }
     }
-    // Follow new messages only when the user was already at the end of the log.
-    if changed {
+    // Follow new messages only when the user was already at the end of the log. Another tab
+    // starts at its end.
+    if changed || switched {
         for (node, mut position) in &mut scroll {
-            let max = ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.);
-            if position.y >= max - 3. {
+            if switched || at_end(node, &position) {
                 position.y = 1_000_000.;
             }
         }
@@ -587,7 +623,13 @@ fn project(
                 state.focus = focused;
             }
             // Poll unchanged input too so a rate-limited typing start can retry.
-            play.link.chat_composer(focused, state.value.clone());
+            // A sent line stays in the input until answered; it is no longer being typed.
+            let typed = if state.awaiting.is_some() {
+                String::new()
+            } else {
+                state.value.clone()
+            };
+            play.link.chat_composer(focused, typed);
         }
     }
     *previous = Some(panel);

@@ -8,7 +8,7 @@ status: completed
 repository: Oteryn/Oteryn-Game
 base_branch: staging
 branch: claude/happy-davinci-ijz3wy-crvg4
-pr: 0
+pr: null
 base_sha: c9e6f69f81
 migration: no
 created_at: 2026-12-22
@@ -19,6 +19,11 @@ owned_paths:
   - apps/client/src/bevy_shell/game_ui/party/**
   - apps/client/src/features/0007-chat/**
   - apps/client/src/features/0042-party/**
+  - apps/client/src/features/0043-vip/**
+  - apps/client/src/features/0080-chat-private-channel/**
+  - apps/client/src/features/0134-party-skull/**
+  - apps/client/src/features/0259-chat-public-channels/**
+  - crates/client-ui/src/features/0043-vip/**
   - crates/client-ui/src/features/0042-party/**
   - docs/agents/tasks/archive/CRV-4.md
 ```

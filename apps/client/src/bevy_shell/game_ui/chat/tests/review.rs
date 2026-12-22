@@ -30,6 +30,7 @@ fn fixture() -> TestResult<(App, UnboundedReceiver<PlayCommand>, Outbox)> {
         .as_mut()
         .ok_or("play")?
         .link = link;
+    self::link(&app)?.open_chat();
     app.update();
     Ok((app, commands, outbox))
 }
@@ -205,6 +206,8 @@ fn the_typing_indicator_stays_stopped_while_a_send_waits() -> TestResult {
         }
     }
     app.update();
+    // Past the start rate gate, so nothing but the fix holds a restart back.
+    std::thread::sleep(std::time::Duration::from_millis(600));
     press_enter(&mut app);
     let mut typing = Vec::new();
     for _ in 0..3 {

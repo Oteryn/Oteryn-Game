@@ -60,8 +60,12 @@ impl Outbox {
         }
         oteryn_client_ui::chat_private_channel::apply_result(&mut mailbox.chat_private, outcome);
         oteryn_client_ui::chat::private_result(&mut mailbox.chat, pending, channel, outcome);
-        if matches!(command, PrivateChannelIntent::Join { .. } | PrivateChannelIntent::Create)
-            && let Some(feedback) = &mailbox.chat_private.feedback
+        if matches!(
+            command,
+            PrivateChannelIntent::Join { .. }
+                | PrivateChannelIntent::Create
+                | PrivateChannelIntent::Leave { .. }
+        ) && let Some(feedback) = &mailbox.chat_private.feedback
         {
             mailbox.chat.feedback = Some(feedback.clone());
         }

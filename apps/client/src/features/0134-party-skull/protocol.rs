@@ -76,7 +76,13 @@ pub(super) fn apply(
 }
 fn set_icon_query_error(panel: &mut Panel, message: &'static str) {
     panel.icon_query_error = Some(message);
-    panel.feedback = message.into();
+    set_icon_feedback(panel, message);
+}
+/// The open window shows the player's PvP status; the periodic icon query leaves it alone.
+fn set_icon_feedback(panel: &mut Panel, message: &str) {
+    if !panel.open {
+        panel.feedback = message.into();
+    }
 }
 
 fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
@@ -98,7 +104,7 @@ fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
             .collect::<Vec<_>>()
             .join("\r\n")
     };
-    panel.feedback = tr!("Party icons updated").into();
+    set_icon_feedback(panel, tr!("Party icons updated"));
 }
 fn shield(value: u8) -> &'static str {
     [

@@ -73,6 +73,7 @@ impl PlayLink {
             PartyViewAction::Request(intent) => {
                 // A roster query already in flight is the refresh that was asked for.
                 if intent == Intent::Refresh && panel.pending.is_some() {
+                    panel.refresh_asked = true;
                     return true;
                 }
                 if matches!(intent, Intent::Kick | Intent::PassLeadership)

@@ -169,7 +169,7 @@ fn project(
         _ => Vec::new(),
     };
     if state.generation == owner.generation()
-        && displayed(state.snapshot.as_ref()) == displayed(panel.as_ref())
+        && same_display(&mut state.snapshot, &mut panel)
         && state.outgoing == outgoing
     {
         return;
@@ -233,14 +233,27 @@ fn project(
     }
     state.root = Some(root);
 }
-/// What the dock shows of a view: a roster query in flight and its arrival time change nothing.
-fn displayed(panel: Option<&PartyPanel>) -> Option<PartyPanel> {
-    let mut panel = panel?.clone();
-    panel.received_at = None;
-    if !panel.busy() {
-        panel.pending = None;
+/// Whether the dock would show both views alike: a roster query in flight and its arrival
+/// time change nothing. The ignored fields are set aside for the comparison and restored.
+fn same_display(shown: &mut Option<PartyPanel>, next: &mut Option<PartyPanel>) -> bool {
+    let (Some(shown), Some(next)) = (shown.as_mut(), next.as_mut()) else {
+        return shown.is_none() && next.is_none();
+    };
+    let aside = |panel: &mut PartyPanel| {
+        let pending = if panel.busy() {
+            None
+        } else {
+            panel.pending.take()
+        };
+        (pending, panel.received_at.take())
+    };
+    let (shown_aside, next_aside) = (aside(shown), aside(next));
+    let same = shown == next;
+    for (panel, (pending, received_at)) in [(shown, shown_aside), (next, next_aside)] {
+        panel.pending = pending.or(panel.pending.take());
+        panel.received_at = received_at;
     }
-    Some(panel)
+    same
 }
 fn member_click(
     mut event: On<PointerClick>,

@@ -97,8 +97,12 @@ fn perform(
             true
         }
         Field::Recipient => {
-            play.link
-                .chat_channel_dialog_name(&text.value().to_string());
+            let name = text.value().to_string();
+            // The Private button names a player; only Enter confirms the selected row.
+            if pending.focus_message && name.trim().is_empty() {
+                return false;
+            }
+            play.link.chat_channel_dialog_name(&name);
             play.link.chat_channel_dialog_confirm()
         }
     }
@@ -138,7 +142,16 @@ pub(super) fn finish(
         state.pending = Some(pending);
         return;
     }
-    if perform(&owner, &mut state, &pending, text) && pending.focus_message {
+    let sent = perform(&owner, &mut state, &pending, text);
+    // Chat Auto: a parked send hands the keyboard back to the game once it has been made.
+    if pending.field == Field::Message
+        && !pending.focus_message
+        && play.link.chat_panel().console.mode == oteryn_client_ui::chat::ComposerMode::Auto
+        && focus.get() == Some(pending.entity)
+    {
+        focus.clear();
+    }
+    if sent && pending.focus_message {
         for (entity, field, _) in &mut fields {
             if *field == Field::Message {
                 focus.set(entity, FocusCause::Navigated);
