@@ -11,6 +11,10 @@ use crate::r4_entries::{
 use serde_json::Value;
 use std::collections::BTreeSet;
 
+/// The reviewed pairs of the shipped documents, written by the capture in the tests. A Quest
+/// never adds a line; its collision is fixed in its content.
+pub(in crate::quest) const ACCEPTED_PAIRS: &str = include_str!("shared_event_pairs.txt");
+
 /// The directory of a document set and its `(name, text)` files.
 pub(in crate::quest) type Documents<'a> = (&'a str, &'a [(&'a str, &'a str)]);
 

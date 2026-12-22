@@ -150,7 +150,8 @@ fn one_target_definition_takes_a_tool_from_one_row() -> Result<(), String> {
     check(&rows, "")
 }
 
-/// With `OTERYN_QUEST_CAPTURE` set to a directory the test writes `shared_event_pairs.txt` there.
+/// With `OTERYN_QUEST_CAPTURE` set to a directory the test writes `shared_event_pairs.txt` there;
+/// otherwise the committed list must hold exactly these pairs.
 #[test]
 fn shipped_documents_share_events_only_in_listed_pairs() -> Result<(), String> {
     let bindings = super::super::load()?.ok_or("no shipped bindings")?;
@@ -174,6 +175,8 @@ fn shipped_documents_share_events_only_in_listed_pairs() -> Result<(), String> {
             &lines,
         )
         .map_err(|error| error.to_string())?;
+    } else {
+        assert_eq!(lines, ACCEPTED_PAIRS);
     }
     refuse_shared_events(
         &rows.source,
