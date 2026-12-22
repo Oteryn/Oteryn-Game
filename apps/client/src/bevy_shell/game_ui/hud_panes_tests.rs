@@ -112,6 +112,98 @@ fn pointer(app: &mut App) -> Result<Pointer, Box<dyn std::error::Error>> {
 
 include!("hud_panes_widget_tests.rs");
 
+#[test]
+fn a_closed_containers_widget_reopens_for_a_container_a_corpse_or_the_inventory_button()
+-> TestResult {
+    use oteryn_session::{
+        AppliedDelta, SessionEvent,
+        container_tree::{ContainerView, ContainerViews},
+        item_view::OpenContainer,
+    };
+    let fixture = tempfile::tempdir()?;
+    let mut app = playing_app(fixture.path().join("containers.json"))?;
+    let (link, _commands, outbox) = play_channel();
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .link = link;
+    let close = entity_with::<TitleButton>(&mut app, |button| {
+        *button == TitleButton::Close(Widget::Containers)
+    })?;
+    let closed_then = |app: &mut App| -> Result<(), Box<dyn std::error::Error>> {
+        activate(app, close);
+        assert_eq!(frame_node(app, Widget::Containers)?.display, Display::None);
+        Ok(())
+    };
+    let views = |revision: u64, ids: &[u8]| -> Result<_, Box<dyn std::error::Error>> {
+        let views = ids
+            .iter()
+            .map(|id| {
+                Ok(ContainerView {
+                    view_id: *id,
+                    container_handle: (90 + u64::from(*id)).try_into()?,
+                    parent_handle: None,
+                    capacity: 20,
+                    entries: vec![],
+                    browse: None,
+                })
+            })
+            .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+        Ok(vec![SessionEvent::ContainerViews(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: ContainerViews { views },
+        })])
+    };
+    closed_then(&mut app)?;
+    outbox.push(views(1, &[0])?);
+    app.update();
+    assert_eq!(
+        frame_node(&mut app, Widget::Containers)?.display,
+        Display::Flex,
+        "an opened container"
+    );
+    // The close button still wins while the same container stays open.
+    closed_then(&mut app)?;
+    app.update();
+    assert_eq!(
+        frame_node(&mut app, Widget::Containers)?.display,
+        Display::None
+    );
+    outbox.push(vec![SessionEvent::OpenContainer(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 0,
+        new_revision: 1,
+        value: OpenContainer {
+            container_handle: Some(77.try_into()?),
+            entries: vec![],
+        },
+    })]);
+    app.update();
+    assert_eq!(
+        frame_node(&mut app, Widget::Containers)?.display,
+        Display::Flex,
+        "an opened corpse"
+    );
+    closed_then(&mut app)?;
+    for _ in 0..2 {
+        super::super::super::ui::toolbar::open_toolbar(
+            &mut app.world_mut().non_send_mut::<HostOwner>(),
+            super::super::super::ui::Control::Panel("inventory"),
+        );
+        app.update();
+    }
+    assert_eq!(
+        frame_node(&mut app, Widget::Containers)?.display,
+        Display::Flex,
+        "the inventory button"
+    );
+    Ok(())
+}
+
 fn moved_dock() -> SidebarWidgets {
     let mut state = SidebarWidgets::default();
     state.set_sidebar(Side::Left, true);

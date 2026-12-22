@@ -456,6 +456,121 @@ fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
     })
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum QuickCase {
+    Restored,
+    ChannelGone,
+    CharacterGone,
+    OptionOff,
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_restores_the_saved_world_and_channel() -> TestResult {
+    quick_login_topology(QuickCase::Restored)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_shows_the_chooser_when_the_saved_channel_or_character_is_gone() -> TestResult {
+    quick_login_topology(QuickCase::ChannelGone)?;
+    quick_login_topology(QuickCase::CharacterGone)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_off_keeps_both_choosers() -> TestResult {
+    quick_login_topology(QuickCase::OptionOff)
+}
+
+#[cfg(not(windows))]
+fn quick_login_topology(case: QuickCase) -> TestResult {
+    on_large_stack(move || {
+        use crate::character_selection::{SelectionAction, TopologySelection};
+        use crate::native_entry::test_support::{
+            Stack, authorize_selection, channel_node::CHANNEL_B,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let stack = Stack::start_two_channels()?;
+        let mut config = stack.config();
+        tokio::runtime::Runtime::new()?.block_on(async {
+            let roster = changed_response(&credential('A'), false)?;
+            let mut responses = vec![(200, roster)];
+            if case == QuickCase::CharacterGone {
+                responses.push((200, changed_response(&credential('I'), false)?));
+            }
+            responses.push((200, changed_response(&credential('E'), true)?));
+            let server = Server::start(responses).await?;
+            let root = tempfile::tempdir()?;
+            let vault = Arc::new(MemoryVault::default());
+            vault::Vault::write(vault.as_ref(), &enrollment_response()?)
+                .map_err(std::io::Error::other)?;
+            let character = config.character_id.clone();
+            let saved_character = if case == QuickCase::CharacterGone {
+                "01890a5d-ac96-774b-bcce-b302099a8000"
+            } else {
+                character.as_str()
+            };
+            let saved_channel = if case == QuickCase::ChannelGone {
+                "01890a5d-ac96-774b-bcce-b302099a8001"
+            } else {
+                CHANNEL_B
+            };
+            std::fs::write(
+                root.path().join("last-character.json"),
+                serde_json::to_vec(&serde_json::json!({
+                    "character": saved_character,
+                    "world": &config.world_ref,
+                    "channel": saved_channel,
+                }))?,
+            )?;
+            let first = TopologySelection {
+                world_id: config.world_ref.clone(),
+                channel_id: config.channel_ref.clone(),
+            };
+            let topologies = Arc::new(AtomicUsize::new(0));
+            let characters = Arc::new(AtomicUsize::new(0));
+            let shown = topologies.clone();
+            let pick = first.clone();
+            config.select_topology = Some(Arc::new(move |_, _, _, _| {
+                shown.fetch_add(1, Ordering::SeqCst);
+                Some(pick.clone())
+            }));
+            let shown = characters.clone();
+            let chosen = character.clone();
+            config.select_character = Arc::new(move |_, _, _| {
+                shown.fetch_add(1, Ordering::SeqCst);
+                SelectionAction::Play {
+                    character_id: chosen.clone(),
+                    channel_id: None,
+                }
+            });
+            config.character_id = String::new();
+            config.device_sessions = Arc::new(manager(vault, root.path().into()));
+            config.session_options = Some(MiscellaneousPreferences {
+                quick_login: case != QuickCase::OptionOff,
+                ..options()
+            });
+            config.preference_path = None;
+
+            let result = authorize_selection(&server.client, &config).await?;
+            let restored = case == QuickCase::Restored;
+            let channel = if restored {
+                CHANNEL_B.into()
+            } else {
+                first.channel_id
+            };
+            assert_eq!(result, (character, Some(channel)));
+            let presented = usize::from(!restored);
+            assert_eq!(topologies.load(Ordering::SeqCst), presented);
+            assert_eq!(characters.load(Ordering::SeqCst), presented);
+            server.finish().await?;
+            Ok(())
+        })
+    })
+}
+
 impl DeviceLogin {
     pub(crate) async fn hold_session_for_reentry_test(&self) -> impl Sized {
         self.state.clone().lock_owned().await

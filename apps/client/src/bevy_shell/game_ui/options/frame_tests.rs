@@ -192,6 +192,41 @@ fn graphics_selectors_apply_supported_backend_and_sampling_mode() -> TestResult 
 }
 
 #[test]
+fn ok_closes_options_after_an_engine_change_or_a_new_impact_record() -> TestResult {
+    for new_record in [false, true] {
+        let mut app = super::tests::app(Page::Graphics, None)?;
+        if new_record {
+            app.world_mut()
+                .non_send_mut::<HostOwner>()
+                .settings
+                .preferences
+                .impact_records = [7, 0];
+        } else {
+            let choice = app
+                .world_mut()
+                .spawn(Control::Select("graphics.engine", 1))
+                .observe(activate)
+                .id();
+            app.world_mut().trigger(Activate { entity: choice });
+        }
+        let ok = app.world_mut().spawn(Control::Ok).observe(activate).id();
+        app.world_mut().trigger(Activate { entity: ok });
+        let owner = app.world().non_send::<HostOwner>();
+        assert!(!owner.settings.open, "new_record {new_record}");
+        assert!(owner.preferences_draft().is_none());
+        if new_record {
+            assert_eq!(owner.settings.preferences.impact_records, [7, 0]);
+        } else {
+            assert_eq!(
+                owner.settings.preferences.miscellaneous.startup_engine,
+                Some(oteryn_renderer::GraphicsEngine::Vulkan)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn windowed_monitor_choice_centres_once_and_preserves_manual_moves() -> TestResult {
     use bevy::window::{MonitorSelection, PrimaryWindow, WindowPosition};
     let mut app = App::new();
