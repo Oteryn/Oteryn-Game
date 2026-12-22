@@ -869,6 +869,28 @@ mod appearance_tests {
     use super::*;
 
     #[test]
+    fn panpipe_closed_hole_is_walkable_ground() -> Result<(), Box<dyn std::error::Error>> {
+        let (bytes, _) = boot::tests::floor_bundle();
+        let mut bundle = bundle::read(&bytes)?;
+        let palette_index = u32::try_from(bundle.manifest.palette.len())?;
+        bundle.manifest.palette.push(bundle::PaletteEntry {
+            family: bundle::Family::Item,
+            key: "oteryn:item.tibia.i606".into(),
+            id: 3,
+            terrain: None,
+        });
+        let tile = &mut bundle.sectors[0].tiles[0];
+        tile.items[0].palette = palette_index;
+        let (x, y, floor) = (tile.x, tile.y, bundle.sectors[0].floor);
+        let map = WorldBase::composed(&bundle, &[], &[])?;
+        let cover = map.tile(x, y, floor).ok_or("closed hole tile")?;
+        assert_eq!(cover.appearance(0), Some(606));
+        assert!(cover.walkable());
+        assert_eq!(cover.ground_speed(), 170);
+        Ok(())
+    }
+
+    #[test]
     fn exact_ordinal_appearance_survives_family_aliases_and_activity_copy()
     -> Result<(), Box<dyn std::error::Error>> {
         let (bytes, pins) = boot::tests::floor_bundle();
