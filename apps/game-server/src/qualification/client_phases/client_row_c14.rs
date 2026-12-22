@@ -70,6 +70,7 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
         path.join("c14-expected.txt"),
         expected(&display, &catalog.entries),
     )?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

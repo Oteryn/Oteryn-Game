@@ -62,6 +62,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .as_bytes(),
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!(
         "epoch={};creature={};boss={}",
         view.reset_epoch, view.creature_key, view.boss_key

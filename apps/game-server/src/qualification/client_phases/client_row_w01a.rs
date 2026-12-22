@@ -270,6 +270,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         chased.x, chased.y, chased.floor, fled.x, fled.y, fled.floor
     ));
     capture("w01a-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected)
 }
 

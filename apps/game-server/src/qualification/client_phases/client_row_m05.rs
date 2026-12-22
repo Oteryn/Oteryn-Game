@@ -148,6 +148,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map(|(name, entry)| (name.as_str(), entry))
         .collect::<Vec<_>>();
     capture(&entries);
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

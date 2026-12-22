@@ -117,6 +117,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
                 .as_bytes(),
             );
         }
+        super::full_row_p05::logout_after_combat(&mut client).await?;
         return Ok(());
     }
     Err("C18b.client no crosshair spell was cast by the real player".into())

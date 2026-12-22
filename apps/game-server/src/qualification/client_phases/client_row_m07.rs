@@ -180,5 +180,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     std::fs::write(path.join("m07-spatial.bin"), bytes)
         .and_then(|()| std::fs::write(path.join("m07-expected.txt"), expected))
         .map_err(|error| format!("M07 capture write: {error}"))?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }

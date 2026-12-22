@@ -178,6 +178,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .as_bytes(),
     );
+    // Both at once: an idle client must not wait out the other's logout block.
+    tokio::try_join!(
+        super::full_row_p05::logout_after_combat(&mut caster),
+        super::full_row_p05::logout_after_combat(&mut observer),
+    )?;
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=C17b.client status=PASS cast_sequence={} leave_sequence={}",
         cast.result_server_sequence, removed.server_sequence

@@ -64,6 +64,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         wall.lane_day, wall.streak, wall.jokers, wall.claimed, wall.claim_enabled, result.disposition
     );
     capture("p09-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

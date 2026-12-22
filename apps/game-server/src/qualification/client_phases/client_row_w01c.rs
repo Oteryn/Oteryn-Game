@@ -68,6 +68,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         before.health, damaged.health, damaged.max_health, damaged.mana, damaged.max_mana, damaged.soul
     );
     capture("w01c-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected)
 }
 

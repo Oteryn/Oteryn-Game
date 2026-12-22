@@ -68,6 +68,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("C10 client hunt: {error}"), error) })?;
     let regenerated = wait_soul(&mut client, |soul| soul == debit.value.soul + 1, Duration::from_secs(130)).await?;
     capture(&before, &debit, &regenerated);
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

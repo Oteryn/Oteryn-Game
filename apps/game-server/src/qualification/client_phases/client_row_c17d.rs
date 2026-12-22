@@ -107,5 +107,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
         }
     }
+    // Both at once: an idle client must not wait out the other's logout block.
+    tokio::try_join!(
+        super::full_row_p05::logout_after_combat(&mut victim),
+        super::full_row_p05::logout_after_combat(&mut caster),
+    )?;
     Ok(())
 }

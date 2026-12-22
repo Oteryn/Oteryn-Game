@@ -55,6 +55,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         map.tiles.len()
     );
     capture("n07d-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

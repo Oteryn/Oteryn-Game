@@ -122,6 +122,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "i06-expected.txt",
         format!("{} {}\n", identity_text(&corpse.entity.identity), remaining).as_bytes(),
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=I06.client status=PASS corpse={} remaining_loot={remaining}",
         identity_text(&corpse.entity.identity)

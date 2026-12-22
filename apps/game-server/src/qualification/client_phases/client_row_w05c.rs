@@ -86,6 +86,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         window.offers.len()
     );
     capture("w05c-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected)
 }
 

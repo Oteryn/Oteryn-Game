@@ -81,6 +81,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "i03-expected.txt",
         format!("self={own_text:?}\nitem={item_text:?}\nrefusal=Look refused\n").as_bytes(),
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

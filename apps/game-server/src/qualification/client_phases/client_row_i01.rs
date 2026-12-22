@@ -97,6 +97,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ),
         &expected,
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
         "e2e_all scenario=I01.client status=PASS evidence=domain-14-real-payload;{}",
         expected.replace([' ', '\n'], "_")

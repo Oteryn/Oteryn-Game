@@ -135,6 +135,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .as_bytes(),
         );
     }
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

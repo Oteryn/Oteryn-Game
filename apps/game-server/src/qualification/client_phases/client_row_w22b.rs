@@ -89,6 +89,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         slot.slot, slot.state, slot.selected, slot.bonus, slot.grade, slot.percent, slot.selection_epoch, refusal.status
     );
     capture("w22b-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

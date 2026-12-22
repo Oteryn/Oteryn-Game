@@ -74,5 +74,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
         Ok(())
     };
     write().map_err(|error| format!("C18a capture write: {error}"))?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("disposition={:?}", result.disposition))
 }

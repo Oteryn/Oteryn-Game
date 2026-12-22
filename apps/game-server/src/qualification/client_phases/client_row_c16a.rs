@@ -359,6 +359,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
             );
         }
         capture_write(path, "c16a-expected.txt", expected);
+        super::full_row_p05::logout_after_combat(&mut client).await?;
         Ok(())
     })
     .await;

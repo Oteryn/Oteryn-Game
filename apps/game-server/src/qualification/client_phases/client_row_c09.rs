@@ -129,6 +129,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
                     .ok_or("C09 live capture directory absent")?;
                 capture(Path::new(&root), before, delta.value)?;
+                super::full_row_p05::logout_after_combat(&mut client).await?;
                 return Ok(());
             }
         }

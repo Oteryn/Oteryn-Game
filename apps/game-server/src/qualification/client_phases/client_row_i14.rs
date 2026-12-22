@@ -77,10 +77,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             }
         }
     }
-    evidence(&format!(
+    let summary = format!(
         "SEAM_EVIDENCE e2e_all scenario=I14.client status=PASS evidence=inventory-before-{}-after-{}",
         visible(&before),
         visible(after)
-    ));
+    );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    evidence(&summary);
     Ok(())
 }
