@@ -409,7 +409,7 @@ pub(super) fn container(
         snapshot.windows.get(&view.view_id),
         snapshot.manual_sort,
     );
-    commands.entity(body).insert(presentation::Body(
+    commands.entity(body).try_insert(presentation::Body(
         view.view_id,
         view.container_handle,
         presentation::page_offset(&snapshot.containers, view),
