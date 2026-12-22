@@ -274,17 +274,13 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
                     link.chat_open_entry(&guild);
                     assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Guild));
                     assert!(link.chat_console_mirror());
+                    link.chat_text("for the guild only".into());
                     link.guild_request(Intent::Leave);
                     ready(&link, "No guild").await?;
                     assert!(link.guild_panel().roster.is_empty());
-                    // The selected tab outlives the membership, so its draft goes nowhere.
-                    assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Guild));
-                    link.chat_text("for the guild only".into());
+                    assert_eq!(link.chat_panel().text, "");
                     link.chat_request(oteryn_client_ui::chat::Mode::Say, "");
-                    let panel = link.chat_panel();
-                    assert!(!panel.pending);
-                    assert_eq!(panel.feedback.as_deref(), Some("This channel is not open"));
-                    link.chat_console_tab(oteryn_client_ui::chat::ConsoleTab::All);
+                    assert!(!link.chat_panel().pending, "nothing was sent");
                     let console = link.chat_panel().console.clone();
                     assert!(!console.channels.contains(&oteryn_client_ui::chat::ChannelTab::Guild));
                     assert!(console.current.is_none() && console.mirror.is_none());

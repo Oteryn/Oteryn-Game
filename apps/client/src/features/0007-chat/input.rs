@@ -21,9 +21,16 @@ impl PlayLink {
         enqueue(&mut lock(&self.mailbox), &self.commands, mode, recipient);
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn submit_chat_composer(&self, mode: Mode, text: &str) -> Option<ChatSubmission> {
+    pub(crate) fn submit_chat_composer(
+        &self,
+        mode: Mode,
+        text: &str,
+        drafts: u64,
+    ) -> Option<ChatSubmission> {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.chat.pending {
+        // `drafts` is the count the editor's text belongs to: a text the server's channel close
+        // discarded since then is not sent.
+        if mailbox.chat.pending || mailbox.chat.console.drafts != drafts {
             return None;
         }
         mailbox.chat.text = text.to_owned();

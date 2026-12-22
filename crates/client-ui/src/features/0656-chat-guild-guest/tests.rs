@@ -130,27 +130,9 @@ fn joining_the_host_guild_moves_its_lines_to_the_guild_channel() {
     assert_eq!(panel.console.current, Some(ChannelTab::Guild));
     assert_eq!(panel.console.channels, [ChannelTab::Guild]);
     assert!(panel.guild_open);
-    assert_eq!(panel.text, "thanks");
+    assert_eq!((panel.text.as_str(), panel.console.drafts), ("thanks", 0));
     assert_eq!(panel.guild_motd_notice.as_deref(), Some("Raid at eight"));
     assert!(panel_text(&panel).contains("[Guild] Ada: welcome"));
-}
-
-#[test]
-fn a_draft_for_an_ended_invitation_never_reaches_another_channel() {
-    let mut panel = panel();
-    let tab = ChannelTab::GuildGuest(HOST);
-    panel.console.open_channel(tab.clone());
-    panel.text = "for the guild only".into();
-    replace_rooms(&mut panel.console, Vec::new());
-    assert_eq!(panel.console.current, Some(tab.clone()));
-    assert_eq!(request(&mut panel), Some(None));
-    assert!(panel.feedback.is_some() && !panel.pending);
-    // The tab closes as soon as the player leaves it, whichever tab comes next.
-    let mut fixed = panel.console.clone();
-    fixed.select(crate::chat::ConsoleTab::All);
-    assert!(fixed.current.is_none() && !fixed.channels.contains(&tab));
-    panel.console.open_channel(ChannelTab::Guild);
-    assert_eq!(panel.console.channels, [ChannelTab::Guild]);
 }
 
 #[test]

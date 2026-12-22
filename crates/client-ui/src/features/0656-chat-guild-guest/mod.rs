@@ -83,13 +83,16 @@ pub fn rooms_result(console: &mut Console, rooms: Option<Vec<GuestRoom>>, now: I
 /// The server's room list replaces the previous one; a tab whose invitation ended closes.
 pub fn replace_rooms(console: &mut Console, rooms: Vec<GuestRoom>) {
     console.guests.rooms = rooms;
-    for tab in console.channels.clone() {
-        let ChannelTab::GuildGuest(guild) = tab else {
-            continue;
-        };
-        if room(console, guild).is_none() {
-            console.end_channel(&tab);
-        }
+    let gone: Vec<ChannelTab> = console
+        .channels
+        .iter()
+        .filter(
+            |tab| matches!(tab, ChannelTab::GuildGuest(guild) if room(console, *guild).is_none()),
+        )
+        .cloned()
+        .collect();
+    for tab in &gone {
+        console.end_channel(tab);
     }
 }
 
@@ -104,14 +107,15 @@ pub fn close_own_guild(panel: &mut ChatPanel) {
     if room(&panel.console, guild).is_none() && !panel.console.channels.contains(&own) {
         return;
     }
-    let mut rooms = std::mem::take(&mut panel.console.guests.rooms);
-    rooms.retain(|room| room.guild != guild);
-    replace_rooms(&mut panel.console, rooms);
     if panel.console.current == Some(own) && crate::chat_guild_room::available(panel) {
         panel.guild_open = true;
         panel.console.open_channel(ChannelTab::Guild);
         crate::chat_guild_room::show_motd_notice(panel);
     }
+    let mut rooms = std::mem::take(&mut panel.console.guests.rooms);
+    rooms.retain(|room| room.guild != guild);
+    replace_rooms(&mut panel.console, rooms);
+    panel.discard_ended_draft();
 }
 
 /// The server's text rule: at most 1,020 bytes as received, no control characters and 1 to 255

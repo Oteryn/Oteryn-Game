@@ -114,11 +114,11 @@ pub struct Console {
     /// The selected channel tab; `None` while a fixed tab is selected.
     pub current: Option<ChannelTab>,
     pub focus: Option<PendingFocus>,
-    /// The server removed the selected channel. Its tab stays until the player leaves it or
-    /// opens it again, so the draft in the composer never reaches another channel.
-    pub ended: bool,
-    /// The channel the player asked to close; its tab goes as soon as the server confirms.
-    pub(crate) closing: Option<ChannelTab>,
+    /// Counts the drafts lost with a selected channel that the server ended. An editor holding
+    /// text from an older count clears it, and that text is not sent.
+    pub drafts: u64,
+    /// The latest of them still has to leave the composer text ([`ChatPanel::discard_ended_draft`]).
+    draft_ended: bool,
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
     pub npc_lines: Vec<String>,
     pub dialog: super::ChannelDialog,
@@ -163,8 +163,8 @@ impl Default for Console {
             channels: Vec::new(),
             current: None,
             focus: None,
-            ended: false,
-            closing: None,
+            drafts: 0,
+            draft_ended: false,
             npc_lines: Vec::new(),
             dialog: Default::default(),
             guests: Default::default(),
@@ -237,7 +237,7 @@ impl Console {
     pub fn select(&mut self, tab: ConsoleTab) {
         self.tab_filters[self.tab as usize] = self.show_messages;
         self.tab = tab;
-        let left = self.current.take();
+        self.current = None;
         self.show_messages = self.tab_filters[tab as usize];
         if tab == ConsoleTab::All {
             self.unread_local = false;
@@ -245,7 +245,6 @@ impl Console {
                 *local_unread = false;
             }
         }
-        self.left_channel(left);
     }
     pub(super) fn has_conversation(&self, name: &str) -> bool {
         self.channels.iter().any(
@@ -297,16 +296,10 @@ impl Console {
             self.pending_private_receipts
                 .retain(|(sender, _)| !sender.eq_ignore_ascii_case(name));
         }
-        if self.current.as_ref() != Some(&channel) {
-            let left = self.current.replace(channel);
-            self.left_channel(left);
-        }
+        self.current = Some(channel);
     }
     /// Open a channel tab (once) and select it.
     pub fn open_channel(&mut self, channel: ChannelTab) {
-        if self.current.as_ref() == Some(&channel) {
-            self.ended = false;
-        }
         if let Some(existing) = self.channels.iter().find(|tab| match (tab, &channel) {
             (ChannelTab::Conversation(open), ChannelTab::Conversation(name)) => {
                 open.eq_ignore_ascii_case(name)
@@ -323,7 +316,6 @@ impl Console {
     /// the default channel among them, cannot be closed.
     pub fn close_current(&mut self) -> Option<ChannelTab> {
         let closed = self.current.take()?;
-        self.ended = false;
         let at = self.channels.iter().position(|tab| *tab == closed)?;
         self.channels.remove(at);
         self.unread_channels.retain(|tab| *tab != closed);
@@ -337,33 +329,17 @@ impl Console {
         self.close_mirror_of(&closed);
         Some(closed)
     }
-    /// The server no longer offers this channel: its tab closes, unless the player still has it
-    /// selected and did not ask to close it.
+    /// The server ended a channel: its tab closes, and a draft typed for the selected one is lost
+    /// with it, so it never reaches the channel selected next.
     pub(crate) fn end_channel(&mut self, channel: &ChannelTab) {
-        if self.current.as_ref() == Some(channel) && self.closing.as_ref() != Some(channel) {
-            self.ended = true;
-        } else {
-            self.drop_channel(channel);
+        if self.current.as_ref() == Some(channel) {
+            self.drafts = self.drafts.wrapping_add(1);
+            self.draft_ended = true;
         }
+        self.drop_channel(channel);
     }
-    /// The server refused to open or close a channel: nothing waits for it any more.
-    pub fn management_refused(&mut self) {
-        self.focus = None;
-        self.closing = None;
-    }
-    /// An ended channel's tab closes once the player has left it.
-    fn left_channel(&mut self, left: Option<ChannelTab>) {
-        if std::mem::take(&mut self.ended)
-            && let Some(tab) = left
-        {
-            self.drop_channel(&tab);
-        }
-    }
-    /// Close a channel tab. For a channel the server took away see [`Console::end_channel`].
+    /// Close a channel tab, keeping the selection valid and the draft.
     pub fn drop_channel(&mut self, channel: &ChannelTab) {
-        if self.closing.as_ref() == Some(channel) {
-            self.closing = None;
-        }
         if self.current.as_ref() == Some(channel) {
             self.close_current();
         } else {
@@ -458,16 +434,19 @@ impl Console {
         &mut self,
         list: Option<&oteryn_client_runtime::chat_private_channel::ChatChannelList>,
     ) {
-        for tab in self.channels.clone() {
-            let ChannelTab::Private(id) = tab else {
-                continue;
-            };
-            if !list.is_some_and(|list| {
-                list.own_channel == Some(id)
-                    || list.invited.iter().any(|invite| invite.channel_id == id)
-            }) {
-                self.end_channel(&tab);
-            }
+        let gone: Vec<ChannelTab> = self
+            .channels
+            .iter()
+            .filter(|tab| {
+                matches!(tab, ChannelTab::Private(id) if !list.is_some_and(|list| {
+                    list.own_channel == Some(*id)
+                        || list.invited.iter().any(|invite| invite.channel_id == *id)
+                }))
+            })
+            .cloned()
+            .collect();
+        for tab in &gone {
+            self.end_channel(tab);
         }
         if self.focus == Some(PendingFocus::OwnChannel)
             && let Some(id) = list.and_then(|list| list.own_channel)
@@ -556,6 +535,16 @@ impl Console {
     pub fn sent(&mut self) {
         if self.mode == ComposerMode::Temporary {
             self.mode = ComposerMode::Off;
+        }
+    }
+}
+
+impl ChatPanel {
+    /// Clears the draft typed for a selected channel that the server ended, and says so.
+    pub fn discard_ended_draft(&mut self) {
+        if std::mem::take(&mut self.console.draft_ended) {
+            self.text.clear();
+            self.feedback = Some(tr!("The channel closed. Unsent text was discarded.").into());
         }
     }
 }

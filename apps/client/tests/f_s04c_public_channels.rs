@@ -288,22 +288,18 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                     })
                     .await?;
 
+                    link.chat_text("For the tutors".into());
                     rooms(&mut peer, 9, 4, open).await?;
                     wait_for(&link, "Tutor room revocation", |link| {
                         !link.chat_public_panel().rooms.contains(ChatRoom::Tutor)
                     })
                     .await?;
-                    // The revoked tab stays until the player leaves it, so its draft goes nowhere.
-                    assert_eq!(link.chat_panel().console.current, Some(tutor));
-                    link.chat_text("For the tutors".into());
-                    link.chat_request(Mode::Say, "");
-                    let panel = link.chat_panel();
-                    assert!(!panel.pending);
-                    assert_eq!(panel.feedback.as_deref(), Some("This channel is not open"));
-                    link.chat_close_current();
                     let console = link.chat_panel().console;
                     assert_eq!(console.channels.as_slice(), std::slice::from_ref(&selected));
                     assert_eq!(console.current, Some(selected));
+                    assert_eq!(link.chat_panel().text, "");
+                    link.chat_request(Mode::Say, "");
+                    assert!(!link.chat_panel().pending, "nothing was sent");
                     Ok::<(), Error>(())
                 })
                 .await??;

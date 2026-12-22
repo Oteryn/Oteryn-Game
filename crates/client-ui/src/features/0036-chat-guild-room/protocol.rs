@@ -34,5 +34,6 @@ pub fn replace_state(panel: &mut ChatPanel, selected: bool, guild: GuildRoomStat
         panel.guild_open = false;
         panel.guild_motd_notice = None;
         panel.console.end_channel(&crate::chat::ChannelTab::Guild);
+        panel.discard_ended_draft();
     }
 }

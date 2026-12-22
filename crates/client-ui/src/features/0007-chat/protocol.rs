@@ -53,10 +53,6 @@ pub fn channel_request(panel: &mut ChatPanel) -> Option<ChatIntent> {
         return intent;
     }
     let channel = panel.console.current.clone()?;
-    if panel.console.ended {
-        panel.feedback = Some(tr!("This channel is not open").into());
-        return None;
-    }
     if !panel.selected || panel.pending || !panel.console.can_send() {
         panel.feedback = Some(tr!("Chat unavailable or waiting for the server").into());
         return None;
@@ -251,8 +247,6 @@ pub fn close_room(
     );
     if command.is_none() {
         chat.feedback = public.feedback.clone();
-    } else {
-        chat.console.closing = Some(super::ChannelTab::Room(room));
     }
     command
 }
@@ -264,10 +258,6 @@ pub fn close_current(
     private: &mut Private,
 ) -> Option<ChatIntent> {
     use super::ChannelTab;
-    if chat.console.ended {
-        chat.console.close_current();
-        return None;
-    }
     match chat.console.current.clone()? {
         ChannelTab::Room(room) => {
             // The tab disappears when the server reports the room closed.
@@ -282,8 +272,6 @@ pub fn close_current(
             .map(ChatIntent::PrivateChannel);
             if command.is_none() {
                 chat.feedback = private.feedback.clone();
-            } else {
-                chat.console.closing = Some(ChannelTab::Private(id));
             }
             command
         }
@@ -316,7 +304,7 @@ pub fn private_result(
     use crate::chat_private_channel::Intent;
     use oteryn_client_runtime::chat_private_channel::ChatDisposition;
     if outcome.disposition != ChatDisposition::Ok {
-        chat.console.management_refused();
+        chat.console.focus = None;
         return;
     }
     match (intent, channel) {

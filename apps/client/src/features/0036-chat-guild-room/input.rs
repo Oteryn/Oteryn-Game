@@ -66,8 +66,7 @@ pub(in crate::play) fn setmotd(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
 ) -> Option<bool> {
-    let console = &mailbox.chat.console;
-    if console.ended || console.current != Some(ChannelTab::Guild) {
+    if mailbox.chat.console.current != Some(ChannelTab::Guild) {
         return None;
     }
     let text = parse_setmotd(&mailbox.chat.text)?;
@@ -253,8 +252,7 @@ fn a_guild_draft_goes_nowhere_after_the_membership_ends() {
             link.chat_request(Mode::Say, "");
             assert!(incoming.try_recv().is_err(), "{next:?}: {draft}");
             let panel = link.chat_panel();
-            assert_eq!(panel.text, draft);
-            assert_eq!(panel.feedback.as_deref(), Some("This channel is not open"));
+            assert_eq!((panel.text.as_str(), panel.console.current), ("", None));
         }
     }
 }

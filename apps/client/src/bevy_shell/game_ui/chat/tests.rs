@@ -14,7 +14,7 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
         ChatRoomSet::default(),
         Vec::new(),
     );
-    assert!(submit(&link, 7, 7, Mode::Whisper, "hello").is_some());
+    assert!(submit(&link, 7, 7, Mode::Whisper, "hello", 0).is_some());
     let sent = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
             PlayCommand::ChatComposer(intent, _) => Some(intent),
@@ -28,7 +28,7 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
             text: "hello".into()
         }
     );
-    assert!(submit(&link, 7, 7, Mode::Say, "duplicate").is_none());
+    assert!(submit(&link, 7, 7, Mode::Say, "duplicate", 0).is_none());
     assert!(commands.try_recv().is_err());
     assert!(
         link.chat_panel().lines.is_empty(),
@@ -46,10 +46,10 @@ fn composer_rejects_old_session_and_preserves_rejected_draft() {
         Vec::new(),
     );
     link.chat_text("current session draft".into());
-    assert!(submit(&link, 1, 2, Mode::Say, "old session").is_none());
+    assert!(submit(&link, 1, 2, Mode::Say, "old session", 0).is_none());
     assert_eq!(link.chat_panel().text, "current session draft");
     assert!(commands.try_recv().is_err());
-    assert!(submit(&link, 2, 2, Mode::Say, " ").is_none());
+    assert!(submit(&link, 2, 2, Mode::Say, " ", 0).is_none());
     assert_eq!(link.chat_panel().text, " ");
     assert!(link.chat_panel().feedback.is_some());
 }
@@ -67,7 +67,7 @@ fn selected_channel_controls_the_real_command_destination() -> Result<(), Box<dy
     rooms.insert(ChatRoom::Help);
     crate::play::feature_0007_chat::protocol::bevy_chat_fixture(&outbox, rooms, Vec::new());
     select(&link, &Tab::Channel(ChannelTab::Room(ChatRoom::Help)));
-    assert!(submit(&link, 3, 3, Mode::Say, "help message").is_some());
+    assert!(submit(&link, 3, 3, Mode::Say, "help message", 0).is_some());
     let sent = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
             PlayCommand::ChatComposer(intent, _) => Some(intent),
@@ -940,7 +940,7 @@ fn native_refusal_empty_chat_reply_reaches_the_composer()
             )
             .await?;
             wait_for(|| link.chat_panel().selected).await?;
-            let send = submit(&link, 7, 7, Mode::Whisper, "hello").ok_or("composer send")?;
+            let send = submit(&link, 7, 7, Mode::Whisper, "hello", 0).ok_or("composer send")?;
             let _transport = peer.await??;
             wait_for(|| {
                 send.completion.accepted().is_some()
@@ -957,4 +957,86 @@ fn native_refusal_empty_chat_reply_reaches_the_composer()
             Ok::<(), Error>(())
         })?
     })
+}
+
+fn chat_link(
+    app: &bevy::prelude::App,
+) -> Result<&crate::play::PlayLink, Box<dyn std::error::Error>> {
+    let owner = app.world().non_send::<super::HostOwner>();
+    Ok(&owner.play.as_ref().ok_or("play")?.link)
+}
+
+#[test]
+fn a_queued_enter_never_sends_the_draft_of_a_channel_the_server_ended()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::{Field, HostOwner, set_text};
+    use crate::play::feature_0007_chat::protocol::bevy_chat_fixture;
+    use bevy::{prelude::*, text::EditableText, text::TextEdit};
+    let mut app = message_menu_fixture()?;
+    let (link, mut commands, outbox) = play_channel();
+    let mut rooms = ChatRoomSet::default();
+    rooms.insert(ChatRoom::Help);
+    let help = Tab::Channel(ChannelTab::Room(ChatRoom::Help));
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .link = link;
+    let mut sent = || {
+        std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+            PlayCommand::ChatComposer(intent, _) => Some(intent),
+            _ => None,
+        })
+    };
+    let editor = app
+        .world_mut()
+        .query::<(Entity, &Field)>()
+        .iter(app.world())
+        .find_map(|(entity, field)| (*field == Field::Message).then_some(entity))
+        .ok_or("message editor")?;
+    // With an edit still queued, Enter waits for the text engine and sends later in the frame.
+    for editing in [false, true] {
+        bevy_chat_fixture(&outbox, rooms, Vec::new());
+        select(chat_link(&app)?, &help);
+        app.update();
+        let mut text = app
+            .world_mut()
+            .get_mut::<EditableText>(editor)
+            .ok_or("editor")?;
+        set_text(&mut text, "for Help only");
+        app.update();
+        if editing {
+            app.world_mut()
+                .get_mut::<EditableText>(editor)
+                .ok_or("editor")?
+                .queue_edit(TextEdit::Insert("!".into()));
+        }
+        app.world_mut()
+            .resource_mut::<bevy::input_focus::InputFocus>()
+            .set(editor, bevy::input_focus::FocusCause::Navigated);
+        if editing {
+            enter(&mut app)?;
+        }
+        bevy_chat_fixture(&outbox, ChatRoomSet::default(), Vec::new());
+        assert_eq!(chat_link(&app)?.chat_panel().console.current, None);
+        enter(&mut app)?;
+        app.update();
+        app.update();
+        assert_eq!(sent(), None, "editing: {editing}");
+        let text = app.world().get::<EditableText>(editor).ok_or("editor")?;
+        assert_eq!(text.value(), "", "editing: {editing}");
+        assert_eq!(chat_link(&app)?.chat_panel().text, "");
+    }
+    // The next message is the player's own.
+    let mut text = app
+        .world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?;
+    set_text(&mut text, "hello all");
+    app.update();
+    enter(&mut app)?;
+    app.update();
+    assert!(matches!(sent(), Some(ChatIntent::Say { text, .. }) if text == "hello all"));
+    Ok(())
 }

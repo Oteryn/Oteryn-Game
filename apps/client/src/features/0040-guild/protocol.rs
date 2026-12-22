@@ -24,6 +24,7 @@ impl Outbox {
         chats.guests.refresh();
         if !guests {
             oteryn_client_ui::chat_guild_guest::replace_rooms(chats, Vec::new());
+            mailbox.chat.discard_ended_draft();
         }
     }
 
@@ -39,11 +40,10 @@ impl Outbox {
         }
         let reply = session.guild(command).await?;
         if let GuildReply::GuestRooms { result } = reply {
-            oteryn_client_ui::chat_guild_guest::rooms_result(
-                &mut lock(&self.0).chat.console,
-                result,
-                std::time::Instant::now(),
-            );
+            let chat = &mut lock(&self.0).chat;
+            let now = std::time::Instant::now();
+            oteryn_client_ui::chat_guild_guest::rooms_result(&mut chat.console, result, now);
+            chat.discard_ended_draft();
             return Ok(());
         }
         let refresh =
