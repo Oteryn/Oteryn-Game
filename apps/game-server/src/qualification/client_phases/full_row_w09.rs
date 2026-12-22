@@ -998,12 +998,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if quantities(&client)? != expected {
         return Err("W09 missing Aid refusal changed inventory".into());
     }
-    request_fixture_control(
-        uuid_text(preparation_session.as_bytes()),
-        "--profile",
-        "w09-inputs".to_owned(),
-    )
-    .await?;
+    character_prep::grant_items(&client, &[(cube_id, 4), (aid_id, 2), (3043, 2)]).await?;
     evidence(&format!(
         "FIXTURE row=W09.full input=items cube_id={cube_id} cubes=4 aid_id={aid_id} aids=2 crystal_coins=2"
     ));

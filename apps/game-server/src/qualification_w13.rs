@@ -28,14 +28,16 @@ pub(crate) const W13_HUNTER_SWORD_ID: u32 = 7383;
 
 pub(crate) const W13_SWORD_SKILL: u16 = 110;
 
-/// Seed the W13 Knight through the same fenced build writer that maintains the receipt chain.
+/// Seed an untrained Knight's sword skill through the same fenced build writer that maintains the receipt chain.
 #[cfg(feature = "qualification-spawn")]
-pub(super) async fn prepare_w13_sword_skill(
+#[allow(clippy::too_many_arguments)] // The fenced writer's owners plus the requested level.
+pub(super) async fn prepare_sword_skill(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
     current: &GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
     content_revision: &str,
+    level: u16,
     occurrence: [u8; 16],
     deadline: tokio::time::Instant,
 ) -> TestResult {
@@ -58,7 +60,7 @@ pub(super) async fn prepare_w13_sword_skill(
     const SWORD: usize = 2;
     let mut skills = before.skills();
     let occurrence = BuildOccurrence::from_bytes(occurrence).map_err(debug)?;
-    if before.vocation() == "knight" && skills[SWORD] == (W13_SWORD_SKILL, 0) {
+    if before.vocation() == "knight" && skills[SWORD] == (level, 0) {
         let receipt = retry_holder(Some(root), deadline, progression_busy, async || {
             root.reconcile_character_build(authority, occurrence).await
         })
@@ -73,9 +75,9 @@ pub(super) async fn prepare_w13_sword_skill(
         }
     }
     if before.vocation() != "knight" || skills[SWORD] != (10, 0) {
-        return Err("W13 sword fixture requires an untrained Knight".into());
+        return Err("sword fixture requires an untrained Knight".into());
     }
-    skills[SWORD] = (W13_SWORD_SKILL, 0);
+    skills[SWORD] = (level, 0);
     let after = DurableBuildState::new(before.vocation(), before.magic(), skills).map_err(debug)?;
     let request = BuildChangeRequest {
         occurrence,
