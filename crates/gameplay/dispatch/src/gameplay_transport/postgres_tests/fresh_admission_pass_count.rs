@@ -10,20 +10,17 @@ use std::collections::BTreeMap;
 
 const DURABLE: &str = "crates/gameplay/durability/src/durability/";
 
-/// Counted by reading the code, NOT yet confirmed by a run. The first PostgreSQL run replaces it.
 const PASSES: &[(&str, u64)] = &[
     ("account_badge.rs", 1),
-    ("admission_authority_guards.rs", 1),
+    ("admission_journal.rs", 6),
     ("bed_regen.rs", 1),
     ("channel_switch.rs", 1),
-    ("character_authority.rs", 9),
+    ("character_authority.rs", 10),
     ("character_build/persistence.rs", 3),
     ("character_condition_snapshot.rs", 1),
-    ("character_death.rs", 2),
-    ("character_equipment.rs", 1),
+    ("character_death.rs", 3),
     ("character_hazard.rs", 1),
-    ("character_home_town.rs", 1),
-    ("character_known_spells.rs", 2),
+    ("character_known_spells.rs", 1),
     ("character_last_position.rs", 1),
     ("character_last_position/house.rs", 1),
     ("character_promotion.rs", 1),
@@ -31,9 +28,6 @@ const PASSES: &[(&str, u64)] = &[
     ("character_title.rs", 1),
     ("charm_state.rs", 1),
     ("daily_reward_delivery.rs", 1),
-    ("fresh_admission/commit.rs", 1),
-    ("fresh_admission/lifecycle.rs", 1),
-    ("fresh_admission/reconciliation.rs", 2),
     ("fresh_admission_composition.rs", 2),
     ("hunting_stamina.rs", 1),
     ("item_use/gourmet.rs", 1),
@@ -41,10 +35,11 @@ const PASSES: &[(&str, u64)] = &[
     ("native_admission_source.rs", 10),
     ("npc_travel.rs", 1),
     ("platform_streams/enforcement/namelock.rs", 1),
+    ("quest_state/map_marks.rs", 1),
+    ("quest_state/storage.rs", 1),
     ("runtime_scope_assignment.rs", 3),
-    ("spell_familiar_group.rs", 1),
     ("staff/tools/live.rs", 1),
-    ("starter_grant.rs", 1),
+    ("task_board/talisman.rs", 1),
 ];
 
 #[test]
