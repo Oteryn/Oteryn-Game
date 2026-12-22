@@ -47,8 +47,9 @@ async fn accepted(
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
         return Err(format!(
-            "P03 step={step} observed-command-status={:?}",
-            response.status
+            "P03 step={step} observed-command-status={:?}-reply={:?}",
+            response.status,
+            wire::decode_reply(&response.payload)
         )
         .into());
     }
@@ -187,6 +188,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         rerolled
     } else if bonus_reroll.status == CommandStatus::Rejected {
+        // Step 4: a character that owns a wildcard must not be refused.
+        if active.wildcard_balance != 0 {
+            return Err(format!(
+                "P03 step=bonus-reroll observed=refused-with-{}-wildcards-reply={:?}",
+                active.wildcard_balance,
+                wire::decode_reply(&bonus_reroll.payload)
+            )
+            .into());
+        }
         let after = query(&mut client, "bonus-reroll-refusal-check").await?;
         if !same_checkpoint(&selected, slot(&after, number)?) {
             return Err("P03 step=bonus-reroll-refusal observed=active-state-mutated".into());
