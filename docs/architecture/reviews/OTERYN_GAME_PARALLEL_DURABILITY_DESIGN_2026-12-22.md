@@ -926,9 +926,25 @@ registered limit, so 256 players can be online while 256 log in. Cast viewers st
 admission. The numbers for 500 and 1000 come with their
 own measurement.
 
-**Found while writing: the 64 handshake places.** A connection keeps its place (`NET03-HANDSHAKE-AUTH-WORK`)
-from the TLS handshake to the end of its admission, not only for the handshake (`listener.rs`,
-`serve_accepted`). In a burst of 200, 136 connections wait for a place, and their entry deadline runs while
-they wait. So at most 64 logins are inside the admission at once, whatever the slots allow. This limit was
-not changed. The first load test has to report the wait for a place on its own. If it is significant, there are
-two ways: give the place back after the authentication, or raise the number.
+The number 512 is ours, a start value for the step of 200 players. The owner decided only that players
+online get a limit of their own. It is twice `listener.max_connections`, so a node can be set lower. The
+planned values are 1000 for the step of 500 players and 2000 for 1000.
+
+**The 64 handshake places.** A connection used to keep its place (`NET03-HANDSHAKE-AUTH-WORK`) from the TLS
+handshake to the end of its admission. In a burst of 200, 136 logins waited behind the first 64, and the
+evidence queue of 200 could never fill. The place protects against peers nobody has authenticated: the
+processor time of handshakes, and entry frames of up to 1 MiB each.
+
+A login now gives the place back when the handshake is done and its entry frame is read, if the frame has at
+most 32 KiB. Every valid login fits in that. The handshakes stay at 64 at once, and the frames retain at most
+72 MiB instead of 64. What follows is bounded by the 256 connections before admission and by the evidence
+queue. Larger frames, cast viewers and World login probes keep the place, because they have no queue of their
+own. The test `two_hundred_logins_wait_for_no_handshake_unit` holds 200 logins in the admission at once.
+
+What stays open:
+
+- A login still waits while 64 handshakes run. That is processor time, about as long as the handshakes take.
+- 64 peers that open a connection and send nothing can hold all places until their entry deadline (20 s in
+  the node configuration). This was so before. A shorter deadline for the handshake alone would limit it.
+- The slots and the queue together hold 232 logins. With more than 232 in the evidence step at once, the rest
+  are refused for the moment and retry inside their admission.
