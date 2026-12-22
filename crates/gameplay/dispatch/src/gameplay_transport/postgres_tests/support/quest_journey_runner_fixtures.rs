@@ -940,7 +940,8 @@ fn check_backpack(before: &State, takes: &[Gift], gives: &[Gift], after: &State)
     .into())
 }
 
-/// The backpack changes as the step states, and a claim adds exactly its own claim and mint.
+/// The backpack changes as the step states, and a claim or an NPC gift adds exactly its own
+/// claim and mint.
 fn check_gains(
     step: &Step,
     claims: &Claims,
@@ -962,7 +963,13 @@ fn check_gains(
             same("reward mints", &mints, &own)?;
         }
     } else {
-        same("reward mints", &mints, &Vec::new())?;
+        // An NPC mints its gift under the claim of the transition that the talk commits.
+        let own = if matches!(step.action, Action::Talk { .. }) && !step.gives.is_empty() {
+            rows.clone()
+        } else {
+            Vec::new()
+        };
+        same("reward mints", &mints, &own)?;
         if let Some(row) = rows
             .iter()
             .find(|row| !receipts.iter().any(|new| new.transition == **row))

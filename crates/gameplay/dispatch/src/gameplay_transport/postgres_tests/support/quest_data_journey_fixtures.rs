@@ -128,11 +128,11 @@ pub(super) fn run(filter: Option<&str>, sample: Option<usize>) -> TestResult {
     } else {
         assert_eq!(
             available + adapter_count,
-            23,
+            24,
             "qualified PostgreSQL quest journeys"
         );
         if sample.is_none() {
-            assert_eq!(completed, 23, "completed PostgreSQL quest journeys");
+            assert_eq!(completed, 24, "completed PostgreSQL quest journeys");
         } else {
             assert_eq!(
                 completed,
