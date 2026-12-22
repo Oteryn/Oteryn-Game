@@ -47,6 +47,8 @@ PR_ROW_BATCHES = ((0, 5), (5, 5), (10, 5))
 OPEN_END = 1_000_000
 MAX_SHARDS = 64
 SHARD_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+# Content sweeps run only when named (README.md): no automatic set plans them.
+OPT_IN_SWEEPS = frozenset({"creature_sweep", "interaction_sweep", "npc_sweep", "quest_sweep"})
 SHA = re.compile(r"^[0-9a-f]{40}$")
 ENTRIES = ("node_boot", "game_platform")
 # Knobs a shard may set, with the values each accepts. Every key must be read
@@ -82,7 +84,15 @@ def journey_groups(root: Path = ROOT) -> list[str]:
     block = re.search(r"const GROUPS: &\[\(&str, &\[&str\]\)\] = &\[(.*?)\n\];", source, re.DOTALL)
     if block is None:
         raise PlanError("GROUPS registry not found in verdict.rs")
-    names = re.findall(r'^\s*\("([a-z0-9]+)",', block[1], re.MULTILINE)
+    names = []
+    for line in block[1].splitlines():
+        line = line.split("//", 1)[0].strip()
+        if not line:
+            continue
+        entry = re.fullmatch(r'\("([a-z0-9_]+)",\s*&\[[^]]*\]\),', line)
+        if entry is None:
+            raise PlanError(f"unrecognized GROUPS entry: {line}")
+        names.append(entry[1])
     if not names or "rows" not in names or len(set(names)) != len(names):
         raise PlanError("GROUPS registry is empty, has duplicates or lacks rows")
     return names
@@ -178,7 +188,8 @@ def group_partition(groups: list[str]) -> list[list[str]]:
     These are the combinations the single-machine run already executes
     together; a group gets its own shard only through the custom set.
     """
-    journey = [g for g in groups if g != "rows" and (g not in {"c19a", "p16"} or "f6" not in groups)]
+    journey = [g for g in groups if g != "rows" and g not in OPT_IN_SWEEPS
+               and (g not in {"c19a", "p16"} or "f6" not in groups)]
     numbered = {g: int(m[1]) for g in journey if (m := re.fullmatch(r"f(\d+)[a-z]*", g))}
     parts = [
         [g for g in journey if g not in numbered],
@@ -240,7 +251,11 @@ def plan(
     world = {"NODE_BOOT_SKIP_BASIC": "1"}
 
     def group_shard(names: list[str]) -> dict:
-        return shard("g-" + "-".join(names), "node_boot", platform, True,
+        name = "g-" + "-".join(names).replace("_", "-")
+        if len(name) > 60:  # SHARD_NAME's limit, less a "-rN" repeat suffix
+            # A group is in one shard only, so its first name stays unique.
+            name = f"g-{names[0].replace('_', '-')}-plus-{len(names) - 1}"
+        return shard(name, "node_boot", platform, True,
                      {**world, "NODE_BOOT_E2E_ONLY": ",".join(names)})
 
     def row_shard(first: int, length: int) -> dict:
