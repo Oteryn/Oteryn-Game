@@ -2745,7 +2745,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             )
         {
-            super::operator_event(&format!("event=spell_cast_refused_unstarted exit={exit}"));
+            crate::gameplay_transport::operator_event(&format!(
+                "event=spell_cast_refused_unstarted exit={exit}"
+            ));
             NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
         } else {
             CastCaller::Foreground.keep_pending(exit, "original_unsettled")
