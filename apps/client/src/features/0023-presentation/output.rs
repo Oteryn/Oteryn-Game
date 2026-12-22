@@ -151,6 +151,8 @@ impl AudioOutput {
         if let Some((_, voice)) = &self.ambient {
             voice.set_volume(settings.ambient_gain());
         }
+        // The last failure of the batch is reported; a batch that plays clears an earlier one.
+        let mut batch = None;
         for cue in cues {
             if !cue.ambient
                 && settings.classified_gain(
@@ -170,8 +172,14 @@ impl AudioOutput {
                     self.catalog.battle_class(cue.id),
                 )
             };
-            // A later cue that plays clears an earlier failure.
-            self.error = self.play(cue, gain).err();
+            let failure = self.play(cue, gain).err();
+            let last: &mut Option<String> = batch.get_or_insert(None);
+            if failure.is_some() {
+                *last = failure;
+            }
+        }
+        if let Some(error) = batch {
+            self.error = error;
         }
     }
 

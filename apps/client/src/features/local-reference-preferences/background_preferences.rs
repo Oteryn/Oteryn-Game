@@ -47,8 +47,9 @@ impl SettingsState {
                 completion.replaced = true;
                 self.accept_replaced(restored);
             }
+            // The load is the first result; the saves queued behind it follow.
+            load_failed = loading && results.first().is_some_and(Result::is_err);
             failure = results.into_iter().find_map(Result::err);
-            load_failed = loading && failure.is_some();
             saved = self.session_save.is_none() && self.feedback == "Saving preferences…";
         }
         self.outgoing_stores.retain_mut(|store| {

@@ -47,3 +47,10 @@ owned_paths:
 - `f_w23_citizenship` alone: 100 of 100 passed; the CI `Elapsed` failure was not reproduced.
 - The options_forget test pair: 10 of 10 parallel runs passed; no change.
 - Not run: clippy, the full crate tests, and the audio device path in `0023-presentation/output.rs`.
+
+Review fixes after `70c3512018` (not compiled or run; CI does): a plain loot click leaves a
+creature, player or NPC its attack or greeting; a superseded waiting save keeps its completion;
+hotkey and bar profiles merge per action; Harmony Combo is greyed out; a failed options load is
+judged by the load alone; a later audio success no longer hides a failure in the same batch.
+Declined: stopping the 30 s stamina query. Its reply also supplies the level read by the wheel
+(`bevy_shell/game_ui/wheel.rs`), and the status text still prints the stamina.

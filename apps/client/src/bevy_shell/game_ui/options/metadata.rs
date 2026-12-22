@@ -137,7 +137,10 @@ impl Row {
             | "action_bars.right_2"
             | "action_bars.right_3" => !p.action_bar.three_rows,
             // Nothing on screen reads these yet; the saved value is kept.
-            "hud.status_compact" | "hud.resource_soul" | "hud.resource_stamina" => false,
+            "hud.status_compact"
+            | "hud.resource_soul"
+            | "hud.resource_stamina"
+            | "hud.resource_combo" => false,
             _ => true,
         }
     }

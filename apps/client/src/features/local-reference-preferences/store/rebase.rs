@@ -62,6 +62,17 @@ fn overlay(
                     replace_entries(target, before, after);
                     continue;
                 }
+                if matches!(
+                    key.as_str(),
+                    "custom_hotkey_profiles" | "bar_action_profiles"
+                ) && let (Some(serde_json::Value::Object(target)), Some(before), Some(after)) = (
+                    target.get_mut(&key),
+                    before.get(&key).and_then(serde_json::Value::as_object),
+                    value.as_object(),
+                ) {
+                    replace_profile_entries(target, before, after);
+                    continue;
+                }
                 let fixed_array = matches!(
                     key.as_str(),
                     "effect_opacity"
@@ -100,6 +111,33 @@ fn overlay(
             }
         }
         (target, _, after) => *target = after,
+    }
+}
+
+/// Each profile is a map of actions, so its entries are replaced the same way.
+fn replace_profile_entries(
+    target: &mut serde_json::Map<String, serde_json::Value>,
+    before: &serde_json::Map<String, serde_json::Value>,
+    after: &serde_json::Map<String, serde_json::Value>,
+) {
+    for name in before.keys().filter(|name| !after.contains_key(*name)) {
+        target.remove(name);
+    }
+    for (name, value) in after {
+        let earlier = before.get(name);
+        match (
+            target.get_mut(name),
+            earlier.and_then(serde_json::Value::as_object),
+            value.as_object(),
+        ) {
+            (Some(serde_json::Value::Object(target)), Some(before), Some(after)) => {
+                replace_entries(target, before, after);
+            }
+            _ if earlier == Some(value) => {}
+            _ => {
+                target.insert(name.clone(), value.clone());
+            }
+        }
     }
 }
 
@@ -256,5 +294,67 @@ fn stale_edits_of_different_fixed_array_slots_both_survive() -> io::Result<()> {
     second.apply(other)?;
     let saved = PreferenceStore::read_transfer(&path)?;
     assert_eq!(saved.audio.channel_volumes[..2], [21, 38]);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn stale_edits_of_one_profile_action_replace_the_whole_action() -> io::Result<()> {
+    use crate::play::BarAction;
+    let text = |text: &str, send_automatically| BarAction::Text {
+        text: text.into(),
+        send_automatically,
+    };
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let mut seed = PreferenceStore::load(path.clone())?;
+    let mut start = seed.preferences().clone();
+    start.bar_actions.0.insert(1, text("start", false));
+    start
+        .custom_hotkeys
+        .insert("F9".into(), CustomAction::ActionBar { slot: 2 });
+    start
+        .save_hotkey_profile("Knight")
+        .map_err(io::Error::other)?;
+    seed.apply(start)?;
+    let mut first = PreferenceStore::load(path.clone())?;
+    let mut second = PreferenceStore::load(path.clone())?;
+    let mut own = first.preferences().clone();
+    if let Some(hotkeys) = own.custom_hotkey_profiles.get_mut("Knight") {
+        hotkeys.insert(
+            "F9".into(),
+            CustomAction::Text {
+                text: "hello".into(),
+                send: true,
+            },
+        );
+    }
+    if let Some(actions) = own.bar_action_profiles.get_mut("Knight") {
+        actions.0.insert(1, text("first", false));
+    }
+    first.apply(own)?;
+    let mut other = second.preferences().clone();
+    if let Some(hotkeys) = other.custom_hotkey_profiles.get_mut("Knight") {
+        hotkeys.insert("F9".into(), CustomAction::ActionBar { slot: 3 });
+    }
+    if let Some(actions) = other.bar_action_profiles.get_mut("Knight") {
+        actions.0.insert(1, text("start", true));
+    }
+    second.apply(other)?;
+    let saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(
+        saved
+            .custom_hotkey_profiles
+            .get("Knight")
+            .and_then(|hotkeys| hotkeys.get("F9")),
+        Some(&CustomAction::ActionBar { slot: 3 })
+    );
+    assert_eq!(
+        saved
+            .bar_action_profiles
+            .get("Knight")
+            .and_then(|actions| actions.0.get(&1)),
+        Some(&text("start", true))
+    );
     Ok(())
 }

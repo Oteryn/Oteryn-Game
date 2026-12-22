@@ -72,6 +72,13 @@ impl PlayView {
         if !self.quick_loot_available(link) {
             return false;
         }
+        // A plain click on a creature, player or NPC keeps its attack or greeting; only the
+        // Shift chord loots the corpse under it.
+        if shortcut.is_none()
+            && (self.attack_target(tile, link).is_some() || self.npc_at(tile).is_some())
+        {
+            return false;
+        }
         // The topmost corpse, also with a creature standing on it.
         let Some(entity) = self.entities.iter().rev().find(|row| {
             row.position.x == tile.x

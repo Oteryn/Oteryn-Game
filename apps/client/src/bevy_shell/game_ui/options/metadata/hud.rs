@@ -213,7 +213,7 @@ pub(super) const HUD: [Row; 47] = [
     check!("hud.resource_rest", "Show Rest Icons", resource_hud.rest),
     check!(
         "hud.resource_combo",
-        "Show Harmony Combo",
+        "Show Harmony Combo (not available yet)",
         resource_hud.combo
     ),
 ];

@@ -7,10 +7,14 @@ use std::{
 
 #[cfg(bevy_shell)]
 type SaveResult = io::Result<Option<ReferencePreferences>>;
-/// The newest write that waits while the writer is full; a later one supersedes it.
 #[cfg(bevy_shell)]
-type NewestSave =
-    std::sync::Arc<std::sync::Mutex<Option<Box<dyn FnOnce(PathBuf) -> SaveResult + Send>>>>;
+type Save = Box<dyn FnOnce(PathBuf) -> SaveResult + Send>;
+#[cfg(bevy_shell)]
+type Complete = Box<dyn FnOnce(bool) + Send>;
+/// The newest write that waits while the writer is full; a later one supersedes it and takes
+/// over its completions.
+#[cfg(bevy_shell)]
+type NewestSave = std::sync::Arc<std::sync::Mutex<Option<(Save, Vec<Complete>)>>>;
 #[cfg(bevy_shell)]
 #[path = "store/background.rs"]
 mod background;
