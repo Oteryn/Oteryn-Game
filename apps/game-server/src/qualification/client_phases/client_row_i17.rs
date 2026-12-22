@@ -82,7 +82,7 @@ struct Played {
     steps: Vec<Step>,
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>, row: Row) {
+pub(super) async fn run_row(clients: &SeamClients<'_>, row: Row) {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients, row)))
