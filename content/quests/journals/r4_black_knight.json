@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.black_knight_quest",
+      "title": "Black Knight Quest",
+      "kind": "reward_only",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/m01c-black-knight-route",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Black Knight Villa",
+          "track": "oteryn:quest-progress/m01c-black-knight-route",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Use Key 5010 to open the door to the Black Knight Villa."
+            },
+            {
+              "value": 2,
+              "text": "You opened the Villa. Find the Black Knight below it."
+            }
+          ]
+        },
+        {
+          "name": "Black Knight",
+          "track": "oteryn:quest-progress/black-knight/kills",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Defeat the Black Knight in his chamber."
+            },
+            {
+              "value": 1,
+              "text": "You defeated the Black Knight. Claim the Crown Armor and Crown Shield."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

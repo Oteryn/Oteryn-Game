@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.orcsoberfest",
+      "title": "Orcsoberfest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/orcsoberfest/arrival",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Festival ferry",
+          "track": "oteryn:quest-progress/orcsoberfest/arrival",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You took the festival ferry from south of Thais to Orcsoberfest Island."
+        }
+      ]
+    }
+  ]
+}

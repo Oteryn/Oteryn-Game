@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.formal_dress_outfits_quest",
+      "title": "Formal Dress Outfits Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/questpc7/formal/programme",
+        "at_least": 0
+      },
+      "missions": [
+        {
+          "name": "The Anniversary Exhibition",
+          "track": "oteryn:quest-progress/questpc7/formal/programme",
+          "start_value": 0,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Visit the anniversary exhibition."
+            },
+            {
+              "value": 1,
+              "text": "Use the display to claim your Formal Dress."
+            },
+            {
+              "value": 2,
+              "text": "Ask the king for a Brass Button."
+            },
+            {
+              "value": 3,
+              "text": "Attach the Brass Button, then ask the king for a Decorative Plume."
+            },
+            {
+              "value": 4,
+              "text": "Attach the Decorative Plume, then report back to the king."
+            },
+            {
+              "value": 5,
+              "text": "You completed the exhibition and earned Sharp Dressed."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

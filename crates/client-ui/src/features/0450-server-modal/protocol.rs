@@ -16,11 +16,17 @@ pub fn hireling_store(
     }
 }
 pub fn query(panel: &mut Panel) -> Option<FeatureCommand> {
-    if !panel.selected || panel.logged_out || panel.pending.is_some() || panel.active.is_some() {
+    if !panel.selected
+        || panel.logged_out
+        || panel.pending.is_some()
+        || (panel.active.is_some() && !panel.recheck)
+    {
         return None;
     }
     panel.pending = Some(Pending::Query);
-    panel.feedback = None;
+    if !panel.recheck {
+        panel.feedback = None;
+    }
     Some(FeatureCommand {
         capability: CAPABILITY_SERVER_MODAL_V1,
         kind: COMMAND_TYPE_SERVER_MODAL_QUERY,
@@ -77,6 +83,7 @@ pub fn apply_result(panel: &mut Panel, result: &GatedCommandResult) -> bool {
         {
             panel.terminal_replies = TerminalReplies::Unsupported;
         }
+        panel.recheck |= matches!(pending, Pending::Answer(_));
         panel.feedback = Some("The server refused the dialog action; retry or cancel");
         return false;
     }
@@ -103,13 +110,17 @@ pub fn apply_result(panel: &mut Panel, result: &GatedCommandResult) -> bool {
             {
                 panel.terminal_replies = TerminalReplies::Enabled;
             }
-            panel.feedback = None;
+            // The refusal that asked for this query stays readable.
+            if !std::mem::take(&mut panel.recheck) {
+                panel.feedback = None;
+            }
             true
         }
         (Pending::Answer(sent), Ok(Reply::Answered(received))) if sent == received => {
             panel.active = None;
             panel.active_input = None;
             panel.feedback = None;
+            panel.recheck = false;
             true
         }
         (Pending::Answer(sent), Ok(Reply::AnsweredAndLoggedOut(received)))
@@ -123,10 +134,12 @@ pub fn apply_result(panel: &mut Panel, result: &GatedCommandResult) -> bool {
             panel.active = None;
             panel.active_input = None;
             panel.feedback = None;
+            panel.recheck = false;
             panel.logged_out = true;
             true
         }
         _ => {
+            panel.recheck |= matches!(pending, Pending::Answer(_));
             panel.feedback = Some("Invalid server dialog reply");
             false
         }

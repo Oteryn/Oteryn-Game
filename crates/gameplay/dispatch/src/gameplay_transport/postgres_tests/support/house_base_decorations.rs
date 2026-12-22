@@ -288,9 +288,10 @@ pub(super) async fn window_scenario(
             },
         )
         .await;
+    // The receipt probe no longer checks access; the fenced decoration read refuses it.
     assert_eq!(
         denied.disposition,
-        UseDisposition::StaleState,
+        UseDisposition::NotPossible,
         "the durable House fence invalidates the session's revoked guest access"
     );
     let persisted: (String, String) = sqlx::query_as("SELECT definition_key,revision::text FROM game_house_base_decorations WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND bundle_digest=$3 AND placement_key=$4::text::numeric")

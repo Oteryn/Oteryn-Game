@@ -97,9 +97,10 @@ fn execute(case: Case) -> TestResult {
         let catalogue = super::quest_runtime_fixture::catalogue()?;
         owner.quest_catalogue = Some(catalogue);
         let refresh = owner.refresh_quest_session(session, false);
+        let refresh_bytes = std::mem::size_of_val(&refresh);
         assert!(
-            std::mem::size_of_val(&refresh) < 32 * 1024,
-            "XP helper must stay heap-pinned"
+            refresh_bytes < 32 * 1024,
+            "every durable call of a quest refresh must stay heap-pinned: {refresh_bytes} bytes"
         );
         drop(refresh);
         let key = super::quest_runtime_fixture::TRANSITION;

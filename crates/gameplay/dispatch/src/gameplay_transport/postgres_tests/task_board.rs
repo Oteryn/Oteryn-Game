@@ -1053,9 +1053,10 @@ fn scenario_with_bootstrap(
 
         let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let legacy = {
-            let queued = std::sync::Arc::new(tokio::sync::Notify::new());
-            let mut query = std::pin::pin!(crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
-                queued.clone(),
+            // The connection parks the busy query itself and registers its holder ticket.
+            let (registered, mut queued) = tokio::sync::mpsc::unbounded_channel();
+            let mut query = std::pin::pin!(crate::gameplay_transport::ROPE_HOLDER_REGISTRATIONS.scope(
+                registered,
                 board(&owner, &mut admitted, 0, 0),
             ));
             tokio::select! {
@@ -1064,8 +1065,8 @@ fn scenario_with_bootstrap(
                 }
                 wait = tokio::time::timeout(
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-                    queued.notified(),
-                ) => wait?,
+                    queued.recv(),
+                ) => assert!(wait?.is_some(), "the parked query registers its holder ticket"),
             }
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             query.await?

@@ -117,6 +117,12 @@ impl QuestTracker {
         self.awaiting = None;
     }
 
+    /// The replacement was dropped unanswered: the same selection may be sent again.
+    pub fn command_dropped(&mut self) {
+        self.command_failed();
+        self.attempted = None;
+    }
+
     /// The server refused a mission replacement for another reason. A candidate it
     /// carried is stale (for example no longer visible), so that quest is left for
     /// manual tracking instead of being retried.

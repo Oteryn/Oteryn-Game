@@ -267,10 +267,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=logout_busy stage=newhaven_travel");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
-        if !self
-            .reconcile_spells_before_control_loss(actor, session)
-            .await
-        {
+        // The retained-work recovery is the largest part of a logout; keep it on the heap.
+        if !Box::pin(self.reconcile_spells_before_control_loss(actor, session)).await {
             operator_event("event=logout_busy stage=spell_reconcile");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }

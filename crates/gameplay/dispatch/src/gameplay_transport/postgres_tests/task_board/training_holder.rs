@@ -63,6 +63,17 @@ pub(super) async fn exercise(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    // A stored board always carries a committed revision (2 or later).
+    for table in ["game_character_roots", "game_character_progression_state"] {
+        let sql = format!(
+            "UPDATE {table} SET character_revision=character_revision+1 WHERE character_id=encode($1,'hex')::uuid"
+        );
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(fence.character_id.as_bytes().as_slice())
+            .execute(&mut *tx)
+            .await?;
+        assert_eq!(updated.rows_affected(), 1);
+    }
     sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,encode($2,'hex')::uuid,$3,character_revision,encode($4,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(owner.world_id.as_bytes().as_slice())

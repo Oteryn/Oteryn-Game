@@ -52,7 +52,11 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
         // Keep the injected checkout in the same holder queue owner as the
         // command, so its existing retry ticket cannot exclude the fixture.
         let (reply, refused) = DurabilityRoot::with_holder_owner(async {
-            let mut logout = Box::pin(owner.logout_command(deps.admitted, 4));
+            let logout = owner.logout_command(deps.admitted, 4);
+            // A 1.5 MiB logout future overflowed the 64 MiB node stack in the serve path.
+            let bytes = std::mem::size_of_val(&logout);
+            assert!(bytes < 64 * 1024, "logout future is {bytes} bytes");
+            let mut logout = Box::pin(logout);
             let mut refused = 0;
             let reply = loop {
                 let slot = owner.revision_sequencer.acquire(character).await;

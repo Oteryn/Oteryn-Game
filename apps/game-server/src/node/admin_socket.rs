@@ -1661,6 +1661,9 @@ mod tests {
         {
             let mut preview = request.clone();
             preview.dry_run = true;
+            // A preview is its own operation; its journal keeps these identities.
+            preview.request_id = uuid_text(&id(96));
+            preview.admin_operation_id.clone_from(&preview.request_id);
             let input = input(preview)?;
             sqlx::query(
                 "INSERT INTO admin_result_delivery(agent_id,owner_epoch,request_id,request,binding)

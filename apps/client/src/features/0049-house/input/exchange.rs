@@ -167,7 +167,7 @@ impl ExchangeProjection for HouseExchange {
             _ => None,
         };
         if self.ownership {
-            house.ownership.model.ended();
+            if reason == Release::Unavailable { house.ownership.model.ended(); } else { house.ownership.model.request_dropped(); }
             house.ownership.navigation = None;
             if let Some(feedback) = feedback {
                 house.ownership.model.feedback = feedback.into();

@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.berserker_treasure_quest",
+      "title": "Berserker Treasure Quest",
+      "kind": "reward_only",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/chosen-source/berserker_treasure_quest/s1",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Orc Berserkers",
+          "track": "oteryn:quest-progress/berserker-treasure/kills",
+          "start_value": 0,
+          "end_value": 6,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Defeat six Orc Berserkers on the treasure floor and search the chest."
+            },
+            {
+              "value": 1,
+              "text": "Defeat six Orc Berserkers on the treasure floor and search the chest."
+            },
+            {
+              "value": 2,
+              "text": "Defeat six Orc Berserkers on the treasure floor and search the chest."
+            },
+            {
+              "value": 3,
+              "text": "Defeat six Orc Berserkers on the treasure floor and search the chest."
+            },
+            {
+              "value": 4,
+              "text": "Defeat six Orc Berserkers on the treasure floor and search the chest."
+            },
+            {
+              "value": 5,
+              "text": "Defeat six Orc Berserkers on the treasure floor and search the chest."
+            },
+            {
+              "value": 6,
+              "text": "You defeated six Orc Berserkers. Search the treasure chest."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

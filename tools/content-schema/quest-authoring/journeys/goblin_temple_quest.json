@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.goblin_temple_quest",
+  "coverage": "journey",
+  "scope": "Temple entry and both caches once.",
+  "start": [31973, 32211, -12],
+  "steps": [
+    {"step": "north", "at": [31973, 32210, -12], "tracks": {"oteryn:quest-progress/chosen-source/goblin_temple_quest/s1": 1, "oteryn:quest-progress/chosen-source/goblin_temple_quest/s1/visited/goblintemple": 1}},
+    {"claim": [31973, 32209, -12], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3551", "quantity": 1}, {"item": "oteryn:item.tibia.i1781", "quantity": 5}, {"item": "oteryn:item.tibia.i3031", "quantity": 50}]}], "tracks": {"oteryn:quest-progress/chosen-source/goblin_temple_quest/s1": 1, "oteryn:quest-progress/chosen-source/goblin_temple_quest/s1/visited/goblintemple": 1, "oteryn:quest-progress/kv/goblintemple/claimed": 1}},
+    {"walk": [31977, 32209, -12], "reach": 1},
+    {"claim": [31977, 32209, -12], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3466", "quantity": 1}, {"item": "oteryn:item.tibia.i2992", "quantity": 4}, {"item": "oteryn:item.tibia.i2874", "quantity": 1, "fluid": 9}]}]}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/chosen-source/goblin_temple_quest/s1": 1, "oteryn:quest-progress/chosen-source/goblin_temple_quest/s1/visited/goblintemple": 1, "oteryn:quest-progress/kv/goblintemple/claimed": 1, "oteryn:quest-progress/kv/goblintemple2/claimed": 1}}
+}

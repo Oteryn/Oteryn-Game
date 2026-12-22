@@ -244,7 +244,7 @@ pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestRe
     )))
     .execute(&h.pool)
     .await?;
-    let page = h.root.finalize_character_service_deletion_page(&authority, &h.node, None)
+    let page = h.root.finalize_character_service_deletion_page(&authority, &h.node, None, &Default::default())
         .await.map_err(debug)?;
     assert_eq!(page.finalized, 1);
     assert_eq!(page.failed, 0);

@@ -18,6 +18,15 @@ pub(in crate::play) struct Exchange {
     reply: Option<Result<View, &'static str>>,
 }
 
+impl Exchange {
+    /// The request was dropped unanswered; the window that waits for it can ask again.
+    pub(in crate::play) fn request_dropped(&mut self) {
+        if self.pending.take().is_some() {
+            self.reply = Some(Err("Owned familiars are unavailable"));
+        }
+    }
+}
+
 #[cfg(bevy_shell)]
 impl PlayLink {
     pub(crate) fn familiar_selected(&self) -> bool {

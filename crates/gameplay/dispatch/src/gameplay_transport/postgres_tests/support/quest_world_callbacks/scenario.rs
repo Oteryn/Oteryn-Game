@@ -111,10 +111,7 @@ fn scenario_case(
         .map(super::super::quest_journey_document_fixtures::load)
         .transpose()?;
     let trigger = document.as_ref().map_or(trigger, |document| document.start);
-    let premium_document = match &document {
-        Some(document) => super::super::quest_journey_document_fixtures::premium(&document.quest)?,
-        None => false,
-    };
+    let premium_document = document.as_ref().is_some_and(|document| document.premium);
     let premium_classic_reward = premium_document || matches!(
         classic_native,
         Some(

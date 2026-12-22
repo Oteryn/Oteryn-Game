@@ -164,6 +164,11 @@ async fn scenario(admin: String, state: EntitlementState) -> TestResult {
     owner.premium_coordinator = Some(&coordinator);
 
     let session = deps.admitted.game_session_id;
+    // The world's default town is not Thais, so this citizenship is a real
+    // Character commit and needs the progression state admission creates.
+    let mut binding = deps.admitted;
+    owner.admit_progression_session(&mut binding).await;
+    assert!(owner.progression_binding(session).is_some());
     let initial_fence = owner
         .current_quest_fence(session)
         .await

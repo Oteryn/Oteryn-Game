@@ -5,7 +5,7 @@ use oteryn_client_runtime::{
     raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
 };
 mod review;
-pub use review::{Review, confirm, stage};
+pub use review::{Review, confirm, expire, stage};
 pub mod atlas;
 pub mod view;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.makeshift_warrior_outfits_quest",
+      "title": "Makeshift Warrior Outfits Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/quest/makeshift_warrior/qualification",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Makeshift Warrior Outfit",
+          "track": "oteryn:quest-progress/quest/makeshift_warrior/qualification",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Confirm your salvage apprenticeship with Gnomadness."
+            },
+            {
+              "value": 2,
+              "text": "Use the Crude Wood Planks and Tinged Pot to assemble the addons."
+            },
+            {
+              "value": 3,
+              "text": "You assembled the Makeshift Warrior outfit and both addons."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

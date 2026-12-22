@@ -693,6 +693,12 @@ macro_rules! world_scenario {
                     .map_err(debug)?,
                 )
                 .map_err(debug)?;
+            // Only a Monk owns Harmony and forced Serene time.
+            let monk = if cast_facts.vocation == $crate::spell::Vocation::Monk {
+                (3, 7_000_000)
+            } else {
+                (0, 0)
+            };
             let mut states = $owner.states.spell_states.lock().await;
             assert!(
                 states
@@ -701,7 +707,7 @@ macro_rules! world_scenario {
                         $actor,
                         $session,
                         cast_facts,
-                        (3, 7_000_000),
+                        monk,
                         $owner.owner_now(),
                     )
                     .is_some()

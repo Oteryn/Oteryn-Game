@@ -62,11 +62,20 @@ pub(super) async fn exercise(
     let (facts, _) = crate::gameplay_transport::timed_item::facts(native, &ring_definition)
         .ok_or("timed ring policy")?;
     let baseline = i64::try_from(facts.full.remaining_ms().ok_or("ring full duration")?)?;
+    // The worn clock starts at the committed placement, so the checkpoint that settles the equip
+    // already debits the time since then.
+    let full = baseline;
+    let baseline = equipped.timed[0]["remaining_ms"]
+        .as_i64()
+        .ok_or("equipped ring remaining_ms")?;
     assert!(
-        equipped.timed[0].is_null(),
-        "a fresh duration budget is materialized lazily"
+        baseline > 0 && baseline < full,
+        "the equip debit is worn time"
     );
-    assert_eq!(equipped.timed[1], serde_json::json!([]));
+    let equip_writes = equipped.timed[1].as_array().ok_or("equip clock writes")?;
+    assert_eq!(equip_writes.len(), 1);
+    assert_eq!(equip_writes[0]["remaining_ms_before"], full);
+    assert_eq!(equip_writes[0]["remaining_ms_after"], baseline);
     let clock_at = owner
         .states
         .timed_items
@@ -100,7 +109,8 @@ pub(super) async fn exercise(
     assert!(elapsed_before >= 20_000);
     assert!(remaining > 0 && (elapsed_before..=elapsed_after).contains(&(baseline - remaining)));
     let settled_writes = settled.timed[1].as_array().ok_or("settled clock writes")?;
-    assert_eq!(settled_writes.len(), 1);
+    assert_eq!(settled_writes.len(), 2);
+    assert_eq!(settled_writes[0], equip_writes[0]);
     let advance = settled_writes.last().ok_or("clock advance")?;
     assert_eq!(advance["remaining_ms_before"], baseline);
     assert_eq!(advance["remaining_ms_after"], remaining);

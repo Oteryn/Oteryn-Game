@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.within_the_tides_quest",
+      "title": "Within the Tides Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/authored/within-the-tides/story",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The Moonlight Aster's Letter",
+          "track": "oteryn:quest-progress/authored/within-the-tides/story",
+          "start_value": 1,
+          "end_value": 4,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Search the Ornate Case on the fourth floor of the Asura Palace."
+            },
+            {
+              "value": 2,
+              "text": "The Moonlight Aster's letter reveals a portal and three feathers. Tell Tarun what you found."
+            },
+            {
+              "value": 3,
+              "text": "Ask Gilmak Copperbeard, the prisoner in the Asura Palace, about the Nagas."
+            },
+            {
+              "value": 4,
+              "text": "Gilmak identified the search sites in Darama, on Folda and near Stonehome. The three Asuri princesses hold the feathers."
+            }
+          ]
+        },
+        {
+          "name": "Of Feathers and Flowers",
+          "track": "oteryn:quest-progress/authored/within-the-tides/story",
+          "start_value": 4,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 4,
+              "text": "Follow the three feathers to the secret chambers. Join the silver and golden hands, then add the bronze hand."
+            },
+            {
+              "value": 5,
+              "text": "You reached Marapur through the portal in the Kha'zeel Mountains with the Asuri Talisman."
+            }
+          ]
+        },
+        {
+          "name": "Coastal Concerns",
+          "track": "oteryn:quest-progress/authored/within-the-tides/story",
+          "start_value": 6,
+          "end_value": 9,
+          "stages": [
+            {
+              "value": 6,
+              "text": "Pick Moon Mint on the Fading Isles and bring Coral from the Great Pearl Fan Reef. Grind the coral and add it to the moon mint distillate in Silvertides."
+            },
+            {
+              "value": 7,
+              "text": "The Giant Beavers have their cure. Ask Nilavarna what you can do for the coast."
+            },
+            {
+              "value": 8,
+              "text": "Defeat 300 Foam Stalkers or Two-Headed Turtles at the Great Pearl Fan Reef, then report to Nilavarna."
+            },
+            {
+              "value": 9,
+              "text": "Nilavarna asked you to find Timira beneath the Emerald Gardens."
+            }
+          ]
+        },
+        {
+          "name": "Timira the Many-Headed",
+          "track": "oteryn:quest-progress/authored/within-the-tides/story",
+          "start_value": 9,
+          "end_value": 11,
+          "stages": [
+            {
+              "value": 9,
+              "text": "Collect sparkling water and pour it into the shattered crystal. In the next chamber, charge yourself at the dark crystal before facing Timira."
+            },
+            {
+              "value": 10,
+              "text": "Timira has returned to her senses. Tell Nilavarna what happened."
+            },
+            {
+              "value": 11,
+              "text": "Nilavarna thanked you for saving Timira and gave you a Colourful Water Lily."
+            }
+          ]
+        },
+        {
+          "name": "Candra's Wedding Omens",
+          "track": "oteryn:quest-progress/authored/within-the-tides/lovers-candra-omens",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Find the Moonshine Pearl beneath the Emerald Gardens. Light a splint in the cave and thaw the cemetery pond for Blessed Water."
+            },
+            {
+              "value": 2,
+              "text": "Candra has both wedding omens from Silvertides."
+            }
+          ]
+        },
+        {
+          "name": "Nihaka's Wedding Omens",
+          "track": "oteryn:quest-progress/authored/within-the-tides/lovers-nihaka-omens",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Restore the coral vow flower with foam stalker spume. Lure emerald damselflies to the naga statue with mango honey juice and catch one with Nihaka's kit."
+            },
+            {
+              "value": 2,
+              "text": "Nihaka has both wedding omens from Moonfall."
+            }
+          ]
+        },
+        {
+          "name": "Star-Crossed Lovers",
+          "track": "oteryn:quest-progress/authored/within-the-tides/lovers-married",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Both wedding omens have been returned. Find Kusuma in the mountain cave and bring back the Gemmed Lotus Brooch."
+            },
+            {
+              "value": 2,
+              "text": "You defeated Kusuma, and Candra and Nihaka can marry. Keep the Gemmed Lotus Brooch for the temple."
+            }
+          ]
+        },
+        {
+          "name": "Mountainous Matters",
+          "track": "oteryn:quest-progress/authored/within-the-tides/mountains-eggs",
+          "start_value": 1,
+          "end_value": 10,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Ask Kaumudi about the stolen naga eggs."
+            },
+            {
+              "value": 2,
+              "text": "Ask Vrisaki whether the mountain spirits can locate the eggs."
+            },
+            {
+              "value": 3,
+              "text": "Offer parder fur, a canary feather and beautiful ice flowers to the Stony Face."
+            },
+            {
+              "value": 4,
+              "text": "Use the Gemmed Lotus Brooch on the wall in the Sunken Temple."
+            },
+            {
+              "value": 5,
+              "text": "Enter the secret room in the temple."
+            },
+            {
+              "value": 6,
+              "text": "Search the largest rock for the bag of naga eggs."
+            },
+            {
+              "value": 7,
+              "text": "Bring the rescued naga eggs to Kaumudi."
+            },
+            {
+              "value": 8,
+              "text": "Tell Saraki that you rescued the naga eggs."
+            },
+            {
+              "value": 9,
+              "text": "Help Timira return to her senses, then tell Saraki."
+            },
+            {
+              "value": 10,
+              "text": "Saraki thanked you for saving the naga eggs and redeeming Timira."
+            }
+          ]
+        },
+        {
+          "name": "The Moonfall Observatory",
+          "track": "oteryn:quest-progress/authored/within-the-tides/observatory",
+          "start_value": 1,
+          "end_value": 8,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Vrisaki asked you to speak to Udu about the observatory."
+            },
+            {
+              "value": 2,
+              "text": "Use the lever beneath the observatory to slow the water wheel."
+            },
+            {
+              "value": 3,
+              "text": "Use a hammer on the slowed water wheel."
+            },
+            {
+              "value": 4,
+              "text": "Tell Udu you repaired the wheel."
+            },
+            {
+              "value": 5,
+              "text": "Find the telescope lens in a Jungle Moa Nest west of the observatory."
+            },
+            {
+              "value": 6,
+              "text": "Return the glass lens to Udu."
+            },
+            {
+              "value": 7,
+              "text": "Use Udu's chart at night at the Moonfall watchtower, in the Murmuring Wilderness and at the Sparkling Lagoon."
+            },
+            {
+              "value": 8,
+              "text": "Udu has the completed chart and the Moonfall Observatory is working again."
+            }
+          ]
+        },
+        {
+          "name": "The Moonlight Aster",
+          "track": "oteryn:quest-progress/authored/within-the-tides/aster-won",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Defeat two Vicious Liches and two Vile Destroyers in their palace rooms before opening the Moonlight Aster's door."
+            },
+            {
+              "value": 1,
+              "text": "The Moonlight Aster's corpse holds a Peacock Feather. It will reveal the secret chamber beneath Stonehome."
+            }
+          ]
+        },
+        {
+          "name": "The Winter Bloom",
+          "track": "oteryn:quest-progress/authored/within-the-tides/winter-won",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Defeat the Solitary Frost Dragon and both Greater Energy Elementals to enter the Winter Bloom's chamber."
+            },
+            {
+              "value": 1,
+              "text": "The Winter Bloom's corpse holds a Swan Feather. Watch for the Frost Flowers on Folda."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -165,38 +165,10 @@ pub(super) fn extend(
     .map_err(|error| format!("{error:?}"))
 }
 
-pub(in crate::quest) fn journal() -> super::log::QuestLogQuest {
-    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
-    let profile = &DEMONS_LULLABY;
-    let goal = i64::from(profile.rules.goal);
-    let stages = (0..profile.rules.goal)
-        .map(|completed| (i64::from(completed) + 1, profile.demand(completed).prompt))
-        .chain([
-            (goal + 1, "Return the pleased infant to Demon Mother."),
-            (goal + 2, "You returned the pleased infant."),
-        ])
-        .map(|(value, text)| (value, JournalText::Text(text.into())))
-        .collect();
-    QuestLogQuest {
-        title: "Demon's Lullaby".into(),
-        key: profile.quest.into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((LULLABY_TRACK.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Care for a demon infant".into(),
-            track: LULLABY_TRACK.into(),
-            start_value: 1,
-            end_value: goal + 2,
-            journal: QuestJournal::PerStage(stages),
-        }],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quest::log::{JournalText, QuestJournal};
 
     #[test]
     fn carried_demand_journal_is_admitted_by_the_production_loader() -> Result<(), String> {
@@ -208,7 +180,28 @@ mod tests {
             .ok_or("missing demand track")?;
         assert_eq!(track.quest, DEMONS_LULLABY.quest);
         assert_eq!(track.max, i64::from(DEMONS_LULLABY.rules.goal) + 2);
-        super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        let log = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        let mission = log
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|journal| journal.key == DEMONS_LULLABY.quest)
+            .and_then(|journal| journal.missions.first())
+            .ok_or("missing demand journal")?;
+        assert_eq!(mission.end_value, track.max);
+        let QuestJournal::PerStage(stages) = &mission.journal else {
+            return Err("demand journal stages".into());
+        };
+        // The journal entry repeats the prompt that each care stage asks for.
+        for satisfied in 0..DEMONS_LULLABY.rules.goal {
+            assert_eq!(
+                stages.get(&(i64::from(satisfied) + 1)),
+                Some(&JournalText::Text(
+                    DEMONS_LULLABY.demand(satisfied).prompt.into()
+                ))
+            );
+        }
         let npcs = super::super::authored_bindings::native_dialogue_npcs()?;
         assert!(npcs.iter().any(|npc| npc == LULLABY_NPC));
         Ok(())

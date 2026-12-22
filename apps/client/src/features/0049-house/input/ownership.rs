@@ -44,7 +44,14 @@ pub(in crate::play) fn review(
     action: u8,
     fields: [String; 3],
 ) -> Result<Confirmation, String> {
-    edit_fields(mailbox, fields)?;
+    // The editors are shared with access lists, doors and bids: read only this action's terms.
+    let [recipient, date, price] = fields;
+    let terms = match action {
+        1 => [String::new(), date, String::new()],
+        3 => [recipient, date, price],
+        _ => Default::default(),
+    };
+    edit_fields(mailbox, terms)?;
     let state = &mut mailbox.properties.house.ownership;
     let date = if matches!(action, 1 | 3) {
         parse_ownership_date(&state.fields[1])?

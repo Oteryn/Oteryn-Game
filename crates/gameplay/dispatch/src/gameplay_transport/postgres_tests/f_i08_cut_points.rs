@@ -111,7 +111,7 @@ enum Case {
 fn run_single(name: &'static str, case: Case) -> TestResult {
     // Force the quiver for replay and the first donor result for refusal cases.
     let (roll, reward_id) = if matches!(case, Case::LostReply | Case::AcceptedReply) {
-        (8_000, 39150)
+        (4_000, 39150)
     } else {
         (0, 39147)
     };

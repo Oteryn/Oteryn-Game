@@ -105,11 +105,12 @@ async fn exercise(h: &Harness) -> TestResult {
             _ => return Err("unexpected ADM-G12 operation".into()),
         };
 
+        // Each signed request takes two identities: its delivery and its operation.
         let start_id = 100 + 20 * u8::try_from(slot)?;
         if operation == Operation::GuildMemberRemove {
             let mut leader = base.clone();
             leader.target.character_id = Some(uuid_text(&id(CHARACTER)));
-            let leader = signed(leader, start_id + 8, &key)?;
+            let leader = signed(leader, start_id + 16, &key)?;
             register(h, &leader).await?;
             assert_refused(call(h, &leader).await?, ErrorCode::AdmPreconditionFailed)?;
         }
@@ -135,24 +136,24 @@ async fn exercise(h: &Harness) -> TestResult {
         let mut stale = base.clone();
         stale.params["preview_digest"] =
             json!(digest(&"invalidated impact").map_err(fixture::debug)?);
-        let stale = signed(stale, start_id + 1, &key)?;
+        let stale = signed(stale, start_id + 2, &key)?;
         register(h, &stale).await?;
         assert_refused(call(h, &stale).await?, ErrorCode::AdmPreviewStale)?;
 
         let mut invalid = base.clone();
         invalid.params["extra"] = json!(true);
-        let invalid = signed(invalid, start_id + 2, &key)?;
+        let invalid = signed(invalid, start_id + 4, &key)?;
         assert_refused(call(h, &invalid).await?, ErrorCode::AdmInvalidParams)?;
 
         let mut expired = base.clone();
         expired.expires_at = expired.issued_at.clone();
-        let expired = signed(expired, start_id + 3, &key)?;
+        let expired = signed(expired, start_id + 6, &key)?;
         register(h, &expired).await?;
         assert_refused(call(h, &expired).await?, ErrorCode::AdmExpired)?;
 
         let mut live = base.clone();
         live.params["preview_digest"] = json!(preview.digest);
-        let live = signed(live, start_id + 4, &key)?;
+        let live = signed(live, start_id + 8, &key)?;
         register(h, &live).await?;
         let reply = call(h, &live).await?;
         let NodeAdminReply::Completed { receipt } = &reply else {
@@ -171,7 +172,7 @@ async fn exercise(h: &Harness) -> TestResult {
 
         // Current authority, rather than the original signed grant, controls the effect.
         install_grants(h, 2 + 2 * slot as i64, &json!([])).await?;
-        let refused = signed(base, start_id + 5, &key)?;
+        let refused = signed(base, start_id + 10, &key)?;
         register(h, &refused).await?;
         assert_refused(call(h, &refused).await?, ErrorCode::AdmForbidden)?;
         install_grants(h, 3 + 2 * slot as i64, &grants).await?;

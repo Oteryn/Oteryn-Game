@@ -122,6 +122,17 @@ where
     {
         write_vitals(stream, session, to, &value).await?;
     }
+    refresh_newhaven_inventory(
+        stream,
+        authority,
+        session.actor,
+        &mut session.admitted,
+        session.item_view.as_mut(),
+        session.container_views.as_mut(),
+        &mut session.sequence,
+    )
+    .await
+    .ok_or_else(|| command::disconnected("effects.spell.inventory", "none"))?;
     if outcome.disposition == SpellCastDisposition::Rejected {
         tutorial_notices_transport::emit(
             stream,

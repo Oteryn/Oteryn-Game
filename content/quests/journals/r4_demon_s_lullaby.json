@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.demon_s_lullaby",
+      "title": "Demon's Lullaby",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/demon-s-lullaby/care",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Care for a demon infant",
+          "track": "oteryn:quest-progress/demon-s-lullaby/care",
+          "start_value": 1,
+          "end_value": 8,
+          "stages": [
+            {
+              "value": 1,
+              "text": "The infant wants mouldy cheese."
+            },
+            {
+              "value": 2,
+              "text": "The infant wants dragon ham."
+            },
+            {
+              "value": 3,
+              "text": "The infant wants to hear a war drum."
+            },
+            {
+              "value": 4,
+              "text": "The infant wants mouldy cheese."
+            },
+            {
+              "value": 5,
+              "text": "The infant wants dragon ham."
+            },
+            {
+              "value": 6,
+              "text": "The infant wants to hear a war drum."
+            },
+            {
+              "value": 7,
+              "text": "Return the pleased infant to Demon Mother."
+            },
+            {
+              "value": 8,
+              "text": "You returned the pleased infant."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

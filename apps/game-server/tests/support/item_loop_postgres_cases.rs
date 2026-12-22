@@ -837,6 +837,12 @@ async fn seed_copies(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // Autovacuum keeps these statistics current outside a bulk seed.
+    sqlx::query(
+        "ANALYZE game_item_instances, game_item_ground_locations, game_item_nested_entries",
+    )
+    .execute(&harness.pool)
+    .await?;
     Ok(())
 }
 

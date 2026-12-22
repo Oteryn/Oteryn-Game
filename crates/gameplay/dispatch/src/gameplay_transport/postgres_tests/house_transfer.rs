@@ -2117,7 +2117,8 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         ).await?;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+        // The entrance is an exact door: a guest also needs its door list.
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) SELECT encode($1,'hex')::uuid,$2,list,encode($3,'hex')::uuid FROM unnest(ARRAY['guest','door:32309:32804:-7']) AS list")
             .bind(source.world_id.as_bytes().as_slice()).bind(HOUSE).bind(id(41).as_slice())
             .execute(&mut *tx).await?;
         tx.commit().await?;

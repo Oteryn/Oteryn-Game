@@ -450,9 +450,12 @@ impl Mailbox {
         } else {
             std::sync::Arc::make_mut(&mut self.analyser.loot_prices).remove(&id);
         }
-        self.analyser.party.clear();
-        self.analyser.party_revision = self.analyser.party_revision.saturating_add(1);
-        self.analyser.party_feedback = Some("Prices changed; refresh party accounting");
+        // The server values a shared hunt itself; its rows and split edits stay valid.
+        if !self.analyser.capabilities.party_interval {
+            self.analyser.party.clear();
+            self.analyser.party_revision = self.analyser.party_revision.saturating_add(1);
+            self.analyser.party_feedback = Some("Prices changed; refresh party accounting");
+        }
     }
 
     pub(in crate::play) fn npc_shop_events(&mut self, events: &[SessionEvent]) {

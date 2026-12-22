@@ -53,28 +53,6 @@ pub fn callbacks() -> Result<&'static [Callback], String> {
         .map_err(Clone::clone)
 }
 
-pub(super) fn journal() -> super::log::QuestLogQuest {
-    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
-    QuestLogQuest {
-        key: QUEST.into(),
-        title: "The Lightbearer".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((TRACK.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Keep the Lights Burning".into(),
-            track: TRACK.into(),
-            start_value: 1,
-            end_value: 2,
-            journal: QuestJournal::PerStage([
-                (1, JournalText::Text("Renew the world's basins with your magical torch. If every basin survives the event, return to the Temple of Light for your reward.".into())),
-                (2, JournalText::Text("The flames survived and you claimed Fafnar's reward.".into())),
-            ].into()),
-        }],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

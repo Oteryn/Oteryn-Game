@@ -198,6 +198,7 @@ struct RequestedBy {
 pub fn load_embedded_quest_state(
     content_revision: &str,
 ) -> Result<LoweredQuestState, QuestLoadError> {
+    check_entry_documents()?;
     let lowered = lower_embedded_quest_state(content_revision)?;
     let bindings = super::authored_bindings::embedded::load().map_err(QuestLoadError::Json)?;
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
@@ -220,6 +221,10 @@ pub fn load_embedded_quest_state(
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
     super::authored_bindings::retain_horse_station_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
+    super::authored_bindings::personal_events::verify(&lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    super::world_contributions::verify(&lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::definition_predecessors::verify(&lowered.catalogue).map_err(QuestLoadError::Json)?;
     Ok(lowered)
 }
 
@@ -229,10 +234,18 @@ pub fn load_embedded_quest_state_with_bindings(
     content_revision: &str,
     bindings: &super::authored_bindings::Bindings,
 ) -> Result<LoweredQuestState, QuestLoadError> {
+    check_entry_documents()?;
     admit_native_bindings(
         lower_embedded_quest_state(content_revision)?,
         Some(bindings),
     )
+}
+
+/// Lowering and the bindings read these rows through lookups that cannot report an invalid
+/// document, so it is refused by its file name before either starts.
+fn check_entry_documents() -> Result<(), QuestLoadError> {
+    super::authored_bindings::personal_events::check().map_err(QuestLoadError::Json)?;
+    super::world_contributions::check().map_err(QuestLoadError::Json)
 }
 
 fn admit_native_bindings(
