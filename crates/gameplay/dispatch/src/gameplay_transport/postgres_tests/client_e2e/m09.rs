@@ -71,7 +71,10 @@ pub(super) async fn exercise(
         let caught = fish[0].appearance_id;
 
         let spent = support::use_tool(&session, position, 3483)?;
-        assert_eq!(interaction::send(&mut session, &spent).await?, "Use with: nothing to use here");
+        // A fresh catch roll can miss by chance, so one refusal proves nothing.
+        for _ in 0..128 {
+            assert_eq!(interaction::send(&mut session, &spent).await?, "Use with: nothing to use here");
+        }
         assert_eq!(support::object_pose(&session, position)?.2, 1);
         let key = format!("oteryn:item.tibia.i{caught}");
         let balances: (i64, i64) = sqlx::query_as("SELECT coalesce(sum(quantity) FILTER (WHERE definition_production_key=$1),0)::bigint, coalesce(sum(quantity) FILTER (WHERE definition_production_key='oteryn:item.tibia.i3492'),0)::bigint FROM game_item_instances WHERE lifecycle=1")

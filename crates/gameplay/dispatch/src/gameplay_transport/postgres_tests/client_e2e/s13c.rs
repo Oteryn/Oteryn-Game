@@ -46,18 +46,19 @@ async fn exercise(
             .map(|member| {
                 member
                     .party_spell_remaining_ms
-                    .map(|durations| durations[1])
+                    .map(|durations| (member.name.as_str(), durations[1]))
                     .ok_or("Protect Party timer")
             })
             .collect::<Result<Vec<_>, _>>()?;
         timers.sort_unstable();
-        assert_eq!(timers.len(), 3);
-        assert_eq!(timers[0], 0);
-        assert!(
-            timers[1..]
-                .iter()
-                .all(|timer| (115_000..=120_000).contains(timer))
+        // Fixture characters 60 (caster), 61 (one step away) and 62 (out of range).
+        assert_eq!(
+            timers.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+            ["Party Player Ci", "Party Player Cj", "Party Player Ck"]
         );
+        assert!((115_000..=120_000).contains(&timers[0].1), "caster");
+        assert!((115_000..=120_000).contains(&timers[1].1), "near member");
+        assert_eq!(timers[2].1, 0, "out of range member");
         Ok(())
     })
     .await?;

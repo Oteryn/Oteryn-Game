@@ -1,4 +1,4 @@
-use super::super::fixture::{Harness, debug, id};
+use super::super::fixture::{Harness, debug, id, pvp_source_death_fixture};
 use super::TestResult;
 use super::support::{self, runtime as client};
 use crate::durability::account_achievement::{
@@ -45,6 +45,8 @@ pub(super) async fn exercise(
         return Err("fixture achievement grant was refused".into());
     };
     assert_eq!(grant.achievement_key, KEY);
+    // A real second character, sharing the granted achievement, that gave no VIP consent.
+    pvp_source_death_fixture::seed_root(&h.pool, 41, 60, 42).await?;
     support::with_step_peer(owner, admitted, async |mut session| {
         let mut panel = CyclopediaCharacterPanel {
             selected: true,
