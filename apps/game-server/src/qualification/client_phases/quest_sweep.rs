@@ -550,6 +550,7 @@ struct Journey<'a, 'scope> {
     world: &'a BundleWorld,
     npcs: &'a oteryn_world_bundle::npc::Table,
     offers: &'a [Offer],
+    talk_book: &'a oteryn_gameplay_npc::npc_talk::NpcTalkBook,
     db: &'a mut sqlx::PgConnection,
     character: &'a [u8],
     fixture_index: usize,
@@ -783,6 +784,7 @@ impl Journey<'_, '_> {
                 floor: p.floor,
             })
             .collect();
+        let name = self.talk_book.display_name(npc_key);
         self.approach(target, 3).await?;
         // A walking NPC is not on its placement tile: wait for the nearest one within the radius.
         let client = &mut *self.client;
@@ -794,6 +796,14 @@ impl Journey<'_, '_> {
                     .into_iter()
                     .flat_map(|entities| entities.iter())
                     .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Npc)
+                    // Another NPC standing nearer is not this one.
+                    .filter(|entity| {
+                        let shown = entity
+                            .display_name
+                            .as_ref()
+                            .and_then(|shown| shown.as_str().ok());
+                        name.zip(shown).is_none_or(|(name, shown)| name == shown)
+                    })
                     .map(|entity| {
                         (
                             entity.entity,
@@ -823,6 +833,7 @@ impl Journey<'_, '_> {
         actor: oteryn_dev_client::EntityRef,
         message: &str,
     ) -> TestResult<Vec<String>> {
+        tokio::time::sleep(TALK_PACE).await;
         let result = npc_shop::talk(
             self.client.session_mut(),
             &npc_service::NpcTalkIntent {
@@ -886,7 +897,8 @@ impl Journey<'_, '_> {
             ));
         }
         let actor = self.npc_actor(npc).await?;
-        self.talk(actor, "hi").await?;
+        self.talk(actor, npc_sweep::greeting(self.talk_book, npc))
+            .await?;
         let mut lines = Vec::new();
         for message in messages {
             lines = self.talk(actor, message).await?;
@@ -1023,7 +1035,8 @@ impl Journey<'_, '_> {
                 let keyword = array(&callback["keywords"])?
                     .first()
                     .ok_or("missing-npc-keyword")?;
-                self.talk(actor, "hi").await?;
+                self.talk(actor, npc_sweep::greeting(self.talk_book, npc))
+                    .await?;
                 for message in route {
                     self.talk(actor, message).await?;
                 }
@@ -1159,7 +1172,13 @@ impl Journey<'_, '_> {
             }
             None => None,
         };
-        let refused = match replay.ok_or("reward-trigger-replay-unsupported")? {
+        let replay = replay.ok_or("reward-trigger-replay-unsupported")?;
+        tokio::time::sleep(match replay {
+            Replay::Use(_) => USE_PACE,
+            Replay::Talk(..) => TALK_PACE,
+        })
+        .await;
+        let refused = match replay {
             Replay::Use(placement) => {
                 self.use_object(placement).await? == UseDisposition::NothingToUse
             }
@@ -1371,8 +1390,13 @@ impl Journey<'_, '_> {
         if restored.is_ok() {
             self.pending_undo.clear();
         }
-        *self.client = connect_character(self.clients, 0x76, self.fixture_index).await?;
-        restored
+        match connect_character(self.clients, 0x76, self.fixture_index).await {
+            Ok(client) => {
+                *self.client = client;
+                restored
+            }
+            Err(error) => restored.and(Err(error)),
+        }
     }
 
     /// Gives an exclusive alternative a fresh quest state: the quest's receipts, tracks, state,
@@ -1601,6 +1625,7 @@ impl Journey<'_, '_> {
             }
         }
         self.check_log(quest).await?;
+        tokio::time::sleep(USE_PACE).await;
         if self.use_object(chest.bundle_placement_key).await? != UseDisposition::NothingToUse
             || inventory(self.client)? != after
             || !self.claimed(claim).await?
@@ -1962,11 +1987,17 @@ fn exact_inventory_delta(
         })
 }
 
+/// NPC0-RL-04 admits four talk intents a second (npc_command.rs `admit_talk`).
+const TALK_PACE: Duration = Duration::from_millis(260);
+
+/// A repeated USE inside the 200 ms world action cooldown (map_door.rs:37) is refused unread.
+const USE_PACE: Duration = Duration::from_millis(250);
+
 /// How far from a placement a walking NPC may be and still be that NPC.
-const NPC_RADIUS: u16 = 6;
+pub(super) const NPC_RADIUS: u16 = 6;
 
 /// The seen NPC (identity, x, y, floor) nearest to any placement on its floor within `radius`.
-fn nearest_visible<T: Copy>(
+pub(super) fn nearest_visible<T: Copy>(
     seen: &[(T, i32, i32, i16)],
     placements: &[TilePos],
     radius: u16,
@@ -2755,6 +2786,7 @@ pub(super) async fn run(
     }
     let mut offers = load_offers(&root)?;
     offers.extend(callback_offers(&entries));
+    let talk_book = npc_sweep::talk_book(&root)?;
     let total = entries.len();
     let quests = entries
         .values()
@@ -2853,6 +2885,7 @@ pub(super) async fn run(
             world,
             npcs,
             offers: &offers,
+            talk_book: &talk_book,
             db: &mut db,
             character: &clients.characters[fixture_index],
             fixture_index,
