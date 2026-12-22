@@ -817,14 +817,19 @@ pub async fn restore_store_services(
         }
         .map_err(|reason| StoreServiceRestoreError::unsettled(intent.operation_id(), reason))?;
     }
-    for (kind, operation) in &refunded {
-        close(root, authority, *kind, operation)
-            .await
-            .map_err(|reason| StoreServiceRestoreError::unsettled(operation, reason))?;
+    let mut settled = open.len();
+    // One operation that cannot be closed does not hold up the others.
+    let mut first = None;
+    for (kind, operation) in refunded {
+        match close(root, authority, kind, &operation).await {
+            Ok(()) => settled += 1,
+            // Another Store profile owns this operation.
+            Err(Unsettled::Alarm("OPERATION_IN_USE")) => {}
+            Err(reason) => first = first.or(Some((operation, reason))),
+        }
     }
     // A decision that survived the restore may still owe its receipt.
     let mut after = None;
-    let mut first = None;
     loop {
         let page = publish_page(root, authority, client, after)
             .await
@@ -841,7 +846,7 @@ pub async fn restore_store_services(
     }
     match first {
         Some((operation, reason)) => Err(StoreServiceRestoreError::unsettled(&operation, reason)),
-        None => Ok(open.len() + refunded.len()),
+        None => Ok(settled),
     }
 }
 

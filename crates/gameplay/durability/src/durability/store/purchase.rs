@@ -260,17 +260,52 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// The World that a retained request named to Platform. A row from before it was
+    /// kept, and the row of an item purchase, has none.
+    pub async fn store_checkout_world(
+        &self,
+        purchase_request_id: [u8; 16],
+    ) -> Result<Option<[u8; 16]>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let world: Option<Option<sqlx::types::Uuid>> = sqlx::query_scalar(
+                        "SELECT checkout_world_id FROM store_purchase_requests \
+                         WHERE purchase_request_id=$1",
+                    )
+                    .bind(sqlx::types::Uuid::from_bytes(purchase_request_id))
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(world.flatten().map(|world| *world.as_bytes())))
+                })
+            })
+            .await?
+    }
+
     /// Retain the first immutable purchase binding; retries return its saved answer.
     pub async fn record_purchase_request(
         &self,
         request: PurchaseRequest,
     ) -> Result<PurchaseRequestState, StoreDurabilityError> {
+        self.record_purchase_checkout(request, None).await
+    }
+
+    /// As [`Self::record_purchase_request`]; a new row keeps the World that the
+    /// request names to Platform.
+    pub async fn record_purchase_checkout(
+        &self,
+        request: PurchaseRequest,
+        world: Option<[u8; 16]>,
+    ) -> Result<PurchaseRequestState, StoreDurabilityError> {
         request.validate()?;
+        let world = world.map(sqlx::types::Uuid::from_bytes);
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let state = match record_request(&mut tx, &request).await {
+                    let state = match record_request_at(&mut tx, &request, world).await {
                         Ok(state) => state,
                         Err(error) => return Ok(Err(error)),
                     };

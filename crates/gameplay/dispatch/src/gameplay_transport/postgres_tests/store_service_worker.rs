@@ -378,6 +378,45 @@ async fn restore(h: &Harness) -> TestResult {
         Some(&(live.operation().into(), "STORE_OK".into()))
     );
     assert_eq!(wildcards(h).await?, 10);
+
+    // A refunded unit that this store has applied needs an operator, and the operation
+    // of another Store profile is not a service. Neither holds up the unit after them.
+    let (foreign, last) = (unit(95), unit(100));
+    foreign
+        .force("INSERT INTO game_store_restore_conflicts (operation_id) VALUES ('{o}')")
+        .await?;
+    last.reserve(true).await?;
+    {
+        let mut script = platform.0.lock().expect("script");
+        script.listed = vec![
+            live.intent(revision()),
+            foreign.intent(revision()),
+            last.intent(revision()),
+        ];
+        script
+            .refunded
+            .extend([foreign.operation(), live.operation(), last.operation()]);
+    }
+    let stuck = restore_store_services(&h.root, &authority, &mut client).await;
+    assert!(
+        matches!(&stuck, Err(StoreServiceRestoreError::Unsettled { operation_id, .. })
+            if *operation_id == live.operation()),
+        "{stuck:?}"
+    );
+    assert!(last.decided().await?);
+    assert!(!last.reserved().await?);
+    assert!(!foreign.decided().await?);
+    platform
+        .0
+        .lock()
+        .expect("script")
+        .listed
+        .retain(|intent| intent["operation_id"] != live.operation());
+    let settled = restore_store_services(&h.root, &authority, &mut client)
+        .await
+        .map_err(debug)?;
+    assert_eq!(settled, 1);
+    assert_eq!(platform.receipts().len(), 4);
     eprintln!("STORE_SERVICE_RESTORE_CASE_COMPLETED");
     Ok(())
 }

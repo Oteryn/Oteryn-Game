@@ -27,7 +27,7 @@ Done once by the owner. The workflow never creates or changes it, and fails if i
    | `BASE/run`, `BASE/log` | 1001 | 0700 | pid file, control socket, `current-node-id`, service log |
    | `BASE/projection` | 1001 | 0700 | `epoch-fence` (Character projection epoch fence F, 0600, 1001), outside the Character fence directory and its backups; no component of its path may be a symbolic link |
    | `BASE/db` | n/a | n/a | PostgreSQL volume |
-   | `ROOT_BASE`, `ROOT_BASE/bin`, `ROOT_BASE/ops` | root | 0755 / 0755 / 0700 | `bin/oteryn-game-ops`, `ops/ops.toml` (0600), control `pg-password`, `projection-pg-password` (0600), `db-ca.pem` |
+   | `ROOT_BASE`, `ROOT_BASE/bin`, `ROOT_BASE/ops` | root | 0755 / 0755 / 0700 | `bin/oteryn-game-ops`, `ops/ops.toml` (0600), control `pg-password`, `projection-pg-password` (0600), `store-services-pg-password` (0600), `db-ca.pem` |
 
 3. **Config.** Copy `ops.toml.template` to `ROOT_BASE/ops/ops.toml` (root, 0600), `report.toml.template` to `ROOT_BASE/ops/report.toml` (root, 0600) and `node.toml.template` to `BASE/node/node.toml` (1001, 0600) and fill the placeholders (see "NAS values"). No secret is in the repository or the workflow.
 4. **Ops binary (root).** Install `oteryn-game-ops` from a release bundle: `install -o root -g root -m 0755 oteryn-game-ops ROOT_BASE/bin/`. Upgrade it the same way. Each deploy prints `OPS_SHA256_INSTALLED` and `OPS_SHA256_BUNDLE` in its summary and **fails before any install or migration** if the installed ops binary or wrapper differs from the bundle, so upgrade both as root before deploying a new bundle; compare with `sha256sum ROOT_BASE/bin/oteryn-game-ops` against the `bin/oteryn-game-ops` of the bundle you trust (the artifact `game-preprod-bundle`, whose `SHA256SUMS` lists it).

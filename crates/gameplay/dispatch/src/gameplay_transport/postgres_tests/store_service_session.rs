@@ -313,6 +313,40 @@ async fn exercise(h: &Harness) -> TestResult {
         assert_eq!(name, "Aldric Vale");
         assert_eq!(buyer.sent(), 6);
     }
+
+    // The request of the conflict was first sent from another World, which the
+    // Character has left since. Its repeat names that World to Platform again.
+    let origin = uuid(&id(99));
+    assert!(
+        unknown
+            .check(&format!(
+                "SELECT checkout_world_id='{}' FROM store_purchase_requests
+                 WHERE purchase_request_id='{{p}}'",
+                uuid(&world)
+            ))
+            .await?
+    );
+    unknown
+        .force(&format!(
+            "UPDATE store_purchase_requests SET checkout_world_id='{origin}'
+             WHERE purchase_request_id='{{p}}'"
+        ))
+        .await?;
+    assert_eq!(
+        buyer.buy(85, OFFER, PRICE).await?,
+        answered(PaidAwaitingDelivery, None)
+    );
+    {
+        let script = platform.0.lock().expect("script");
+        assert_eq!(script.purchases.len(), 7);
+        assert_eq!(script.purchases[3]["world_id"], uuid(&world));
+        assert_eq!(script.purchases[6]["world_id"], origin);
+        assert_eq!(
+            script.purchases[3]["purchase_request_id"],
+            script.purchases[6]["purchase_request_id"]
+        );
+    }
+    forget_conflict(&id(85));
     eprintln!("STORE_SERVICE_SESSION_CASE_COMPLETED");
     Ok(())
 }
@@ -422,6 +456,14 @@ async fn prey_slot(h: &Harness, by_worker: bool) -> TestResult {
         assert_eq!(*first.get_or_insert(list.clone()), list);
     }
     assert_eq!((buyer.sent(), platform.receipts().len()), (1, 1));
+    assert!(
+        slot.check(&format!(
+            "SELECT checkout_world_id='{}' FROM store_purchase_requests
+             WHERE purchase_request_id='{{p}}'",
+            uuid(&world)
+        ))
+        .await?
+    );
     eprintln!("STORE_SERVICE_PREY_SLOT_CASE_COMPLETED");
     Ok(())
 }

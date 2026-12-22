@@ -613,6 +613,58 @@ fn store_wire_conformance_http_status_mapping() {
 }
 
 #[test]
+fn store_gateway_answers_are_decided_from_the_status_line() {
+    let read = |operation, raw: &str| {
+        let max = response_bytes_max(operation).unwrap();
+        let mut stream = raw.as_bytes();
+        block_on(http1_mtls::read_store_response(&mut stream, operation, max))
+            .ok()
+            .map(|(status, body, retry)| classify_response(operation, status, body, retry))
+    };
+    let large = format!("Content-Length: 20000\r\n\r\n{}", "x".repeat(20_000));
+    let pages = [
+        "Content-Type: text/html\r\nContent-Length: 6\r\n\r\n<html>",
+        "Location: /down\r\nTransfer-Encoding: chunked\r\n\r\n6\r\n<html>\r\n0\r\n\r\n",
+        large.as_str(),
+    ];
+    for page in pages {
+        for status in [502, 503, 504] {
+            let raw = format!("HTTP/1.1 {status} Gateway\r\n{page}");
+            for operation in [
+                Operation::PurchaseStoreOfferV1,
+                Operation::ListPendingStoreOperationsV1,
+                Operation::ListStoreOperationStatesV1,
+                Operation::ReadStoreOperationIntentV1,
+                Operation::PublishStoreDeliveryReceiptV1,
+            ] {
+                assert_eq!(
+                    read(operation, &raw),
+                    Some(Err(TransportFailure::Unavailable)),
+                    "{operation:?} {status}"
+                );
+            }
+            // Prey v2 still checks the fields and the body.
+            assert!(read(Operation::StorePreyV2(prey_v2::Route::Read), &raw).is_none());
+        }
+        // Every answer with a meaning is still checked in full.
+        for status in [200, 404, 409, 429] {
+            let raw = format!("HTTP/1.1 {status} Gateway\r\n{page}");
+            assert!(read(Operation::ReadStoreOperationIntentV1, &raw).is_none());
+        }
+    }
+    let empty = "HTTP/1.1 503 Busy\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n";
+    for operation in [
+        Operation::ReadStoreOperationIntentV1,
+        Operation::StorePreyV2(prey_v2::Route::Read),
+    ] {
+        assert_eq!(
+            read(operation, empty),
+            Some(Err(TransportFailure::Unavailable))
+        );
+    }
+}
+
+#[test]
 fn store_wire_conformance_retry_retains_exact_purchase_bytes() {
     block_on(async {
         let (mut c, calls) = client(vec![

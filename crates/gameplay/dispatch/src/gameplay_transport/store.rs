@@ -1265,7 +1265,7 @@ state
             };
             state
         }
-    } else {owner.root.record_purchase_request(journal.clone()).await.inspect_err(purchase_recovery::flag).ok()?};
+    } else {owner.root.record_purchase_checkout(journal.clone(), Some(checkout_world)).await.inspect_err(purchase_recovery::flag).ok()?};
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
@@ -1289,7 +1289,7 @@ state
             } else { true };
             let answer = if reserved {
                 request_platform_purchase(
-                    &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
+                    owner, &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
                 ).await?
             } else {
                 PurchaseResult::OfferUnavailable
@@ -1383,7 +1383,10 @@ async fn hireling_purchase_scope_refused(
     )
 }
 
+/// A repeat names the World of the first request to Platform again. `world` is used
+/// only when the retained request has none.
 async fn request_platform_purchase(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     platform: &StorePlatform,
     binding: &rules::PurchaseStoreOffer,
     journal: &PurchaseRequest,
@@ -1395,6 +1398,8 @@ async fn request_platform_purchase(
     if service_session::in_conflict(unit_kind, &journal.purchase_request_id) {
         return None;
     }
+    let world = owner.root.store_checkout_world(journal.purchase_request_id)
+        .await.inspect_err(purchase_recovery::flag).ok()?.unwrap_or(world);
     let mut client = platform.lock().await;
     purchase_recovery::platform_sent();
     let answer = client.purchase(
