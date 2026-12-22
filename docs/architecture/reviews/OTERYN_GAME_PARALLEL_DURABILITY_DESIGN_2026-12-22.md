@@ -419,6 +419,14 @@ conditions:
 - A pooled read refuses a character or account that 5.6 has blocked, because the result of its last
   commit is not known yet. It waits on that key and not on a connection.
 
+**As built in stage 2.** "Nothing to write" is not decided by a pooled read. One **locked** read on the
+write connection (`read_entry_state`) proves the fence and says which entry steps are done; first entry
+skips those and runs the others with their own proof. This gives the same guarantee without the four
+conditions, for one short pass per login. The pooled reads therefore only fill the login. They run as
+several short snapshots, each with the fence, because no decision depends on two of them agreeing. The
+position, arrival, respawn and tutorial of a login do decide one thing together, the entry cell, so they
+share one snapshot.
+
 A read that starts after a commit was acknowledged sees that commit, because it is the same database
 and not a copy. A read that started earlier may be older. Anything put into live memory therefore
 carries its revision, and live memory drops a value older than the one it has.
@@ -428,7 +436,14 @@ carries its revision, and live memory drops a value older than the one it has.
 The 31 first-entry passes become a few reads in one transaction: the session, assignment, root,
 interpretation and build; conditions, spells, stance and progression; equipment and items. Only real
 writes stay on the writer: starter items once, a home town that really changed, and the arrival or
-respawn that is used up. A check "is there anything to write" is a read, under the conditions of 4.2.
+respawn that is used up. A check "is there anything to write" is one locked read (4.2, *As built*).
+
+Two reads check less than their locked twins, on purpose:
+
+- The assignment check of first entry compares the committed assignment with the runtime, but does not
+  walk the whole assignment history. That check locks the writer row; startup and every writer keep it.
+- The pooled fence reads the generations without locking them. A login that loses its session in between
+  is refused by its next write or by the final session read before it is published.
 
 Start with 6 read connections. The number is configuration.
 
@@ -715,19 +730,20 @@ Each stage can be shipped alone. "Way back" says what taking it back needs.
 | 0 | Pass ledger, pinned-count test and statement-time probe | no | remove |
 | 1 | Fewer passes in the login; background passes give way to logins | no | revert |
 | 1a | 3.1a with accept and publish in one transaction; one new table and one index, in one migration | decision 5, approved | revert; table and index stay, unused |
-| 2 | Read pool; first entry and join on it; character queue (5.7) | yes: more connections, new memory budget | pool size 0 |
+| 2 | Read pool; first entry and join on it | yes: more connections, new memory budget | pool size 0 |
 | 3 | Account evidence in one pass, one trust task, row locks on floors and guards, new evidence limits, own limit for players online | yes: chapter 3.3 | old limits and revert; the slot table was kept |
 | 4 | Gate, lock order, waiting rules, still **one** write connection | yes: chapter 5 | revert |
 | 4b | Member lock, slot number, connection numbers, still one write connection; one migration | same approval | revert, as long as stage 5 has not run |
 | 5 | Fence connection and second write connection, for the login only | same approval | write connections = 1, or the 4b release; not below 4b without the drain in 5.8 |
 | 6 | Module after module, four and more write connections | same approval | per module |
-| T | One task per connection (chapter 7) | no | revert |
+| T | Character queue (5.7), then one task per connection (chapter 7) | no | revert |
 | M | Shared map snapshot (chapter 8) | no | revert |
 
 Stages 4 and 4b change nothing visible. They prove with tests on two connections that the gate, the order
 and the change of owner hold, before a second connection exists in production.
 
-T needs the character queue of stage 2 first. Today the single listener task keeps results of one
+T needs the character queue first. It was planned in stage 2, but the locked entry read (4.2) left it
+without a user there, so it is proposed as the first part of T. Today the single listener task keeps results of one
 character in order by accident. With one task per connection only the queue does. M depends on no other
 stage.
 
