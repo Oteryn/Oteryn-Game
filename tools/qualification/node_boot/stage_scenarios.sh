@@ -253,6 +253,12 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" && "$account" != "$W15D_ACCOUNT" ]] || requested_vocation=Monk
     [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" && "$account" != "$E2EF5_CASTER_ACCOUNT" && "$account" != "$C20A_ACCOUNT" && "$account" != "$C20B_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$C02_SORCERER_ACCOUNT" && "$account" != "$C10_ACCOUNT" && "$account" != "$C17B_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C19B_SORCERER_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C19B_DRUID_ACCOUNT" ]] || requested_vocation=Druid
+    [[ "$account" != "$C19B_PALADIN_ACCOUNT" ]] || requested_vocation=Paladin
+    [[ "$account" != "$C19B_KNIGHT_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C19B_MONK_ACCOUNT" ]] || requested_vocation=Monk
+    [[ "$account" != "$C07_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$C02_DRUID_ACCOUNT" ]] || requested_vocation=Druid
     [[ "$account" != "$C08_ACCOUNT" ]] || requested_vocation=Knight
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
@@ -387,6 +393,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_C20A_ACCOUNT=$C20A_ACCOUNT"
       "NODE_BOOT_P10_ACCOUNT=$P10_ACCOUNT"
       "NODE_BOOT_W09_ACCOUNT=$W09_ACCOUNT" "NODE_BOOT_W15C_ACCOUNT=$W15C_ACCOUNT"
+      "NODE_BOOT_C19B_SORCERER_ACCOUNT=$C19B_SORCERER_ACCOUNT" "NODE_BOOT_C19B_DRUID_ACCOUNT=$C19B_DRUID_ACCOUNT" "NODE_BOOT_C19B_PALADIN_ACCOUNT=$C19B_PALADIN_ACCOUNT" "NODE_BOOT_C19B_KNIGHT_ACCOUNT=$C19B_KNIGHT_ACCOUNT" "NODE_BOOT_C19B_MONK_ACCOUNT=$C19B_MONK_ACCOUNT" "NODE_BOOT_C07_ACCOUNT=$C07_ACCOUNT"
       "NODE_BOOT_C02_SORCERER_ACCOUNT=$C02_SORCERER_ACCOUNT" "NODE_BOOT_C02_DRUID_ACCOUNT=$C02_DRUID_ACCOUNT"
       "NODE_BOOT_C08_ACCOUNT=$C08_ACCOUNT" "NODE_BOOT_C10_ACCOUNT=$C10_ACCOUNT" "NODE_BOOT_C17B_ACCOUNT=$C17B_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
