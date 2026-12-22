@@ -99,12 +99,6 @@ fn parse(
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
-        if key == super::super::crystal_warlord::QUEST
-            && lowered.catalogue().definition_hash(&key).is_some()
-        {
-            entries.push(super::super::crystal_warlord::journal());
-            continue;
-        }
         let kind = match quest.kind.as_str() {
             "storyline" => QuestLogKind::Storyline,
             "reward_only" => QuestLogKind::RewardOnly,

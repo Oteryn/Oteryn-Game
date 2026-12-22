@@ -9,7 +9,7 @@ use super::super::{
     QuestLogMission, QuestLogQuest,
 };
 use super::QuestLogExclusion;
-use crate::quest::{QuestStateCatalogue, QuestTrack};
+use crate::quest::{QuestStateCatalogue, crystal_warlord};
 use crate::r4_entries::present;
 
 #[derive(Deserialize)]
@@ -31,6 +31,10 @@ struct Row {
     /// every mission is done and also listed when any mission is.
     #[serde(default, deserialize_with = "present")]
     parent_quest: Option<String>,
+    /// The journal shows only tracks that durability projects from an account grant, which no
+    /// Quest declares.
+    #[serde(default)]
+    projected: bool,
     /// Takes over the source document's journal of this key, which has no start and no mission or
     /// is excluded.
     #[serde(default)]
@@ -150,16 +154,17 @@ pub(super) fn append(
                 state,
                 quest: &row.key,
                 parent: row.parent_quest.as_deref(),
+                projected: row.projected,
             };
             if let Some(parent) = scope.parent
-                && (parent == row.key || state.definition_hash(parent).is_none())
+                && (row.projected || parent == row.key || state.definition_hash(parent).is_none())
             {
-                return Err(format!("{name}: unknown parent quest {parent}"));
+                return Err(format!("{name}: invalid parent quest {parent}"));
             }
             let start = scope
-                .track(&row.start.track)
+                .bounds(&row.start.track)
                 .map_err(|error| format!("{name}: {error}"))?;
-            if !(start.min..=start.max).contains(&row.start.at_least) {
+            if !start.contains(&row.start.at_least) {
                 return Err(format!(
                     "{name}: journal start outside track {}",
                     row.start.track
@@ -195,6 +200,7 @@ pub(super) fn append(
                 journal.key.clone(),
                 JournalRules {
                     parent: row.parent_quest,
+                    projected: row.projected,
                     done_from,
                 },
             )]);
@@ -208,24 +214,33 @@ pub(super) fn append(
     Ok(rules)
 }
 
-/// The quests whose tracks a journal may name.
+/// The tracks that a journal may name.
 struct Scope<'a> {
     state: &'a QuestStateCatalogue,
     quest: &'a str,
     parent: Option<&'a str>,
+    projected: bool,
 }
 
-impl<'a> Scope<'a> {
-    fn track(&self, track: &str) -> Result<&'a QuestTrack, String> {
-        self.state
-            .track(track)
-            .filter(|found| found.quest == self.quest || Some(found.quest.as_str()) == self.parent)
-            .ok_or_else(|| format!("unknown journal track {track} for {}", self.quest))
+impl Scope<'_> {
+    /// The declared bounds of `track`; a projected track is 0 or 1.
+    fn bounds(&self, track: &str) -> Result<RangeInclusive<i64>, String> {
+        if self.projected {
+            crystal_warlord::TRACKS.contains(&track).then_some(0..=1)
+        } else {
+            self.state
+                .track(track)
+                .filter(|found| {
+                    found.quest == self.quest || Some(found.quest.as_str()) == self.parent
+                })
+                .map(|found| found.min..=found.max)
+        }
+        .ok_or_else(|| format!("unknown journal track {track} for {}", self.quest))
     }
 }
 
 fn lower_mission(scope: &Scope<'_>, mission: Mission) -> Result<QuestLogMission, String> {
-    let track = scope.track(&mission.track)?;
+    let bounds = scope.bounds(&mission.track)?;
     // One blank value past the track keeps a mission open at the last value of the track.
     let past = mission
         .stages
@@ -233,7 +248,7 @@ fn lower_mission(scope: &Scope<'_>, mission: Mission) -> Result<QuestLogMission,
         .flatten()
         .any(|stage| stage.blank && stage.value == mission.end_value);
     let last = mission.end_value.saturating_sub(past.into());
-    if mission.start_value < track.min || last > track.max {
+    if mission.start_value < *bounds.start() || last > *bounds.end() {
         return Err(format!("journal range outside track {}", mission.track));
     }
     let name = &mission.name;
@@ -334,11 +349,11 @@ fn lower_piece(scope: &Scope<'_>, piece: Piece) -> Result<JournalPiece, String> 
     Ok(match piece {
         Piece::Text(text) => JournalPiece::Text(text),
         Piece::Track(track) => {
-            scope.track(&track)?;
+            scope.bounds(&track)?;
             JournalPiece::Track(track)
         }
         Piece::Percentage { track, total } => {
-            if !(1..=scope.track(&track)?.max).contains(&total) {
+            if !(1..=*scope.bounds(&track)?.end()).contains(&total) {
                 return Err(format!("percentage total outside track {track}"));
             }
             JournalPiece::Percentage { track, total }

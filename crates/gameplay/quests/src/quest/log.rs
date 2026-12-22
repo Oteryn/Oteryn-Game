@@ -166,6 +166,9 @@ struct JournalRules {
     /// The journal shows a part of this quest, on its tracks. It is completed when every mission
     /// is done, and also listed when any mission is.
     parent: Option<String>,
+    /// The journal shows only tracks that durability projects from an account grant. No Character
+    /// state completes it: it is completed when every mission's track is at its last value.
+    projected: bool,
     /// By mission name: the value from which a mission is done while its range goes on.
     done_from: BTreeMap<String, i64>,
 }
@@ -200,9 +203,9 @@ impl QuestLogCatalogue {
         let mut by_key = BTreeMap::new();
         let mut initial = BTreeMap::new();
         for quest in quests {
-            let parent = rules
-                .get(&quest.key)
-                .and_then(|rules| rules.parent.as_deref());
+            let rule = rules.get(&quest.key);
+            let parent = rule.and_then(|rule| rule.parent.as_deref());
+            let projected = rule.is_some_and(|rule| rule.projected);
             // A part of a declared quest needs no definition of its own.
             if !valid_quest_key(&quest.key)
                 || state
@@ -229,9 +232,7 @@ impl QuestLogCatalogue {
                 }
                 // Voucher progress is a read-only projection of account grants.
                 // It has no durable QuestState writer or definition-pin change.
-                None if quest.key == super::crystal_warlord::QUEST
-                    && super::crystal_warlord::TRACKS.contains(&track) =>
-                {
+                None if projected && super::crystal_warlord::TRACKS.contains(&track) => {
                     initial.insert(track.to_owned(), 0);
                     Ok(())
                 }
@@ -506,14 +507,20 @@ impl QuestLogContent {
         index: u32,
     ) -> Option<(&QuestLogCatalogue, &QuestLogQuest, bool)> {
         let active = self.active.quests.get(usize::try_from(index).ok()?)?;
+        let projected = self
+            .active
+            .rules
+            .get(&active.key)
+            .is_some_and(|rules| rules.projected);
         let (catalogue, completed) = match facts.quest_state(&active.key) {
             // The account owns the outfit and both addons. Individual Character
             // exchange receipts do not complete this journal.
-            _ if active.key == super::crystal_warlord::QUEST => (
+            _ if projected => (
                 &self.active,
-                super::crystal_warlord::TRACKS
-                    .iter()
-                    .all(|track| facts.track_value(track) == Some(1)),
+                !active.missions.is_empty()
+                    && active.missions.iter().all(|mission| {
+                        facts.track_value(&mission.track) == Some(mission.end_value)
+                    }),
             ),
             None => (&self.active, false),
             Some(state) if state.completed => (&self.active, true),

@@ -153,7 +153,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Nightmare in the Tar Pits",
                 "Creatures of the Nightmare Isles",
             ]
-        } else if key == super::super::super::crystal_warlord::QUEST {
+        } else if key == "oteryn:quest.crystal_warlord_outfits_quest" {
             assert!(admitted.shown_in_quest_log);
             assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
             vec![

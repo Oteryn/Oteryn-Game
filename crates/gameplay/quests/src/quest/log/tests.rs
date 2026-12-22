@@ -1108,6 +1108,44 @@ fn outfit_journals_follow_their_parent_quest_and_both_addons() -> Result<(), Str
     Ok(())
 }
 
+/// Durability projects each account grant onto the track at the same index.
+#[test]
+fn crystal_warlord_journal_follows_the_three_account_grants() -> Result<(), String> {
+    const KEY: &str = "oteryn:quest.crystal_warlord_outfits_quest";
+    let tracks = crate::quest::crystal_warlord::TRACKS;
+    let state = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = loader::load_embedded_quest_log(&state)?.content;
+    let index = log.active().index_of(KEY).ok_or(KEY)?;
+    let shown: Vec<_> = log.active().quests()[index]
+        .missions
+        .iter()
+        .map(|mission| (mission.track.as_str(), mission.end_value))
+        .collect();
+    assert_eq!(shown, tracks.map(|track| (track, 1)));
+    let index = u32::try_from(index).map_err(|error| error.to_string())?;
+    let [base, cape, shield] = tracks;
+    for (granted, expected) in [
+        (vec![], None),
+        (vec![(cape, 1)], None),
+        (vec![(base, 1)], Some((false, 1))),
+        (vec![(base, 1), (cape, 1), (shield, 0)], Some((false, 2))),
+        (vec![(base, 1), (cape, 1), (shield, 1)], Some((true, 3))),
+    ] {
+        // A Character's own receipt neither completes nor hides the account's journal.
+        for facts in [
+            Session::with(&granted),
+            Session::with(&granted).state(KEY, "content-1", true),
+            Session::with(&granted).state(KEY, "unloaded", false),
+        ] {
+            let line = log.line(&facts, index);
+            let line = line.map(|line| (line.completed, line.missions.len()));
+            assert_eq!(line, expected, "{granted:?}");
+        }
+    }
+    Ok(())
+}
+
 /// The journal shows every mission without asking the state, so its writers must be shipped.
 #[test]
 fn make_believe_journal_missions_have_shipped_writers() -> Result<(), String> {

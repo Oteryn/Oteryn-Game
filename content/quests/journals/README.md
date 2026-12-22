@@ -4,6 +4,8 @@ Place the journals of one Quest in one `r4_<name>.json` file. Use lowercase ASCI
 
 A row with `"parent_quest"` shows a part of that Quest and needs no definition of its own: the journal is completed when every mission is done, and also listed when any mission is.
 
+A row with `"projected": true` shows an account grant instead of Character progress. Its tracks are the ones that durability projects (`crystal_warlord::TRACKS`), each 0 or 1, and no Quest declares them. The journal is completed when every mission's track is at its last value.
+
 A mission is done at `"end_value"`, or from `"done_from"` when its range goes on after that value.
 
 A mission gives its text in exactly one form:

@@ -1,4 +1,5 @@
 use super::*;
+use crate::quest::QuestTrack;
 use serde_json::{Value, json};
 
 const QUEST: &str = "oteryn:quest.authored.entry_test";
@@ -495,16 +496,17 @@ fn journal_entry_shows_a_part_of_its_parent_quest() -> Result<(), String> {
             PART.into(),
             JournalRules {
                 parent: Some(QUEST.into()),
+                projected: false,
                 done_from: BTreeMap::from([("Inspect".into(), 1)]),
             },
         )])
     );
 
     for (parent, reason) in [
-        (json!(PART), "unknown parent quest"),
+        (json!(PART), "invalid parent quest"),
         (
             json!("oteryn:quest.authored.absent"),
-            "unknown parent quest",
+            "invalid parent quest",
         ),
         (
             json!("oteryn:quest.authored.other"),
@@ -524,6 +526,61 @@ fn journal_entry_shows_a_part_of_its_parent_quest() -> Result<(), String> {
         assert!(
             error.starts_with(NAME) && error.contains(reason),
             "{reason}: {error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn projected_journal_entry_shows_only_projected_tracks() -> Result<(), String> {
+    let state = state()?;
+    let [base, addon, _] = crystal_warlord::TRACKS;
+    let mut projected = document();
+    let row = projected.pointer_mut("/journals/0").ok_or("journal")?;
+    row["projected"] = json!(true);
+    row["start"]["track"] = json!(base);
+    row["missions"] = json!([{
+        "name": "Redeem", "track": addon, "start_value": 1, "end_value": 1, "text": "Redeemed."
+    }]);
+    let load = |document: &Value| {
+        let mut journals = Vec::new();
+        append(&[(NAME, &document.to_string())], &state, &mut journals).map(|()| journals)
+    };
+    assert_eq!(load(&projected)?[0].missions[0].track, addon);
+    for (pointer, value, reason) in [
+        (
+            "/journals/0/projected",
+            json!(false),
+            "unknown journal track",
+        ),
+        (
+            "/journals/0/start/track",
+            json!(TRACK),
+            "unknown journal track",
+        ),
+        (
+            "/journals/0/missions/0/track",
+            json!(TRACK),
+            "unknown journal track",
+        ),
+        (
+            "/journals/0/missions/0/end_value",
+            json!(2),
+            "outside track",
+        ),
+        (
+            "/journals/0/parent_quest",
+            json!("oteryn:quest.authored.other"),
+            "invalid parent quest",
+        ),
+    ] {
+        let mut bad = projected.clone();
+        let (parent, field) = pointer.rsplit_once('/').ok_or(pointer)?;
+        bad.pointer_mut(parent).ok_or(parent)?[field] = value;
+        let error = load(&bad).err().unwrap_or_default();
+        assert!(
+            error.starts_with(NAME) && error.contains(reason),
+            "{pointer}: {error}"
         );
     }
     Ok(())
