@@ -1,9 +1,10 @@
 # Oteryn Game: parallel database work and simultaneous logins
 
 - Date: 2026-12-22
-- Status: **DESIGN, REVISION 3, FOR DELTA REVIEW**. Chapter 11 answers each point of both
-  reviews. No code for 3.1a, 3.2 or chapter 5 starts before this document is reviewed and the owner has
-  approved it.
+- Status: **REVISION 3 REVIEWED. DECISIONS 1, 2, 3, 5 AND 6 APPROVED BY THE OWNER ON 2026-12-22;
+  DECISION 4 IS OPEN** (chapter 9). The part of 3.2 that rests on decision 4 is not built before the owner
+  confirms it. Chapter 11 answers each point of both reviews. Corrections made while building a stage are
+  marked in place.
 - Base read: `staging` at `a4f44a9a`.
 - Reopens: `WP3-V2-ROOT-OWNED-BOUNDED-PGPOOL-V1`
   (`OTERYN_GAME_WP3_V2_SUPERSEDING_ARCHITECTURE_DECISION_2026-09-12.md`), criteria 1 and 2.
@@ -198,8 +199,14 @@ relation locks first and the registration row second, the order the publication 
 
 *Observations that arrive out of order.* With two calls to Platform under way, the one with the lower
 revision may arrive last. It is refused today (`native_admission_source.rs:523`) and costs that login a
-round. New: a lower revision writes nothing and is not an error. The login goes on with the newer stored
-row, if that row passes the rule for its own key. Equal revision with other content stays an error.
+round. New: a lower revision is not an error. The login goes on with the newest stored row of its own key,
+if that row passes the rule. Equal revision with other content stays an error.
+
+*Correction while building 1a.* The text said here that a lower revision writes nothing. With several keys
+that can lose a revocation: "K1 is not trusted" at revision 11 arrives after "K2 is trusted" at 12, and
+K1's trusted row from revision 10 would go on counting. So an observation below the floor **is recorded for
+its own key when it is the newest one of that key**, and the guard of that key is published with it. The
+floor stays at 12. An observation that is not the newest of its key writes nothing.
 
 *Several keys.* There is one floor row for the whole key set, and a read for another key id returns
 nothing (`fresh_admission_composition.rs:169-171`). During a key change, logins with the old and the new
@@ -207,7 +214,8 @@ key would push each other out. So a login reads the **newest observation of its 
 `game_durability_native_source_observation_history`, which holds the key id and is written in the same
 transaction as the floor. The floor row stays the revision of the whole set: it may not go down, and it
 is the row that is locked. A key without an observation inside the five seconds is refused as today. The
-trust guard has the same limit of one row, so its content is compared by key in the same way.
+trust guard is stored per key already; only the floor is one row for the set. Fresh and recovery trust have
+different floors, and only fresh trust changes here.
 
 *The search has a bound.* The primary key of the history does not contain the key id, rows are never
 deleted, and the key id comes from the login. Without an index, a login with an old or unknown key would
@@ -231,8 +239,9 @@ reconciliation compare the stored one with the original (`fresh_admission/commit
 it would turn an exact retry into a conflict. The row that was really current is recorded on its own, and
 **not as a new column** of the receipts: `restore_receipt` (`commit.rs:254-284`) compares the whole row
 with an expected list, so an older binary would refuse every receipt with an extra column. It goes into a
-small table of its own, keyed by the replay key, written in the same transaction. An older binary does
-not see it, so the packet can still be reverted.
+small table of its own, keyed by the replay key, written in the same transaction, and only when the row had
+moved; no row means that it was the composed one. An older binary does not see the table, so the packet can
+still be reverted.
 
 This changes an authority check. It needs its own review and tests for: revoked, key replaced, rolled
 back, a long history with an unknown key (the test checks that the index is used), old key after a key
@@ -706,7 +715,7 @@ Each stage can be shipped alone. "Way back" says what taking it back needs.
 |---|---|---|---|
 | 0 | Pass ledger, pinned-count test and statement-time probe | no | remove |
 | 1 | Fewer passes in the login; background passes give way to logins | no | revert |
-| 1a | 3.1a with accept and publish in one transaction; one new table and one index, in one migration | review and approval of this document | revert; table and index stay, unused |
+| 1a | 3.1a with accept and publish in one transaction; one new table and one index, in one migration | decision 5, approved | revert; table and index stay, unused |
 | 2 | Read pool; first entry and join on it; character queue (5.7) | yes: more connections, new memory budget | pool size 0 |
 | 3 | Account evidence in one pass, one trust task, row locks on floors and guards, new evidence limits, own limit for players online | yes: chapter 3.3 | old limits and revert; the slot table was kept |
 | 4 | Gate, lock order, waiting rules, still **one** write connection | yes: chapter 5 | revert |
@@ -766,6 +775,19 @@ stand in the same view still have to see each other; this part stays P x V and i
 of the view. Step 1 also helps a login burst, because every new player makes its neighbours refresh.
 
 ## 9. Decisions asked of the owner
+
+| Decision | Owner, 2026-12-22 | Scope |
+|---|---|---|
+| 1 Limits | **approved** | 32 evidence slots and a queue of 200 for the first target, the higher values of 3.3 for 500 and 1000, a separate limit for players online |
+| 2 Platform budget | **approved** | 600 per minute now, a wider maximum before the test with 1000; done by the Platform lane |
+| 3 One trust read per node | **approved** | refresh about every 2 s; a revocation may be seen up to 5 s late |
+| 4 Evidence in one pass without checkpoint slots | **open** | belongs to stage 3; not built before the owner confirms it |
+| 5 Newer trust that says the same | **approved** | with the old key for up to 5 s after a key change |
+| 6 Read pool and several write connections | **approved** | about 10 connections, in the stages of chapter 6, new memory budget, rollback floor from stage 5 |
+
+Load tests on the owner's computer are approved up to 200 players. The place for 500 and 1000 is not decided.
+
+What was asked:
 
 1. The limits in 3.3. This includes the 256 connections of the listener and a separate limit for players
    online.
