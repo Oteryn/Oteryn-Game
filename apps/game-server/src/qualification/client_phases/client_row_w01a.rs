@@ -159,11 +159,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x0b).await?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let here = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Creature
+                creature_sweep::creature_named(entry, rat)
                     && entry.position.floor == here.floor
                     && distance(entry.position, here) <= 1
             })

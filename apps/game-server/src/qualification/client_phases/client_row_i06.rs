@@ -47,11 +47,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let position = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.others().find(|entity| {
-                entity.kind == EntityKind::Creature
+                creature_sweep::creature_named(entity, rat)
                     && entity.position.floor == position.floor
                     && entity.position.x.abs_diff(position.x).max(entity.position.y.abs_diff(position.y)) <= 1
             })

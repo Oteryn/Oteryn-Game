@@ -155,11 +155,12 @@ fn tile_distance(a: TilePos, b: TilePos) -> u16 {
 }
 
 fn creature_at(client: &DevClientSession, at: TilePos) -> Option<WorldSpatialEntity> {
+    let rat = creature_sweep::display_name("oteryn:creature.rat").ok()?;
     client.world_entities().and_then(|entities| {
         entities
             .iter()
             .find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Creature
+                creature_sweep::creature_named(entity, rat)
                     && tile(entity.position).is_ok_and(|position| position == at)
             })
             .copied()
@@ -179,13 +180,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x0c).await?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let here = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities
                 .iter()
                 .filter(|entry| {
-                    entry.kind == oteryn_dev_client::EntityKind::Creature
+                    creature_sweep::creature_named(entry, rat)
                         && entry.position.floor == here.floor
                 })
                 .min_by_key(|entry| distance(entry.position, here))

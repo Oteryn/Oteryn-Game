@@ -74,11 +74,12 @@ async fn hunt(client: &mut DevClientSession, world: &BundleWorld) -> TestResult 
     .ok_or("C15 client no route to an unprotected rat")?;
     walk(client, world, &path).await?;
     let at = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Creature
+                creature_sweep::creature_named(entity, rat)
                     && entity.position.floor == at.floor
                     && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y)) <= 1
             })

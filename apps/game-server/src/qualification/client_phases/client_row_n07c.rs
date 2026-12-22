@@ -94,11 +94,12 @@ async fn fight(
     selected: bool,
 ) -> TestResult<(Vec<AnalyserFact>, Vec<String>)> {
     let here = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
+                creature_sweep::creature_named(entry, rat)
                     && entry.position.floor == here.floor
                     && entry
                         .position
