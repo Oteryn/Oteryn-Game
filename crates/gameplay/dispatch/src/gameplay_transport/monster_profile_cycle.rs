@@ -407,6 +407,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Box::pin(async move {
                 let (owner, runtime, states, attack, room, native, permit, revisions, candidates, primal_pending, native_pending, native_health_names) =
                     context;
+                let mut pass_lap = super::serving::StepLap::new("pass");
+                pass_lap.mark("source");
                 let mut tx = begin_spell_owner_transaction(holder, deadline).await.inspect_err(|_| {
                     #[cfg(test)]
                     native_owner_turn(room, "profile_transaction", "begin_refused");
@@ -752,6 +754,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 pending.finish_source(primal_due, rotten_due);
                 }
+                pass_lap.mark("think");
                 let table = &mut states.monster_melee.creature_ai;
                 if !pending.ai_known() { for occurrence in batch.occurrences() {
                     if runtime.contains_live_creature(occurrence.actor) {
@@ -861,6 +864,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     pending.results().map_err(|_|crate::durability::DurabilityError::Unavailable)?
                 };
+                pass_lap.mark("movement");
                 let next_step = match pending.movement() {
                     Some(due) => due,
                     None => { let due = table
@@ -899,9 +903,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     source_heals::execute(runtime, &mut states.native_self_heals, &mut states.native_self_heal_content, native, &proposals);
                     pending.finish_heals();
                 }
+                pass_lap.mark("tile_heals");
                 let tile_heal_due = source_heals::execute_tile_ticks(
                     runtime, &mut states.native_self_heals, native, room, &mut map, now,
                 ).await;
+                pass_lap.mark("fields");
                 if !pending.fields_known() {
                 let herald_parties = if runtime.activity_herald_is_alive() {
                     let (tx, authority) = map.scope_transaction();
@@ -924,6 +930,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(crate::durability::DurabilityError::Unavailable);
                 }
                 drop(map);
+                pass_lap.mark("casts");
                 let needs_reference_parties = native.creature_profiles().records.iter().any(|record| {
                     matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
                         if creature.details.as_ref().is_some_and(|details| details.reference_level_overrides.iter()
