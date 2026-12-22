@@ -3265,22 +3265,34 @@ async fn dev_client_door_events(
         .map_err(|error| format!("dev client door delta never arrived: {error}").into())
 }
 
+/// Bounds the harness's own database work. Some of it runs in a row's cleanup or between rows,
+/// where no watchdog ends a stalled database.
+async fn within_fixture_database<T>(what: &str, work: impl Future<Output = T>) -> TestResult<T> {
+    tokio::time::timeout(Duration::from_secs(10), work)
+        .await
+        .map_err(|_| format!("{what}: the database did not answer within 10 s").into())
+}
+
 /// Durable session state, current loss epoch and grace seconds counted from that loss's decision.
 async fn session_loss_row(url: &str, session: [u8; 16]) -> TestResult<Option<(i16, String, i64)>> {
-    let mut connection = sqlx::PgConnection::connect(url).await?;
-    let row: Option<(i16, Option<String>, Option<i64>)> = sqlx::query_as(
-        "SELECT s.session_state, s.control_loss_epoch::text, \
+    let read = async {
+        let mut connection = sqlx::PgConnection::connect(url).await?;
+        let row: Option<(i16, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT s.session_state, s.control_loss_epoch::text, \
          s.original_grace_deadline - r.decided_at \
          FROM game_durability_reconnect_sessions s \
          LEFT JOIN game_durability_admission_lifecycle_receipts r \
            ON r.operation_key = 'owning-loss-v1'::bytea || uuid_send(s.game_session_id) \
               || int8send(s.control_loss_epoch::bigint) \
          WHERE s.game_session_id = encode($1, 'hex')::uuid",
-    )
-    .bind(session.as_slice())
-    .fetch_optional(&mut connection)
-    .await?;
-    connection.close().await?;
+        )
+        .bind(session.as_slice())
+        .fetch_optional(&mut connection)
+        .await?;
+        connection.close().await?;
+        Ok::<_, sqlx::Error>(row)
+    };
+    let row = within_fixture_database("session loss read", read).await??;
     Ok(row.map(|(state, epoch, grace)| (state, epoch.unwrap_or_default(), grace.unwrap_or(-1))))
 }
 
@@ -3306,20 +3318,21 @@ async fn await_loss(url: &str, session: [u8; 16], expected: u64, label: &str) ->
 /// its loss recorded. All sessions are read on every poll, so none can end early unseen.
 async fn await_grace_expiry(url: &str, sessions: &[(&str, [u8; 16])]) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    let mut connection = sqlx::PgConnection::connect(url).await?;
+    let mut connection =
+        within_fixture_database("grace expiry connect", sqlx::PgConnection::connect(url)).await??;
     let mut waiting = sessions.to_vec();
     loop {
         let mut index = 0;
         while let Some(&(label, session)) = waiting.get(index) {
-            let (state, early): (i16, Option<i64>) = sqlx::query_as(
+            let read = sqlx::query_as::<_, (i16, Option<i64>)>(
                 "SELECT session_state, \
                  original_grace_deadline - floor(extract(epoch FROM clock_timestamp()))::bigint \
                  FROM game_durability_reconnect_sessions \
                  WHERE game_session_id = encode($1, 'hex')::uuid",
             )
             .bind(session.as_slice())
-            .fetch_one(&mut connection)
-            .await?;
+            .fetch_one(&mut connection);
+            let (state, early) = within_fixture_database("grace expiry read", read).await??;
             if grace_expired(label, state, early)? {
                 waiting.remove(index);
             } else {

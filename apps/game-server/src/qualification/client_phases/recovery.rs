@@ -98,8 +98,9 @@ pub(super) async fn resume_session(
     let replay = exchange_must_close(address, exact, &framed(&resume(&session, token.as_bytes())))
         .await
         .outcome?;
+    let decided_at = now_seconds()?;
     await_loss(url, session, 2, "replayed").await?;
-    if now_seconds()? >= issued_at + 30 {
+    if decided_at >= issued_at + 30 {
         return Err("the recovery credential expired before its replay was decided".into());
     }
     if replay != Reply::Closed || committed_admissions(url).await? != 2 {

@@ -225,7 +225,7 @@ async fn kill(
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("step=melee-attack observed={reply:?} need=accepted-adjacent-attack").into());
     }
-    let before_health = match target.detail {
+    let mut health = match target.detail {
         EntityDetail::Actor { health_percent, .. } => health_percent,
         _ => return Err("step=melee-attack observed=target-without-health need=actor-frame".into()),
     };
@@ -235,10 +235,18 @@ async fn kill(
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event {
-                damaged |= delta.value.update.iter().any(|entry| {
-                    entry.entity == target.entity
-                        && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < before_health)
-                });
+                for entry in &delta.value.update {
+                    if let EntityDetail::Actor { health_percent, .. } = entry.detail
+                        && entry.entity == target.entity
+                        && health_percent < health
+                    {
+                        // Each lost share of health is progress: two slow kills in a row are
+                        // longer than the watchdog allows a silent row.
+                        health = health_percent;
+                        damaged = true;
+                        verdict::Harness::global().progress("melee-damage");
+                    }
+                }
             }
         }
         if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {

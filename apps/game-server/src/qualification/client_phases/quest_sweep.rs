@@ -1486,18 +1486,22 @@ pub(super) async fn seed_started_quest(
         .ok_or("seeded quest has no journal")?;
     let (track, value) = entry.start.clone().ok_or("seeded quest has no start")?;
     wait_character_released(clients, index).await?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let mut tx = db.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
     let row = SeedRow {
         quest: quest.to_owned(),
         track,
         value,
     };
-    write_track(&mut tx, clients.characters[index].as_slice(), &row).await?;
-    tx.commit().await?;
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let mut tx = db.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        write_track(&mut tx, clients.characters[index].as_slice(), &row).await?;
+        tx.commit().await?;
+        TestResult::Ok(())
+    };
+    within_fixture_database("started quest seed", write).await??;
     Ok(u32::try_from(journal)?)
 }
 
