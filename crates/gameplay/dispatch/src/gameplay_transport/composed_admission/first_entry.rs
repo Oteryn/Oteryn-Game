@@ -124,22 +124,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(error) => return phase.unavailable(format_args!("{error:?}")),
             };
         phase.set("conditions");
-        let saved_conditions = match self
+        let (saved_conditions, gourmet) = match self
             .root
-            .read_character_conditions(self.character, character_id)
+            .read_login_condition_sources(self.character, character_id)
             .await
         {
-            Ok(saved) => saved,
-            Err(error) => return phase.unavailable(format_args!("{error:?}")),
-        };
-        phase.set("gourmet");
-        let gourmet = match self
-            .root
-            .read_gourmet_conditions(self.character, character_id)
-            .await
-        {
-            Ok(saved) => saved,
-            Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            Ok(sources) => sources,
+            Err((source, error)) => {
+                phase.set(source.phase());
+                return phase.unavailable(format_args!("{error:?}"));
+            }
         };
         phase.set("daily_streak");
         let daily_streak = match self

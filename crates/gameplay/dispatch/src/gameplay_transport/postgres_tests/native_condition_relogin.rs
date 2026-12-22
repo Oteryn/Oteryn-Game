@@ -264,6 +264,42 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("terminal release snapshot")?;
+    if case == Case::Condition {
+        let (combined, combined_gourmet) = h
+            .root
+            .read_login_condition_sources(&authority, old_fence.character_id)
+            .await
+            .map_err(debug)?;
+        let combined = combined.ok_or("combined terminal release snapshot")?;
+        assert_eq!(combined.lease_generation, saved.lease_generation);
+        assert_eq!(combined.content_digest, saved.content_digest);
+        assert_eq!(combined.conditions, saved.conditions);
+        assert_eq!(
+            combined_gourmet,
+            h.root
+                .read_gourmet_conditions(&authority, old_fence.character_id)
+                .await
+                .map_err(debug)?
+        );
+
+        let mut missing = [0xff; 16];
+        missing[6] = 0x7f;
+        missing[8] = 0xbf;
+        let missing = crate::domain::CharacterId::from_bytes(missing).map_err(debug)?;
+        assert_ne!(missing, old_fence.character_id);
+        let absent = h.root.read_login_condition_sources(&authority, missing).await.map_err(debug)?;
+        assert!(absent.0.is_none() && absent.1 == Default::default());
+
+        let other_root = h.independent_root()?;
+        assert!(matches!(
+            other_root.read_login_condition_sources(&authority, old_fence.character_id).await,
+            Err((
+                crate::durability::character_condition_snapshot::LoginConditionReadPhase::Conditions,
+                ItemUseError::AuthorityRejected
+            ))
+        ));
+        drop(other_root);
+    }
     assert_eq!(saved.lease_generation, old_fence.character_lease_generation);
     let rows = saved.conditions["conditions"]
         .as_array()
