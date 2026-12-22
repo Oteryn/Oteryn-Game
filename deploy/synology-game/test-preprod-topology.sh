@@ -23,7 +23,7 @@ RR=rt.1.0123456789abcdef
 
 fill_manifest() {
   sed -e "s|<NAS_LAN_ADDRESS>|192.168.10.5|" -e "s|<WORLD_ID>|$W|" -e "s|<CHANNEL_ID>|$C|" -e "s|<GAME_PORT>|7172|" \
-    -e "s|<ROUTE_VERSION>|1|" -e "s|<ROUTE_REVISION>|$RR|" -e "s|<GAME_COMMIT_12HEX>|0123456789ab|" \
+    -e "s|<ROUTE_VERSION>|1|" -e "s|<ROUTE_REVISION>|$RR|" -e "s|<ACTIVE_RULESET_REVISION>|ruleset.t1|" -e "s|<ACTIVE_CONTENT_REVISION>|content.t1|" \
     -e "s|<MAP_SHA256_16HEX>|00112233445566ff|" "$here/preprod-topology.toml" > "$MANIFEST"
   # The committed manifest carries the issued staging ids; the fixtures use their own constants.
   sed -i -e "s|^lan_address = .*|lan_address = \"192.168.10.5\"|" -e "s|^host = .*|host = \"192.168.10.5\"|" \
@@ -69,7 +69,7 @@ sub "$MANIFEST" "s|^epoch = 1|epoch = 0|"; expect_refused "epoch 0"
 fill_manifest; sub "$MANIFEST" "s|^channel_id = .*|channel_id = \"$W\"|"; expect_refused "WorldId equals ChannelId"
 fill_manifest; sub "$MANIFEST" "s|^lan_address = .*|lan_address = \"8.8.8.8\"|"; expect_refused "non-private address"
 fill_manifest; sub "$MANIFEST" "0,/^source_authority = \"platform\"/s||source_authority = \"oteryn:runtime:synology-preprod\"|"; expect_refused "equal source authorities"
-fill_manifest; sub "$MANIFEST" "s|^ruleset_revision = \"game.0123456789ab\"|ruleset_revision = \"bad token\"|"; expect_refused "token grammar"
+fill_manifest; sub "$MANIFEST" "s|^ruleset_revision = \"ruleset.t1\"|ruleset_revision = \"bad token\"|"; expect_refused "token grammar"
 fill_manifest; sub "$MANIFEST" "s|^route_revision = \"$RR\"|route_revision = \"<ROUTE_REVISION>\"|"; expect_refused "placeholder route_revision"
 
 for pair in "readiness route_revision" "readiness map_revision" "readiness ruleset_revision" "readiness content_revision" \
@@ -112,9 +112,23 @@ fill_manifest; render; sub "$REPORT_CONFIG" "s|^\"$NODE\" = |\"CN=other\" = |"; 
 fill_manifest; render; sub "$REPORT_CONFIG" "s|^node_identities = .*|node_identities = [\"CN=other\"]|"; expect_refused "report.toml node_identities"
 fill_manifest; render; sub "$REPORT_CONFIG" "s|^node_identities = .*|node_identities = [\"$NODE\", \"CN=other\"]|"; expect_refused "report.toml extra node identity"
 fill_manifest; render; sub "$REPORT_CONFIG" "s|^\(\"$NODE\" = .*\)|\1\n\"CN=other\" = \"/x\"|"; expect_refused "report.toml extra certificate key"
-# The wrapper hashes with the domain the compiler writes: it must equal crates/world-bundle FORMAT, not a copy of itself.
-rust_format="$(sed -n 's/^pub const FORMAT: &str = "\(.*\)";$/\1/p' "$here/../../crates/world-bundle/src/bundle.rs")"
-[ -n "$rust_format" ] && [ "$WORLD_BUNDLE_FORMAT" = "$rust_format" ] || { echo "FAIL: WORLD_BUNDLE_FORMAT '$WORLD_BUNDLE_FORMAT' != crates/world-bundle FORMAT '$rust_format'"; exit 1; }
+# No template may repeat a key inside one table: the node and ops parsers refuse the whole file.
+for template in "$here"/*.toml.template; do
+  repeated="$(awk '/^[ \t]*\[/ { sec = NR; next } match($0, /^[ \t]*[A-Za-z0-9_-]+[ \t]*=/) { k = substr($0, 1, RLENGTH); gsub(/[ \t=]/, "", k); if (seen[sec, k]++) print NR ":" k }' "$template")"
+  [ -z "$repeated" ] || { echo "FAIL: ${template##*/} repeats a key in one table: $repeated"; exit 1; }
+done
+# The wrapper hashes with the domains the compiler writes: they must equal crates/world-bundle, not a copy of themselves.
+for pair in "FORMAT $WORLD_BUNDLE_FORMAT" "LEGACY_FORMAT ${WORLD_BUNDLE_LEGACY_FORMAT:-}"; do
+  rust_format="$(sed -n "s/^pub const ${pair%% *}: &str = \"\(.*\)\";$/\1/p" "$here/../../crates/world-bundle/src/bundle.rs")"
+  [ -n "$rust_format" ] && [ "${pair#* }" = "$rust_format" ] || { echo "FAIL: wrapper '${pair#* }' != crates/world-bundle ${pair%% *} '$rust_format'"; exit 1; }
+done
+# Fixed digests of one minimal header per version, computed outside the wrapper.
+fixed_digest() { # <version byte, octal> <expected digest>
+  { printf "OTWB\\$1\\000\\000\\000\\002\\000\\000\\000\\000\\000\\000\\000{}"; printf '%s' "$2" | sed 's/../\\x&/g' | xargs -0 printf; } > "$tmp/fixed.otwb"
+  [ "$(bundle_digest "$tmp/fixed.otwb" || true)" = "$2" ] || { echo "FAIL: bundle_digest refuses the fixed version \\$1 bundle"; exit 1; }
+}
+fixed_digest 011 278169dbb08d02e9bd466d74ef755181bbbc9189ba28d808515ea7d55ddc6cd4
+fixed_digest 010 def889faeccf312cad5a5ac81b3d8fc619aba99d1ac48023cd4375c190d7be20
 # World Bundle opt-in: enabled needs the bare digest as map_revision and the manifest's table in node.toml.
 # A synthetic bundle: body, then sha256(FORMAT 0x00 body) as the 32-byte trailer. The manifest pin is set to its digest.
 mkbundle() { # <file> <body text>
@@ -225,6 +239,55 @@ if [[ "$(id -u)" = 0 ]] && sudo -n -u nobody true 2>/dev/null; then
   (RUNNER_UID=4294967290; real_runner_can_write "$probe_dir") 2>/dev/null || { echo "FAIL probe: a failed probe did not fail closed" >&2; exit 1; }
 else
   echo "note: real runner-access probe not exercised (needs root and sudo -u nobody)"
+fi
+
+# The manifest tokens must equal the interpretation active in the database. A stub stands in for oteryn-game-ops.
+mkdir -p "$ROOT_BASE/bin"
+stub_ops() { # <exit code> <stdout>; records every call
+  printf '%s\n' "$2" > "$tmp/ops-out"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\ncase "$*" in *active-interpretation) cat "%s"; exit %s ;; esac\n' \
+    "$tmp/ops-calls" "$tmp/ops-out" "$1" > "$OPS"
+  chmod 755 "$OPS"; : > "$tmp/ops-calls"
+}
+interpretation() { (interpretation_check) >"$tmp/out" 2>"$tmp/err"; }
+refuse_interpretation() { # <case> <error name>
+  if interpretation; then echo "FAIL interpretation $1: accepted" >&2; exit 1; fi
+  grep -q "^deploy-ops: $2: " "$tmp/err" || { echo "FAIL interpretation $1: $(cat "$tmp/err")" >&2; exit 1; }
+}
+active() { echo "character_interpretation=active revision=1 profile=${1:-profile.1} ruleset=${2:-ruleset.t1} content=${3:-content.t1} starter=${4:-newhaven-starter-r1}"; }
+fill_manifest
+stub_ops 0 "$(active)"; interpretation || { echo "FAIL equal interpretation: $(cat "$tmp/err")" >&2; exit 1; }
+grep -qx -- "--config $CONFIG character active-interpretation" "$tmp/ops-calls" || { echo "FAIL interpretation: wrong ops call" >&2; exit 1; }
+stub_ops 0 "character_interpretation=none"; interpretation || { echo "FAIL no active interpretation: $(cat "$tmp/err")" >&2; exit 1; }
+stub_ops 0 "$(active profile.2)"; refuse_interpretation "different profile" interpretation_mismatch
+stub_ops 0 "$(active "" ruleset.t2)"; refuse_interpretation "different ruleset" interpretation_mismatch
+grep -q "ruleset=ruleset.t2 .*ruleset=ruleset.t1 " "$tmp/err" || { echo "FAIL interpretation: the message does not name both tokens" >&2; exit 1; }
+stub_ops 0 "$(active "" "" content.t2)"; refuse_interpretation "different content" interpretation_mismatch
+stub_ops 0 "$(active "" "" "" starter.2)"; refuse_interpretation "different starter" interpretation_mismatch
+# The database allows 128 characters for the profile and starter tokens, the first one alphanumeric.
+long="s$(printf '%064d' 0)"
+sub "$MANIFEST" "s|^starter_template_revision = .*|starter_template_revision = \"$long\"|"
+render; expect_ok "65-character starter token"
+stub_ops 0 "$(active "" "" "" "$long")"; interpretation || { echo "FAIL 65-character starter: $(cat "$tmp/err")" >&2; exit 1; }
+fill_manifest; sub "$MANIFEST" "s|^starter_template_revision = .*|starter_template_revision = \".starter\"|"; render; expect_refused "starter token first character"
+fill_manifest; render
+stub_ops 5 ""; refuse_interpretation "database unreachable" interpretation_unreadable
+stub_ops 5 "$(active)"; refuse_interpretation "failed read with output" interpretation_unreadable
+stub_ops 0 ""; refuse_interpretation "empty answer" interpretation_unreadable
+stub_ops 0 "$(active) extra=1"; refuse_interpretation "malformed answer" interpretation_unreadable
+stub_ops 0 "$(active; active)"; refuse_interpretation "two answers" interpretation_unreadable
+rm -f "$OPS"; refuse_interpretation "missing ops binary" interpretation_unreadable
+stub_ops 0 "$(active)"; cp "$here/preprod-topology.toml" "$MANIFEST"
+if interpretation; then echo "FAIL interpretation: accepted placeholders" >&2; exit 1; fi
+# `issue` runs the check before it issues anything (the wrapper itself runs only as root).
+if [[ "$(id -u)" = 0 ]]; then
+  fill_manifest; stub_ops 0 "$(active "" ruleset.t2)"
+  if bash "$here/deploy-ops.sh" issue 1 1 >/dev/null 2>&1; then echo "FAIL issue: accepted a different interpretation" >&2; exit 1; fi
+  ! grep -q authorization "$tmp/ops-calls" || { echo "FAIL issue: issued despite a different interpretation" >&2; exit 1; }
+  stub_ops 0 "$(active)"; bash "$here/deploy-ops.sh" issue 1 1 >/dev/null
+  grep -q "authorization issue --file launch-1-1.json" "$tmp/ops-calls" || { echo "FAIL issue: not issued on equal tokens" >&2; exit 1; }
+else
+  sed -n '/^  issue)/,/^    ;;/p' "$here/deploy-ops.sh" | grep -qx '    interpretation_check' || { echo "FAIL issue: no interpretation check" >&2; exit 1; }
 fi
 
 # The root wrapper rejects extra arguments and a non-root caller.

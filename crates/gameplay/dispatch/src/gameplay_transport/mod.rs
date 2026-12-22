@@ -1471,6 +1471,24 @@ fn record_entry_decision_with_holder(
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+/// Names the resume step that refused a player's return to an interrupted quest callback, and
+/// whether its join window had already run out: a step that refuses at once after the window is
+/// a symptom of whatever used the window up, not of that step.
+fn record_callback_resume_refusal(step: &str) {
+    let window_spent = crate::durability::holder_deadline()
+        .is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
+    operator_event(&callback_resume_refusal(step, window_spent));
+}
+
+fn callback_resume_refusal(step: &str, window_spent: bool) -> String {
+    let reason = if window_spent {
+        "join_window_spent"
+    } else {
+        "refused"
+    };
+    format!("event=quest_callback_resume_refused step={step} reason={reason}")
+}
+
 /// Join boundaries are emitted before awaiting their work, so a cancelled join still names
 /// its last phase. The entry outcome is the current one, after all admission participants.
 fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome) {

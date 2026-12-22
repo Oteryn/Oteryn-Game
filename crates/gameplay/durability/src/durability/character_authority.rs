@@ -609,6 +609,23 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// The active (highest-revision) Character interpretation, or `None` before the first one.
+    /// Read-only; saved characters are bound to these tokens.
+    pub async fn active_character_interpretation(
+        &self,
+    ) -> Result<Option<(i64, CharacterInterpretationV1)>> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let active = current_interpretation(&mut tx).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(active))
+                })
+            })
+            .await?
+    }
+
     /// Admit the successor and retain the exact Platform notice atomically.
     /// Serving remains fenced until Platform records that notice, including after a crash.
     pub async fn reconcile_character_restore(

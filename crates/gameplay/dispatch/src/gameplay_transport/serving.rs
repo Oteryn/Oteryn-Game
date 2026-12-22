@@ -13,9 +13,23 @@ fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV
     ));
 }
 
-/// Retries only holder contention (`DurabilityError::RootNotReady` and
-/// `DurabilityError::HolderBusy(_)`). Startup callers use the bound from
-/// `AdmissionRetryBudget::for_initial_read`.
+/// A startup read that ended without an answer, and not because the answer is bad: a holder
+/// refusal, or a pass that ran out of its own deadline or lost its connection while the node was
+/// still busy starting. Such a read wrote nothing, so repeating it has no unknown commit.
+fn startup_read_unanswered(error: &DurabilityError) -> bool {
+    use crate::durability::SqlxFailureClass;
+    checkout_outcome(error).is_some()
+        || matches!(
+            error,
+            DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(
+                    SqlxFailureClass::RetryableStatement | SqlxFailureClass::Transport
+                )
+        )
+}
+
+/// Retries only a read-only step that got no answer ([`startup_read_unanswered`]); every other
+/// error stays fatal. Startup callers use the bound from `AdmissionRetryBudget::for_initial_read`.
 pub(super) async fn read_startup_owner<T>(
     budget: &AdmissionRetryBudget<'_>,
     mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
@@ -23,7 +37,7 @@ pub(super) async fn read_startup_owner<T>(
     loop {
         match read().await {
             Err(error)
-                if checkout_outcome(&error).is_some()
+                if startup_read_unanswered(&error)
                     && budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await => {}
@@ -62,6 +76,55 @@ fn startup_owner_read_retries_busy_but_preserves_permanent_errors()
             .await;
             assert!(matches!(result, Err(DurabilityError::InvalidStoredState)));
             assert_eq!(attempts, 1);
+        });
+    Ok(())
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[test]
+fn startup_owner_read_repeats_a_read_that_ran_out_of_its_pass()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::SqlxFailureClass;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()?
+        .block_on(async {
+            for unanswered in [
+                || DurabilityError::RootPassDeadlineExceeded,
+                || DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+                || DurabilityError::Database(SqlxFailureClass::Transport),
+            ] {
+                let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+                let mut attempts = 0;
+                let result = read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    if attempts == 1 {
+                        Err(unanswered())
+                    } else {
+                        Ok(true)
+                    }
+                })
+                .await;
+                assert!(matches!(result, Ok(true)), "{:?}", unanswered());
+                assert_eq!(attempts, 2);
+            }
+            // An answer that is bad, and a commit nobody knows the end of, are never repeated.
+            for fatal in [
+                || DurabilityError::CommitOutcomeUnknown,
+                || DurabilityError::Database(SqlxFailureClass::Data),
+                || DurabilityError::Unavailable,
+            ] {
+                let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+                let mut attempts = 0;
+                let result = read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    Err::<(), _>(fatal())
+                })
+                .await;
+                assert!(result.is_err());
+                assert_eq!(attempts, 1, "{:?}", fatal());
+            }
         });
     Ok(())
 }

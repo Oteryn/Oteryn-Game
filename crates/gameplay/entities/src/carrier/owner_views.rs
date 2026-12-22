@@ -560,6 +560,45 @@ impl ChannelRuntimeV1 {
         self.current_live_creature_candidates(self.carrier.slots.len())
     }
 
+    /// The members of `cells` a live creature stands on. It refuses the same foreign position
+    /// context as [`Self::current_live_creature_census`], but reads each occupied slot once and
+    /// materialises no actor, so a caller that asks about a few fixed cells on every owner turn
+    /// does not pay for a World census.
+    pub fn live_creature_cells_among(
+        &self,
+        cells: &[MovementLocalPosition],
+    ) -> Result<Vec<MovementLocalPosition>, CarrierError> {
+        let context = self.pinned_position_context();
+        let mut found = Vec::new();
+        for index in &self.carrier.occupied {
+            let index =
+                usize::try_from(*index).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;
+            let Some(Slot::CreatureOccupied {
+                health,
+                position: Some(position),
+                ..
+            }) = self.carrier.slots.get(index)
+            else {
+                continue;
+            };
+            if *health <= 0 {
+                continue;
+            }
+            if position.context != context {
+                return Err(CarrierError::PositionContextMismatch);
+            }
+            let at = position.position;
+            if let Some(cell) = cells
+                .iter()
+                .find(|cell| cell.x == at.x && cell.y == at.y && cell.floor == at.floor)
+                && !found.contains(cell)
+            {
+                found.push(*cell);
+            }
+        }
+        Ok(found)
+    }
+
     /// Read the existing current carrier, not timer enrollment. The explicit candidate budget
     /// refuses a partial census; geometry/hostility qualification still belongs to perception.
     pub fn current_live_creature_candidates(

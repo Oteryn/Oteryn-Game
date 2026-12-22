@@ -58,6 +58,10 @@ pub struct MonsterMeleeOwner {
     /// swings keep one pass per `CREATURE_THINK_INTERVAL_MILLIS`, while the passes between them
     /// only run thinks left due by `CREATUREAI0-RL-05`.
     pub next_swing_pass_us: u64,
+    /// The first owner time a due swing pass may read the World again although the durability
+    /// holder is not free for background work. A refused swing stays due and is retried many
+    /// times a second, and each retry would otherwise repeat the whole World census.
+    pub next_refused_census_us: u64,
 }
 impl MonsterMeleeOwner {
     /// Read the real retained receipt, never synthesize an attack or damage fact.

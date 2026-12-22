@@ -1,0 +1,15 @@
+{
+  "id": 801,
+  "name": "GUILD_BY_NAME_V1",
+  "owner_decision": "S2-T8 coordinator allocation, 2026-12-20",
+  "owner": "Game guilds",
+  "requires": [
+    36,
+    40,
+    656
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only. By-name actions on GUILD_INTENT (revoke_invite_by_name) and on the CHAT_INTENT guild guest extension (invite_by_name, exclude_by_name)."
+}

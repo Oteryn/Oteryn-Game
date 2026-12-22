@@ -124,6 +124,24 @@ class StageRelease(unittest.TestCase):
         self.use(V8[0], V9[1])
         self.refused("damaged")
 
+    def test_a_bundle_larger_than_the_node_reads_is_refused_unread(self):
+        # Sparse, so the file needs no space.
+        with open(self.bundle, "r+b") as bundle:
+            bundle.truncate(stage.MAX_BUNDLE_BYTES + 1)
+        self.refused("larger")
+        with self.assertRaisesRegex(ValueError, "larger"):
+            stage.bundle_digest(self.bundle)
+
+    def test_a_bundle_is_hashed_in_parts(self):
+        body = V9[0] + bytes(range(256)) * 12289
+        digest = hashlib.sha256(b"OTERYN_WORLD_BUNDLE/v9\0" + body).hexdigest()
+        self.use(body, digest)
+        self.assertEqual(stage.bundle_digest(self.bundle), digest)
+        for size in (0, 5, 31, 32):
+            self.bundle.write_bytes(b"x" * size)
+            with self.assertRaisesRegex(ValueError, "damaged"):
+                stage.bundle_digest(self.bundle)
+
     def test_values_that_the_node_refuses_are_refused(self):
         for revision in ("", "a/b", 'a"\n', "x" * 129):
             self.refused("revision", revision=revision)
@@ -145,6 +163,15 @@ class StageRelease(unittest.TestCase):
         (release / ".hidden").unlink()
         (release / "link").symlink_to(self.binary)
         with self.assertRaisesRegex(ValueError, "regular"):
+            stage.seal(release)
+        (release / "link").unlink()
+        os.link(self.binary, release / "linked")
+        with self.assertRaisesRegex(ValueError, "hard link"):
+            stage.seal(release)
+        self.assertEqual(self.binary.stat().st_nlink, 2, "the shared file stays")
+        (release / "linked").unlink()
+        (release / "world").mkdir()
+        with self.assertRaisesRegex(ValueError, "world is an empty directory"):
             stage.seal(release)
 
 

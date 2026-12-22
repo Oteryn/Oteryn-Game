@@ -2547,6 +2547,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(false)
         {
+            record_entry_decision("unplayable", 1, started.elapsed(), "stamina_extension");
             return false;
         }
         let started = tokio::time::Instant::now();

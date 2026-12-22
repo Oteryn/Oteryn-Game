@@ -638,6 +638,12 @@ fn security_revocation_evidence_pins_committed_progress_and_refusal_classes()
                 classify_apply_failure(DurabilityError::CommitRejected),
                 Failure::Conflict,
                 classify_apply_failure(DurabilityError::CommitOutcomeUnknown),
+                Failure::PositionGap(SecurityRevocationGap {
+                    after: 2,
+                    expected: 3,
+                    received: 4,
+                }),
+                Failure::CounterRewound(2),
             ]
             .into_iter()
             .map(|failure| fields(revocation_failure_line(failure))),
@@ -666,4 +672,43 @@ fn security_revocation_request_encoding_has_its_own_diagnostic() {
     assert!(line.fields.iter().any(|(key, value)| {
         *key == "result" && matches!(value, FieldValue::Token("request_encode"))
     }));
+}
+
+#[test]
+fn a_rewound_or_refilled_platform_counter_does_not_return_the_checkpoint_record()
+-> Result<(), &'static str> {
+    let page = decode_page(
+        PlatformStream::SecurityRevocations,
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/page.json"),
+        1,
+    )
+    .ok_or("page")?;
+    let empty = decode_page(
+        PlatformStream::SecurityRevocations,
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/empty.json"),
+        1,
+    )
+    .ok_or("empty")?;
+    assert_eq!(cursor_before(1), None);
+    assert_eq!(cursor_before(8).as_deref(), Some("v1:7"));
+    let StreamPage::SecurityRevocations(items) = page.records.clone() else {
+        return Err("stream");
+    };
+    assert_eq!(record_at(1, page.clone()).as_ref(), items.first());
+    assert_eq!(record_at(2, page), None, "another position's record");
+    assert_eq!(record_at(1, empty), None, "the journal ends earlier");
+    for failure in [
+        Failure::CounterRewound(8),
+        Failure::PositionGap(SecurityRevocationGap {
+            after: 8,
+            expected: 9,
+            received: 11,
+        }),
+    ] {
+        assert_eq!(
+            revocation_failure_line(failure).level,
+            oteryn_error_codes::Level::Error
+        );
+    }
+    Ok(())
 }

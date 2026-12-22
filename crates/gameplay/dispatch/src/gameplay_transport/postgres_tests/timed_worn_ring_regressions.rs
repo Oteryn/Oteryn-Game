@@ -419,16 +419,23 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
             use crate::gameplay_transport::timed_item_clock::RETIRED_EQUIPMENT_READ;
             let entered = std::sync::Arc::new(tokio::sync::Notify::new());
             let proceed = std::sync::Arc::new(tokio::sync::Notify::new());
+            // At this instant the ring still had wear, so only its retirement hides the effect.
+            let worn_at = owner.owner_now().get();
+            assert_eq!(
+                retained_effect(&owner, &deps, worn_at).await?,
+                (invisible, true)
+            );
             owner.clock_origin -= Duration::from_millis(u64::try_from(full_ms)?);
             let expiry = RETIRED_EQUIPMENT_READ
                 .scope((entered.clone(), proceed.clone()), owner.tick_timed_items());
             let inspect = async {
                 entered.notified().await;
                 let effects = ring_effects(&owner, &deps).await;
+                let retained = retained_effect(&owner, &deps, worn_at).await;
                 proceed.notify_one();
-                effects
+                (effects, retained)
             };
-            let ((), effects) = tokio::time::timeout(Duration::from_secs(10), async {
+            let ((), (effects, retained)) = tokio::time::timeout(Duration::from_secs(10), async {
                 tokio::join!(expiry, inspect)
             })
             .await?;
@@ -437,6 +444,11 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                 (hidden, regen),
                 (false, 0),
                 "commit must retire the effect before reread"
+            );
+            assert_eq!(
+                retained?,
+                (false, false),
+                "commit must remove the effect, not only outlive its deadline"
             );
         }
         Case::InterruptedMove => {
@@ -480,6 +492,15 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                 .lock()
                 .await
                 .remove(&session);
+            {
+                // Drop the first admission's projection, so the status below can only be new.
+                let runtime = owner.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                let state = states.get_mut(&runtime, actor, session).ok_or("actor")?;
+                state.install_equipped_wear(Vec::new());
+                state.install_equipped_invisibility(Vec::new());
+            }
+            assert!(!ring_effects(&owner, &deps).await?.0);
             let equipment = owner
                 .read_fenced_equipment_effects(fence.item_fence())
                 .await
@@ -860,7 +881,7 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                     result.disposition,
                     oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok
                 );
-                assert!(budget(h).await? <= full_ms - 60_000);
+                assert_debited(h, full_ms, 60_000).await?;
                 owner.clock_origin -= Duration::from_secs(30);
                 assert_eq!(
                     move_equipment(
@@ -875,10 +896,8 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                     .await,
                     EquipmentMoveResult::Committed
                 );
-                assert!(
-                    budget(h).await? <= full_ms - 90_000,
-                    "stop must debit wear after the old request"
-                );
+                // Exactly the replayed minute plus the later half: neither is lost or repeated.
+                assert_debited(h, full_ms, 90_000).await?;
                 return Ok(());
             }
             owner.clock_origin -= Duration::from_secs(1);
@@ -893,6 +912,8 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                     .is_some(),
                 "the replayed debit restores the worn effect"
             );
+            drop((states, runtime));
+            assert_debited(h, full_ms, 60_000).await?;
         }
     }
     eprintln!("POSTGRES_COMPLETED timed worn ring regression");
@@ -925,6 +946,35 @@ async fn ring_effects(
         vitals.health,
         vitals.mana,
     ))
+}
+
+/// The invisibility and wear still projected for the ring at one earlier instant.
+async fn retained_effect(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    at: u64,
+) -> TestResult<(bool, bool)> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let state = states
+        .get(&runtime, deps.actor, deps.admitted.game_session_id)
+        .ok_or("actor spell state")?;
+    Ok((
+        state.owned_invisible_at(at).map_err(debug)?,
+        state.equipped_remaining_ms(&id(90), at).is_some(),
+    ))
+}
+
+/// The ring lost `worn_ms` once. The slack covers the real time the case itself takes and is
+/// below the shortest debit here (30 seconds), so a repeated debit fails.
+async fn assert_debited(h: &Harness, full_ms: i64, worn_ms: i64) -> TestResult {
+    const SLACK_MS: i64 = 25_000;
+    let debited = full_ms - budget(h).await?;
+    assert!(
+        (worn_ms..worn_ms + SLACK_MS).contains(&debited),
+        "expected one debit of {worn_ms} ms, found {debited} ms"
+    );
+    Ok(())
 }
 
 async fn budget(h: &Harness) -> TestResult<i64> {

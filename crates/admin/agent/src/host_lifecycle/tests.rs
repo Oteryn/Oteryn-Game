@@ -7,6 +7,7 @@ use std::{cell::Cell, fs, path::Path};
 mod delegation;
 mod deploy;
 pub(crate) mod evidence;
+pub(super) mod files;
 mod install;
 mod provision;
 mod reconcile;
@@ -17,7 +18,7 @@ struct TestDirectory(PathBuf);
 impl TestDirectory {
     fn new() -> Result<Self, WireError> {
         let path = std::env::temp_dir().join(format!("adm-host-{}", Uuid::now_v7()));
-        fs::create_dir(&path)?;
+        files::create_dir(&path)?;
         Ok(Self(path))
     }
 }
@@ -561,7 +562,7 @@ async fn journal_reopen_rejects_a_gap_before_a_retained_command() -> Result<(), 
     let path = directory.0.join("journal.json");
     let mut entries: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&path)?)?;
     entries.remove(0);
-    fs::write(path, serde_json::to_vec(&entries)?)?;
+    files::write(path, serde_json::to_vec(&entries)?)?;
     assert!(state(&directory.0, HostEnvironment::Test).is_err());
     Ok(())
 }

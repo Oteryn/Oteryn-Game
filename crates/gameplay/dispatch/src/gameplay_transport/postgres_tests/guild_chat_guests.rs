@@ -110,6 +110,49 @@ async fn scenario(admin: String) -> TestResult {
             .ok_or("guild guest selection")?;
     visitor.continuity.selected_capabilities = vice.continuity.selected_capabilities;
     let character = id(world::RECIPIENT);
+    let named = |name: &str| GuildGuestIntent::InviteByName { name: name.into() };
+    let (status, _) = command(&owner, &mut vice, &named(world::RECIPIENT_NAME)).await?;
+    assert_eq!(
+        status,
+        CommandStatus::Rejected,
+        "a by-name invite needs capability 801"
+    );
+    let without_names = vice.continuity.selected_capabilities;
+    vice.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[
+            6,
+            7,
+            36,
+            40,
+            guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1,
+            oteryn_protocol_oteryn::guild::CAPABILITY_GUILD_BY_NAME_V1,
+        ],
+    )
+    .ok_or("guild by-name selection")?;
+    assert_eq!(
+        disposition(&owner, &mut vice, &named("Nobody Known")).await?,
+        ChatDisposition::NotAllowed
+    );
+    let guests = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_guild_chat_guests")
+            .fetch_one(&h.pool)
+    };
+    assert_eq!(guests().await?, 0);
+    assert_eq!(
+        disposition(&owner, &mut vice, &named(world::RECIPIENT_NAME)).await?,
+        ChatDisposition::Ok
+    );
+    assert_eq!(guests().await?, 1);
+    let exclude = GuildGuestIntent::ExcludeByName {
+        name: world::RECIPIENT_NAME.into(),
+    };
+    assert_eq!(
+        disposition(&owner, &mut vice, &exclude).await?,
+        ChatDisposition::Ok
+    );
+    assert_eq!(guests().await?, 0);
+    vice.continuity.selected_capabilities = without_names;
     let invite = GuildGuestIntent::Invite { character };
     assert_eq!(
         disposition(

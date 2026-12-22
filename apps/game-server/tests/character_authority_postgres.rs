@@ -2180,6 +2180,8 @@ async fn fresh_rerun(database: &Database) -> TestResult {
             .await,
         Err(CharacterAuthorityError::Rejected)
     ));
+    let none = root.active_character_interpretation().await;
+    assert!(matches!(none, Ok(None)), "{none:?}");
     let retained = fence_parent().join(format!("oteryn-character-rerun-{}", database.name));
     let _ = std::fs::remove_dir_all(&retained);
     std::fs::create_dir(&retained)?;
@@ -2199,6 +2201,12 @@ async fn fresh_rerun(database: &Database) -> TestResult {
             .map_err(|e| format!("{e:?}"))?,
         1
     );
+    let (revision, active) = root
+        .active_character_interpretation()
+        .await
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("no active interpretation")?;
+    assert_eq!((revision, active.revisions()), (1, ["p", "r", "c", "s"]));
     // A re-run after other Character state exists still returns the record.
     let fresh = recovery
         .authorize_fresh_store(id(11), 100)
