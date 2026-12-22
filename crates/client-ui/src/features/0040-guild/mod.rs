@@ -1,10 +1,8 @@
+mod by_name;
 mod input;
+use by_name::{guest_edit_feedback, named_character};
 pub use input::open_key;
-use oteryn_client_runtime::guild::ChatDisposition;
 pub use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
-
-/// The longest character name the by-name requests can carry.
-const MAX_CHARACTER_NAME_BYTES: usize = 29;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -50,25 +48,6 @@ pub struct GuildPanel {
     pub by_name: bool,
     /// The request in flight takes back an invitation, so its refusal reads differently.
     pub revoking: bool,
-}
-
-/// The character an action by name is for. An action that cannot be sent says why.
-fn named_character(panel: &mut GuildPanel, name: &str) -> Option<String> {
-    let name = name.trim();
-    let refusal = if !panel.by_name {
-        tr!("This guild action is unavailable in this session")
-    } else if panel.own.is_none() {
-        tr!("You are not in a guild")
-    } else if name.is_empty()
-        || name.len() > MAX_CHARACTER_NAME_BYTES
-        || name.chars().any(char::is_control)
-    {
-        tr!("Enter a valid character name")
-    } else {
-        return Some(name.to_owned());
-    };
-    panel.feedback = Some(refusal.into());
-    None
 }
 
 pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
@@ -153,18 +132,6 @@ fn guild_intent_feedback(code: u8) -> &'static str {
         13 => "The guild has changed. Refresh and try again",
         14 => "Enter a valid guild name",
         _ => "Invalid guild reply",
-    }
-}
-
-fn guest_edit_feedback(disposition: ChatDisposition) -> &'static str {
-    match disposition {
-        ChatDisposition::Ok => tr!("Guild action accepted"),
-        // The server gives this one answer for a missing rank and for a name it cannot use.
-        ChatDisposition::NotAllowed => tr!(
-            "The guild chat guests did not change. Check your guild rank, the name and whether that player is online."
-        ),
-        ChatDisposition::ChatUnavailable => tr!("Chat is unavailable"),
-        _ => tr!("Guild request refused by the server"),
     }
 }
 
