@@ -296,6 +296,15 @@ fn bevy_rows() -> Vec<Row> {
                 link.request_equipment_details();
             },
         },
+        Row {
+            name: "605 actor live state",
+            prepare: |link, _| {
+                lock(&link.mailbox).actor_live_state.selected = true;
+            },
+            issue: |link, _, _| {
+                let _ = link.refresh_actor_live_state();
+            },
+        },
     ]
 }
 

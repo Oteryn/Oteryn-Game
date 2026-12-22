@@ -80,11 +80,6 @@ fn status_rows() -> Vec<Row> {
             |link| link.loyalty_skills_request()
         ),
         row!(
-            "605 actor live state",
-            |m| m.actor_live_state.selected = true,
-            |link| link.refresh_actor_live_state()
-        ),
-        row!(
             "199 HUD statistics",
             |m| m.hud_resource = crate::play::resource_hud::MailboxState::new(true),
             |link| link.request_hud_stamina()

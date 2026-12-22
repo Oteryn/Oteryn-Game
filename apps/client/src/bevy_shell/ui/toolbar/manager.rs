@@ -18,7 +18,7 @@ pub(in crate::bevy_shell) struct Manager {
 }
 /// The scrolled button list, rebuilt after each change.
 #[derive(Component)]
-struct ManagerList;
+pub(in crate::bevy_shell) struct ManagerList;
 #[derive(Component, Clone, Copy)]
 enum Edit {
     Toggle(&'static str),

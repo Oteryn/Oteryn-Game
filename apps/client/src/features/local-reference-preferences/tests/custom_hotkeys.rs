@@ -208,6 +208,7 @@ fn hotkey_use_with_crosshair_arms_mode()
         matches!(commands.try_recv()?, PlayCommand::ServerMechanic(command) if command.capability == 179 && command.command_type == 348 && command.payload == 900u32.to_be_bytes())
     );
     // The server refuses the equip: the custom hotkey reports it like an action-bar slot.
+    #[cfg(bevy_shell)]
     crate::play::mailbox::lock(&link.mailbox)
         .window_notices
         .clear();
