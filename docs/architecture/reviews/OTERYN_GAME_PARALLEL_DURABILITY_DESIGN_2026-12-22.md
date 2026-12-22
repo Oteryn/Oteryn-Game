@@ -886,7 +886,7 @@ The review of `dca9eff0` ended with "approve with changes", text only.
 | D3 one writer and the announcement hold per node only | **Changed.** Advisory lock, shared for logins and exclusive for the trust task; it replaces the announcement; first row and old binaries covered; checked against 5.3. One addition: the custody row already lets only one node accept evidence, so two writers meet only around a change of custody | 3.1b, 3.2, 5.1, 5.3 |
 | D4 the measured login | **Changed.** 195 passes added, not split; the row for today is marked as a lower bound, and a second row is extrapolated from the measurement | 1, 2, 2.1, 10 |
 
-## 11. Stage 3 as written, 2026-12-22
+## 12. Stage 3 as written, 2026-12-22
 
 Branch `claude/happy-davinci-ijz3wy-cap3`. Written, **not compiled and not tested** when this chapter was
 added. Where it differs from chapter 3, this chapter says what the code does.
@@ -922,7 +922,8 @@ the trust lock alone.
 **Limits (3.3).** 32 slots, a queue of 200, free slots in arrival order. Only the admission evidence has
 them; the other clients of the same transport keep two slots and eight requests. The 256 connections before
 admission no longer count the players online. All open connections of one node stay within 512, a new
-registered limit, so 256 players can be online while 256 log in. The numbers for 500 and 1000 come with their
+registered limit, so 256 players can be online while 256 log in. Cast viewers still count as before
+admission. The numbers for 500 and 1000 come with their
 own measurement.
 
 **Found while writing: the 64 handshake places.** A connection keeps its place (`NET03-HANDSHAKE-AUTH-WORK`)
