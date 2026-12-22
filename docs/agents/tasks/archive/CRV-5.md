@@ -37,3 +37,14 @@ owned_paths:
   topology chooser appears once, as before.
 
 ## Validation
+
+- Red run (tests only, `32dbbdd38e`): 5 of the new cases failed, the option-off case passed.
+- Focused run (`696dece260`): 549 passed, 1 failed (`close_flushes_unsettled_dock`: the new code
+  marked the dock layout changed every frame); repaired (`37d892708e`), `hud_panes` cases rerun: 32 passed, 0 failed.
+- `cargo fmt --all --check`: pass
+- Full crate tests, Clippy and the architecture check: not run here; the lead runs them on the
+  merged branches.
+
+## Review and merge
+
+No PR from this branch; review and merge are with the lead.
