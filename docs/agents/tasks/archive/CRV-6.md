@@ -8,7 +8,7 @@ status: completed
 repository: Oteryn/Oteryn-Game
 base_branch: staging
 branch: claude/happy-davinci-ijz3wy-crvg6
-pr: null
+pr: 4149
 base_sha: 026b90359f
 migration: no
 created_at: 2026-12-22
@@ -81,6 +81,9 @@ Round 2, small picture findings:
 - The round 2 fixes were never compiled or run: the PC queue ended before their turn, and the pull
   request CI is their first build. The tests for the preparation order and for a nameless sound
   device came with the fixes, so they have no red run either.
+- Round 3 answers the independent review of `5270a96c36` (own light on a predicted step, the ordering
+  test, type aliases, cells cleared or seen again during an import). It was not compiled or run
+  locally either; the CI of PR #4149 is its first build.
 - The test `walking_projection_keeps_touch_controls_fixed_and_moves_world_quads` had pinned the
   scrolling backdrop; it now requires a fixed backdrop and a scrolling actor.
 - Clippy and the full tests run once on all merged branches, by the coordinator.

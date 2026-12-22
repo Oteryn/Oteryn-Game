@@ -1016,12 +1016,14 @@ fn native_palette_capture(
     Err("native palette pixel readback timed out".into())
 }
 
+type LitVertices = Vec<([f32; 3], [f32; 4])>;
+
 /// Runs one frame of `view` and returns each smooth mesh as (position, colour) vertices:
 /// the world, then the minimap.
 fn lit_vertices(
     view: crate::play::PlayView,
     size: UVec2,
-) -> Result<[Vec<([f32; 3], [f32; 4])>; 2], Box<dyn std::error::Error>> {
+) -> Result<[LitVertices; 2], Box<dyn std::error::Error>> {
     let (link, _, _) = crate::play::play_channel();
     let mut host = HostOwner::new(None)?;
     host.play = Some(super::super::owner::ActivePlay { view, link });

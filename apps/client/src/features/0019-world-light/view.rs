@@ -39,13 +39,23 @@ impl PlayView {
             .appearances
             .iter()
             .filter_map(|entry| {
-                let at = entry.entity.position;
+                let is_own = Some(entry.entity.entity.identity) == own;
+                // A predicted step moves the player before the server moves its appearance.
+                let at = if is_own {
+                    oteryn_session::ActorPosition {
+                        x: self.own.x,
+                        y: self.own.y,
+                        floor: self.floor,
+                    }
+                } else {
+                    entry.entity.position
+                };
                 let relative_floor = at.floor.saturating_sub(self.floor);
                 let draw_floor = world.center().2.saturating_add(relative_floor);
                 if at.floor != self.floor && !visible_floors.contains(&draw_floor) {
                     return None;
                 }
-                let (level, color) = if minimum_personal_light && Some(entry.entity.entity.identity) == own {
+                let (level, color) = if minimum_personal_light && is_own {
                     let (level, color) = entry.light.unwrap_or((0, 0));
                     (level.max(3), if color == 0 || color > 215 { 215 } else { color })
                 } else {
@@ -56,7 +66,7 @@ impl PlayView {
                     at.x.checked_sub(shift)?,
                     at.y.checked_sub(shift)?,
                 ));
-                let [dx, dy] = if Some(entry.entity.entity.identity) == own {
+                let [dx, dy] = if is_own {
                     scroll.map(|offset| -offset)
                 } else {
                     self.scene.actor_offset(entry.entity.entity)

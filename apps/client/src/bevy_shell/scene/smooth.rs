@@ -547,25 +547,28 @@ mod preparation_order_tests {
     };
     use std::any::TypeId;
 
-    /// Whether the render schedule prepares images before materials. The material system is
-    /// added first, so without an ordering it also runs first.
-    fn image_first(ordered: bool) -> Result<bool, Box<dyn std::error::Error>> {
+    /// Whether the render schedule prepares images before materials when the two systems are
+    /// added in the given order.
+    fn image_first(image_added_first: bool) -> Result<bool, Box<dyn std::error::Error>> {
         fn type_of<M>(system: impl IntoSystem<(), (), M>) -> TypeId {
             IntoSystem::into_system(system).system_type()
         }
         let mut render = SubApp::new();
         render.update_schedule = Some(Render.intern());
         render.add_schedule(Schedule::new(Render));
+        if image_added_first {
+            render.add_systems(Render, prepare_assets::<GpuImage>);
+        }
         render.add_systems(
             Render,
             prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>,
         );
-        render.add_systems(Render, prepare_assets::<GpuImage>);
+        if !image_added_first {
+            render.add_systems(Render, prepare_assets::<GpuImage>);
+        }
         let mut app = App::new();
         app.insert_sub_app(RenderApp, render);
-        if ordered {
-            install(&mut app);
-        }
+        install(&mut app);
         let world = app.sub_app_mut(RenderApp).world_mut();
         let mut schedule = world
             .resource_mut::<Schedules>()
@@ -588,8 +591,9 @@ mod preparation_order_tests {
     #[test]
     fn a_grown_atlas_image_is_prepared_before_its_material()
     -> Result<(), Box<dyn std::error::Error>> {
-        assert!(!image_first(false)?, "Bevy still leaves the order open");
+        // Bevy picks some order for unrelated systems, so only one of these could hold by chance.
         assert!(image_first(true)?);
+        assert!(image_first(false)?);
         Ok(())
     }
 }
