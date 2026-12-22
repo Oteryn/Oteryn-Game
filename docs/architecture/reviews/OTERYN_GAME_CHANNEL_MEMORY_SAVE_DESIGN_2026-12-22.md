@@ -609,8 +609,19 @@ C3 is not allocated until the runs of 2.2 were counted on recorded play and one 
 
 8. **Tests.** After warm-up a step, a refused step and a swing make **zero** passes on the write connection (`observe_passes`). For each row of the table: change it through its real writer while the
    player moves; the next step or swing uses the new value. A commit between the start and the end of a read. A write with an unknown outcome. A read of rule 3 that hangs. A replaced node stops within the time of rule 3. Test 14 finds a writer that does not call rule 4.
-9. **Before the code:** the inventory did not trace the step's field pass, the collision of a cask and the step-in effects. If one of them reads another table, it is added to rule 1 or stays a read, and
-   the zero of rule 8 is then claimed only for steps without it.
+9. **The rest of a plain step**, traced by reading at `7da341fe` (nothing was run). A step on a channel with native gameplay and a bundle map takes about 11 or 12 passes before the reply:
+
+   | Read | When | With A1 |
+   |---|---|---|
+   | PvP state of the character | every step | in the copy |
+   | Gameplay fence, twice for speed and once for the Cyclopedia | every step | replaced by rule 3 |
+   | Cyclopedia row for the speed bonus, twice | position maps into the bundle | **added to the copy**; its only writer found is `character_cyclopedia/storage.rs:177` |
+   | Session, worn items, session again | every step | in the copy |
+   | World policy: fence, session, runtime guard, policy row | bundle map | session from rule 3; guard and policy belong to the channel owner, not to the character |
+   | Field pass | decided per world, not per tile; it can be returned unused | must be decided per tile **before** the checkout |
+   | Cask, step-in effect, quest, portal and door phases | already decided in memory per tile | unchanged, they stay reads |
+
+   Fields on the ground stay a read in this train: that memory knows "no field here" is not proven, because the list of all field writers does not exist. Rule 8 therefore claims zero passes only for a step in a world whose field pass is not needed, and counts exactly one field pass otherwise. Not traced: the daily boost on a source map, the quest callbacks and the cake phase. The test with `observe_passes` decides about them; a pass it finds is either added here or named as an exception.
 
 **A2: outside changes and ending a session**
 
