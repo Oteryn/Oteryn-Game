@@ -2083,12 +2083,14 @@ async fn wait_inventory(
 async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
     use oteryn_dev_client::client_ui::cyclopedia_character as panel;
     use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
+    let selection = general_stats::selected(client);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(

@@ -1427,13 +1427,15 @@ async fn prepare_player(
 
 /// Experience and level from the Cyclopedia GeneralStats tab (the same panel MP09 reads).
 async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Option<u8>)> {
+    let selection = general_stats::selected(client);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         limit: 50,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(

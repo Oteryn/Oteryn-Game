@@ -1041,13 +1041,15 @@ async fn connect_knight(
     let mut fresh = connect_character(clients, 0xc1, index).await?;
     use oteryn_dev_client::client_ui::cyclopedia_character as panel;
     use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
+    let selection = general_stats::selected(&fresh);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         limit: 50,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(&fresh),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(
