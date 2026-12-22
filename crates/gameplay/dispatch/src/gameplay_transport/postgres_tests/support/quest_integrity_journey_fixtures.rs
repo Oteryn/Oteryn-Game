@@ -246,11 +246,13 @@ async fn play(h: &Harness, catalogue: &Arc<QuestStateCatalogue>, quest: &BoundQu
     }
     owner.admit_quest_session(&admitted).await;
     // This owner has no bundle map, so its own offer lacks NPC service (3) and
-    // every talk command would be refused. Production Worlds always offer it.
+    // every talk command would be refused. Production Worlds always offer it. Map state (18)
+    // and World interaction (11), which needs it, stay out: the owner serves the legacy
+    // overlay domain, and a join that selected 18 is refused.
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[3, 4, 6, 11, 12, 14, 15, 16, 18],
+            &[3, 4, 6, 12, 14, 15, 16],
         )
         .ok_or("capabilities")?;
     assert!(

@@ -104,7 +104,7 @@ The 11 tests that failed on PostgreSQL after #4133, and their result on the runn
 | `quest_catalogue_chests_qchk4_beregar_…` | pass | fixture character without Premium |
 | `quest_journey_allowlist_entries_still_occur` | pass | obsolete rows |
 | `quest_data_journeys` | fail | all 24 journeys complete; the test expected 23. Corrected after the run |
-| `compiled_native_quest_journeys_postgres` | fail | `pilgrimage_of_ashes`: join refused with 1051 before the first step. Open |
+| `compiled_native_quest_journeys_postgres` | fail | the fixture selected map state (18), which its World does not serve. Corrected after the run |
 
 ## Invariants and checks
 
