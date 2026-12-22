@@ -31,7 +31,7 @@ fn capture(name: &str, bytes: &[u8]) {
     };
     if let Err(error) = std::fs::write(Path::new(&directory).join(name), bytes) {
         evidence(&format!(
-            "e2e_all scenario=I03.client status=CAPTURE-WRITE-ERROR evidence={name}:{error}"
+            "I03_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
         ));
     }
 }
