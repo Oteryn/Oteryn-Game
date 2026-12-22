@@ -720,7 +720,9 @@ fn t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls()
     assert_eq!(view.tick(&link), Ok(()));
     assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
     walk_reply(&outbox, WalkDisposition::Accepted);
-    own_at(&outbox, 1, 102);
+    own_at(&outbox, 1, 101);
+    assert_eq!(view.tick(&link), Ok(()));
+    own_at(&outbox, 2, 102);
     assert_eq!(view.tick(&link), Ok(()));
     assert!(commands.try_recv().is_err());
     // The server dropped the walk without a notice; no step has arrived for the stall window.

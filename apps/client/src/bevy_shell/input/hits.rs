@@ -76,9 +76,9 @@ impl WorldPointerHits<'_, '_> {
             return false;
         };
         if !matches {
-            // Touch input may include several positions before picking publishes the last.
-            // Resolve the initial position against the actual rendered UI stack.
-            if matches!(id, PointerId::Touch(_))
+            // Mouse and touch input may include several positions before picking publishes
+            // the last. Resolve the earlier one against the actual rendered UI stack.
+            if matches!(id, PointerId::Mouse | PointerId::Touch(_))
                 && let Some(stack) = &self.stack
             {
                 let Some(nodes) = stack

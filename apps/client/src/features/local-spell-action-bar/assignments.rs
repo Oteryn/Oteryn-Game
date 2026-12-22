@@ -325,6 +325,8 @@ fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
 pub(in crate::play) fn activate(link: &PlayLink, slot: NonZeroU32) -> bool {
     let (handled, insert) = {
         let mut mailbox = lock(&link.mailbox);
+        // Only an insert made by this press opens chat, not an earlier one.
+        mailbox.custom_chat_paste = None;
         let handled = activate_shared(&mut mailbox, &link.commands, slot);
         (handled, mailbox.custom_chat_paste.is_some())
     };

@@ -86,6 +86,21 @@ impl Controls {
     }
 }
 impl HostOwner {
+    /// The mouse left the world or another owner took it. Mouse gestures end; held keys stay,
+    /// unless the keyboard is lost too (window unfocused or a modal in front).
+    pub(super) fn lose_pointer(&mut self, keyboard_lost: bool) {
+        let reset = [NormalizedInputEvent::DeviceLost];
+        if keyboard_lost || self.modal_active() {
+            self.route_input(&reset, true);
+            return;
+        }
+        let _ = self.controls.mouse.route(&reset);
+        if let Some(play) = &mut self.play {
+            let _ = play.view.world_pointer_input(&play.link, &reset);
+            play.view.clear_bar_pointer(&play.link);
+        }
+    }
+
     pub(super) fn route_input(&mut self, events: &[NormalizedInputEvent], blocked: bool) {
         let chat = self
             .play

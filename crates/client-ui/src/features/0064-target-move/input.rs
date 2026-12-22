@@ -39,7 +39,11 @@ pub fn progress(
     now: std::time::Instant,
 ) {
     state.slowest_step = slowest_step;
-    if state.goal == Some(own) {
+    // Stairs, holes and teleports leave the clicked route behind; asking again would walk back.
+    let displaced = state.last_position.is_some_and(|last| {
+        last.floor != own.floor || last.x.abs_diff(own.x) > 1 || last.y.abs_diff(own.y) > 1
+    });
+    if state.goal == Some(own) || displaced {
         cancel(state);
     } else if state.last_position != Some(own) || state.last_progress.is_none() {
         state.last_progress = Some(now);

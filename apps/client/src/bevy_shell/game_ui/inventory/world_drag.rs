@@ -201,11 +201,17 @@ fn after_press(
     let NormalizedInputEvent::MouseButton {
         button,
         state: ButtonState::Pressed,
-        modifiers: Modifiers::NONE,
+        modifiers,
     } = event
     else {
         return;
     };
+    // Ctrl (whole stack) and Shift (single item) are read at the release and may be held early.
+    if modifiers.contains(oteryn_input_actions::Modifier::Alt)
+        || modifiers.contains(oteryn_input_actions::Modifier::Super)
+    {
+        return;
+    }
     if !allowed
         || gesture.completed == Some(frame)
         || gesture.active
@@ -348,6 +354,13 @@ fn before(
             let destination = token
                 .and_then(|token| gesture.picking.take_drop(frame, token))
                 .and_then(|destination| match destination {
+                    picking::Destination::Slot(slot)
+                        if ui
+                            .dragged
+                            .is_some_and(|from| from.holds_the_same_item(&slot)) =>
+                    {
+                        None
+                    }
                     picking::Destination::Slot(slot) => slot.current(owner).and(slot.destination),
                     picking::Destination::World => tile(owner, viewport, point).and_then(|tile| {
                         owner.play.as_ref().map(|play| {

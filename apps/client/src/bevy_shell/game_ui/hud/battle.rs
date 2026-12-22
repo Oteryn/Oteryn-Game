@@ -25,6 +25,18 @@ pub(super) struct Snapshot {
     active: usize,
     lists: Vec<BattleListPreferences>,
     menu: bool,
+    entries: Vec<(RowKey, Entity)>,
+}
+/// Everything a row bakes in at spawn. An unchanged row is kept across rebuilds, so a click
+/// or keyboard focus on it survives creatures entering, leaving and reordering.
+#[derive(PartialEq)]
+struct RowKey {
+    generation: u64,
+    group: usize,
+    target: EntityRef,
+    kind: oteryn_session::EntityKind,
+    name: String,
+    live_status: (bool, bool),
 }
 /// Whether the battle list menu is open.
 #[derive(Resource, Default)]
@@ -202,9 +214,11 @@ pub(super) fn project(
     mut health: Query<(&HealthFill, &mut Node, &mut BackgroundColor)>,
     mut feedback: Query<&mut Text, With<Feedback>>,
     mut frames: Query<(&TargetFrame, &mut BorderColor)>,
+    children: Query<&Children>,
 ) {
     let Some(play) = &owner.play else {
         if shown.generation.take().is_some() {
+            shown.entries.clear();
             commands.entity(regions.battle).despawn_children();
         }
         return;
@@ -316,7 +330,31 @@ pub(super) fn project(
     {
         return;
     }
-    commands.entity(regions.battle).despawn_children();
+    let keys: Vec<Vec<RowKey>> = groups
+        .iter()
+        .enumerate()
+        .map(|(group, rows)| {
+            rows.iter()
+                .map(|row| RowKey {
+                    generation,
+                    group,
+                    target: row.entity,
+                    kind: row.kind,
+                    name: name(row),
+                    live_status,
+                })
+                .collect()
+        })
+        .collect();
+    let mut previous = std::mem::take(&mut shown.entries);
+    previous.retain(|(key, _)| keys.iter().flatten().any(|next| next == key));
+    for child in children.get(regions.battle).into_iter().flatten().copied() {
+        if previous.iter().all(|(_, entry)| *entry != child) {
+            commands.entity(child).despawn();
+        }
+    }
+    // The region's children, in display order.
+    let mut order = Vec::new();
     let current = lists.get(active);
     let filters = commands
         .spawn(Node {
@@ -329,7 +367,7 @@ pub(super) fn project(
             ..default()
         })
         .id();
-    commands.entity(regions.battle).add_child(filters);
+    order.push(filters);
     let vocation_filter = |family, key, abbreviation, label| {
         (
             Command::BattleFilter(Filter::Vocation(family)),
@@ -448,7 +486,7 @@ pub(super) fn project(
                 },
             ))
             .id();
-        commands.entity(regions.battle).add_child(entries);
+        order.push(entries);
         let mut items: Vec<(Command, String)> = lists
             .iter()
             .enumerate()
@@ -481,19 +519,30 @@ pub(super) fn project(
                 &lists[index].name,
                 156.,
             );
-            commands.entity(regions.battle).add_child(header);
+            order.push(header);
         }
-        for row in group {
-            row_widget::spawn(
-                &mut commands,
-                &skins,
-                generation,
-                row,
-                row_disabled,
-                &panel,
-                live_status,
-                regions.battle,
-            );
+        for (row, key) in group
+            .iter()
+            .zip(keys.into_iter().nth(index).unwrap_or_default())
+        {
+            let entry = previous
+                .iter()
+                .position(|(old, _)| *old == key)
+                .map(|found| previous.swap_remove(found).1)
+                .unwrap_or_else(|| {
+                    row_widget::spawn(
+                        &mut commands,
+                        &skins,
+                        generation,
+                        row,
+                        row_disabled,
+                        &panel,
+                        live_status,
+                        regions.battle,
+                    )
+                });
+            order.push(entry);
+            shown.entries.push((key, entry));
         }
     }
     let label = commands
@@ -506,7 +555,8 @@ pub(super) fn project(
         ))
         .try_insert(TextLayout::default())
         .id();
-    commands.entity(regions.battle).add_child(label);
+    order.push(label);
+    commands.entity(regions.battle).replace_children(&order);
     shown.generation = Some(generation);
     shown.group_lengths = lengths;
     shown.live_status = live_status;
