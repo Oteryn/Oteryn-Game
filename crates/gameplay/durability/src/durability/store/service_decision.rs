@@ -116,6 +116,9 @@ pub struct StoreServicePublication {
 
 type Outcome<T> = Result<Result<T, StoreServiceWait>, DurabilityError>;
 
+/// Intent, result code, decision time and the receipts of earlier generations.
+type PendingReceipt = (Vec<u8>, String, i64, Vec<Vec<u8>>);
+
 impl DurabilityRoot {
     /// Decide one DELIVER. `None` for the offer means that the catalogue revision
     /// is known and does not sell this offer with this grant.
@@ -362,7 +365,7 @@ impl DurabilityRoot {
                     let ledger = Ledger::new(&source, &recovery);
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let rows: Vec<(Vec<u8>, String, i64, Vec<Vec<u8>>)> = sqlx::query_as(
+                    let rows: Vec<PendingReceipt> = sqlx::query_as(
                         "SELECT d.intent,d.result_code,d.decided_at,
                              ARRAY(SELECT earlier.receipt FROM game_store_service_receipts earlier
                               WHERE earlier.operation_id=r.operation_id

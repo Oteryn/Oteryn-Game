@@ -5,7 +5,6 @@ use sqlx::{Postgres, Transaction};
 
 // Crystal gamestore.lua XP Boost description and data/events/scripts/player.lua.
 const BOOST_MINUTES: i16 = 60;
-pub(super) const DAILY_BOOSTS: i64 = 5;
 pub(super) const MIN_STAMINA_MINUTES: i32 = 14 * 60;
 
 pub(super) async fn available_tier(
@@ -34,6 +33,8 @@ pub(super) async fn available_tier(
     .await
 }
 
+pub(super) const DAILY_BOOSTS: i64 = 5;
+
 /// Whether a boost runs now, and how many Store boosts were delivered for the
 /// current purchase day.
 pub(super) async fn standing(
@@ -43,10 +44,7 @@ pub(super) async fn standing(
 ) -> Result<(bool, i64), sqlx::Error> {
     sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM game_store_hunting_xp_boosts
-                 WHERE character_id=encode($1,'hex')::uuid AND remaining_minutes>0)
-             OR EXISTS (SELECT 1 FROM game_character_store_xp_boosts
-                 WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
-                   AND expires_at>public.game_daily_effect_now()),
+                 WHERE character_id=encode($1,'hex')::uuid AND remaining_minutes>0),
              (SELECT count(*) FROM game_store_service_purchases
                  WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
                    AND kind='XP_BOOST' AND operation_id IS NOT NULL
