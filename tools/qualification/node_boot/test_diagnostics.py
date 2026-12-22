@@ -197,6 +197,37 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
         self.assertIn("event=logout_busy failure_stage=release_retry_lifted elapsed_ms=900 observed_ms=", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
+    def test_every_emitted_release_stage_is_kept_without_sensitive_fields(self):
+        monitor = function("start_runtime_diagnostics").split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        prefix = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
+        # The attempt stages a logout reports as Busy, and the unfenced retry.
+        source = (Path(__file__).resolve().parents[3] / "crates/gameplay/dispatch/src/"
+                  "gameplay_transport/composed_admission/release.rs").read_text()
+        stages = set(re.findall(r'ReleaseAttempt::Retry\("(release_[a-z_]+)"\)', source))
+        self.assertIn("release_drome_sync", stages)
+        self.assertIn("release_fence_wait", stages)
+        self.assertIn("release_death_save", stages)
+        stages.add("release_retry_unfenced")
+        lines = [
+            f"oteryn-game-server event=logout_busy stage={stage} waiter=secret holder_trace=secret "
+            "account=secret"
+            for stage in sorted(stages)
+        ]
+        lines.append("oteryn-game-server event=logout_busy stage=release_secret")
+        # Stay under the per-event quota: one monitor per group of stages.
+        reported = ""
+        for start in range(0, len(lines), 8):
+            script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines[start:start + 8])
+            reported += subprocess.run(
+                [sys.executable, "-c", script, "unused", "test", "1", "0"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+        for stage in stages:
+            self.assertIn(f"event=logout_busy failure_stage={stage} observed_ms=", reported)
+        self.assertNotIn("secret", reported)
+
     def test_loss_publication_and_grace_keep_only_fixed_results_and_stages(self):
         monitor = function("start_runtime_diagnostics").split(
             "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
