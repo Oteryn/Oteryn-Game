@@ -253,21 +253,18 @@ impl FreshAdmissionStore {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         session: GameSessionId,
     ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
-        let activity_origin: Option<bool> = sqlx::query_scalar("SELECT COALESCE(game_activity_session_origin_valid(s.game_session_id,s.character_id),false) FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid")
-            .bind(session.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-        if activity_origin != Some(true) {
-            return Err(DurabilityError::Unavailable);
-        }
         use sqlx::Row;
         // The current and initial keys select the same immutable origin used
-        // for replay. Read its bounded mirrors with the payload in this snapshot.
+        // for replay. Require the activity/session-use origin and read the bounded
+        // receipt mirrors from the same statement snapshot.
         let row = sqlx::query(
             "SELECT CASE WHEN octet_length(r.operation_json) <= $2 THEN r.operation_json END AS payload, \
                     CASE WHEN octet_length(to_jsonb(r)::text) <= $3 THEN to_jsonb(r) - 'operation_json' END AS mirrors \
              FROM game_durability_reconnect_sessions s \
              JOIN game_durability_fresh_admission_receipts r \
                ON r.replay_key = COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key) \
-             WHERE s.game_session_id = encode($1,'hex')::uuid",
+             WHERE s.game_session_id = encode($1,'hex')::uuid \
+               AND COALESCE(game_activity_session_origin_valid(s.game_session_id,s.character_id),false)",
         )
         .bind(session.as_bytes().as_slice())
         .bind(checked(i64::try_from(self.maximum_operation_bytes))?)
