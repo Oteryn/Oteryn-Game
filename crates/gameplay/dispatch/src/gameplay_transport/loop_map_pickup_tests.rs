@@ -804,7 +804,11 @@ fn scenario_after_mint(
                     }
                     let after = footprint(&harness.pool).await?;
                     assert_eq!(after[0], before[0]);
-                    assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
+                    // A refused holder charges nothing; a write that rolled back does.
+                    assert_eq!(
+                        after[1..3],
+                        [before[1] + 1, before[2] + i64::from(rollback)]
+                    );
                     assert_eq!(after[3..], before[3..]);
 
                     // A fresh projection and a different command must be able to take the source.
