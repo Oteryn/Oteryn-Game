@@ -192,6 +192,13 @@ opt-level = 2
 debug-assertions = true
 overflow-checks = true
 
+# The Channel owner scans every live World creature on the node's serving task. Unoptimized,
+# that scan stalled the node boot qualification node for about a second every 10 s.
+[profile.dev.package.oteryn-gameplay-entities]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
 [profile.dev.package.oteryn-world-bundle]
 opt-level = 2
 debug-assertions = true

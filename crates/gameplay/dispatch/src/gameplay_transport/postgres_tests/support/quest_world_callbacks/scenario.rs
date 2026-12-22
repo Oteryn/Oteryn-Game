@@ -106,7 +106,16 @@ fn scenario_case(
     let crystal_journey = name == crystal_warlord::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
-    let premium_classic_reward = matches!(
+    let document = classic_native
+        .and_then(|route| route.strip_prefix("document-"))
+        .map(super::super::quest_journey_document_fixtures::load)
+        .transpose()?;
+    let trigger = document.as_ref().map_or(trigger, |document| document.start);
+    let premium_document = match &document {
+        Some(document) => super::super::quest_journey_document_fixtures::premium(&document.quest)?,
+        None => false,
+    };
+    let premium_classic_reward = premium_document || matches!(
         classic_native,
         Some(
             "q6-stealth-ring"
@@ -1729,6 +1738,14 @@ fn scenario_case(
                 TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("Chyllfroest native content")?,
             )?
+        } else if let Some(document) = &document {
+            let points = document.map_points()?;
+            super::super::qc_pinned_world::world_near(
+                generation
+                    .native_gameplay()
+                    .ok_or("journey document policies")?,
+                &points,
+            )?
         } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation
@@ -2689,7 +2706,7 @@ fn scenario_case(
                 16
             } else if beregar_journey {
                 9 // Player, seven contacts and Pythius.
-            } else if explorer || demon_oak {
+            } else if explorer || demon_oak || document.is_some() {
                 8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
@@ -3005,6 +3022,7 @@ fn scenario_case(
             || cook_journey
             || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight
             || orcsoberfest
+            || document.is_some()
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -3343,6 +3361,21 @@ fn scenario_case(
             pin_scenario_future!(courtyard::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if lantern_standard {
             pin_scenario_future!(lantern::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if let Some(document) = &document {
+            let played = pin_scenario_future!(
+                super::super::quest_journey_runner_fixtures::exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    document,
+                )
+            )
+            .await;
+            // A failed document leaves no database behind.
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return played.and(h.cleanup().await);
         } else if let Some(route) = classic_native {
             pin_scenario_future!(super::super::classic_quest_native_fixtures::exercise(
                 &mut owner,

@@ -47,7 +47,7 @@ EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "8845da576a74a748cd1fa649e678155e348ad28007d25cb16be2b69058d14861"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "287a7493649b81a3a53747aea51ce39b1973989b"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "194751293bbc487237d4e1794776edee0704d857"
 EXPECTED_POST_MERGE_RUST_SHA256 = "d2b10f8c0d5ddf72dc854d2ce1697451463426c51baa9e4685159ea353d71653"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -519,8 +519,8 @@ def main() -> int:
                 # codeql.yml analyses every push to main; this copy covers the merge queue only.
                 "    if: github.event_name == 'merge_group'\n",
                 "language: [python, actions]",
-                "github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066",
-                "github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066",
+                "github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3",
+                "github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3",
             ),
             "atlas_fullworld": (
                 "    name: Merge Queue / Atlas fullworld source\n",
@@ -843,8 +843,8 @@ def main() -> int:
             ("          - python\n", analyze),
             ("          - actions\n", analyze),
             ("          - rust\n", analyze),
-            ("github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066", analyze),
-            ("github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066", analyze),
+            ("github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3", analyze),
+            ("github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3", analyze),
             ("          category: /language:${{ matrix.language }}\n", analyze),
         ):
             if fragment not in block:

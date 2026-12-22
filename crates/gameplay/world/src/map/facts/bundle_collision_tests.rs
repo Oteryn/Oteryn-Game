@@ -23,6 +23,30 @@
     }
 
     #[test]
+    fn explicit_transition_solidity_overrides_the_walkable_fallback() -> Result<(), String> {
+        let entry = PaletteEntry {
+            key: "oteryn:item.tibia.i25056".into(),
+            family: Family::Item,
+            id: 0,
+            terrain: None,
+        };
+        for (solid, blocked) in [(None, false), (Some(true), true), (Some(false), false)] {
+            let facts = palette_facts(&entry, &|_| {
+                Some(ItemDefinition {
+                    reference: NonZeroU32::MIN,
+                    solid,
+                    blocks_projectile: false,
+                    pickupable: false,
+                    door: false,
+                })
+            })
+            .map_err(|error| format!("Mimar holy portal: {error:?}"))?;
+            assert_eq!(facts.solid, blocked, "profile solidity {solid:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cursed_crystal_stair_inherits_the_source_collision_fact() {
         let source: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../../content/world/objects/objects-06000-06499.json"

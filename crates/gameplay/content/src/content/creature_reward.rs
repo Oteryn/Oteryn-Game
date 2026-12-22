@@ -1723,6 +1723,73 @@ mod protected_loot_tests {
         Ok((creatures, loot))
     }
 
+    #[test]
+    fn phosphorus_native_loot_includes_one_radiant_attire_scrap_roll()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let section = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let rewards = CreatureRewardTable::from_pin(&creatures, Some(&section));
+        for (creature, expected) in [
+            ("oteryn:creature.phosphorus", vec![(1, 1, Some(200_000))]),
+            ("oteryn:creature.phosphorus_final", Vec::new()),
+        ] {
+            let reward = rewards.row(creature).map_err(NoSettlementReason::as_str)?;
+            let rolls: Vec<_> = reward
+                .loot_table
+                .entries
+                .iter()
+                .filter(|entry| entry.item.production_key == "oteryn:item.tibia.i54640")
+                .map(|entry| (entry.min_count, entry.max_count, entry.probability_ppm))
+                .collect();
+            assert_eq!(rolls, expected, "{creature}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn venerable_foam_stalker_keeps_native_corpse_and_attack_profile()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let section = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let items = serde_json::from_slice(include_bytes!(
+            "../../../../../content/items/definitions/spell-native-profiles.json"
+        ))?;
+        let rewards = CreatureRewardTable::from_pin_with_native_corpses(
+            &creatures,
+            Some(&section),
+            Some(&items),
+        );
+        let key = "oteryn:creature.venerable_foam_stalker";
+        let reward = rewards.row(key).map_err(NoSettlementReason::as_str)?;
+        assert_eq!(
+            reward
+                .corpse_item
+                .as_ref()
+                .map(|item| item.production_key.as_str()),
+            Some("oteryn:item.tibia.i39344")
+        );
+        let record = creatures
+            .records
+            .iter()
+            .find(|record| record.profile.target.key == key)
+            .ok_or("Venerable Foam Stalker profile")?;
+        let attacks = record.attack_definitions.as_ref().ok_or("attack closure")?;
+        assert_eq!(
+            attacks
+                .profiles
+                .iter()
+                .find(|profile| profile.target == record.profile.target),
+            Some(&record.profile)
+        );
+        Ok(())
+    }
+
     /// Use the same native corpse proof as activation, including qualified non-container
     /// corpses and capacity exceptions. Print the unresolved source cohort on the PC lane.
     #[test]

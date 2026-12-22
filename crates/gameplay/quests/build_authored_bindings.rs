@@ -105,6 +105,7 @@ pub fn generate(root: &Path, out: &Path) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
+/// Pack the entry files of each directory, named relative to `content/quests`.
 pub fn generate_r4_entries(
     root: &Path,
     out: &Path,
@@ -115,7 +116,7 @@ pub fn generate_r4_entries(
         let path = quests.join(directory).canonicalize()?;
         watch(&path);
         let (lengths, data) = pack_r4_entries(&path)?;
-        let stem = directory.replace('-', "_");
+        let stem = directory.trim_start_matches("../").replace(['-', '/'], "_");
         std::fs::write(out.join(format!("r4_{stem}.lengths")), lengths)?;
         std::fs::write(out.join(format!("r4_{stem}.txt")), data)?;
     }

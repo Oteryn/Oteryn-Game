@@ -149,8 +149,16 @@ and inherits batch selectors for the opt-in content sweeps.
 | Group | Batch selector | Default |
 | --- | --- | --- |
 | `creature_sweep` | `OTERYN_E2E_CREATURE_BATCH` | `0:3` |
+| `interaction_sweep` | `OTERYN_E2E_INTERACTION_SWEEP_BATCH` | `0:3` |
 | `npc_sweep` | `OTERYN_E2E_NPC_SWEEP_BATCH` | `0:3` |
 | `quest_sweep` | `OTERYN_E2E_QUEST_SWEEP_BATCH` | `0:3` |
+
+Select `interaction_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. A
+`start:len` batch slices the key-sorted census across all families. To slice
+families independently in one run, set the batch to a comma-separated list
+such as `documents=0:40,map_documents=0:40,interactions=0:60,claims=0:40`.
+The `shrines` family is also selectable. Map entries come from the World
+bundle served by the selected profile.
 
 Select `npc_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. It batches NPCs by
 key and checks every live placement for each selected NPC. It uses a seeded
@@ -158,7 +166,11 @@ fixture, checks Premium through the Platform snapshot, and classifies unplaced
 definitions against the pinned Crystal placement census.
 
 Select `quest_sweep` explicitly with `NODE_BOOT_E2E_ONLY`; it never runs in a
-default batch. The runner prints a summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
+default batch. Its key-sorted census includes definition quests, authored
+bindings, and classic NPC reply branches. It uses seeded qualification
+characters and logs each `QS.*` step and a batch summary.
+
+The runner prints a summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
 at the path reported on stderr. It exits nonzero if any group fails. For a
 `rows` batch, the wrapper gives the server a fresh capture directory and runs
 each selected client row's named replays against that directory; the names come

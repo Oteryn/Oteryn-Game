@@ -1126,8 +1126,6 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/numbered-keys.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/lantern-standard.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/quarry-survey.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/windward-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
     include_str!("../../../../../content/quests/npc-callbacks/orc-king-greeting.json"),
     include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
@@ -1783,6 +1781,7 @@ fn embedded_document(native: &[(&str, &str)], npc: &[(&str, &str)]) -> Result<Do
     if native.len().saturating_add(npc.len()) > entry_budget {
         return Err("reward callback entry document bounds".into());
     }
+    let mut owners = Vec::new();
     // Preserve the published precedence and check only collisions involving new rows.
     for &(name, text) in native.iter().chain(npc) {
         let entry = parse_registry_document(text).map_err(|error| format!("{name}: {error}"))?;
@@ -1795,10 +1794,24 @@ fn embedded_document(native: &[(&str, &str)], npc: &[(&str, &str)]) -> Result<Do
                     callback.key
                 ));
             }
+            owners.push((callback.key.clone(), name));
             document.callbacks.push(callback);
         }
-        document.tracks.extend(entry.tracks);
+        for track in entry.tracks {
+            if document
+                .tracks
+                .iter()
+                .any(|existing| existing.key == track.key)
+            {
+                return Err(format!("{name}: duplicate reward track {}", track.key));
+            }
+            owners.push((track.key.clone(), name));
+            document.tracks.push(track);
+        }
         document.item_disguises.extend(entry.item_disguises);
+        if !super::item_disguises::valid(&document.item_disguises) {
+            return Err(format!("{name}: invalid quest item disguises"));
+        }
         if document.callbacks.len() > capacity + entry_budget
             || document.tracks.len() > capacity + entry_budget
         {
@@ -1806,9 +1819,10 @@ fn embedded_document(native: &[(&str, &str)], npc: &[(&str, &str)]) -> Result<Do
         }
     }
     validate_document_with_capacity(document, capacity + entry_budget)
+        .map_err(|error| crate::r4_entries::name_entries(error, &owners))
 }
 
-fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
+pub(super) fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
     match (&left.world_claim, &right.world_claim) {
         (Some(left), Some(right)) => return left.key == right.key,
         (Some(_), None) | (None, Some(_)) => return false,
@@ -5745,6 +5759,12 @@ mod tests {
         for callback in super::super::world_change_journals::npc_callbacks()? {
             assert!(expected.insert(callback.key));
         }
+        for directory in ["native-reward-callbacks", "npc-callbacks"] {
+            for row in crate::r4_entries::rows(directory, "callbacks")? {
+                let key = row["key"].as_str().ok_or("entry callback key")?;
+                assert!(expected.insert(key.to_owned()), "{key}");
+            }
+        }
         let registered = load()?;
         let storkus_dust = registered
             .iter()
@@ -6359,6 +6379,33 @@ mod lane_tests {
         let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         assert!(loaded.catalogue().transition(&callback.key).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn reward_document_tracks_equal_the_registered_ones() -> Result<(), String> {
+        let source =
+            include_str!("../../../../../content/quests/npc-callbacks/r4_quarry_survey.json");
+        let mut value: serde_json::Value =
+            serde_json::from_str(source).map_err(|error| error.to_string())?;
+        let mut document = parse_document(source)?;
+        // Declared, then created by the conversation storage alone.
+        for declared in [true, false] {
+            if !declared {
+                value["tracks"] = serde_json::json!([]);
+                document.tracks.clear();
+            }
+            let catalogue = extend_callbacks(
+                QuestStateCatalogue::empty("content-1").ok_or("catalogue")?,
+                document.callbacks.clone(),
+                document.tracks.clone(),
+            )?;
+            assert!(!catalogue.tracks.is_empty());
+            let expected: BTreeSet<_> = crate::r4_entries::document_tracks(&value)
+                .into_iter()
+                .collect();
+            assert!(catalogue.tracks.keys().eq(&expected), "declared {declared}");
+        }
         Ok(())
     }
 

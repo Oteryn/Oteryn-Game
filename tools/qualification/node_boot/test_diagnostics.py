@@ -18,6 +18,7 @@ from node_boot_test_support import read_runner, ready_log
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_provisioning_diagnostics import LogoutDiagnosticsTests, ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
+    ControlSocketPeerTests,
     FailureSummaryTests,
     TimelineTests,
     KnobTests,
@@ -777,7 +778,7 @@ class KnownFailRowsTests(unittest.TestCase):
             ("0:18446744073709551615", full + "\n" + client, "PASS"),
             ("18446744073709551628:1", "", "PASS"),
             ("0:18446744073709551616", "", "PASS"),
-            ("all", full + "\n" + client, "PASS"),
+            ("all", full + "\n" + client.replace("e2e_all", "e2e_capture"), "PASS"),
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )
@@ -815,11 +816,15 @@ class KnownFailRowsTests(unittest.TestCase):
 
 
 class ChristmasFixtureTests(unittest.TestCase):
-    def test_world_seam_passes_normalized_row_batch_to_journeys(self):
+    def test_world_seam_passes_normalized_row_batch_and_clock_evidence(self):
         script = r"""
 set -Eeuo pipefail
 GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1; node_log="$PWD/node.log"
 export OTERYN_E2E_ROW_BATCH=$2
+unset OTERYN_QUALIFICATION_CLOCK_FILE NODE_BOOT_STEP_CLOCK_LOG
+if [[ "$3" == clock ]]; then
+  export OTERYN_QUALIFICATION_CLOCK_FILE="$PWD/qualification-clock"
+fi
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
@@ -829,7 +834,7 @@ W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01; G23_
 C20D_ACCOUNT=c20d; E03_CLIENT_ACCOUNT=e03; I08_ACCOUNT=i08; C20B_ACCOUNT=c20b
 C11_ACCOUNT_ID=c11; P04_ACCOUNT_ID=p04; P04_399_ACCOUNT_ID=p04399; P04_400_ACCOUNT_ID=p04400
 C05_EXIVA_ACCOUNT=c05exiva; C05_TARGET_ACCOUNT=c05target; C06_CASTER_ACCOUNT=c06caster
-C06_PEER_ACCOUNT=c06peer; C12_MONK_ACCOUNT=c12monk; WORK=$PWD
+C06_PEER_ACCOUNT=c06peer; C12_MONK_ACCOUNT=c12monk; G13_MONK_ACCOUNT=g13monk; WORK=$PWD
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 # run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
@@ -845,23 +850,30 @@ sleep() { :; }
             executable.write_text(
                 '#!/bin/bash\ncase "$1" in\n'
                 '  *qualification_spawn_transaction*) echo "test result: ok. 1 passed; 0 failed; 0 ignored;" ;;\n'
-                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset} g23=${NODE_BOOT_G23_ACCOUNT-unset}" ;;\nesac\n'
+                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset} g23=${NODE_BOOT_G23_ACCOUNT-unset}'
+                ' step_log=${NODE_BOOT_STEP_CLOCK_LOG-unset}" ;;\nesac\n'
             )
             executable.chmod(0o700)
-            for batch, expected in (
-                ("+12:+1", "12:1"),
-                ("0:18446744073709551615", "0:18446744073709551615"),
+            for batch, expected, clock, step_log in (
+                ("+12:+1", "12:1", "no-clock", "unset"),
+                (
+                    "0:18446744073709551615",
+                    "0:18446744073709551615",
+                    "clock",
+                    str(Path(work, "node.log")),
+                ),
             ):
                 with self.subTest(batch=batch):
                     result = subprocess.run(
-                        ["bash", "-c", script, "w19a", executable, batch],
+                        ["bash", "-c", script, "w19a", executable, batch, clock],
                         cwd=work,
                         capture_output=True,
                         text=True,
                         check=True,
                     )
                     self.assertEqual(
-                        result.stdout.splitlines()[-1], f"batch={expected} g23=g23"
+                        result.stdout.splitlines()[-1],
+                        f"batch={expected} g23=g23 step_log={step_log}",
                     )
 
     def test_assignment_waits_for_rendered_christmas_epoch(self):

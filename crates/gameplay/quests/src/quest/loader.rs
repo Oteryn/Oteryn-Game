@@ -201,6 +201,17 @@ pub fn load_embedded_quest_state(
     let lowered = lower_embedded_quest_state(content_revision)?;
     let bindings = super::authored_bindings::embedded::load().map_err(QuestLoadError::Json)?;
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
+    if let Some(rows) = &lowered.catalogue.authored_bindings {
+        use super::authored_bindings::embedded::shared_events;
+        shared_events::refuse_shared_events(
+            &rows.source,
+            &rows.world,
+            &rows.rewards,
+            shared_events::ACCEPTED_PAIRS,
+            &shared_events::shipped_documents(),
+        )
+        .map_err(QuestLoadError::Json)?;
+    }
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
     super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
@@ -1640,8 +1651,6 @@ mod tests {
             include_str!("../../../../../content/quests/shared-outfit-callbacks.json"),
             include_str!("../../../../../content/quests/authored-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
-            include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
-            include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
             include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
@@ -2023,22 +2032,15 @@ mod tests {
         ))? {
             assert!(expected.insert(callback.key));
         }
-        // q115 train 5: the New Frontier prison and the Skeleton Decoration and Wedding
-        // Ring chest journey World callbacks.
-        for text in [
-            include_str!(
-                "../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json"
-            ),
-            include_str!(
-                "../../../../../content/quests/world-callbacks/r4_skeleton_decoration_quest_journey.json"
-            ),
-            include_str!(
-                "../../../../../content/quests/world-callbacks/r4_wedding_ring_quest_journey.json"
-            ),
-        ] {
-            for callback in crate::quest::world_callbacks::parse(text)? {
-                assert!(expected.insert(callback.key));
-            }
+        // q115 train 5: the New Frontier prison.
+        for callback in crate::quest::world_callbacks::parse(include_str!(
+            "../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json"
+        ))? {
+            assert!(expected.insert(callback.key));
+        }
+        // Every per-entry World document, read without its loader.
+        for row in crate::r4_entries::rows("world-callbacks", "callbacks")? {
+            assert!(expected.insert(row["key"].as_str().ok_or("entry key")?.to_owned()));
         }
         assert_eq!(
             callbacks

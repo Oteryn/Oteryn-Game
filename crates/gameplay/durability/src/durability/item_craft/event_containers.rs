@@ -55,8 +55,8 @@ impl DurabilityRoot {
     }
 }
 
-/// Resolve a nested event source through the existing carried-tree owner. Rewards
-/// still enter the main backpack, so retiring this leaf never frees a root slot.
+/// Resolve a nested operand through the existing carried-tree owner. `parent` is the main
+/// backpack, so retiring this leaf never frees a root slot. No nested recipe reads a fluid.
 pub(super) async fn nested_source(
     tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
     fence: CurrentCharacterItemFence,
@@ -66,7 +66,8 @@ pub(super) async fn nested_source(
     Ok(sqlx::query(
         "SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,\
          i.definition_revision_ref,i.quantity,uuid_send(b.item_instance_id) AS parent,\
-         e.placement_ordinal::text AS ordinal,to_jsonb(e) AS nested_source \
+         e.placement_ordinal::text AS ordinal,to_jsonb(e) AS nested_source,\
+         NULL::smallint AS fluid_subtype \
          FROM game_item_instances i JOIN game_item_nested_entries e USING(item_instance_id) \
          JOIN LATERAL game_item_loop_owner(e.parent_item_instance_id) owner ON true \
          JOIN game_item_container_slots b ON b.character_id=owner.owner_character \

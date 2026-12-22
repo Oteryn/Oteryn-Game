@@ -520,6 +520,42 @@ pub(super) async fn framed_talk(
     expected_disposition: NpcIntentDisposition,
     expected_line: Option<&str>,
 ) -> TestResult {
+    let npc_actor = npc_actor.into();
+    let greet = npc_actor.is_some()
+        && matches!(
+            text,
+            "quest"
+                | "iriana"
+                | "lantern"
+                | "report"
+                | "survey"
+                | "quarry survey"
+                | "quarry report"
+                | "windward survey"
+                | "windward report"
+        );
+    framed_talk_with(
+        owner,
+        admitted,
+        npc_actor,
+        greet,
+        text,
+        expected_disposition,
+        expected_line,
+    )
+    .await
+}
+
+/// One connection: the greeting when `greet`, then the words.
+pub(super) async fn framed_talk_with(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc_actor: Option<EntityRef>,
+    greet: bool,
+    text: &str,
+    expected_disposition: NpcIntentDisposition,
+    expected_line: Option<&str>,
+) -> TestResult {
     use crate::foundation::{MessageType, decode_wire_envelope};
     use crate::gameplay_transport::connection::ConnectionEnd;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
@@ -534,7 +570,6 @@ pub(super) async fn framed_talk(
     };
     use tokio::io::AsyncWriteExt;
 
-    let npc_actor = npc_actor.into();
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -556,20 +591,7 @@ pub(super) async fn framed_talk(
             != MessageType::SnapshotCommit
         {}
         let first = before.continuity.next_command_id;
-        let greeting = (npc_actor.is_some()
-            && matches!(
-                text,
-                "quest"
-                    | "iriana"
-                    | "lantern"
-                    | "report"
-                    | "survey"
-                    | "quarry survey"
-                    | "quarry report"
-                    | "windward survey"
-                    | "windward report"
-            ))
-        .then_some("hi");
+        let greeting = greet.then_some("hi");
         for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
             let command_id = first + u64::try_from(offset)?;
             let (command_type, payload) = if let Some(npc_actor) = npc_actor {

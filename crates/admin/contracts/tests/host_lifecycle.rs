@@ -60,7 +60,7 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
         ("restart", json!({"drain_receipt":h})),
         (
             "deploy",
-            json!({"release":release,"mode":"forward","drain_receipt":h}),
+            json!({"release":&release,"mode":"forward","drain_receipt":h}),
         ),
         (
             "apply-nodespec",
@@ -85,6 +85,18 @@ fn vectors() -> Result<BTreeMap<String, String>, WireError> {
             format!("vectors/{verb}-valid.json"),
             pretty(&json!({
                 "expected":"valid","now":1700000000,"last_seq":7,"envelope":fixture(verb,args)?
+            }))?,
+        );
+    }
+    for (name, mode, expected) in [
+        ("rollback-stopped-valid", "rollback", "valid"),
+        ("undrained-forward-invalid", "forward", "invalid-params"),
+    ] {
+        let args = json!({"release":release,"mode":mode,"drain_receipt":null});
+        out.insert(
+            format!("vectors/{name}.json"),
+            pretty(&json!({
+                "expected":expected,"now":1700000000,"last_seq":7,"envelope":fixture("deploy",args)?
             }))?,
         );
     }
@@ -492,6 +504,7 @@ fn host_schemas_exist() -> Result<(), WireError> {
 fn nullable_fields_are_required_in_every_host_schema() -> Result<(), WireError> {
     let nullable_fields: &[(&str, &[&str])] = &[
         ("HostEnvelope", &["delegation"]),
+        ("HostDeploy", &["drain_receipt"]),
         (
             "HostControls",
             &["step_up_at", "preview_digest", "target_confirmation"],

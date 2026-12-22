@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "provenance": "authored",
   "callbacks": [
     {
       "key": "oteryn:quest-callback/authored-quarry-survey/entry",

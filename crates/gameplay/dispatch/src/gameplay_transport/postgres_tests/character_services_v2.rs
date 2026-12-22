@@ -57,6 +57,10 @@ fn character_services_v2_review_finalizer_skips_busy_oldest() -> TestResult {
     scenario(false,"char_services_review_finalizer",false)
 }
 #[test]
+fn character_services_v2_postgres_cancel_commits_one_second_before_the_deadline() -> TestResult {
+    scenario(false,"char_services_review_deadline",false)
+}
+#[test]
 fn character_services_v2_review_tombstones_do_not_occupy_portfolio() -> TestResult {
     scenario(false,"char_services_review_portfolio",false)
 }
@@ -456,6 +460,18 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             stage.set("exclusive deletion deadline");
             sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline-1).execute(&h.pool).await?;
             assert!(!finalize(&h.root, &authority, &h.node).await.map_err(debug)?);
+            if tag.ends_with("deadline") {
+                stage.set("cancel in the last second before the deadline");
+                sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(deadline-1).execute(&h.pool).await?;
+                super::HOST_NOW.replace(Some(deadline-1));
+                source.clock.store((deadline-1) as u64,std::sync::atomic::Ordering::SeqCst);
+                source.evidence.refresh_account(&h.root,&h.node,&account).await.map_err(debug)?;
+                let last_cancel=intent("cancel",11,revision+5,deadline-1,&account,&character,Some(9))?;
+                committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(11),11),Input::Intent(&last_cancel)).await)?;
+                assert_eq!(sqlx::query_scalar::<_,i16>("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,1);
+                assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_deletions WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,0);
+                return Ok(());
+            }
             sqlx::query("UPDATE service_test_clock SET value=$1").bind(deadline).execute(&h.pool).await?;
             sqlx::query("UPDATE preadm_clock.instant SET value=$1").bind(deadline).execute(&h.pool).await?;
             super::HOST_NOW.replace(Some(deadline));

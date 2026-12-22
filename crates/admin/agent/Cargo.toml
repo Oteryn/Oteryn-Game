@@ -26,14 +26,16 @@ oteryn-gameplay-node-files = { version = "=0.1.0", path = "../../gameplay/node-f
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
 oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 reqwest.workspace = true
+rustls.workspace = true
 sqlx = { workspace = true, features = ["json"] }
 time = { version = "=0.3.55", features = ["parsing", "formatting"] }
 tokio = { workspace = true, features = ["macros", "process", "test-util"] }
-toml.workspace = true
+toml = { workspace = true, features = ["display"] }
 uuid = { version = "=1.29.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
 httparse = "=1.10.1"
+rcgen.workspace = true
 tempfile = "=3.27.0"
 
 [lints]

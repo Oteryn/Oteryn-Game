@@ -582,6 +582,13 @@
       "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
       "sha256": "7b27be26885114b198221feeaf6cf86d6cb236fb49a9105233497322d8ca602e"
     },
+    "cookie_tray_baking": {
+      "lines": 73,
+      "path": "data-global/scripts/actions/other/baking.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "d777b7ca7bfa08f2ebb89bfd4d22e52f9df8c2b2e4e6c6e0472755d7a3604883"
+    },
     "digging": {
       "lines": 1182,
       "path": "data-otservbr-global/scripts/lib/register_actions.lua",
