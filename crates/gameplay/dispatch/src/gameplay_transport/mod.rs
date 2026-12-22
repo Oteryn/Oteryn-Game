@@ -2147,17 +2147,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         on_retry();
         match self.root {
             Some(root) => {
-                let waiter = self.waiter.get_or_init(|| {
-                    let ticket = root.holder_waiter_by(self.deadline);
+                // Another operation of this owner can have the owner's ticket now and end
+                // before this one, so having got none is not remembered.
+                if self.waiter.get().is_none()
+                    && let Some(ticket) = root.holder_waiter_by(self.deadline)
+                {
+                    let _ = self.waiter.set(Some(ticket));
                     #[cfg(test)]
-                    if ticket.is_some() {
-                        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
-                            let _ = registrations.send(RopeHolderRegistration::Inner);
-                        });
-                    }
-                    ticket
-                });
-                if waiter.is_none() && !root.has_holder_waiter() {
+                    let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+                        let _ = registrations.send(RopeHolderRegistration::Inner);
+                    });
+                }
+                if self.waiter.get().is_none() && !root.has_holder_waiter() {
                     return false;
                 }
                 #[cfg(test)]

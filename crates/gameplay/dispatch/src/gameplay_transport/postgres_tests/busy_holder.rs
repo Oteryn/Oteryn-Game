@@ -731,6 +731,38 @@ fn quest_callback_resume_waits_for_the_grizzly_lookup_postgres() -> TestResult {
     })
 }
 
+/// An operation that shares its owner with an older one starts behind the older one's ticket.
+/// When that one ends first, the operation takes a ticket itself instead of being refused.
+#[test]
+fn a_budget_takes_its_own_ticket_after_the_owners_first_one_ends_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("budget-own-holder-ticket", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "budget_own_ticket", false, false)
+                .await?;
+            println!("POSTGRES_STARTED budget_own_ticket");
+            let session = Dependencies::new()?.admitted.game_session_id;
+            crate::durability::DurabilityRoot::with_holder_owner(async {
+                let busy = hold_holder(&h.root, Duration::from_millis(1_000))?;
+                let budget = AdmissionRetryBudget::for_root(&session, &h.root);
+                let older = h.root.holder_waiter().ok_or("the owner's first ticket")?;
+                assert!(budget.retries_holder_until_deadline().await);
+                drop(older);
+                assert!(
+                    budget.retries_holder_until_deadline().await,
+                    "the remaining operation of the owner must keep waiting"
+                );
+                assert!(h.root.has_holder_waiter());
+                drop(budget);
+                busy.await??;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })
+            .await?;
+            println!("POSTGRES_COMPLETED budget_own_ticket");
+            h.cleanup().await
+        })
+    })
+}
+
 #[test]
 fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ground-projection-busy-holder", || {
