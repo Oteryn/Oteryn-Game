@@ -1,8 +1,6 @@
 //! What a refused logout must hand back: the server refused after every command queued or in
 //! flight outside the exchange registry was dropped, so none of these requests gets a reply.
-use super::{ExchangeRegistry, Retirement};
 use crate::play::mailbox::Mailbox;
-use oteryn_client_runtime::house::house_sale;
 
 impl Mailbox {
     /// Lets each dropped request be made again. Registered exchanges keep their own state, and
@@ -53,18 +51,6 @@ impl Mailbox {
         let supplies = std::mem::take(&mut panel.supply_quote_pending);
         if !std::mem::take(&mut panel.npc_prices_pending).is_empty() && !supplies {
             panel.feedback = Some(tr!("NPC prices unavailable. Previous quotes retained"));
-        }
-    }
-
-    /// The house list ends with its exchange; a refused logout does not end its capability.
-    pub(super) fn retire_refused_exchanges(&mut self) {
-        let house_list = self.properties.house.ownership.model.available();
-        ExchangeRegistry::retire(self, Retirement::Refusal);
-        let list = &mut self.properties.house.ownership.model;
-        if house_list && !list.available() {
-            let feedback = std::mem::take(&mut list.feedback);
-            list.admitted(&[house_sale::CAPABILITY]);
-            list.feedback = feedback;
         }
     }
 }

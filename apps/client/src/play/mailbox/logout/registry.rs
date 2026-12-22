@@ -325,7 +325,7 @@ impl ExchangeRegistry {
             owned.contains(&ExchangeSlot::ManagedMove),
         );
         mailbox.use_with_pending = false;
-        mailbox.retire_refused_exchanges();
+        Self::retire(mailbox, Retirement::Refusal);
         for reduction in follow_ups {
             Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
         }
