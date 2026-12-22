@@ -557,7 +557,17 @@ WORK=.
                             "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT", "G13_MONK_ACCOUNT"):
                     account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
                     self.assertIn(account, accounts)
-
+                # character_bootstrap reads one operation and one name per account by index.
+                intents = section('readonly INTENT_OPERATIONS=(', 'readonly SOULPIT_INSTANCE_ID=')
+                intents += section('readonly INTENT_NAMES=(', '# Runtime build writers bind')
+                listed = bash('set -Eeuo pipefail\n' + intents
+                              + 'printf "op %s\\n" "${INTENT_OPERATIONS[@]}"\n'
+                              + 'printf "name %s\\n" "${INTENT_NAMES[@]}"\n')
+                self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+                for kind in ('op ', 'name '):
+                    values = [line for line in listed.stdout.splitlines() if line.startswith(kind)]
+                    self.assertGreaterEqual(len(values), count, kind)
+                    self.assertEqual(len(set(values)), len(values), kind)
 
 
 class SecretLoggingTests(unittest.TestCase):
