@@ -452,6 +452,36 @@ fn close(owner: &mut HostOwner, state: &mut SidebarWidgets, widget: Widget) {
 mod drag;
 use drag::{cancel, move_end, move_start, resize, resize_end, resize_start};
 
+/// The container content seen on the last frame.
+#[derive(Default)]
+struct Seen {
+    views: Vec<u8>,
+    corpse: bool,
+    panel: Option<bool>,
+}
+/// Whether a container or corpse has opened, or the inventory panel is shown again. Such a change
+/// opens a closed Containers widget; only the change does, so its close button stays in force.
+fn containers_revealed(owner: &HostOwner, seen: &mut Seen) -> bool {
+    let (views, corpse) = owner.play.as_ref().map_or_else(Default::default, |play| {
+        let containers = play.link.container_panel();
+        let views = containers.views.iter().flat_map(|views| &views.views);
+        (
+            views.map(|view| view.view_id).collect::<Vec<_>>(),
+            containers.corpse().is_some(),
+        )
+    });
+    let panel = owner.settings.preferences.panel_visible("inventory");
+    let revealed = views.iter().any(|id| !seen.views.contains(id))
+        || corpse && !seen.corpse
+        || panel && seen.panel == Some(false);
+    *seen = Seen {
+        views,
+        corpse,
+        panel: Some(panel),
+    };
+    revealed
+}
+
 /// Applies the widget state: open and minimised widgets, content heights, the order of every
 /// widget pane and the optional sidebars.
 // Disjoint node roles of one widget are updated together from one state snapshot.
@@ -460,6 +490,7 @@ fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     mut state: ResMut<SidebarWidgets>,
+    mut seen: Local<Seen>,
     layouts: Option<Res<WindowLayouts>>,
     sidebar: Option<Res<super::Sidebar>>,
     frames: Query<(Entity, &WidgetFrame)>,
@@ -478,6 +509,10 @@ fn project(
     {
         entry.open = true;
         entry.minimised = false;
+    }
+    // A mutable access marks the dock layout changed, so it happens only on a reveal.
+    if containers_revealed(&owner, &mut seen) {
+        state.set_open(Widget::Containers, true);
     }
     for (frame, mut node) in &mut nodes.p0() {
         let display = if shown(&owner, &state, frame.0) {

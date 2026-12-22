@@ -77,8 +77,9 @@ impl HostOwner {
     }
 
     pub(super) fn apply_draft(&mut self, draft: Draft, close: bool) {
-        self.settings.apply(draft.values.clone());
-        if self.settings.preferences != draft.values {
+        // The live values may differ from the draft after an accepted apply (startup engine,
+        // impact records), so only a refusal keeps the draft.
+        if !self.settings.accept(draft.values.clone()) {
             self.draft = Some(draft);
             return;
         }

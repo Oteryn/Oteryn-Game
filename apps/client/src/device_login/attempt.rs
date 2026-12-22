@@ -8,7 +8,33 @@ pub(super) const RECOVERY_REVOCATION_TIMEOUT: Duration = Duration::from_secs(2);
 #[serde(deny_unknown_fields)]
 struct LastCharacter {
     character: String,
+    /// Absent in a file written before quick login restored the World.
+    #[serde(default)]
+    world: Option<String>,
     channel: Option<String>,
+}
+fn last_character(folder: &std::path::Path) -> Option<LastCharacter> {
+    let bytes = std::fs::read(folder.join("last-character.json")).ok()?;
+    if bytes.len() > 1024 {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+impl DeviceLogin {
+    /// The World and Channel of the last entry, for quick login only.
+    pub(crate) fn saved_topology(
+        &self,
+        options: MiscellaneousPreferences,
+    ) -> Option<crate::character_selection::TopologySelection> {
+        if !options.quick_login {
+            return None;
+        }
+        let saved = last_character(self.folder.as_ref()?)?;
+        Some(crate::character_selection::TopologySelection {
+            world_id: saved.world?,
+            channel_id: saved.channel?,
+        })
+    }
 }
 pub struct DeviceAttempt {
     pub(super) state: tokio::sync::OwnedMutexGuard<State>,
@@ -360,11 +386,7 @@ impl DeviceAttempt {
         if !self.options.quick_login {
             return None;
         }
-        let bytes = std::fs::read(self.folder.as_ref()?.join("last-character.json")).ok()?;
-        if bytes.len() > 1024 {
-            return None;
-        }
-        let saved: LastCharacter = serde_json::from_slice(&bytes).ok()?;
+        let saved = last_character(self.folder.as_ref()?)?;
         rows.iter()
             .find(|row| row.available && row.character.character_id == saved.character)?;
         Some(crate::character_selection::SelectionAction::Play {
@@ -373,9 +395,21 @@ impl DeviceAttempt {
         })
     }
     pub fn remember_selection(&self, character: &str, channel: Option<&str>) {
+        self.remember(character, None, channel);
+    }
+    /// Remembers the character and the World and Channel it entered.
+    pub(crate) fn remember_entry(
+        &self,
+        character: &str,
+        pair: &crate::character_selection::TopologySelection,
+    ) {
+        self.remember(character, Some(&pair.world_id), Some(&pair.channel_id));
+    }
+    fn remember(&self, character: &str, world: Option<&str>, channel: Option<&str>) {
         if let Some(folder) = &self.folder {
             let data = LastCharacter {
                 character: character.into(),
+                world: world.map(String::from),
                 channel: channel.map(String::from),
             };
             if let Ok(bytes) = serde_json::to_vec(&data)
