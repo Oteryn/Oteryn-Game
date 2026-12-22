@@ -378,6 +378,45 @@ fn scenario() -> TestResult {
             1,
         )
         .await?;
+        let revoke = |name: &str| GuildIntent::RevokeInviteByName {
+            guild,
+            name: name.into(),
+        };
+        let command = leader.continuity.next_command_id;
+        let (status, _) = exchange(
+            &owner,
+            &mut leader,
+            command,
+            COMMAND_TYPE_GUILD_INTENT,
+            &encode_guild_intent(&revoke("Guest Two")).map_err(debug)?,
+        )
+        .await?;
+        assert_eq!(
+            status,
+            CommandStatus::Rejected,
+            "revoking by name needs capability 801"
+        );
+        let without_names = leader.continuity.selected_capabilities;
+        leader.continuity.selected_capabilities = SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[6, 7, 36, 40, 656, CAPABILITY_GUILD_BY_NAME_V1],
+        )
+        .ok_or("guild by-name selection")?;
+        intent(&owner, &mut leader, revoke("Nobody Known"), 5).await?;
+        intent(&owner, &mut leader, revoke("guest two"), 1).await?;
+        intent(&owner, &mut leader, revoke("Guest Two"), 5).await?;
+        intent(&owner, &mut two, GuildIntent::Join { guild }, 5).await?;
+        leader.continuity.selected_capabilities = without_names;
+        intent(
+            &owner,
+            &mut leader,
+            GuildIntent::Invite {
+                guild,
+                name: "Guest Two".into(),
+            },
+            1,
+        )
+        .await?;
         intent(&owner, &mut two, GuildIntent::Join { guild }, 1).await?;
         intent(
             &owner,

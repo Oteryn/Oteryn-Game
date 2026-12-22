@@ -6,6 +6,8 @@ use crate::charm_wire::{
 };
 
 pub const CAPABILITY_GUILD_V1: u32 = 40;
+/// Guild and guest-chat actions that name their target; the client never holds a CharacterId.
+pub const CAPABILITY_GUILD_BY_NAME_V1: u32 = 801;
 pub const COMMAND_TYPE_GUILD_INTENT: u32 = 40;
 pub const COMMAND_TYPE_GUILD_QUERY: u32 = 41;
 pub const MAX_GUILD_REQUEST_BYTES: usize = 128;
@@ -42,6 +44,19 @@ pub enum GuildIntent {
         guild: [u8; 16],
         character: [u8; 16],
     },
+    RevokeInviteByName {
+        guild: [u8; 16],
+        name: String,
+    },
+}
+
+impl GuildIntent {
+    pub const fn required_capability(&self) -> u32 {
+        match self {
+            Self::RevokeInviteByName { .. } => CAPABILITY_GUILD_BY_NAME_V1,
+            _ => CAPABILITY_GUILD_V1,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
