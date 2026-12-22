@@ -222,7 +222,7 @@ pub(super) fn ids(answer: &super::RetainedAnswer) -> Option<([u8; 16], [u8; 16])
 mod tests {
     use super::*;
     use crate::gameplay_transport::store::{
-        PLATFORM_REVISION, PLATFORM_SERVICES, RuntimeCatalogue, active_catalogue_revision,
+        PLATFORM_OFFERS, PLATFORM_PREDECESSORS, RuntimeCatalogue, active_catalogue_revision,
         load_active_catalogue, services,
     };
 
@@ -256,9 +256,10 @@ mod tests {
 
     #[test]
     fn a_service_catalogue_keeps_its_kind_and_sells_prey_once() -> Result<(), &'static str> {
-        let (revision, document) = PLATFORM_SERVICES.as_ref().ok_or("service catalogue")?;
-        assert_ne!(revision, active_catalogue_revision());
-        assert_eq!(revision.len(), PLATFORM_REVISION.len());
+        let revision = active_catalogue_revision();
+        let document = PLATFORM_OFFERS.as_ref().ok_or("active catalogue")?;
+        // Orders under the catalogue before it stay COSMETIC.
+        let (cosmetic, _) = PLATFORM_PREDECESSORS.last().ok_or("predecessor")?;
         for (key, service, prey) in [
             ("store:character-name-change", true, false),
             ("store:prey-wildcards-5", true, true),
@@ -268,11 +269,8 @@ mod tests {
         ] {
             assert_eq!(sold(revision, key), service, "{key}");
             assert_eq!(service_worker::prey_service(revision, key), prey, "{key}");
-            assert!(!sold(active_catalogue_revision(), key), "{key}");
-            assert!(!service_worker::prey_service(
-                active_catalogue_revision(),
-                key
-            ));
+            assert_eq!(platform_unit_kind(cosmetic, key), Some("COSMETIC"), "{key}");
+            assert!(!service_worker::prey_service(cosmetic, key), "{key}");
         }
         // An unfinished order of a replaced service catalogue keeps its quote.
         let old = RuntimeCatalogue::from_platform(document, revision).ok_or("predecessor")?;
@@ -287,7 +285,7 @@ mod tests {
             account_id: crate::domain::AccountId::from_bytes(uuid(2)).map_err(|_| "id")?,
             character_id: crate::domain::CharacterId::from_bytes(uuid(3)).map_err(|_| "id")?,
             offer_key: "store:prey-wildcards-5".into(),
-            catalog_revision: revision.clone(),
+            catalog_revision: revision.into(),
             price: 1,
             currency: rules::CurrencyKind::TibiaCoin,
         };

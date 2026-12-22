@@ -8,7 +8,6 @@ use super::store_service_fixtures::{OFFER, PRICE, Platform, Unit, buyer, revisio
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
-use crate::gameplay_transport::store::SELL_SERVICES;
 use crate::gameplay_transport::store::service_worker::forget_conflict;
 use crate::gameplay_transport::{ComposedFreshAdmission, run_store_receipt_outbox};
 use crate::native_admission_source::store::prey_v2;
@@ -43,7 +42,7 @@ struct Buyer<'a, 'b, 'c, 'd> {
 }
 
 impl Buyer<'_, '_, '_, '_> {
-    /// Confirm one purchase of the service catalogue.
+    /// Confirm one purchase.
     async fn buy(&mut self, seed: u8, offer: &str, price: u64) -> TestResult<Reply> {
         let name = (offer == wire::CHARACTER_NAME_CHANGE_OFFER).then(|| "Aldric Vale".to_owned());
         let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
@@ -56,8 +55,7 @@ impl Buyer<'_, '_, '_, '_> {
         })
         .map_err(debug)?;
         let commands = [(wire::COMMAND_TYPE_STORE_PURCHASE, payload)];
-        let sold = serve(&self.owner, &mut self.admitted, &commands);
-        let values = SELL_SERVICES.scope((), sold).await?;
+        let values = serve(&self.owner, &mut self.admitted, &commands).await?;
         let [(CommandStatus::Accepted, reply)] = values.as_slice() else {
             return Err(format!("purchase {seed}: {values:?}").into());
         };

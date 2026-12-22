@@ -213,7 +213,8 @@ fn scenario(offer: &str, browse: bool) -> TestResult {
                         quantity: 1,
                         currency: "COINS".into(),
                     },
-                    "COSMETIC",
+                    // The retired expansion was sold under an older catalogue.
+                    if offer == SLOT { "SERVICE" } else { "COSMETIC" },
                 )
                 .await
                 .map_err(debug)?
@@ -339,11 +340,27 @@ fn scenario(offer: &str, browse: bool) -> TestResult {
             if browse { 1 } else { 2 }
         );
         assert_eq!(
-            count(&h, "SELECT count(*) FROM store_delivery_receipts").await?,
+            count(
+                &h,
+                if offer == SLOT {
+                    "SELECT count(*) FROM game_store_service_decisions WHERE outcome='COMMITTED'"
+                } else {
+                    "SELECT count(*) FROM store_delivery_receipts"
+                }
+            )
+            .await?,
             1
         );
         assert_eq!(
-            count(&h, "SELECT count(*) FROM store_receipt_outbox").await?,
+            count(
+                &h,
+                if offer == SLOT {
+                    "SELECT count(*) FROM game_store_service_receipts"
+                } else {
+                    "SELECT count(*) FROM store_receipt_outbox"
+                }
+            )
+            .await?,
             1
         );
         {

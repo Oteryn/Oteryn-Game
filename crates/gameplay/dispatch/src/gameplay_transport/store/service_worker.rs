@@ -727,9 +727,8 @@ mod tests {
 
     #[test]
     fn every_service_of_the_catalogue_has_its_own_effect() -> Result<(), &'static str> {
-        let (revision, document) = super::super::PLATFORM_SERVICES
-            .as_ref()
-            .ok_or("service catalogue")?;
+        let revision = super::super::active_catalogue_revision();
+        let document = platform_document(revision).ok_or("active catalogue")?;
         let mut effects = BTreeSet::new();
         let mut services = 0;
         for offer in document["offers"].as_array().ok_or("offers")? {

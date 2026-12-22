@@ -4,7 +4,7 @@
 use super::TestResult;
 use super::fixture::{Harness, debug, id};
 use super::store_fixtures::{platform_answer, platform_bytes, sha256, uuid};
-use crate::gameplay_transport::store::PLATFORM_SERVICES;
+use crate::gameplay_transport::store::active_catalogue_revision;
 use crate::native_admission_source::descriptor::Operation;
 use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use serde_json::{Value, json};
@@ -168,7 +168,7 @@ pub(super) fn service_bytes(intent: &Value) -> Vec<u8> {
 }
 
 pub(super) fn revision() -> &'static str {
-    &PLATFORM_SERVICES.as_ref().expect("service catalogue").0
+    active_catalogue_revision()
 }
 
 /// One purchase of the small Prey wildcard pack. Its ids derive from one seed.

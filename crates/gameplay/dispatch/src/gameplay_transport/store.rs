@@ -204,38 +204,15 @@ pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'st
 
 /// Every Platform catalogue this build knows, the active one first.
 fn platform_documents() -> impl Iterator<Item = (&'static str, &'static serde_json::Value)> {
-    let known = PLATFORM_OFFERS
+    PLATFORM_OFFERS
         .iter()
         .map(|document| (PLATFORM_REVISION.as_str(), document))
         .chain(
             PLATFORM_PREDECESSORS
                 .iter()
                 .map(|(revision, document)| (revision.as_str(), document)),
-        );
-    #[cfg(test)]
-    let known = known.chain(
-        PLATFORM_SERVICES
-            .iter()
-            .map(|(revision, document)| (revision.as_str(), document)),
-    );
-    known
+        )
 }
-
-/// The active catalogue with its services sold as the unit kind `SERVICE`.
-#[cfg(test)]
-pub(super) static PLATFORM_SERVICES: LazyLock<Option<(String, serde_json::Value)>> =
-    LazyLock::new(|| {
-        let mut document = PLATFORM_OFFERS.clone()?;
-        for offer in document["offers"].as_array_mut()? {
-            for unit in offer["units"].as_array_mut()? {
-                if unit["product_id"] == crate::native_admission_source::store::service::PRODUCT {
-                    unit["unit_kind"] = "SERVICE".into();
-                }
-            }
-        }
-        let revision = platform_revision(&serde_json::to_vec(&document).ok()?);
-        Some((revision, document))
-    });
 
 fn platform_document(revision: &str) -> Option<&'static serde_json::Value> {
     platform_documents().find_map(|(known, document)| (known == revision).then_some(document))
@@ -301,23 +278,7 @@ pub(super) fn active_catalogue_revision() -> &'static str {
 static BLESSING_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
     LazyLock::new(RuntimeCatalogue::from_blessings);
 
-#[cfg(test)]
-tokio::task_local! {
-    /// Sell the ordinary offers of `PLATFORM_SERVICES` in this task.
-    pub(in crate::gameplay_transport) static SELL_SERVICES: ();
-}
-
-#[cfg(test)]
-static SERVICE_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> = LazyLock::new(|| {
-    let (revision, _) = PLATFORM_SERVICES.as_ref()?;
-    RuntimeCatalogue::from_json_with_revision(ITEM_CATALOGUE_JSON, Some(revision))
-});
-
 fn catalogue_for_key(key: &str) -> Option<&'static RuntimeCatalogue> {
-    #[cfg(test)]
-    if SELL_SERVICES.try_with(|()| ()).is_ok() {
-        return SERVICE_CATALOGUE.as_ref();
-    }
     if key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         BLESSING_CATALOGUE.as_ref()
     } else if crate::content::store_cosmetics::offer(key).is_some() {
