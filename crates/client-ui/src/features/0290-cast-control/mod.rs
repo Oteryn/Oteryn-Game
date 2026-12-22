@@ -135,6 +135,9 @@ impl Panel {
     }
 }
 #[cfg(test)]
+#[path = "tests/e2e_s17a.rs"]
+mod e2e_s17a;
+#[cfg(test)]
 #[path = "tests/state.rs"]
 mod tests;
 
