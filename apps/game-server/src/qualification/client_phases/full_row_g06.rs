@@ -9,16 +9,17 @@
 //!    admission accepts it without any challenge exchange (no Game challenge step exists).
 //! 2. Log out and require `Accepted`.
 //!
-//! The row then reports MISSING-SERVER naming the contract line that leaves issuance to Platform.
+//! The row then ends FAIL: the run has no Platform token endpoint that issues the challenge, and
+//! the evidence names the contract line that leaves issuance to Platform.
 use super::*;
 
-const SOURCE: &str = "source:docs/contracts/OTERYN_NATIVE_LOGIN_CHALLENGE_V1.md:4";
+const NEEDED: &str = "needed:platform-oauth-token-endpoint-issuing-the-login-challenge;source:docs/contracts/OTERYN_NATIVE_LOGIN_CHALLENGE_V1.md:4";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(())) => ("MISSING-SERVER", SOURCE.to_owned()),
+        Ok(Ok(())) => ("FAIL", NEEDED.to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
     };
@@ -48,8 +49,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn source_token_has_no_spaces() {
-        assert!(SOURCE.starts_with("source:") && !SOURCE.contains(' '));
+    fn needed_token_has_no_spaces() {
+        assert!(NEEDED.starts_with("needed:") && !NEEDED.contains(' '));
         assert_eq!(token("a\nb"), "a-b");
     }
 }
