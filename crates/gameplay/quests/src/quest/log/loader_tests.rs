@@ -61,7 +61,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         "../../../../../../content/quests/chest-journey-journals.json"
     ))
     .expect("chest journey journals");
-    // Source missions retain their order, except for the native Monk pilgrimage journal.
+    // Source missions retain their order, except where an entry journal replaces them.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
             .as_str()
@@ -85,8 +85,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             continue;
         };
         let expected: Vec<_> = if key == super::super::super::monk_shrines::QUEST {
-            // The native Monk journal replaces The Invitation and Dawnport Shrines with
-            // The Three-Fold Path plus the ten mainland shrines, in pilgrimage order.
+            // The entry journal (r4_way_of_the_monk.json) replaces The Invitation and Dawnport
+            // Shrines with The Three-Fold Path plus the ten mainland shrines, in pilgrimage order.
             vec![
                 "The Three-Fold Path",
                 "Shrine of Guidance",

@@ -1,6 +1,6 @@
 # Quest journals
 
-Place the journals of one Quest in one `r4_<name>.json` file. Use lowercase ASCII letters, digits, and underscores in the filename stem. Each row names tracks of its own Quest; a key that already has a journal is refused. A row with `"replaces_source": true` takes over the source document's journal of that key, which has no start and no mission; a journal with either is still refused, and so is a row that finds no such journal. The start and each mission's range stay inside the declared bounds of the track.
+Place the journals of one Quest in one `r4_<name>.json` file. Use lowercase ASCII letters, digits, and underscores in the filename stem. Each row names tracks of its own Quest; a key that already has a journal is refused. A row with `"replaces_source": true` takes over the source document's journal of that key, which has no start and no mission; one with `"replaces_bound_source": true` takes over a source journal that has either, with all its missions. A row that finds no such journal is refused. The start and each mission's range stay inside the declared bounds of the track.
 
 A mission gives its text in exactly one form:
 

@@ -397,13 +397,57 @@ fn journal_entry_replaces_only_an_unbound_source_journal_on_request() -> Result<
         "{error}"
     );
 
-    // A journal with a start or a mission is never taken over.
+    // A journal with a start or a mission is taken over only by the row that says so.
     let mut bound = Vec::new();
     append(&[(NAME, &document().to_string())], &state, &mut bound)?;
-    let error = append(&[(NAME, &replacing)], &state, &mut bound)
+    let error = append(&[(NAME, &replacing)], &state, &mut bound.clone())
         .err()
         .unwrap_or_default();
     assert!(error.contains("duplicate journal"), "{error}");
+    let mut replacing = document();
+    replacing["journals"][0]["title"] = json!("Entry Test, retold");
+    replacing["journals"][0]["replaces_bound_source"] = json!(true);
+    let replacing = replacing.to_string();
+    append(&[(NAME, &replacing)], &state, &mut bound)?;
+    assert_eq!(bound.len(), 1);
+    assert_eq!(bound[0].title, "Entry Test, retold");
+    Ok(())
+}
+
+#[test]
+fn journal_entry_that_misstates_what_it_replaces_is_refused() -> Result<(), String> {
+    let state = state()?;
+    let refused = |documents: &[(&str, &str)], journals: &[QuestLogQuest], reason: &str| {
+        let error = append(documents, &state, &mut journals.to_vec())
+            .err()
+            .unwrap_or_default();
+        assert!(
+            error.starts_with(NAME) && error.contains(reason),
+            "{reason}: {error}"
+        );
+    };
+    let plain = document().to_string();
+    let mut bound = Vec::new();
+    append(&[(NAME, &plain)], &state, &mut bound)?;
+    let mut unbound = bound.clone();
+    unbound[0].start = None;
+    unbound[0].missions.clear();
+
+    let mut replacing = document();
+    replacing["journals"][0]["replaces_bound_source"] = json!(true);
+    let one = replacing.to_string();
+    replacing["journals"][0]["replaces_source"] = json!(true);
+    let both = replacing.to_string();
+    refused(&[(NAME, &one)], &[], "no source journal to replace");
+    refused(&[(NAME, &one)], &unbound, "duplicate journal");
+    refused(&[(NAME, &both)], &bound, "no source journal to replace");
+    refused(&[(NAME, &both)], &unbound, "no source journal to replace");
+    // Another entry is not a source journal.
+    refused(
+        &[("r4_first.json", &plain), (NAME, &one)],
+        &[],
+        "duplicate journal",
+    );
     Ok(())
 }
 

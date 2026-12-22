@@ -40,9 +40,10 @@ still need Rust:
    one text for its whole range; either can be made of pieces that show a track's value or
    percentage. A row must name admitted tracks of its own Quest and stay inside their
    bounds, and every value of a mission's range needs a text or `"blank": true`. A key that
-   already has a journal is refused; only a row with `"replaces_source": true` takes over a source
-   journal that has no start and no mission, and it must find one. Errors name the file,
-   those of the shared title and text bounds included.
+   already has a journal is refused. Only a row with `"replaces_source": true` takes over a
+   source journal, one that has no start and no mission; `"replaces_bound_source": true`
+   takes over one that has either. Each must find its journal. Errors name the file, those
+   of the shared title and text bounds included.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
    `content/dialogues/quests/`, through the shared generator, as `quests` does. An entry
    greeting also opens an NPC known only through the native contacts that the boot passes,

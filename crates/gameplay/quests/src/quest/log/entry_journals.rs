@@ -29,6 +29,9 @@ struct Row {
     /// Takes over the source document's journal of this key, which has no start and no mission.
     #[serde(default)]
     replaces_source: bool,
+    /// Takes over the source document's journal of this key, with its start and its missions.
+    #[serde(default)]
+    replaces_bound_source: bool,
 }
 
 #[derive(Deserialize)]
@@ -92,13 +95,14 @@ enum Piece {
 
 const ONE_FORM: &str = "exactly one text form is required";
 
-/// Add every entry row to the hand-listed journals. A row never replaces a journal with a start
-/// or a mission.
+/// Add every entry row to the hand-listed journals. A row replaces a source journal only when it
+/// says whether that journal has a start or a mission, and never replaces another entry.
 pub(super) fn append(
     documents: &[(&str, &str)],
     state: &QuestStateCatalogue,
     journals: &mut Vec<QuestLogQuest>,
 ) -> Result<(), String> {
+    let mut entries: Vec<QuestLogQuest> = Vec::new();
     for (name, text) in documents {
         let document: Document =
             serde_json::from_str(text).map_err(|error| format!("{name}: {error}"))?;
@@ -107,17 +111,25 @@ pub(super) fn append(
         }
         for row in document.journals {
             let source = journals.len();
-            if row.replaces_source {
-                journals.retain(|journal| {
-                    journal.key != row.key
-                        || journal.start.is_some()
-                        || !journal.missions.is_empty()
-                });
-            }
-            if journals.iter().any(|journal| journal.key == row.key) {
+            journals.retain(|journal| {
+                let bound = journal.start.is_some() || !journal.missions.is_empty();
+                let replaced = if bound {
+                    row.replaces_bound_source
+                } else {
+                    row.replaces_source
+                };
+                journal.key != row.key || !replaced
+            });
+            if journals
+                .iter()
+                .chain(&entries)
+                .any(|journal| journal.key == row.key)
+            {
                 return Err(format!("{name}: duplicate journal {}", row.key));
             }
-            if row.replaces_source && journals.len() == source {
+            // Journal keys are unique, so a row that makes both claims fails here too.
+            let claims = usize::from(row.replaces_source) + usize::from(row.replaces_bound_source);
+            if source - journals.len() != claims {
                 return Err(format!("{name}: no source journal to replace: {}", row.key));
             }
             let start = admitted(state, &row.start.track, &row.key)
@@ -152,9 +164,10 @@ pub(super) fn append(
             // The merged catalogue applies the same bounds but cannot name the document.
             QuestLogCatalogue::new(state, vec![journal.clone()])
                 .map_err(|error| format!("{name}: journal {}: {error:?}", journal.key))?;
-            journals.push(journal);
+            entries.push(journal);
         }
     }
+    journals.append(&mut entries);
     Ok(())
 }
 
