@@ -120,6 +120,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
             definitions.push(row.definition);
         }
+        verdict::Harness::global().progress("market-wares-page");
         if count < 32 {
             break;
         }
@@ -140,6 +141,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("E06 step 2: definition={definition} observed={reply:?}").into());
         }
+        verdict::Harness::global().progress("market-book");
     }
     evidence("E06_CHECK step=2 status=PASS all-advertised-books-accepted");
 
