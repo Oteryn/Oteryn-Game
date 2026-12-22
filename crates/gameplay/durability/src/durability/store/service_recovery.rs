@@ -49,6 +49,8 @@ pub enum OpenStoreServiceState {
         offer_key: String,
         catalog_revision: String,
     },
+    /// The stored reservation cannot be decoded.
+    Unreadable,
 }
 
 /// The journal keeps only a digest of the offer that was bought.
@@ -157,14 +159,19 @@ impl DurabilityRoot {
                                 offer_key: row.try_get("offer_key")?,
                                 catalog_revision: row.try_get("catalog_revision")?,
                             },
-                            None => OpenStoreServiceState::Unanswered(UnansweredStoreService {
-                                binding_digest: row.try_get("binding_digest")?,
-                                customization: customization(
-                                    row.try_get("action")?,
-                                    row.try_get("customized")?,
-                                    row.try_get("name")?,
-                                )?,
-                            }),
+                            None => match customization(
+                                row.try_get("action")?,
+                                row.try_get("customized")?,
+                                row.try_get("name")?,
+                            ) {
+                                Some(customization) => {
+                                    OpenStoreServiceState::Unanswered(UnansweredStoreService {
+                                        binding_digest: row.try_get("binding_digest")?,
+                                        customization,
+                                    })
+                                }
+                                None => OpenStoreServiceState::Unreadable,
+                            },
                         };
                         open.push(OpenStoreServicePurchase {
                             purchase_id: id("purchase_request_id")?,
@@ -278,11 +285,9 @@ fn customization(
     action: Option<Vec<u8>>,
     character: bool,
     name: Option<String>,
-) -> Result<Customization, DurabilityError> {
-    Ok(match (action, character, name) {
-        (Some(action), ..) => Customization::Hireling(
-            serde_json::from_slice(&action).map_err(|_| DurabilityError::InvalidStoredState)?,
-        ),
+) -> Option<Customization> {
+    Some(match (action, character, name) {
+        (Some(action), ..) => Customization::Hireling(serde_json::from_slice(&action).ok()?),
         (None, true, Some(name)) => Customization::Character(StoreCharacterService::Rename(name)),
         (None, true, None) => Customization::Character(StoreCharacterService::SexChange),
         (None, false, _) => Customization::None,

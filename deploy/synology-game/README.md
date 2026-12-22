@@ -55,7 +55,7 @@ Known: DB `transport_ip` 172.30.187.2, `port` 5432, `tls_server_name` "oteryn-ga
 | --- | --- |
 | `<BASE>`, `<ROOT_BASE>`, `<RUNNER_UID>`, `<DB_IP>`, `<DB_PORT>`, `<DB_TLS_SERVER_NAME>` | the known values above |
 | `<DB_NAME>` | the database the owner created in step 1 |
-| `<CONTROL_ROLE>`, `<RUNTIME_ROLE>` | the login roles created in step 1 (members of `oteryn_game_control` and `oteryn_game_runtime`); passwords go only into the `pg-password` files |
+| `<CONTROL_ROLE>`, `<RUNTIME_ROLE>` | the login roles created in step 1 (members of `oteryn_game_control` and `oteryn_game_runtime`); passwords go only into the `pg-password` files, and the runtime password also into `ROOT_BASE/ops/store-services-pg-password` (root, 0600) for `character restore-services` |
 | `<WORLD_ID>`, `<CHANNEL_ID>` | `[scope] world_id` / `channel_id` of `preprod-topology.toml`: issued once by the Platform Registry (UUIDv7, D855), distinct and permanent, never owner-chosen; the ops control role needs scope grants for exactly that pair (`game_control_scope_grants`, operations 1 to 4, as `run.sh` inserts) |
 | `<LISTEN_ADDRESS>`, `<GAME_PORT>` | the NAS LAN address and the port the owner exposes for the Game client |
 | gameplay `certificate_chain_file`, `private_key_file` | a TLS end-entity (not CA) certificate with `serverAuth` for the name clients use, placed by the owner as `BASE/node/secrets/gameplay.crt` and `gameplay.key` (0600) |

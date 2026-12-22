@@ -1986,7 +1986,10 @@ service decisions before it writes anything; a store without them restores as
 before. When Platform reopened services, `character restore` stops after the notice
 is recorded and asks for `oteryn-game-ops character restore-services
 --notice-config <path> --node-config <path>`. That command decides every reopened
-service against the restored state, publishes the receipts and can run again.
+service against the restored state, publishes the receipts and can run again. A
+unit that Platform has refunded is closed locally without a receipt. The command
+refuses while a node or another ops command holds the Character recovery fence, so
+stop every node first.
 Then re-run `character restore` with the same request. A service that names a
 catalogue revision unknown to the build stops the command before its first
 decision: install a build that knows the revision.

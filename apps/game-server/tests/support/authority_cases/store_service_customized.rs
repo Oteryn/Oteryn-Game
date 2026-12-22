@@ -54,6 +54,7 @@ async fn exercise(h: &Harness) -> TestResult {
     sales.character_changes_offline().await?;
     sales.refused_names_are_final().await?;
     sales.restored_session_does_not_block().await?;
+    sales.offline_rename_lifts_a_namelock().await?;
     eprintln!("STORE_SERVICE_CUSTOMIZED_CASE_COMPLETED");
     Ok(())
 }
@@ -530,17 +531,84 @@ impl Sales<'_, '_, '_> {
             .await?;
         self.reserve_character(unit, Some("Restored Hero"), (0, 0))
             .await?;
+        self.namelock(unit, 240).await?;
         let rename = || StoreServiceEffect::CharacterRename;
         assert_eq!(
             self.deliver(unit, NAME, rename(), StoreServicePresence::Worker)
                 .await?,
             Err(StoreServiceWait::InSession)
         );
+        assert!(!self.lifted(unit, 240).await?);
         decided(
             self.deliver(unit, NAME, rename(), StoreServicePresence::Restore)
                 .await?,
             ServiceCode::Ok,
         )?;
+        assert!(self.lifted(unit, 240).await?);
         Ok(())
+    }
+
+    async fn offline_rename_lifts_a_namelock(&self) -> TestResult {
+        let unit = Unit(145);
+        self.case
+            .force(
+                unit,
+                "UPDATE game_durability_reconnect_sessions SET session_state=3",
+            )
+            .await?;
+        self.namelock(unit, 241).await?;
+        // A refused name keeps it.
+        self.reserve_character(unit, Some("Taken Name"), (0, 0))
+            .await?;
+        let rename = |unit| {
+            self.deliver(
+                unit,
+                NAME,
+                StoreServiceEffect::CharacterRename,
+                StoreServicePresence::Worker,
+            )
+        };
+        decided(rename(unit).await?, ServiceCode::NameUnavailable)?;
+        assert!(!self.lifted(unit, 241).await?);
+        let unit = Unit(150);
+        self.reserve_character(unit, Some("Unlocked Hero"), (0, 0))
+            .await?;
+        decided(rename(unit).await?, ServiceCode::Ok)?;
+        assert!(self.lifted(unit, 241).await?);
+        Ok(())
+    }
+
+    /// An active namelock whose stream id derives from `seed`.
+    async fn namelock(&self, unit: Unit, seed: u8) -> TestResult {
+        self.case
+            .force(
+                unit,
+                &format!(
+                    "INSERT INTO game_platform_enforcement_streams
+                         (sanction_stream_id,decision_revision,profile,account_id,character_id,
+                          state,effective_at_ms,admin_origin)
+                     VALUES ('{}',1,'NAMELOCK','{{a}}','{{c}}','ACTIVE',1,true)",
+                    uid(seed)
+                ),
+            )
+            .await
+    }
+
+    /// The delivery of `unit` lifted this namelock.
+    async fn lifted(&self, unit: Unit, seed: u8) -> TestResult<bool> {
+        self.holds(
+            unit,
+            &format!(
+                "SELECT s.state='REVOKED' AND EXISTS (
+                     SELECT 1 FROM game_enforcement_namelock_rename_receipts r
+                     WHERE r.sanction_stream_id=s.sanction_stream_id
+                       AND r.decision_revision=s.decision_revision
+                       AND r.store_operation_id='{}' AND r.rename_operation_id IS NULL)
+                 FROM game_platform_enforcement_streams s WHERE s.sanction_stream_id='{}'",
+                unit.operation(),
+                uid(seed)
+            ),
+        )
+        .await
     }
 }

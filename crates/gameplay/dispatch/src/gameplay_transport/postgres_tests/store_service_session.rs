@@ -34,6 +34,9 @@ fn select(capabilities: &[u32]) -> TestResult<SelectedCapabilities> {
     Ok(SelectedCapabilities::select(&offered, capabilities).ok_or("Store capabilities")?)
 }
 
+const BLESSING: &str = "store:blessing:the_spark_of_the_phoenix";
+const PREY_SLOT: &str = "store:permanent-prey-slot";
+
 type Reply = (wire::StorePurchaseResult, Option<wire::StoreRefusalReason>);
 
 struct Buyer<'a, 'b, 'c, 'd> {
@@ -58,16 +61,20 @@ impl Buyer<'_, '_, '_, '_> {
         let commands = [(wire::COMMAND_TYPE_STORE_PURCHASE, payload)];
         let sold = serve(&self.owner, &mut self.admitted, &commands);
         let values = SELL_SERVICES.scope((), sold).await?;
-        let [(CommandStatus::Accepted, reply)] = values.as_slice() else {
+        let [(status, reply)] = values.as_slice() else {
             return Err(format!("purchase {seed}: {values:?}").into());
         };
         let selected = |id| self.admitted.continuity.selected_capabilities.contains(id);
-        wire::decode_purchase_result_with_reason(
+        let answer = wire::decode_purchase_result_with_reason(
             selected(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
             selected(wire::CAPABILITY_STORE_REFUSAL_REASON_V1),
             reply,
         )
-        .map_err(debug)
+        .map_err(debug)?;
+        // Only a purchase that is still being processed comes with a rejected command.
+        let open = answer.0.code == wire::StorePurchaseCode::PaidAwaitingDelivery;
+        assert_eq!(*status == CommandStatus::Rejected, open, "purchase {seed}");
+        Ok(answer)
     }
 
     fn sent(&self) -> usize {
@@ -272,6 +279,24 @@ async fn exercise(h: &Harness) -> TestResult {
     }
     forget_conflict(&id(85));
 
+    // A blessing adds its copy once.
+    let blessed = unit(95);
+    let mut intent = blessed.intent(revision());
+    intent["offer_key"] = BLESSING.into();
+    intent["grant_key"] = "store-blessing:oteryn:blessing.the_spark_of_the_phoenix".into();
+    buyer.accept(&blessed, intent);
+    for _ in 0..2 {
+        assert_eq!(buyer.buy(95, BLESSING, 20).await?, applied(&blessed));
+        let copies: (i64, i64) = sqlx::query_as(
+            "SELECT count(*),coalesce(sum(copies),0)::bigint
+             FROM game_character_store_blessing_copies
+             WHERE blessing_key='oteryn:blessing.the_spark_of_the_phoenix'",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!((copies, buyer.sent()), ((1, 1), 5));
+    }
+
     // The session of the Character changes its name.
     let renamed = unit(90);
     let mut intent = renamed.intent(revision());
@@ -286,10 +311,143 @@ async fn exercise(h: &Harness) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
         assert_eq!(name, "Aldric Vale");
-        assert_eq!(buyer.sent(), 5);
+        assert_eq!(buyer.sent(), 6);
     }
     eprintln!("STORE_SERVICE_SESSION_CASE_COMPLETED");
     Ok(())
+}
+
+/// The permanent Prey slot has its first list as soon as the buyer learns of it, also
+/// when the worker unlocked it.
+async fn prey_slot(h: &Harness, by_worker: bool) -> TestResult {
+    use oteryn_protocol_oteryn::prey;
+
+    prepare_current_session(h).await?;
+    super::daily_reward_fixtures::epoch(h, 1).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (generation, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        world_id,
+        "content-1",
+    )?;
+    let room = pin.qualified_room().clone();
+    let (channel_pin, _, _, _) = pin.into_channel_parts();
+    let deps = Dependencies::with_content(
+        channel_pin,
+        room,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+    )?;
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = generation.active();
+    deps.initialize(&owner).await;
+    owner
+        .runtime
+        .lock()
+        .await
+        .initialize_first_entry_position(deps.actor)
+        .map_err(debug)?;
+    let mut admitted = deps.admitted;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let current = crate::gameplay_transport::character_gameplay_fence::current(
+        &owner,
+        admitted.game_session_id,
+        false,
+    )
+    .await
+    .ok_or("current character fence")?;
+    admitted.item_fence = Some(current.item_fence());
+    let (account, world) = buyer(h).await?;
+    admitted.controller.as_mut().ok_or("controller")?.account_id = account;
+    let mut capabilities = CAPABILITIES.to_vec();
+    capabilities.push(prey::CAPABILITY_PREY_V1);
+    admitted.continuity.selected_capabilities = select(&capabilities)?;
+    let platform = Platform::default();
+    owner.store = Some(Arc::new(tokio::sync::Mutex::new(platform.client())));
+    assert!(owner.admit_prey(admitted).await);
+    let mut buyer = Buyer {
+        owner,
+        admitted,
+        platform: &platform,
+    };
+    let query = prey::encode_request(&prey::Request::Query).map_err(debug)?;
+    let query = [(prey::COMMAND_TYPE_PREY, query)];
+
+    let slot = Unit {
+        h,
+        account,
+        world,
+        seed: 60,
+    };
+    let mut intent = slot.intent(revision());
+    intent["offer_key"] = PREY_SLOT.into();
+    intent["grant_key"] = "permanent-prey-slot".into();
+    if by_worker {
+        // Platform hands out the operation only after the session asked for it.
+        platform.0.lock().expect("script").accept = Some((slot.order(), slot.operation()));
+        let open = answered(wire::StorePurchaseCode::PaidAwaitingDelivery, None);
+        assert_eq!(buyer.buy(60, PREY_SLOT, 900).await?, open);
+        platform.0.lock().expect("script").listed.push(intent);
+        let delivered = async {
+            while platform.receipts().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::select! {
+            () = run_store_receipt_outbox(&h.root, &authority, platform.client()) => {
+                return Err("Store worker exited".into());
+            }
+            result = tokio::time::timeout(Duration::from_secs(20), delivered) => {
+                result.map_err(|_| "Store worker did not deliver the slot")?;
+            }
+        }
+    } else {
+        buyer.accept(&slot, intent);
+    }
+    let mut first = None;
+    for _ in 0..2 {
+        assert_eq!(buyer.buy(60, PREY_SLOT, 900).await?, applied(&slot));
+        let values = serve(&buyer.owner, &mut buyer.admitted, &query).await?;
+        let [(CommandStatus::Accepted, reply)] = values.as_slice() else {
+            return Err(format!("Prey query: {values:?}").into());
+        };
+        let reply = prey::decode_reply(reply).map_err(debug)?;
+        assert_eq!(reply.slots[2].state, 1);
+        assert!(!reply.slots[2].creatures.is_empty());
+        let list = format!("{:?}", reply.slots[2].creatures);
+        assert_eq!(*first.get_or_insert(list.clone()), list);
+    }
+    assert_eq!((buyer.sent(), platform.receipts().len()), (1, 1));
+    eprintln!("STORE_SERVICE_PREY_SLOT_CASE_COMPLETED");
+    Ok(())
+}
+
+fn prey_slot_case(tag: &'static str, by_worker: bool) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(tag, move || {
+        run(async move |admin| {
+            let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+            let result = prey_slot(&harness, by_worker).await;
+            harness.cleanup().await?;
+            result
+        })
+    })
+}
+
+#[test]
+fn store_service_session_gives_a_bought_prey_slot_its_first_list() -> TestResult {
+    prey_slot_case("store_service_prey_slot", false)
+}
+
+#[test]
+fn store_service_session_gives_a_slot_from_the_worker_its_first_list() -> TestResult {
+    prey_slot_case("store_service_prey_worker", true)
 }
 
 #[test]
