@@ -136,7 +136,7 @@ fn analyser(link: &PlayLink, outbox: &Outbox) {
 }
 
 fn rows() -> Vec<Row> {
-    let mut rows = vec![
+    vec![
         Row {
             name: "1 analyser party",
             prepare: analyser,
@@ -307,10 +307,7 @@ fn rows() -> Vec<Row> {
             },
             issue: |link, _, _| link.poll_weekly_results(),
         },
-    ];
-    #[cfg(bevy_shell)]
-    rows.extend(bevy_rows());
-    rows
+    ]
 }
 
 #[cfg(bevy_shell)]
@@ -369,7 +366,10 @@ fn bevy_rows() -> Vec<Row> {
 #[test]
 fn every_dropped_request_can_be_made_again_after_a_refused_logout() {
     let mut failures = Vec::new();
-    for row in rows() {
+    let rows = rows();
+    #[cfg(bevy_shell)]
+    let rows = rows.into_iter().chain(bevy_rows());
+    for row in rows {
         for window in WINDOWS {
             if let Err(error) = check(&row, window) {
                 failures.push(format!("{} / {window:?}: {error}", row.name));
