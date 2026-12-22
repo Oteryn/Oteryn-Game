@@ -1146,19 +1146,22 @@ async fn reward(
             let terminal = catalogue
                 .transition(key)
                 .ok_or("compiled chest transition")?;
-            assert!(
-                terminal.completes,
-                "terminal chest {key} must complete {}",
-                terminal.quest
-            );
             let now: i64 =
                 sqlx::query_scalar("SELECT extract(epoch from transaction_timestamp())::bigint")
                     .fetch_one(&harness.pool)
                     .await?;
-            for change in catalogue
+            let changes = catalogue
                 .evaluate(terminal, &before.tracks, now)
-                .map_err(debug)?
-            {
+                .map_err(debug)?;
+            // The settlement writer asks the claim sets, not `terminal.completes`:
+            // a mint-only set completes only with its last member.
+            assert_eq!(
+                catalogue.completes_after_claim_sets(terminal, &before.tracks, &changes),
+                last,
+                "completion of {} by chest {key}",
+                terminal.quest
+            );
+            for change in changes {
                 expected.insert(change.track, change.after);
             }
             terminal.quest.as_str()
