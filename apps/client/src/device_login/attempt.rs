@@ -20,7 +20,44 @@ fn last_character(folder: &std::path::Path) -> Option<LastCharacter> {
     }
     serde_json::from_slice(&bytes).ok()
 }
+fn remember(
+    folder: Option<&std::path::Path>,
+    character: &str,
+    world: Option<&str>,
+    channel: Option<&str>,
+) {
+    if let Some(folder) = folder {
+        let data = LastCharacter {
+            character: character.into(),
+            world: world.map(String::from),
+            channel: channel.map(String::from),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&data)
+            && std::fs::write(folder.join("last-character.next"), bytes).is_ok()
+        {
+            let _ = std::fs::rename(
+                folder.join("last-character.next"),
+                folder.join("last-character.json"),
+            );
+        }
+    }
+}
+
 impl DeviceLogin {
+    /// Remembers the character and the World and Channel it entered.
+    pub(crate) fn remember_entry(
+        &self,
+        character: &str,
+        pair: &crate::character_selection::TopologySelection,
+    ) {
+        remember(
+            self.folder.as_deref(),
+            character,
+            Some(&pair.world_id),
+            Some(&pair.channel_id),
+        );
+    }
+
     /// The World and Channel of the last entry, for quick login only.
     pub(crate) fn saved_topology(
         &self,
@@ -395,31 +432,6 @@ impl DeviceAttempt {
         })
     }
     pub fn remember_selection(&self, character: &str, channel: Option<&str>) {
-        self.remember(character, None, channel);
-    }
-    /// Remembers the character and the World and Channel it entered.
-    pub(crate) fn remember_entry(
-        &self,
-        character: &str,
-        pair: &crate::character_selection::TopologySelection,
-    ) {
-        self.remember(character, Some(&pair.world_id), Some(&pair.channel_id));
-    }
-    fn remember(&self, character: &str, world: Option<&str>, channel: Option<&str>) {
-        if let Some(folder) = &self.folder {
-            let data = LastCharacter {
-                character: character.into(),
-                world: world.map(String::from),
-                channel: channel.map(String::from),
-            };
-            if let Ok(bytes) = serde_json::to_vec(&data)
-                && std::fs::write(folder.join("last-character.next"), bytes).is_ok()
-            {
-                let _ = std::fs::rename(
-                    folder.join("last-character.next"),
-                    folder.join("last-character.json"),
-                );
-            }
-        }
+        remember(self.folder.as_deref(), character, None, channel);
     }
 }

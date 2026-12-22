@@ -124,6 +124,7 @@ fn temporarily_unavailable_entry_can_be_repeated_on_the_same_runtime() -> TestRe
                     2
                 );
                 entry.shutdown();
+                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -156,6 +157,7 @@ fn premium_channel_trigger_reaches_the_native_login_error() -> TestResult {
                     "Premium is required to enter this channel."
                 );
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
+                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -220,6 +222,7 @@ fn same_client_enters_again_after_server_drops_the_session() -> TestResult {
                         "{target}"
                     );
                 }
+                entry.shutdown();
                 entry.shutdown();
                 stack.finish();
                 Ok(())
@@ -427,6 +430,7 @@ fn login_form_drives_existing_browser_gateway_and_admission() -> TestResult {
                 );
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
                 entry.shutdown();
+                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -490,6 +494,7 @@ fn confirmed_gateway_update_refusal_reaches_the_login_form() -> TestResult {
                 assert_eq!(request["offer"]["release"]["release_id"], "fixture-release");
                 assert!(logins.next().is_none());
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 0);
+                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -695,6 +700,7 @@ fn native_login_admits_before_stalled_world_information() -> TestResult {
                     );
                     Ok::<_, Box<dyn std::error::Error>>(())
                 })??;
+                entry.shutdown();
                 stack.finish();
                 Ok(())
             };
@@ -703,4 +709,77 @@ fn native_login_admits_before_stalled_world_information() -> TestResult {
         .join()
         .map_err(|_| "native World information test thread panicked")?
         .map_err(Into::into)
+}
+
+#[cfg(not(windows))]
+/// Enters with `change` applied to the stack's settings; returns the Channel entered.
+fn entered_channel(
+    change: fn(&mut NativeLoginConfig),
+    stack: fn() -> Result<Stack, Box<dyn std::error::Error>>,
+) -> TestResult {
+    use std::time::{Duration, Instant};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            let run = || -> TestResult {
+                let stack = stack()?;
+                let mut config = stack.config();
+                change(&mut config);
+                let expected = config
+                    .channel_switch
+                    .as_ref()
+                    .map(|(_, channel)| channel.clone());
+                let client = crate::ClientBootstrap::new()?.with_native_login(config);
+                let mut entry = crate::reentry::Reentry::new(client);
+                assert!(entry.request());
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let result = loop {
+                    if let Some(result) =
+                        entry.poll_with_admission(|admitted| admitted.channel_id().to_owned())
+                    {
+                        break result;
+                    }
+                    if Instant::now() >= deadline {
+                        return Err("entry timed out".into());
+                    }
+                    std::thread::yield_now();
+                };
+                let (_, _link, channel) = result?;
+                if let Some(expected) = expected {
+                    assert_eq!(channel, expected);
+                }
+                entry.shutdown();
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "entry panicked")?
+        .map_err(Into::into)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn headless_entry_takes_the_only_channel_of_the_world() -> TestResult {
+    entered_channel(
+        |config| config.channel_ref = String::new(),
+        || Stack::start(Vec::new()),
+    )
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_channel_switch_keeps_its_character_over_the_preselected_one() -> TestResult {
+    entered_channel(
+        |config| {
+            config.channel_switch = Some((
+                config.character_id.clone(),
+                super::test_support::channel_node::CHANNEL_B.into(),
+            ));
+            config.character_id = "01890a5d-ac96-774b-bcce-b302099a8000".into();
+        },
+        Stack::start_two_channels,
+    )
 }

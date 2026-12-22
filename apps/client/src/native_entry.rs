@@ -431,18 +431,19 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 let root = root.clone();
                 let reconnect_traffic = reconnect_traffic.clone();
                 async move {
-                    let addresses: Vec<_> =
-                        tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
-                            .await?
-                            .collect();
-                    let stream = oteryn_session_tcp::connection::connect_any(
-                        &addresses,
+                    let stream = oteryn_session_tcp::connection::connect_routed(
+                        &endpoint.host,
+                        endpoint.port,
                         &endpoint.tls_server_name,
                         &root,
+                        optimized,
                     )
                     .await
-                    .ok_or(std::io::ErrorKind::NotConnected)?;
-                    Ok(crate::traffic::Counting::new(stream, reconnect_traffic))
+                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected))?;
+                    Ok::<_, std::io::Error>(crate::traffic::Counting::new(
+                        stream,
+                        reconnect_traffic,
+                    ))
                 }
             },
         );
