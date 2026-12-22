@@ -299,20 +299,7 @@ async fn exchange_status(
             return Ok((status, raw, retry_after));
         }
         if let Some(max) = super::store::response_bytes_max(operation) {
-            let mut retry_after = None;
-            let (status, raw) = read_response_inner(
-                &mut tls,
-                false,
-                max,
-                true,
-                &[],
-                false,
-                Some(&mut retry_after),
-                true,
-                crate::store::MAX_BACKOFF,
-            )
-            .await?;
-            return Ok((status, raw, retry_after));
+            return read_store_response(&mut tls, operation, max).await;
         }
         let (status, raw) = if operation == Operation::ReadPremiumSnapshotV1 {
             read_response_bounded(&mut tls, require_ok, 1024, true, &[]).await
@@ -394,6 +381,33 @@ pub async fn read_response<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Vec<u
     read_response_status(stream, true)
         .await
         .map(|(_, body)| body)
+}
+/// A gateway in front of Platform answers with its own fields and body, so only the
+/// statuses that the Store contract gives a meaning are read past the status line.
+/// Prey v2 checks the whole answer of every status.
+pub(crate) async fn read_store_response<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    operation: Operation,
+    body_max: usize,
+) -> Result<(u16, Vec<u8>, Option<Duration>), SourceError> {
+    let body_statuses: &[u16] = match operation {
+        Operation::StorePreyV2(_) => &[],
+        _ => &[200, 404, 409, 429],
+    };
+    let mut retry_after = None;
+    let (status, raw) = read_response_inner(
+        stream,
+        false,
+        body_max,
+        true,
+        body_statuses,
+        false,
+        Some(&mut retry_after),
+        true,
+        crate::store::MAX_BACKOFF,
+    )
+    .await?;
+    Ok((status, raw, retry_after))
 }
 async fn read_t94_response<S: AsyncRead + Unpin>(
     stream: &mut S,

@@ -1,0 +1,17 @@
+{
+  "id": 802,
+  "name": "STORE_REFUSAL_REASON_V1",
+  "constant": "store::CAPABILITY_STORE_REFUSAL_REASON_V1",
+  "requires": [
+    154
+  ],
+  "acceptance_requires": false,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": false
+  }
+}

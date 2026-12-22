@@ -1,6 +1,6 @@
 //! Character Authority's offline staff correction. The caller retains this
 //! transaction until the ADM effect ledger and durable reply are written.
-use super::{DurabilityError, DurabilityRoot, ReconciledCharacterAuthority, Tx, check_rename, in_session, trusted_now};
+use super::{DurabilityError, DurabilityRoot, ReconciledCharacterAuthority, RenameRule, Tx, check_rename, in_session, trusted_now};
 use crate::{character_recovery_fence::CharacterRecoveryFenceV1, durability::db::try_lock_admission_relations};
 use sqlx::Row;
 
@@ -93,7 +93,7 @@ pub async fn plan_staff_rename<'a>(
     if blocked {
         return Ok(Err(Refusal::StalePrecondition));
     }
-    if let Err(code) = check_rename(tx, &root, name, None).await? {
+    if let Err(code) = check_rename(tx, &root, name, None, RenameRule::NewName).await? {
         return Ok(Err(match code {
             "CHAR_CMD_NAME_INVALID" => Refusal::NameInvalid,
             "CHAR_CMD_NAME_UNAVAILABLE" => Refusal::NameUnavailable,

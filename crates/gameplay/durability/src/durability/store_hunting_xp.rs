@@ -33,6 +33,30 @@ pub(super) async fn available_tier(
     .await
 }
 
+pub(super) const DAILY_BOOSTS: i64 = 5;
+
+/// Whether a boost runs now, and how many Store boosts were delivered for the
+/// current purchase day.
+pub(super) async fn standing(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+) -> Result<(bool, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM game_store_hunting_xp_boosts
+                 WHERE character_id=encode($1,'hex')::uuid AND remaining_minutes>0),
+             (SELECT count(*) FROM game_store_service_purchases
+                 WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+                   AND kind='XP_BOOST' AND operation_id IS NOT NULL
+                   AND reset_epoch=(SELECT max(reset_epoch) FROM game_world_reset_history
+                       WHERE world_id=encode($2,'hex')::uuid))",
+    )
+    .bind(character.as_slice())
+    .bind(world.as_slice())
+    .fetch_one(&mut **tx)
+    .await
+}
+
 pub(super) async fn grant(
     tx: &mut Transaction<'_, Postgres>,
     identity: &DeliveryIdentity,
