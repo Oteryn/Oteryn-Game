@@ -1,4 +1,5 @@
 //! The captain quotes the fare, refuses insufficient funds, and settles a paid passage.
+use super::super::client_e2e_combat_wait as combat_wait;
 use super::super::fixture::{Harness, debug, id};
 use super::super::npc_paid_travel_fixtures::{scenario_with_client, seed_bank};
 use super::{TestResult, support};
@@ -147,6 +148,11 @@ async fn exercise(
                 }
             }
             conversation(&mut client, |value| value.open.is_none()).await?;
+            combat_wait::for_client_state(&mut client, "arrival in Venore", |client| {
+                let at = client.world_spatial().actor_position;
+                (at.x, at.y, at.floor) == (32954, 32022, 6)
+            })
+            .await?;
             Ok(())
         },
     )
@@ -155,6 +161,22 @@ async fn exercise(
         support::count(h, "SELECT count(*) FROM game_newhaven_travel_receipts").await?,
         1
     );
+    // The seeded bank balance of 200 paid the whole fare.
+    assert_eq!(
+        support::count(
+            h,
+            "SELECT fare_gold_units FROM game_newhaven_travel_receipts"
+        )
+        .await?,
+        170
+    );
+    let balance: i64 = sqlx::query_scalar(
+        "SELECT balance FROM game_account_bank_balances WHERE account_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(40).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(balance, 30);
     assert_eq!(
         support::count(
             h,

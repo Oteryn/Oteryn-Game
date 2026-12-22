@@ -4,6 +4,9 @@ use oteryn_client_ui::boss_encounter::{
     BossEncounterPanel, Intent, apply_result, panel_text, request,
 };
 use oteryn_dev_client::client_runtime::raw_feature;
+use oteryn_protocol_oteryn::boss_encounter::{
+    BossActivityRefusal, BossActivityReply, decode_boss_activity_reply,
+};
 
 #[test]
 fn client_e2e_w11_private_taints_and_unavailable_room_refusal() -> TestResult {
@@ -32,7 +35,11 @@ pub(super) async fn exercise(
         let refused = raw_feature::send(&mut peer, &command).await?;
         assert_eq!(refused.status, raw_feature::CommandStatus::Rejected);
         apply_result(&mut panel, &refused);
-        assert!(matches!(panel.feedback, Some("Arena content unavailable" | "The server refused the boss request")));
+        assert_eq!(
+            decode_boss_activity_reply(&refused.payload),
+            Ok(BossActivityReply::Refused(BossActivityRefusal::ContentUnavailable))
+        );
+        assert_eq!(panel.feedback, Some("Arena content unavailable"));
         assert_eq!(panel.snapshot, before);
         let row: (i16, i16, bool) = sqlx::query_as("SELECT regular_taints,child_flags,final_taint FROM game_character_rotten_blood WHERE character_id=encode($1,'hex')::uuid")
             .bind(character.as_bytes().as_slice()).fetch_one(&h.pool).await?;

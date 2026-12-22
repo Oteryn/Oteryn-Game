@@ -6,6 +6,9 @@ use oteryn_client_ui::boss_encounter::{
     BossEncounterPanel, Intent, apply_result, cooldown_text, request,
 };
 use oteryn_dev_client::client_runtime::raw_feature;
+use oteryn_protocol_oteryn::boss_encounter::{
+    BossActivityRefusal, BossActivityReply, decode_boss_activity_reply,
+};
 
 #[test]
 fn client_e2e_w02_cooldown_list_and_unavailable_lever_refusal() -> TestResult {
@@ -48,7 +51,11 @@ pub(super) async fn exercise(
         let result = raw_feature::send(&mut peer, &command).await?;
         assert_eq!(result.status, raw_feature::CommandStatus::Rejected);
         apply_result(&mut panel, &result);
-        assert!(matches!(panel.feedback, Some("Arena content unavailable" | "The server refused the boss request")));
+        assert_eq!(
+            decode_boss_activity_reply(&result.payload),
+            Ok(BossActivityReply::Refused(BossActivityRefusal::ContentUnavailable))
+        );
+        assert_eq!(panel.feedback, Some("Arena content unavailable"));
         let row: (i64, i64) = sqlx::query_as(
             "SELECT available_at,(SELECT count(*) FROM game_boss_room_activities) FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2",
         ).bind(fence.character_id.as_bytes().as_slice()).bind(key).fetch_one(&h.pool).await?;
