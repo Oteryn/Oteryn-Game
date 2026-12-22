@@ -1819,8 +1819,10 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         ))
         .map_err(|error| error.to_string())?;
         let peers = selectors.entry(selector).or_default();
-        if peers.len() >= MAX_EFFECTS
-            || peers.iter().any(|peer| {
+        let rival = if peers.len() >= MAX_EFFECTS {
+            peers.first()
+        } else {
+            peers.iter().find(|&peer| {
                 let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
                     || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
                 let separate_mounds = spike_mound::chances(peer)
@@ -1844,10 +1846,11 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !(selector_gates::disjoint(peer, callback)
                         && selector_partitions::disjoint(peer, callback))
             })
-        {
+        };
+        if let Some(rival) = rival {
             return Err(format!(
-                "callback {}: duplicate callback selector across registries",
-                callback.key
+                "callback {} and {}: duplicate callback selector across registries",
+                rival.key, callback.key
             ));
         }
         peers.push(callback);
@@ -4071,11 +4074,12 @@ mod tests {
             .ok_or("triangle callback")?;
         let mut alias = original.clone();
         alias.key = "oteryn:quest-callback/triangle-selector-alias".into();
-        // Isolate the duplicate selector from the separate registry size bound.
-        assert_eq!(
-            validate_registry(&[original, alias]),
-            Err("duplicate callback selector across registries".into())
+        let expected = format!(
+            "callback {} and {}: duplicate callback selector across registries",
+            original.key, alias.key
         );
+        // Isolate the duplicate selector from the separate registry size bound.
+        assert_eq!(validate_registry(&[original, alias]), Err(expected));
         Ok(())
     }
 
