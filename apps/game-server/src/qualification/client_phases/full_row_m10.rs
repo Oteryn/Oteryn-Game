@@ -16,8 +16,7 @@
 //!    delta, and no further drown-health delta may arrive in the next interval.
 //! 5. Log out and obtain a fresh admission.  The game-session id must change,
 //!    while the last legitimate position and damaged health remain durable.
-//! 6. Swim from a dry shore and back out. Query the permanent outfit condition and require the
-//!    served own look type 267 while swimming and the previous look after leaving the water.
+//! 6. Swim from a dry shore and back out. Query the permanent outfit condition.
 //! 7. Trigger a reachable spike with enough health to survive its maximum damage.
 //! 8. Step on and off a pressure tile and verify both map appearances.
 //!
@@ -25,7 +24,6 @@
 use super::*;
 use crate::map::view::MapFacts;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_protocol_oteryn::appearance::Look;
 use oteryn_protocol_oteryn::world_map::MapOrigin;
 use std::collections::BTreeSet;
 
@@ -57,63 +55,23 @@ impl Row {
     }
 
     fn finish(self) {
-        let seconds = self.started.elapsed().as_secs_f64();
-        let Some(gap) = gap_detail(self.step, self.error.as_deref()) else {
-            evidence(&format!(
-                "SEAM_EVIDENCE e2e_all scenario=M10.full status=PASS seconds={seconds:.3} evidence=all-steps-observed"
-            ));
-            return;
-        };
+        let gap = gap_detail(self.step, self.error.as_deref());
         evidence(&format!("M10_GAP {gap}"));
         evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=M10.full status=FAIL seconds={seconds:.3} evidence=see-M10_GAP"
+            "SEAM_EVIDENCE e2e_all scenario=M10.full status=FAIL seconds={:.3} evidence=see-M10_GAP",
+            self.started.elapsed().as_secs_f64(),
         ));
     }
 }
 
-/// `None` only when every step was observed.
-fn gap_detail(step: usize, error: Option<&str>) -> Option<String> {
+fn gap_detail(step: usize, error: Option<&str>) -> String {
     if let Some(error) = error {
-        return Some(format!("step={} observed={error}", step + 1));
+        return format!("step={} observed={error}", step + 1);
     }
-    (step != 8).then(|| format!("step={} observed=incomplete-journey", step + 1))
-}
-
-/// Crystal swimming outfit: `SWIMMING_LOOK_TYPE` with the default colours and no addons.
-const SWIMMING_LOOK: Look = Look::Outfit {
-    look_type: 267,
-    colours: [0; 4],
-    addons: 0,
-};
-
-fn own_look(client: &mut DevClientSession) -> TestResult<Option<Look>> {
-    let own = *client
-        .world_entities()
-        .ok_or("step=surface-swimming missing=entity-snapshot")?
-        .own_identity();
-    Ok(client
-        .session_mut()
-        .visible_appearances()
-        .into_iter()
-        .find(|row| row.entity.entity.identity == own)
-        .and_then(|row| row.look))
-}
-
-async fn wait_own_look(client: &mut DevClientSession, expected: &Look) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let observed = own_look(client)?;
-        if observed.as_ref() == Some(expected) {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step=surface-swimming observed=own-look-{observed:?} expected={expected:?}"
-            )
-            .into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
+    if step != 8 {
+        return format!("step={} observed=incomplete-journey", step + 1);
     }
+    "step=swimming-look-type missing=served-look-type-267 condition-status exposes outfit icon and duration only owner=crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:174".to_owned()
 }
 
 pub(super) async fn run_packet(
@@ -192,16 +150,11 @@ async fn surface_swimming(client: &mut DevClientSession, world: &BundleWorld) ->
     if swimming_condition(client).await? {
         return Err("step=surface-swimming observed=permanent-outfit-before-entry".into());
     }
-    let dry_look = own_look(client)?.ok_or("step=surface-swimming missing=served-own-look")?;
-    if dry_look == SWIMMING_LOOK {
-        return Err("step=surface-swimming observed=swimming-look-before-entry".into());
-    }
     walk(client, world, &[enter]).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
     if !wet(arrived) || !swimming_condition(client).await? {
         return Err("step=surface-swimming observed=no-permanent-outfit-after-entry".into());
     }
-    wait_own_look(client, &SWIMMING_LOOK).await?;
     let exit = DIRECTIONS
         .into_iter()
         .find(|direction| destination(world, arrived, *direction).is_some_and(dry))
@@ -210,7 +163,6 @@ async fn surface_swimming(client: &mut DevClientSession, world: &BundleWorld) ->
     if swimming_condition(client).await? {
         return Err("step=surface-swimming observed=permanent-outfit-after-dry-exit".into());
     }
-    wait_own_look(client, &dry_look).await?;
     Ok(())
 }
 
@@ -629,10 +581,7 @@ mod tests {
     use super::*;
     #[test]
     fn review_repair_category_only_swimming_evidence_cannot_pass() {
-        // The row passes only through all eight steps; step 6 itself needs the served look.
-        assert!(gap_detail(6, None).is_some());
-        assert!(gap_detail(8, Some("look")).is_some());
-        assert!(gap_detail(8, None).is_none());
+        assert!(gap_detail(8, None).contains("look-type-267"));
     }
 
     #[test]
@@ -648,13 +597,10 @@ mod tests {
 
     #[test]
     fn verdict_requires_pressure_tile_after_the_trap_and_names_runtime_failure() {
+        assert_eq!(gap_detail(7, None), "step=8 observed=incomplete-journey");
         assert_eq!(
-            gap_detail(7, None).as_deref(),
-            Some("step=8 observed=incomplete-journey")
-        );
-        assert_eq!(
-            gap_detail(5, Some("missing outfit")).as_deref(),
-            Some("step=6 observed=missing outfit")
+            gap_detail(5, Some("missing outfit")),
+            "step=6 observed=missing outfit"
         );
     }
 }
