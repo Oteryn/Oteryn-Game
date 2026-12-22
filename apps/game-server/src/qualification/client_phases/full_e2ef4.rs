@@ -982,12 +982,14 @@ async fn trade(
     if peer_logged_out {
         return result;
     }
-    keep_alive(client, return_to_pz(&mut peer, world)).await?;
+    // Log the peer out even when it could not get back; that error is reported after.
+    let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
         keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("trade peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
+    returned?;
     result
 }
 
@@ -1716,12 +1718,14 @@ async fn party(
     if result.is_err() {
         let _ = send(client, Some(PartyIntent::Leave)).await;
     }
-    keep_alive(client, return_to_pz(&mut peer, world)).await?;
+    // Log the peer out even when it could not get back; that error is reported after.
+    let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
         keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
+    returned?;
     result
 }
 
@@ -1838,7 +1842,11 @@ async fn logout_peer(
     }.await;
     if let Err(error) = &probes {
         evidence(&format!("E2EF4_GAP S09 {error}"));
-        // An unexpected accepted logout already released this session.
+        // Best effort: an unexpected accepted logout already released this session.
+        match fixture_logout_retrying_busy(&mut peer).await {
+            Ok((_, reply, ..)) => evidence(&format!("E2EF4_OBSERVATION S09 cleanup: {reply}")),
+            Err(error) => evidence(&format!("E2EF4_GAP S09 cleanup: {error}")),
+        }
         return probes;
     }
     return_to_pz(&mut peer, world).await?;
