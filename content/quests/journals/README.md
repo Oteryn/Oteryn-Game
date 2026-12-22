@@ -1,5 +1,26 @@
 # Quest journals
 
-Place the journals of one Quest in one `r4_<name>.json` file. Use lowercase ASCII letters, digits, and underscores in the filename stem. Each row names tracks of its own Quest; a key that already has a journal is refused. A row with `"replaces_source": true` takes over the source document's journal of that key, which has no start and no mission; a journal with either is still refused. Every value of a mission's range needs a text, and the start and the range stay inside the declared bounds of the track.
+Place the journals of one Quest in one `r4_<name>.json` file. Use lowercase ASCII letters, digits, and underscores in the filename stem. Each row names tracks of its own Quest; a key that already has a journal is refused. A row with `"replaces_source": true` takes over the source document's journal of that key, which has no start and no mission; a journal with either is still refused. The start and each mission's range stay inside the declared bounds of the track.
+
+A mission gives its text in exactly one form:
+
+- `"stages"`: one row per value of the range, `{"value": 1, "text": "..."}` or `{"value": 1, "pieces": [...]}`. Every value of the range needs a row.
+- `"text"`: one plain text for the whole range.
+- `"pieces"`: one text for the whole range that shows counters.
+
+Pieces are joined in order without separators. A piece is `{"text": "..."}`, `{"track": "..."}` (the track's value) or `{"percentage": {"track": "...", "total": 18}}` (the value as a whole percentage of the total, which is at most the track's maximum). Their tracks belong to the row's Quest:
+
+```json
+{
+  "name": "Ghost Rats dismissed",
+  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+  "start_value": 0,
+  "end_value": 3,
+  "pieces": [
+    { "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats" },
+    { "text": "/3." }
+  ]
+}
+```
 
 A Quest made of World callbacks, NPC callbacks, greetings and a journal registers from entry files and no Rust source: `../npc-callbacks/`, `../world-callbacks/` (with `"provenance": "authored"` for an Oteryn-authored Quest), this directory and, for a new NPC greeting, `../../dialogues/quests/`.

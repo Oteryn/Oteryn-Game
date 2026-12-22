@@ -71,6 +71,144 @@ fn journal_entry_registers_from_its_document_alone() -> Result<(), String> {
     Ok(())
 }
 
+/// A copy of `document()` with the texts of its mission replaced by `form`.
+fn mission_with(form: &Value) -> Result<Value, String> {
+    let mut document = document();
+    let mission = document
+        .pointer_mut("/journals/0/missions/0")
+        .and_then(Value::as_object_mut)
+        .ok_or("mission")?;
+    mission.remove("stages");
+    mission.extend(form.as_object().ok_or("form")?.clone());
+    Ok(document)
+}
+
+fn journal_of(form: &Value) -> Result<QuestJournal, String> {
+    let mut journals = Vec::new();
+    let document = mission_with(form)?.to_string();
+    append(&[(NAME, &document)], &state()?, &mut journals)?;
+    Ok(journals.remove(0).missions.remove(0).journal)
+}
+
+#[test]
+fn journal_mission_takes_one_text_or_pieces_for_its_whole_range() -> Result<(), String> {
+    assert_eq!(
+        journal_of(&json!({"text": "Look."}))?,
+        QuestJournal::Fixed(JournalText::Text("Look.".into()))
+    );
+    let pieces = json!([
+        {"text": "Seen: "},
+        {"track": TRACK},
+        {"text": "/2, "},
+        {"percentage": {"track": TRACK, "total": 2}}
+    ]);
+    let lowered = JournalText::Template(vec![
+        JournalPiece::Text("Seen: ".into()),
+        JournalPiece::Track(TRACK.into()),
+        JournalPiece::Text("/2, ".into()),
+        JournalPiece::Percentage {
+            track: TRACK.into(),
+            total: 2,
+        },
+    ]);
+    assert_eq!(
+        journal_of(&json!({"pieces": pieces}))?,
+        QuestJournal::Fixed(lowered.clone())
+    );
+    assert_eq!(
+        journal_of(&json!({"stages": [
+            {"value": 1, "pieces": pieces},
+            {"value": 2, "text": "Seen."}
+        ]}))?,
+        QuestJournal::PerStage(BTreeMap::from([
+            (1, lowered),
+            (2, JournalText::Text("Seen.".into())),
+        ]))
+    );
+    Ok(())
+}
+
+#[test]
+fn invalid_journal_texts_are_refused_with_their_file_name() -> Result<(), String> {
+    const ABSENT: &str = "oteryn:quest-progress/entry-test/absent";
+    const FOREIGN: &str = "oteryn:quest-progress/other/stage";
+    let stages = json!([{"value": 1, "text": "Look."}, {"value": 2, "text": "Seen."}]);
+    let pieces = json!([{"track": TRACK}]);
+    let refused = |form: &Value, reason: &str| {
+        let error = journal_of(form).err().unwrap_or_default();
+        assert!(
+            error.starts_with(NAME) && error.contains(reason),
+            "{form} {reason}: {error}"
+        );
+    };
+    for form in [
+        json!({}),
+        json!({"text": "Look.", "pieces": pieces}),
+        json!({"stages": stages, "text": "Look."}),
+        json!({"stages": stages, "pieces": pieces}),
+        json!({"stages": stages, "text": "Look.", "pieces": pieces}),
+        json!({"stages": [{"value": 1}, {"value": 2, "text": "Seen."}]}),
+        json!({"stages": [
+            {"value": 1, "text": "Look.", "pieces": pieces},
+            {"value": 2, "text": "Seen."}
+        ]}),
+    ] {
+        refused(&form, ONE_FORM);
+    }
+    for (form, reason) in [
+        (json!({"text": " "}), "blank text"),
+        (json!({"pieces": []}), "blank text"),
+        (json!({"pieces": [{"text": " "}]}), "blank text"),
+        (json!({"text": "x".repeat(1025)}), "InvalidMission"),
+        (json!({"text": null}), "invalid type"),
+        (json!({"pieces": null}), "invalid type"),
+        (json!({"stages": null}), "invalid type"),
+        (
+            json!({"text": "Look.", "start_value": 2, "end_value": 1}),
+            "InvalidMission",
+        ),
+        (json!({"text": "Look.", "end_value": 3}), "outside track"),
+    ] {
+        refused(&form, reason);
+    }
+    for (piece, reason) in [
+        (json!({"counter": TRACK}), "unknown variant"),
+        (json!({"track": ABSENT}), "unknown journal track"),
+        (json!({"track": FOREIGN}), "unknown journal track"),
+        (
+            json!({"percentage": {"track": ABSENT, "total": 2}}),
+            "unknown journal track",
+        ),
+        (
+            json!({"percentage": {"track": FOREIGN, "total": 2}}),
+            "unknown journal track",
+        ),
+        (
+            json!({"percentage": {"track": TRACK, "total": 0}}),
+            "percentage total",
+        ),
+        (
+            json!({"percentage": {"track": TRACK, "total": 3}}),
+            "percentage total",
+        ),
+        (
+            json!({"percentage": {"track": TRACK, "total": 2, "unknown": true}}),
+            "unknown field",
+        ),
+    ] {
+        let pieces = json!([piece]);
+        refused(&json!({"pieces": pieces}), reason);
+        refused(
+            &json!({"stages": [
+                {"value": 1, "pieces": pieces},
+                {"value": 2, "text": "Seen."}
+            ]}),
+            reason,
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn invalid_journal_entries_are_refused_with_their_file_name() -> Result<(), String> {
     let state = state()?;

@@ -1,11 +1,12 @@
 //! Journals registered as data: one typed document per `content/quests/journals/r4_<name>.json`.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::RangeInclusive};
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use super::super::{
-    JournalText, QuestJournal, QuestLogCatalogue, QuestLogKind, QuestLogMission, QuestLogQuest,
+    JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogKind, QuestLogMission,
+    QuestLogQuest,
 };
 use crate::quest::{QuestStateCatalogue, QuestTrack};
 
@@ -51,14 +52,47 @@ struct Mission {
     track: String,
     start_value: i64,
     end_value: i64,
-    stages: Vec<Stage>,
+    /// One text per value of the range.
+    #[serde(default, deserialize_with = "present")]
+    stages: Option<Vec<Stage>>,
+    /// One plain text for the whole range.
+    #[serde(default, deserialize_with = "present")]
+    text: Option<String>,
+    /// One text with counters for the whole range.
+    #[serde(default, deserialize_with = "present")]
+    pieces: Option<Vec<Piece>>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stage {
     value: i64,
-    text: String,
+    #[serde(default, deserialize_with = "present")]
+    text: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pieces: Option<Vec<Piece>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Piece {
+    Text(String),
+    /// The track's value in decimal.
+    Track(String),
+    /// The track's value as a whole percentage of the total.
+    Percentage {
+        track: String,
+        total: i64,
+    },
+}
+
+const ONE_FORM: &str = "exactly one text form is required";
+
+/// A written `null` is refused; only a field left out is `None`.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Add every entry row to the hand-listed journals. A row never replaces a journal with a start
@@ -97,8 +131,7 @@ pub(super) fn append(
                 .missions
                 .into_iter()
                 .map(|mission| {
-                    admitted(state, &mission.track, &row.key)
-                        .and_then(|track| lower_mission(mission, track))
+                    lower_mission(state, &row.key, mission)
                         .map_err(|error| format!("{name}: {error}"))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
@@ -135,31 +168,112 @@ fn admitted<'a>(
         .ok_or_else(|| format!("unknown journal track {track} for {quest}"))
 }
 
-/// Every value of the range needs a text: the log shows a value without one as a blank mission.
-fn lower_mission(mission: Mission, track: &QuestTrack) -> Result<QuestLogMission, String> {
+fn lower_mission(
+    state: &QuestStateCatalogue,
+    quest: &str,
+    mission: Mission,
+) -> Result<QuestLogMission, String> {
+    let track = admitted(state, &mission.track, quest)?;
     if mission.start_value < track.min || mission.end_value > track.max {
         return Err(format!("journal range outside track {}", mission.track));
     }
-    let mut stages = BTreeMap::new();
-    for Stage { value, text } in mission.stages {
-        if text.trim().is_empty()
-            || !(mission.start_value..=mission.end_value).contains(&value)
-            || stages.insert(value, JournalText::Text(text)).is_some()
-        {
-            return Err(format!("invalid journal stage {value} of {}", mission.name));
+    let name = &mission.name;
+    let journal = match (mission.stages, mission.text, mission.pieces) {
+        (Some(stages), None, None) => {
+            let range = mission.start_value..=mission.end_value;
+            lower_stages(state, quest, name, range, stages)?
         }
-    }
-    // The stages are distinct and inside the range, so their number proves the coverage.
-    let covered = stages.len().checked_sub(1).map(u64::try_from);
-    if covered != Some(Ok(mission.end_value.abs_diff(mission.start_value))) {
-        return Err(format!("missing journal stage of {}", mission.name));
-    }
+        (None, text, pieces) => QuestJournal::Fixed(
+            lower_text(state, quest, text, pieces)
+                .map_err(|error| format!("invalid journal mission {name}: {error}"))?,
+        ),
+        _ => return Err(format!("invalid journal mission {name}: {ONE_FORM}")),
+    };
     Ok(QuestLogMission {
         name: mission.name,
         track: mission.track,
         start_value: mission.start_value,
         end_value: mission.end_value,
-        journal: QuestJournal::PerStage(stages),
+        journal,
+    })
+}
+
+/// Every value of the range needs a text: the log shows a value without one as a blank mission.
+fn lower_stages(
+    state: &QuestStateCatalogue,
+    quest: &str,
+    mission: &str,
+    range: RangeInclusive<i64>,
+    rows: Vec<Stage>,
+) -> Result<QuestJournal, String> {
+    let mut stages = BTreeMap::new();
+    for Stage {
+        value,
+        text,
+        pieces,
+    } in rows
+    {
+        let invalid = |error: &str| format!("invalid journal stage {value} of {mission}: {error}");
+        let text = lower_text(state, quest, text, pieces).map_err(|error| invalid(&error))?;
+        if !range.contains(&value) || stages.insert(value, text).is_some() {
+            return Err(invalid("outside the range or repeated"));
+        }
+    }
+    // The stages are distinct and inside the range, so their number proves the coverage.
+    let covered = stages.len().checked_sub(1).map(u64::try_from);
+    if covered != Some(Ok(range.end().abs_diff(*range.start()))) {
+        return Err(format!("missing journal stage of {mission}"));
+    }
+    Ok(QuestJournal::PerStage(stages))
+}
+
+fn lower_text(
+    state: &QuestStateCatalogue,
+    quest: &str,
+    text: Option<String>,
+    pieces: Option<Vec<Piece>>,
+) -> Result<JournalText, String> {
+    let is_blank = |text: &str| text.trim().is_empty();
+    let (lowered, blank) = match (text, pieces) {
+        (Some(text), None) => {
+            let blank = is_blank(&text);
+            (JournalText::Text(text), blank)
+        }
+        (None, Some(pieces)) => {
+            let blank = pieces
+                .iter()
+                .all(|piece| matches!(piece, Piece::Text(text) if is_blank(text)));
+            let pieces = pieces
+                .into_iter()
+                .map(|piece| lower_piece(state, quest, piece))
+                .collect::<Result<Vec<_>, String>>()?;
+            (JournalText::Template(pieces), blank)
+        }
+        _ => return Err(ONE_FORM.into()),
+    };
+    if blank {
+        return Err("blank text".into());
+    }
+    Ok(lowered)
+}
+
+fn lower_piece(
+    state: &QuestStateCatalogue,
+    quest: &str,
+    piece: Piece,
+) -> Result<JournalPiece, String> {
+    Ok(match piece {
+        Piece::Text(text) => JournalPiece::Text(text),
+        Piece::Track(track) => {
+            admitted(state, &track, quest)?;
+            JournalPiece::Track(track)
+        }
+        Piece::Percentage { track, total } => {
+            if !(1..=admitted(state, &track, quest)?.max).contains(&total) {
+                return Err(format!("percentage total outside track {track}"));
+            }
+            JournalPiece::Percentage { track, total }
+        }
     })
 }
 

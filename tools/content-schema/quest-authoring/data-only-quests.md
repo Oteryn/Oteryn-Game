@@ -36,9 +36,10 @@ still need Rust:
    refuse the field, so authored rows cannot enter the pinned source registry. A written
    `null` is refused in both.
 2. New directory `content/quests/journals/`: `r4_<name>.json` holds typed journal
-   rows (key, title, kind, start, missions, per-stage text). A row must name an
-   admitted track of its own Quest and stay inside its bounds, and every value of a
-   mission's range needs a text. A key that already has a journal is refused; only a row
+   rows (key, title, kind, start, missions). A mission has one text per stage value, or
+   one text for its whole range; either can be made of pieces that show a track's value or
+   percentage. A row must name admitted tracks of its own Quest and stay inside their
+   bounds, and every value of a mission's range needs a text. A key that already has a journal is refused; only a row
    with `"replaces_source": true` takes over a source journal that has no start and no
    mission. Errors name the file, those of the shared title and text bounds included.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
@@ -68,12 +69,12 @@ Which Quests ship with only a test in Rust:
 
 | Quest shape | Only a Rust test? |
 |---|---|
-| World step or use, NPC accept and report, tracks, offer, plain greeting, per-stage journal | yes, both pilots |
+| World step or use, NPC accept and report, tracks, offer, plain greeting, journal with per-stage or fixed texts | yes, both pilots |
 | Original Quest as a binding: NPC talk and carried use | yes, by design; definition in the existing original shard |
 | Imported Quest as a binding with existing stage kinds and donor or canonical sources | yes, if its shape passes the validators |
 | NPC rule programme, schema 2, `quest-authored-*` | yes, by design |
 | Repeated word or position in several stages of one Quest | yes in one binding record; no as entry rows |
-| Counter mission | yes for a small range, one text per value |
+| Counter mission | yes, with a text piece that shows the counter |
 | World stage with only `oteryn-authored:` sources inside a binding | no; make it a World entry |
 | World entry that shares a track with a binding | not traced |
 | Selected tool with a new effect or key | no, closed list in `dispatch` |
