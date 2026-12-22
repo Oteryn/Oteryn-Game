@@ -284,21 +284,8 @@ fn directory() -> PathBuf {
         .join(DIRECTORY)
 }
 
-pub(super) fn load(name: &str) -> TestResult<Document> {
-    let known = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
-    if name.is_empty() || !name.bytes().all(known) {
-        return Err(format!("{name:?} is not a journey document name").into());
-    }
-    let bytes = std::fs::read(directory().join(format!("{name}.json")))
-        .map_err(|error| format!("{DIRECTORY}/{name}.json: {error}"))?;
-    serde_json::from_slice::<Value>(&bytes)
-        .map_err(Box::<dyn std::error::Error>::from)
-        .and_then(|value| parse(name, &value))
-        .map_err(|error| format!("{DIRECTORY}/{name}.json: {error}").into())
-}
-
-/// Every document, sorted by file name. An empty or missing directory is an error.
-pub(super) fn documents() -> TestResult<Vec<Document>> {
+/// Every document name, sorted. An empty or missing directory is an error.
+pub(super) fn names() -> TestResult<Vec<String>> {
     let mut names = Vec::new();
     for entry in std::fs::read_dir(directory()).map_err(|error| format!("{DIRECTORY}: {error}"))? {
         let file = entry?.file_name();
@@ -312,7 +299,52 @@ pub(super) fn documents() -> TestResult<Vec<Document>> {
         return Err(format!("{DIRECTORY} has no journey documents").into());
     }
     names.sort();
-    names.iter().map(|name| load(name)).collect()
+    Ok(names)
+}
+
+fn read(name: &str) -> TestResult<Document> {
+    let known = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
+    if name.is_empty() || !name.bytes().all(known) {
+        return Err("not a journey document name".into());
+    }
+    let bytes = std::fs::read(directory().join(format!("{name}.json")))?;
+    let value: Value = serde_json::from_slice(&bytes)?;
+    parse(name, &value)
+}
+
+/// The only way from a file to a document, so that nothing plays or counts one that
+/// `validate` refuses. The error names every refused file.
+fn validated(names: &[String]) -> TestResult<(Facts, Vec<Document>)> {
+    let (facts, items) = (Facts::load()?, items()?);
+    let mut found = Vec::new();
+    let mut refusals = Vec::new();
+    for name in names {
+        let document = read(name).and_then(|document| {
+            validate(&document, &facts, &items)?;
+            Ok(document)
+        });
+        match document {
+            Ok(document) => found.push(document),
+            Err(error) => refusals.push(format!("{DIRECTORY}/{name}.json: {error}")),
+        }
+    }
+    if !refusals.is_empty() {
+        return Err(refusals.join("\n").into());
+    }
+    check_set(&found)?;
+    Ok((facts, found))
+}
+
+pub(super) fn load(name: &str) -> TestResult<Document> {
+    let (_, mut documents) = validated(&[name.to_owned()])?;
+    documents
+        .pop()
+        .ok_or_else(|| "no validated document".into())
+}
+
+pub(super) fn documents() -> TestResult<Vec<Document>> {
+    let names = names()?;
+    Ok(validated(&names)?.1)
 }
 
 /// FNV-1a of the file name, so that a new document moves no other one.
@@ -350,7 +382,7 @@ pub(super) fn beside(left: Position, right: Position) -> bool {
 
 impl Step {
     /// Where the player stands afterwards, as far as the document tells.
-    fn leaves(&self, from: Option<Position>) -> Option<Position> {
+    pub(super) fn leaves(&self, from: Option<Position>) -> Option<Position> {
         self.at.or(match self.action {
             Action::Step(direction, StepDisposition::Moved) => {
                 from.and_then(|from| toward(from, direction))
@@ -493,9 +525,13 @@ pub(super) fn uses(callback: &Callback, cell: Position, ordinal: u8) -> bool {
 }
 
 fn enters(callback: &Callback, cell: Position) -> bool {
+    let selector = &callback.selector;
     callback.trigger == Trigger::StepIn
-        && callback.selector.position.is_some()
-        && callback.selector.matches_position(cell)
+        && (selector
+            .native
+            .as_ref()
+            .is_some_and(|native| native.position == cell)
+            || selector.position.is_some() && selector.matches_position(cell))
 }
 
 impl Facts {
@@ -623,6 +659,8 @@ impl Facts {
                 let cells = [from.and_then(|from| toward(from, *direction)), step.at];
                 world(&|callback| cells.iter().flatten().any(|cell| enters(callback, *cell)))
             }
+            // A walk is known to enter only the exact cell that it names.
+            Action::Walk(to, 0) => world(&|callback| enters(callback, *to)),
             Action::Use(cell, ordinal, UseDisposition::Committed) => {
                 world(&|callback| uses(callback, *cell, *ordinal))
             }
@@ -649,6 +687,30 @@ impl Facts {
                 })
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// Whether `action` may write the receipt of `transition`.
+    pub(super) fn may_write(&self, quest: &str, action: &Action, transition: &str) -> bool {
+        let world = |runs: &dyn Fn(&Callback) -> bool| {
+            self.world.iter().any(|callback| {
+                callback.quest == quest && callback.key == transition && runs(callback)
+            })
+        };
+        match action {
+            Action::Step(..) | Action::Walk(..) => {
+                world(&|callback| matches!(callback.trigger, Trigger::StepIn | Trigger::StepOut))
+            }
+            Action::Use(cell, ordinal, _) => world(&|callback| uses(callback, *cell, *ordinal)),
+            Action::Talk { npc, text, .. } => self.dialogue.iter().any(|callback| {
+                callback.quest == quest
+                    && callback.key == transition
+                    && callback.npc == *npc
+                    && callback.keywords.contains(text)
+            }),
+            // The runner checks the claim itself.
+            Action::Claim(..) => true,
+            Action::Key(..) | Action::Seed(_) | Action::Travel(_) => false,
         }
     }
 
@@ -907,9 +969,10 @@ pub(super) fn check_set(documents: &[Document]) -> TestResult {
 /// The items that the documents state for each claim, outermost first. The guards over all
 /// chests read the state of filled and partly charged rewards here.
 pub(super) fn stated_items() -> TestResult<BTreeMap<String, Vec<Gift>>> {
-    let facts = Facts::load()?;
+    let names = names()?;
+    let (facts, documents) = validated(&names)?;
     let mut stated = BTreeMap::<String, Vec<Gift>>::new();
-    for document in documents()? {
+    for document in documents {
         for step in &document.steps {
             let Action::Claim(cell, ordinal) = &step.action else {
                 continue;

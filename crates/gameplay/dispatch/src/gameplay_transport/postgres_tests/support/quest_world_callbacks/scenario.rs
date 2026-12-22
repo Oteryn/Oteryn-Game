@@ -110,6 +110,7 @@ fn scenario_case(
         .and_then(|route| route.strip_prefix("document-"))
         .map(super::super::quest_journey_document_fixtures::load)
         .transpose()?;
+    let trigger = document.as_ref().map_or(trigger, |document| document.start);
     let premium_document = match &document {
         Some(document) => super::super::quest_journey_document_fixtures::premium(&document.quest)?,
         None => false,
@@ -1736,6 +1737,14 @@ fn scenario_case(
                 TilePos { x: trigger.x + 1, y: trigger.y + 1, floor: trigger.floor },
                 TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("Chyllfroest native content")?,
+            )?
+        } else if let Some(document) = &document {
+            let points = document.map_points()?;
+            super::super::qc_pinned_world::world_near(
+                generation
+                    .native_gameplay()
+                    .ok_or("journey document policies")?,
+                &points,
             )?
         } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(

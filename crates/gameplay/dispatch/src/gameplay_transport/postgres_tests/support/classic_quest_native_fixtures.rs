@@ -241,10 +241,6 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    if let Some(name) = route.strip_prefix("document-") {
-        let points = super::quest_journey_document_fixtures::load(name)?.map_points()?;
-        return super::qc_pinned_world::world_near(native, &points);
-    }
     if let Some(sites) = q6::sites(route) {
         return super::qc_pinned_world::world_near(native, sites);
     }

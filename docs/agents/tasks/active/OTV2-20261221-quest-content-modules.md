@@ -209,11 +209,20 @@ whole Quest, or `slice` for a part.
 - 32 fixed slices run the documents, selected by a hash of the file name, so a new document
   edits no `.rs` file. `OTERYN_QUEST_JOURNEY=<name>` with `quest_journey_document_selected`
   plays one, and the documents are read at run time, so an edit needs no rebuild.
-- A `journey` document counts as coverage and leaves the generic data journeys. The reward
+- A `journey` document counts as coverage. It only adds: a generic data journey of the same
+  Quest still runs, so the count there stays. The reward
   claim scenarios take fluid and charges from a document when they have no row of their own.
 - Pilots: `geomancer` (journey) and `windward_survey` (slice). The Rust test
   `windward_survey_room` stays. Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then
   a PR with two documents and no `.rs` file.
+
+Backlog of the runner (Codex round 1, P2):
+
+- The last step can only be a claim or a talk; a Quest that finishes on a step or use cannot be a document.
+- Each `talk` opens its own connection, so a multi-turn topic is lost, and an NPC with several published cells is refused.
+- The repeat uses a new command; the original command is not replayed.
+- After login only claims beside the player are tried again.
+- After login the backpack is read from PostgreSQL, not from the client's inventory view.
 
 ## Validation
 

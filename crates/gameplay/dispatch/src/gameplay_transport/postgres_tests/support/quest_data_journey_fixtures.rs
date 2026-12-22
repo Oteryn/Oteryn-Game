@@ -68,7 +68,6 @@ pub(super) fn sample_size() -> TestResult<Option<usize>> {
 pub(super) fn run(filter: Option<&str>, sample: Option<usize>) -> TestResult {
     let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
     let chest_cases = chests::cases()?;
-    let documented = super::quest_journey_document_fixtures::documents()?;
     let mut plans = Vec::new();
     let mut adapters = Vec::new();
     for (_, shard) in compiled_quest_documents() {
@@ -81,14 +80,6 @@ pub(super) fn run(filter: Option<&str>, sample: Option<usize>) -> TestResult {
             if filter.is_some_and(|filter| {
                 filter != quest && quest.strip_prefix("oteryn:quest.") != Some(filter)
             }) {
-                continue;
-            }
-            // The document slices already play all of it. A named quest still runs here.
-            if filter.is_none()
-                && documented
-                    .iter()
-                    .any(|document| document.journey && document.quest == quest)
-            {
                 continue;
             }
             if let Some(adapter) = scenario_adapter(&catalogue, quest) {

@@ -14,25 +14,7 @@ const STAG_TRACK: &str =
 
 #[test]
 fn quest_journey_documents_are_valid() -> TestResult {
-    let (facts, items) = (Facts::load()?, documents::items()?);
-    let all = documents::documents()?;
-    check_set(&all)?;
-    let refusals = all
-        .iter()
-        .filter_map(|document| {
-            let error = validate(document, &facts, &items).err()?;
-            Some(format!(
-                "{}/{}.json: {error}",
-                documents::DIRECTORY,
-                document.name
-            ))
-        })
-        .collect::<Vec<_>>();
-    if refusals.is_empty() {
-        Ok(())
-    } else {
-        Err(refusals.join("\n").into())
-    }
+    documents::documents().map(drop)
 }
 
 fn geomancer() -> Value {
@@ -109,6 +91,11 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
     let (facts, items) = (Facts::load()?, documents::items()?);
     check(&geomancer(), &facts, &items)?;
     check(&survey(), &facts, &items)?;
+    let walk = |reach: u16| {
+        let walk = json!({"walk": [32418, 32017, -7], "reach": reach});
+        with(geomancer(), "/steps/0", walk)
+    };
+    check(&walk(0)?, &facts, &items)?;
     let cache = json!([32456, 32008, -13]);
     let mut unknown_field = geomancer();
     unknown_field["skip_login"] = json!(true);
@@ -191,6 +178,7 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
             ),
         ),
         (5, "entry left out", without(geomancer(), 0)?),
+        (5, "walk that only comes near the entry", walk(1)?),
         (
             5,
             "blocked entry",

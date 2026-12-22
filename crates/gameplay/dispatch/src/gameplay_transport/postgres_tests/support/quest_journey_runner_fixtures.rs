@@ -11,7 +11,7 @@ use super::fixture::{Harness, debug, id};
 use super::l6_paradox_native_fixtures::at;
 use super::qh_authored_cases_fixtures::framed_talk_with;
 use super::quest_journey_document_fixtures::{
-    Action, DIRECTORY, Document, Facts, Gift, Step, Tracks, beside, documents, load, slice_of,
+    Action, DIRECTORY, Document, Facts, Gift, Step, Tracks, beside, load, names, slice_of,
 };
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::content::world_reward_claims::bind_embedded_reward_claims;
@@ -20,11 +20,14 @@ use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::last_position::AdmissionPosition;
 use crate::map::overlay::TilePos;
 use crate::map::view::placement_key;
+use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
+use oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log;
+use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, legacy_world_claim};
 use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
 use oteryn_protocol_oteryn::quest_log::{
-    CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView,
-    decode_quest_log, encode_quest_log_query,
+    CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestListEntry, QuestLogQuery,
+    QuestLogView, decode_quest_log, encode_quest_log_query,
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{
@@ -48,10 +51,10 @@ pub(super) fn run_slice(slice: u32) -> TestResult {
     if !has_database() || std::env::var_os(SELECTED).is_some() {
         return Ok(());
     }
-    let failures = documents()?
+    let failures = names()?
         .iter()
-        .filter(|document| slice_of(&document.name) == slice)
-        .filter_map(|document| play(document).err())
+        .filter(|name| slice_of(name) == slice)
+        .filter_map(|name| play(name).err())
         .map(|error| error.to_string())
         .collect::<Vec<_>>();
     if failures.is_empty() {
@@ -65,18 +68,22 @@ pub(super) fn run_selected() -> TestResult {
     let Some(name) = std::env::var_os(SELECTED) else {
         return Ok(());
     };
-    let document = load(&name.to_string_lossy())?;
-    if !has_database() {
-        return Ok(());
+    let name = name.to_string_lossy();
+    if has_database() {
+        play(&name)
+    } else {
+        load(&name).map(drop)
     }
-    play(&document)
 }
 
-fn play(document: &Document) -> TestResult {
-    let (route, start) = (
-        format!("classic-native-document-{}", document.name),
-        document.start,
-    );
+fn play(name: &str) -> TestResult {
+    let route = format!("classic-native-document-{name}");
+    // The scenario loads the document, before it creates a database, and starts at its cell.
+    let start = Position {
+        x: 0,
+        y: 0,
+        floor: 0,
+    };
     let started = std::time::Instant::now();
     // The same stack as the other journeys on this host.
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
@@ -84,10 +91,9 @@ fn play(document: &Document) -> TestResult {
         256 << 20,
         move || super::quest_world_callbacks_fixtures::scenario(&route, start, false),
     )
-    .map_err(|error| format!("{DIRECTORY}/{}.json {error}", document.name))?;
+    .map_err(|error| format!("{DIRECTORY}/{name}.json {error}"))?;
     println!(
-        "POSTGRES_CASE_COMPLETED quest-journey-{} duration={:?}",
-        document.name,
+        "POSTGRES_CASE_COMPLETED quest-journey-{name} duration={:?}",
         started.elapsed()
     );
     Ok(())
@@ -408,13 +414,20 @@ async fn play_through(
         let (from, before) = (at(owner, admitted).await?, State::read(h).await?);
         act(owner, admitted, h, step, &npcs, &mut seeds).await?;
         let (landed, after) = (at(owner, admitted).await?, State::read(h).await?);
-        let expected = match step.action {
-            Action::Step(_, StepDisposition::Moved) | Action::Walk(..) | Action::Travel(_) => {
-                step.at.unwrap_or(landed)
-            }
-            _ => step.at.unwrap_or(from),
-        };
+        // Only a walk that stops near its target has no known landing; `walk_to` checks it.
+        let expected = step.leaves(Some(from)).unwrap_or(landed);
         same("position", &landed, &expected)?;
+        if matches!(
+            step.action,
+            Action::Step(_, StepDisposition::Blocked)
+                | Action::Use(_, _, UseDisposition::Locked)
+                | Action::Talk {
+                    expected: NpcIntentDisposition::Rejected,
+                    ..
+                }
+        ) {
+            same("state after a refusal", &after, &before)?;
+        }
         let (tracks, completed) = if last {
             (Some(&document.tracks), Some(document.completes))
         } else {
@@ -452,13 +465,15 @@ async fn play_through(
     )
     .await?;
     same("durable state", &State::read(h).await?, &end)?;
-    let (stood, listed) = (at(owner, admitted).await?, journal(owner, admitted).await?);
+    let stood = at(owner, admitted).await?;
+    let listed = journal(owner, admitted, document, &end).await?;
 
     *place = "ending: login".to_owned();
     login(owner, admitted, h, document).await?;
     same("position", &at(owner, admitted).await?, &stood)?;
     same("durable state", &State::read(h).await?, &end)?;
-    same("journal", &journal(owner, admitted).await?, &listed)?;
+    let relisted = journal(owner, admitted, document, &end).await?;
+    same("journal", &relisted, &listed)?;
 
     *place = "ending: repeat after login".to_owned();
     repeat_last(
@@ -641,30 +656,29 @@ fn check_progress(
         same("receipts", &new, &Vec::new())?;
         return Ok(new);
     }
-    let changed = after
-        .tracks
-        .iter()
-        .filter(|(track, value)| before.tracks.get(*track) != Some(*value))
-        .collect::<BTreeMap<_, _>>();
-    let finished = after.completed(document) && !was;
-    if changed.is_empty() && !finished {
-        same("receipts", &new, &Vec::new())?;
-        return Ok(new);
+    // In order, each receipt changes something, and together they explain every change.
+    let (mut values, mut done) = (before.tracks.clone(), was);
+    for receipt in &new {
+        let changes = receipt.completes && !done
+            || receipt
+                .tracks
+                .iter()
+                .any(|(track, value)| values.get(track) != Some(value));
+        if !changes
+            || receipt.quest != document.quest
+            || !facts.may_write(&document.quest, &step.action, &receipt.transition)
+        {
+            return Err(format!("unexpected receipt: {receipt:?}").into());
+        }
+        values.extend(receipt.tracks.clone());
+        done |= receipt.completes;
     }
-    if let Some(other) = new.iter().find(|receipt| receipt.quest != document.quest) {
-        return Err(format!("receipt of another quest: {other:?}").into());
-    }
-    let written = new
-        .iter()
-        .flat_map(|receipt| &receipt.tracks)
-        .collect::<BTreeMap<_, _>>();
-    if changed
-        .iter()
-        .any(|(track, value)| written.get(track) != Some(value))
-        || finished && !new.iter().any(|receipt| receipt.completes)
-    {
-        return Err(format!("the new receipts do not carry the change: {new:?}").into());
-    }
+    same("tracks of the receipts", &values, &after.tracks)?;
+    same(
+        "completion of the receipts",
+        &done,
+        &after.completed(document),
+    )?;
     Ok(new)
 }
 
@@ -799,12 +813,11 @@ async fn repeat_last(
             same("answer", &disposition, &claim.refusal())
         }
         Some(Action::Talk { npc, text, .. }) => {
-            let refusal = facts
+            let callback = facts
                 .dialogue
                 .iter()
                 .find(|callback| receipts.iter().any(|new| new.transition == callback.key))
-                .and_then(|callback| callback.failure_reply.first())
-                .ok_or("the last talk has no receipt with a refusal")?;
+                .ok_or("the last talk has no receipt")?;
             let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
             framed_talk_with(
                 owner,
@@ -813,7 +826,8 @@ async fn repeat_last(
                 true,
                 text,
                 NpcIntentDisposition::Rejected,
-                Some(refusal.as_str()),
+                // The source may refuse without a line.
+                callback.failure_reply.first().map(String::as_str),
             )
             .await
         }
@@ -821,10 +835,28 @@ async fn repeat_last(
     }
 }
 
+impl QuestLogFacts for State {
+    fn track_value(&self, track: &str) -> Option<i64> {
+        self.tracks.get(track).copied()
+    }
+
+    /// Without completion the log must resolve the quest in the active content.
+    fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>> {
+        self.completed.contains(quest).then_some(QuestLogState {
+            pinned_content_revision: "content-1",
+            completed: true,
+        })
+    }
+}
+
+/// The list that the client gets. It has the entry of the quest that the source journal
+/// gives for the durable `state`, or none.
 async fn journal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-) -> TestResult<Option<QuestLogView>> {
+    document: &Document,
+    state: &State,
+) -> TestResult<Vec<QuestListEntry>> {
     super::reward_journey_fixtures::wait_for_journal_query(admitted).await?;
     let command = admitted.continuity.next_command_id;
     let query = encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?;
@@ -836,7 +868,29 @@ async fn journal(
         query,
     )
     .await?;
-    Ok(decode_quest_log(&reply).map_err(debug)?.view)
+    let Some(QuestLogView::List(listed)) = decode_quest_log(&reply).map_err(debug)?.view else {
+        return Err("the quest log has no list".into());
+    };
+    let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let source = load_embedded_quest_log(&lowered)?.content;
+    let index = source
+        .active()
+        .quests()
+        .iter()
+        .position(|quest| quest.key == document.quest)
+        .map(u32::try_from)
+        .transpose()?;
+    let expected = source
+        .list(state)
+        .into_iter()
+        .find(|quest| Some(quest.index) == index)
+        .map(|quest| quest.completed);
+    let found = listed
+        .iter()
+        .find(|quest| Some(quest.quest_index) == index)
+        .map(|quest| quest.completed);
+    same("completion in the journal entry", &found, &expected)?;
+    Ok(listed)
 }
 
 /// A real logout and a login with a new session.
