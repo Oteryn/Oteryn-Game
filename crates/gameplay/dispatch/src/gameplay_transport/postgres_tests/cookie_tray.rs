@@ -226,7 +226,28 @@ async fn exercise(harness: &Harness, nested: Nested) -> TestResult {
     restarted.active_generation = Some(active);
     restarted.movement_cells = (&cells).into();
     deps.initialize(&restarted).await;
-    admitted.continuity.next_command_id = command;
+    if in_bag {
+        // The new command directory knows no session yet, so command 1 must come first. The Guild
+        // read is refused without its capability and changes nothing.
+        if harness.root.has_ready_demand() {
+            harness.root.maintain_ready_once().await.map_err(debug)?;
+        }
+        let first = admitted.continuity.next_command_id;
+        let read = oteryn_protocol_oteryn::guild::encode_guild_query(
+            &oteryn_protocol_oteryn::guild::GuildQuery::Own,
+        )
+        .map_err(debug)?;
+        let (status, _) = super::guild_wire_fixtures::exchange(
+            &restarted,
+            &mut admitted,
+            first,
+            oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_QUERY,
+            &read,
+        )
+        .await?;
+        assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+    }
+    assert_eq!(admitted.continuity.next_command_id, command);
     let (_, replayed, _) = exchange(&restarted, admitted, command, &sent, None, None).await?;
     assert_eq!(replayed, UseDisposition::Committed);
     assert_filled(harness, nested).await

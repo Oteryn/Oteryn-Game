@@ -520,7 +520,7 @@ fn scenario() -> TestResult {
             return Err("guild lost on reload".into());
         };
         assert_eq!(summary.name, "Wire Guild");
-        assert_eq!(summary.revision, 10);
+        assert_eq!(summary.revision, 12);
         assert_eq!(reloaded.continuity.next_command_id, found_command);
         // Here ingress has no retained founding result, so the changed input reaches the
         // native Guild receipt conflict check under the original durable command identity.
@@ -561,11 +561,11 @@ fn scenario() -> TestResult {
             sqlx::query_scalar("SELECT count(*) FROM game_guild_operations WHERE result=0")
                 .fetch_one(&h.pool)
                 .await?;
-        assert_eq!(rows, 10);
+        assert_eq!(rows, 12);
         let events: i64 = sqlx::query_scalar("SELECT count(*) FROM game_guild_event_outbox")
             .fetch_one(&h.pool)
             .await?;
-        assert_eq!(events, 10);
+        assert_eq!(events, 12);
         drop(restarted);
         drop(authority);
         drop(seal);

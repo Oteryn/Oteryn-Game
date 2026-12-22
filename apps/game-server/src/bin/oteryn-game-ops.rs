@@ -2941,18 +2941,19 @@ node_identities = ["status.test"]
         }
     }
     #[test]
-    fn active_interpretation_prints_the_line_the_deploy_wrapper_parses() {
+    fn active_interpretation_prints_the_line_the_deploy_wrapper_parses() -> Result<(), String> {
         assert_eq!(
             active_interpretation_line(None),
             "character_interpretation=none"
         );
         let active = CharacterInterpretationV1::new("profile.1", "rules:1", "content_1", "s-1")
-            .expect("valid tokens");
+            .map_err(|error| format!("{error:?}"))?;
         assert_eq!(
             active_interpretation_line(Some(&(7, active))),
             "character_interpretation=active revision=7 profile=profile.1 \
              ruleset=rules:1 content=content_1 starter=s-1"
         );
+        Ok(())
     }
 
     #[test]
