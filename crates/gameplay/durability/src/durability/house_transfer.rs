@@ -290,12 +290,6 @@ async fn apply(
         let revision = unused_session_revision(tx, character, session).await?;
         sqlx::query("UPDATE game_durability_reconnect_attempts SET state=4 WHERE game_session_id=encode($1,'hex')::uuid AND state IN (1,5)")
             .bind(fence.game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;
-        super::session_end::record_session_release(
-            tx,
-            fence.game_session_id.as_bytes(),
-            super::session_end::SessionRelease::HouseExit,
-        )
-        .await?;
         let terminal = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL,prepared_attempt_ref=NULL WHERE game_session_id=encode($1,'hex')::uuid AND session_state IN (1,2)")
             .bind(fence.game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;
         if terminal.rows_affected() != 1 {

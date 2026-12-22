@@ -1222,12 +1222,6 @@ pub async fn commit_house_entry_in_transaction(
     .bind(V2_COMMITTED)
     .execute(&mut **tx)
     .await?;
-    super::session_end::record_session_release(
-        tx,
-        record.source_game_session_id.as_bytes(),
-        super::session_end::SessionRelease::HouseEntry,
-    )
-    .await?;
     let terminalized = sqlx::query(
         "UPDATE game_durability_reconnect_sessions \
          SET current_transport_ref = NULL, session_state = $2, prepared_attempt_ref = NULL \
