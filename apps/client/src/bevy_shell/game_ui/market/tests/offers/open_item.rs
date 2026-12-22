@@ -164,3 +164,31 @@ fn market_offer_for_an_item_outside_the_catalogue_loads_its_stock_to_sell() -> T
     }
     Ok(())
 }
+
+/// The stock hint names the side button, so both use the player's language.
+#[test]
+fn market_offer_sides_are_translated() -> TestResult {
+    use oteryn_client_ui::localization::{Language, with_language};
+    with_language(Language::Pl, || {
+        let (mut app, _commands, _outbox, _) = setup()?;
+        for (name, caption) in [
+            ("market.create.buy", "Kup"),
+            ("market.create.sell", "Sprzedaj"),
+        ] {
+            let side = app
+                .world_mut()
+                .query::<(Entity, &Name)>()
+                .iter(app.world())
+                .find_map(|(entity, found)| (found.as_str() == name).then_some(entity))
+                .ok_or(name)?;
+            assert!(
+                app.world_mut()
+                    .query::<(&Text, &ChildOf)>()
+                    .iter(app.world())
+                    .any(|(text, parent)| parent.parent() == side && text.0 == caption),
+                "{caption}"
+            );
+        }
+        Ok(())
+    })
+}

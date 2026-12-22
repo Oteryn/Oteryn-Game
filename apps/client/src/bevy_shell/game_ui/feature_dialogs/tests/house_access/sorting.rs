@@ -201,3 +201,160 @@ fn house_reload_keeps_the_choice_only_while_it_names_the_same_house() -> TestRes
     }
     Ok(())
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Leave {
+    ServerSort,
+    LocalSort,
+    TypedRow,
+    /// The row, CONFIRM and the click arrive before the window sees the new row.
+    TypedRowAtOnce,
+    Stay,
+}
+
+/// Names loaded for one house are never saved to another, whichever way the choice moves.
+#[test]
+fn house_access_list_loaded_for_one_house_is_never_saved_to_another() -> TestResult {
+    use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+    use oteryn_session::property_services::house as wire;
+    const MEMBER: &str = "02020202-0202-7202-8202-020202020202";
+    const ADDED: &str = "03030303-0303-7303-8303-030303030303";
+    let accepted = |payload| GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload,
+    };
+    for save in ["Save guests", "Save subowners", "Save door"] {
+        for leave in [
+            Leave::ServerSort,
+            Leave::LocalSort,
+            Leave::TypedRow,
+            Leave::TypedRowAtOnce,
+            Leave::Stay,
+        ] {
+            let context = format!("{save}, {leave:?}");
+            let (link, mut receiver, outbox) = crate::play::play_channel();
+            let mut app = sorting_app(link)?;
+            sorting_edit(&mut app, &[(2, "1"), (5, "100 110 7")]);
+            sorting_click(&mut app, "Load guests")?;
+            let read = outbox
+                .fixture_feature_command(receiver.try_recv()?)
+                .ok_or("access list read")?;
+            outbox.bevy_properties_result(
+                &read,
+                &accepted(
+                    wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+                        revision: 8,
+                        members: vec![[2, 2, 2, 2, 2, 2, 0x72, 2, 0x82, 2, 2, 2, 2, 2, 2, 2]],
+                        guild_selectors: None,
+                    })
+                    .map_err(|error| format!("{error:?}"))?,
+                ),
+            );
+            app.update();
+            app.update();
+            assert_eq!(sorting_field(&mut app, 4).as_deref(), Some(MEMBER));
+
+            let mut row = "1";
+            match leave {
+                Leave::ServerSort => {
+                    sorting_click(&mut app, "Sort by auction end")?;
+                    let query = outbox
+                        .fixture_feature_command(receiver.try_recv()?)
+                        .ok_or("auction query")?;
+                    outbox.bevy_properties_result(
+                        &query,
+                        &accepted(
+                            wire::encode_house_page(
+                                &HARBOUR_FIRST.map(sorting_summary),
+                                None,
+                                true,
+                            )
+                            .map_err(|error| format!("{error:?}"))?,
+                        ),
+                    );
+                    app.update();
+                    app.update();
+                }
+                // Row numbers keep naming the same house, so the player picks the next one.
+                Leave::LocalSort => {
+                    sorting_click(&mut app, "Sort by name")?;
+                    row = "2";
+                }
+                Leave::TypedRow => {
+                    row = "2";
+                    sorting_edit(&mut app, &[(2, row)]);
+                    app.update();
+                    app.update();
+                }
+                Leave::TypedRowAtOnce => row = "2",
+                Leave::Stay => {
+                    let edited = format!("{MEMBER} {ADDED}");
+                    sorting_edit(&mut app, &[(4, &edited)]);
+                    app.update();
+                    app.update();
+                    assert_eq!(sorting_field(&mut app, 4), Some(edited), "{context}");
+                }
+            }
+            if !matches!(leave, Leave::Stay | Leave::TypedRowAtOnce) {
+                assert_eq!(sorting_field(&mut app, 4).as_deref(), Some(""), "{context}");
+                assert_eq!(sorting_field(&mut app, 6).as_deref(), Some(""), "{context}");
+            }
+            if leave == Leave::TypedRowAtOnce {
+                let link = &app
+                    .world()
+                    .non_send::<HostOwner>()
+                    .play
+                    .as_ref()
+                    .ok_or("play")?
+                    .link;
+                let panel = link.house_panel();
+                let mut fields = panel.fields.clone();
+                fields[2] = row.into();
+                fields[6] = "CONFIRM".into();
+                let selection = ["Save guests", "Save subowners", "Save door"]
+                    .iter()
+                    .position(|name| *name == save)
+                    .ok_or("selection")?
+                    + 3;
+                link.house_submit(
+                    panel.activity_revision,
+                    &panel.model,
+                    &panel.fields,
+                    fields,
+                    selection,
+                );
+            } else {
+                sorting_edit(&mut app, &[(2, row), (6, "CONFIRM")]);
+                sorting_click(&mut app, save)?;
+            }
+            let sent = receiver
+                .try_recv()
+                .ok()
+                .and_then(|command| outbox.fixture_feature_command(command));
+            let Some(sent) = sent else {
+                assert_eq!(leave, Leave::TypedRowAtOnce, "{context}");
+                continue;
+            };
+            let intent =
+                wire::decode_house_intent(&sent.payload).map_err(|error| format!("{error:?}"))?;
+            let (wire::HouseAction::Acl { members, .. } | wire::HouseAction::Door { members, .. }) =
+                intent.action
+            else {
+                return Err(format!("{context}: not an access list").into());
+            };
+            assert_ne!(leave, Leave::TypedRowAtOnce, "{context}");
+            assert_eq!(
+                (intent.house == "oteryn:house.test", members.len()),
+                if leave == Leave::Stay {
+                    (true, 2)
+                } else {
+                    (false, 0)
+                },
+                "{context}"
+            );
+        }
+    }
+    Ok(())
+}
