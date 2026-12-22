@@ -351,6 +351,7 @@ impl DurabilityRoot {
             node,
             InboxAuthority::Character(fence),
             plan,
+            None,
             owner,
             operation,
         )
@@ -363,6 +364,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         authority_kind: InboxAuthority,
         plan: &RewardClaimInboxPlan,
+        kept: Option<crate::durability::db::FinalSemanticPass>,
         owner: &mut C,
         operation: F,
     ) -> Result<RewardClaimInboxOutcome<T>, RewardClaimInboxError>
@@ -383,71 +385,77 @@ impl DurabilityRoot {
             .map_err(|_| RewardClaimInboxError::AuthorityRejected)?;
         let plan = plan.clone();
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run_with_context(owner, move |holder, deadline, owner| {
-                Box::pin(async move {
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    lock_reward_claim_cause(&mut tx, plan.command).await?;
-                    let binding = plan.binding();
-                    match lookup_plan(&mut tx, &plan, &binding).await? {
-                        Ok(Some(positions)) => {
-                            tx.commit(deadline).await?;
-                            return Ok(Ok(RewardClaimInboxOutcome::AlreadyCommitted(positions)));
-                        }
-                        Ok(None) => {}
-                        Err(error) => return Ok(Err(error)),
+        // A charged mint brings the holder its unit already paid for.
+        let pass = match kept {
+            Some(pass) => pass,
+            None => self.try_issue_semantic_pass()?.last(),
+        };
+        pass.run_with_context(owner, move |holder, deadline, owner| {
+            Box::pin(async move {
+                let mut tx = begin_type2_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                lock_reward_claim_cause(&mut tx, plan.command).await?;
+                let binding = plan.binding();
+                match lookup_plan(&mut tx, &plan, &binding).await? {
+                    Ok(Some(positions)) => {
+                        tx.commit(deadline).await?;
+                        return Ok(Ok(RewardClaimInboxOutcome::AlreadyCommitted(positions)));
                     }
-                    let Some(generations) = authority_kind.assert_current(&mut tx, &node, &plan).await? else {
-                        return Ok(Err(RewardClaimInboxError::AuthorityRejected));
-                    };
-                    let row = sqlx::query(
-                        "SELECT pg_current_xact_id()::text AS xact_id, pg_backend_pid() AS backend_pid",
-                    )
-                    .fetch_one(&mut **tx)
-                    .await?;
-                    let positions = vec![None; plan.item_instance_ids.len()];
-                    let mut context = RewardClaimInboxTransaction {
-                        transaction: tx,
-                        plan,
-                        binding,
-                        physical_xact_id: row.try_get("xact_id")?,
-                        backend_pid: row.try_get("backend_pid")?,
-                        connection_generation: generations.connection,
-                        character_lease_generation: generations.character_lease,
-                        house_authority: generations.house,
-                        positions,
-                        refused: false,
-                    };
-                    let source = match operation(&mut context, owner).await {
-                        Ok(source) => source,
-                        Err(error) => return Ok(Err(error)),
-                    };
-                    if context.refused || context.positions.iter().any(Option::is_none) {
-                        return Ok(Err(RewardClaimInboxError::IncompleteDelivery));
-                    }
-                    if let Err(error) = context.assert_same_transaction().await {
-                        return Ok(Err(error));
-                    }
-                    // Evaluate the owner's and Inbox's deferred atomicity guards
-                    // before COMMIT, preserving typed Inbox SQLSTATE refusals.
-                    if let Err(error) = sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
-                        .execute(&mut **context.transaction)
-                        .await
-                    {
-                        return Ok(Err(error.into()));
-                    }
-                    let positions = context.positions.into_iter().flatten().collect();
-                    super::super::db::house_command_commit_issued(context.plan.command);
-                    let commit = context.transaction.commit(deadline);
-                    #[cfg(any(test, feature = "test-support"))]
-                    let commit = super::super::db::commit_food_mint_for_test(commit);
-                    commit.await?;
-                    Ok(Ok(RewardClaimInboxOutcome::Committed { source, positions }))
-                })
+                    Ok(None) => {}
+                    Err(error) => return Ok(Err(error)),
+                }
+                let Some(generations) =
+                    authority_kind.assert_current(&mut tx, &node, &plan).await?
+                else {
+                    return Ok(Err(RewardClaimInboxError::AuthorityRejected));
+                };
+                let row = sqlx::query(
+                    "SELECT pg_current_xact_id()::text AS xact_id, pg_backend_pid() AS backend_pid",
+                )
+                .fetch_one(&mut **tx)
+                .await?;
+                let positions = vec![None; plan.item_instance_ids.len()];
+                let mut context = RewardClaimInboxTransaction {
+                    transaction: tx,
+                    plan,
+                    binding,
+                    physical_xact_id: row.try_get("xact_id")?,
+                    backend_pid: row.try_get("backend_pid")?,
+                    connection_generation: generations.connection,
+                    character_lease_generation: generations.character_lease,
+                    house_authority: generations.house,
+                    positions,
+                    refused: false,
+                };
+                let source = match operation(&mut context, owner).await {
+                    Ok(source) => source,
+                    Err(error) => return Ok(Err(error)),
+                };
+                if context.refused || context.positions.iter().any(Option::is_none) {
+                    return Ok(Err(RewardClaimInboxError::IncompleteDelivery));
+                }
+                if let Err(error) = context.assert_same_transaction().await {
+                    return Ok(Err(error));
+                }
+                // Evaluate the owner's and Inbox's deferred atomicity guards
+                // before COMMIT, preserving typed Inbox SQLSTATE refusals.
+                if let Err(error) = sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+                    .execute(&mut **context.transaction)
+                    .await
+                {
+                    return Ok(Err(error.into()));
+                }
+                let positions = context.positions.into_iter().flatten().collect();
+                super::super::db::house_command_commit_issued(context.plan.command);
+                let commit = context.transaction.commit(deadline);
+                #[cfg(any(test, feature = "test-support"))]
+                let commit = super::super::db::commit_food_mint_for_test(commit);
+                commit.await?;
+                Ok(Ok(RewardClaimInboxOutcome::Committed { source, positions }))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Resolve an unknown commit using this Root's current recovery proof and

@@ -2562,7 +2562,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| not_committed(DurabilityError::Unavailable))?;
-        self.charge_map_item_mint_work_unit(record.clone(), candidate)
+        let pass = self
+            .charge_map_item_mint_work_units(record.clone(), &mut [&mut *candidate])
             .await
             .map_err(MapItemLoopDropError::NotCommitted)?;
         let command = candidate.request().command;
@@ -2573,9 +2574,7 @@ impl DurabilityRoot {
             (permit, content, &*candidate, hops, current),
             &mut commit_possible,
         );
-        let result = self
-            .try_issue_semantic_pass()
-            .map_err(not_committed)?
+        let result = pass
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (inputs, commit_possible) = context;
