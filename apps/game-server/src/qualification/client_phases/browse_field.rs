@@ -38,13 +38,14 @@ pub(super) async fn browse_field(
     if outcome != oteryn_protocol_oteryn::container_tree::ContainerViewOutcome::Opened {
         return Err("browse field did not receive a container-view outcome".into());
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(
             oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
             oteryn_protocol_oteryn::container_tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
+        ),
+    )
+    .await??;
     let views = selected_container_views(client.selected_capabilities(), &delta.payload)
         .map_err(|e| format!("browse views: {e:?}"))?;
     let view = views
@@ -84,13 +85,14 @@ pub(super) async fn browse_field(
     {
         return Err("browse close refused".into());
     }
-    let closed = client
-        .session_mut()
-        .read_gated_delta(
+    let closed = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(
             tree::STATE_DOMAIN_CONTAINER_VIEWS,
             tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
+        ),
+    )
+    .await??;
     if !selected_container_views(client.selected_capabilities(), &closed.payload)
         .map_err(|error| format!("closed browse views: {error:?}"))?
         .views

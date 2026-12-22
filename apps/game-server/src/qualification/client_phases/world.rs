@@ -3576,10 +3576,17 @@ pub(super) async fn journeys(
             if blocked_by.is_some() {
                 client_dev_client::keep_going(&mut results, $mechanic, blocked_by, Ok(()));
             } else {
-                let operation: TestResult = $operation.await;
+                // The core has no watchdog, and probes keep resetting a read's deadline.
+                let deadline = Duration::from_secs(600);
+                let (operation, cancelled): (TestResult, bool) =
+                    match tokio::time::timeout(deadline, Box::pin($operation)).await {
+                        Ok(result) => (result, false),
+                        Err(_) => (Err("mechanic exceeded its 600s deadline".into()), true),
+                    };
                 let failed =
                     client_dev_client::keep_going(&mut results, $mechanic, None, operation);
-                if failed && !client.session_mut().is_usable() {
+                // A cancelled command may still answer on this session.
+                if failed && (cancelled || !client.session_mut().is_usable()) {
                     blocked_by = Some($mechanic);
                 }
             }

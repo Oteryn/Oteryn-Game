@@ -119,7 +119,11 @@ async fn exchange(
     }
     ui::apply_result(&mut panel, &reply);
     // Each peer consumes the other writer's unsolicited state before sending its next command.
-    partner.session_mut().read_gated_delta(26, 1).await?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        partner.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     let command = ui::request(
         &mut other_panel,
         ui::Intent::Offer {
@@ -133,7 +137,11 @@ async fn exchange(
         return Err(format!("trade counter: {:?} reply={reply:?}", reply.result).into());
     }
     ui::apply_result(&mut other_panel, &reply);
-    let delta = client.session_mut().read_gated_delta(26, 1).await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     panel.state = Some(
         decode_trade_update(&delta.payload, client.selected_capabilities())
             .map_err(|error| format!("trade update: {error:?}"))?,
@@ -144,7 +152,11 @@ async fn exchange(
         return Err(format!("trade accept: {:?} reply={reply:?}", reply.result).into());
     }
     ui::apply_result(&mut panel, &reply);
-    let delta = partner.session_mut().read_gated_delta(26, 1).await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        partner.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     other_panel.state = Some(
         decode_trade_update(&delta.payload, partner.selected_capabilities())
             .map_err(|error| format!("trade counter update: {error:?}"))?,
@@ -157,7 +169,11 @@ async fn exchange(
     }
     ui::apply_result(&mut other_panel, &reply);
     // The initiator receives the completion state and both receive inventory deltas.
-    client.session_mut().read_gated_delta(26, 1).await?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client.inventory() == Some(&before) || partner.inventory() == Some(&counter_before) {
         if tokio::time::Instant::now() >= deadline {
