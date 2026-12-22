@@ -348,6 +348,8 @@ mod map_journey;
 include!("native_content.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
+#[path = "pvp_fixture.rs"]
+mod pvp_fixture;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");

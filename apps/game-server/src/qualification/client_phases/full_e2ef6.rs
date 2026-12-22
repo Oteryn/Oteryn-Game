@@ -1,5 +1,6 @@
 //! Starter-backpack, temple-respawn and first-vocation journeys on the ordinary Character.
-//! No provisioning: all assertions consume native admission, command or delta frames.
+//! Level, vocation, opening gold and placement can be declared fixtures (`declare_seeded`,
+//! `FIXTURE_PLACEMENT`); all assertions consume native admission, command or delta frames.
 use super::client_row_c20b::custody;
 use super::starter_inventory::{check_starter, newhaven_loadout};
 use super::*;
@@ -44,7 +45,7 @@ impl Row {
         Self(verdict::Row::new("E2EF6", id, required))
     }
 
-    // Every row admits Character 1 first; the blessing rows also fight with Character 0.
+    // Rows on the shared slot wait for its release; a prepared row waits in its preparation.
     fn needs(self, needs: &[verdict::Need]) -> Self {
         Self(self.0.needs(needs))
     }
@@ -81,7 +82,6 @@ pub(super) async fn run(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> (bool, bool) {
-    use verdict::Need::Row as After;
     // Own a connection per row: an error/timeout cannot prevent the next row's verdict.
     let mut temple = Row::new("C20d", TEMPLE).needs(&[fixture_need(clients, 1).await]);
     let watch = temple.0.watch();
@@ -105,19 +105,10 @@ pub(super) async fn run(
         .await;
     vocation.finish(result);
 
-    // Promotion starts from the knight the first-vocation row produces.
-    let mut loss = Row::new("C20a", EXPERIENCE_LOSS).needs(&[fixture_need(clients, 1).await, After("S16a")]);
-    let watch = loss.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(1100),
-            "experience-loss journey deadline; remaining actions unproven",
-            experience_loss(&mut loss, clients, world, spawns, npcs),
-        )
-        .await;
-    loss.finish(result);
-
-    let loss_verified = run_item_loss(clients, world, spawns, npcs).await;
+    run_experience_loss(clients, world, spawns, npcs).await;
+    let loss_verified = run_dedicated_item_loss(clients, world, spawns, npcs)
+        .await
+        .unwrap_or(false);
     run_blessing_services(clients, world, spawns, npcs).await;
     let death_verified = run_blessing_death(clients, world, spawns, npcs).await;
 
@@ -134,17 +125,94 @@ pub(super) async fn run(
     (loss_verified, death_verified)
 }
 
+/// Level 25 needs no hunting for the level 20 promotion and stays above it after two deaths.
+const DEATH_LEVEL: u32 = 25;
+
+async fn run_experience_loss(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) {
+    character_prep::declare_seeded(
+        "C20a",
+        "level-25-sorcerer,bank-gold,placement",
+        "three deaths, a blessing and a promotion need a level and fees that rats cannot earn in the row",
+    );
+    let mut loss = Row::new("C20a", EXPERIENCE_LOSS);
+    let (accounts, characters) = match dedicated_slot(
+        clients,
+        "C20a",
+        "NODE_BOOT_C20A_ACCOUNT",
+        (DEATH_LEVEL, "death-sorcerer"),
+        60_000,
+    )
+    .await
+    {
+        Ok(slot) => slot,
+        Err(error) => {
+            loss.finish(Err(verdict::not_started("fixture-prepared", &*error)));
+            return;
+        }
+    };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let watch = loss.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(1100),
+            "experience-loss journey deadline; remaining actions unproven",
+            experience_loss(&mut loss, clients, world, spawns, npcs),
+        )
+        .await;
+    loss.finish(result);
+}
+
+/// Slot 1 replaced by one row's own character, with its level, vocation and bank gold.
+async fn dedicated_slot(
+    clients: &SeamClients<'_>,
+    row: &str,
+    account_env: &str,
+    (level, profile): (u32, &'static str),
+    gold: i64,
+) -> TestResult<(Vec<String>, Vec<[u8; 16]>)> {
+    let (accounts, characters) = character_prep::dedicated_character(clients, account_env)
+        .await?
+        .replace_slot(clients, 1)?;
+    let scoped = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(&scoped, 1, level, profile).await?;
+    full_row_e06::deposit_bank_gold(&scoped, 1, row, gold).await?;
+    Ok((accounts, characters))
+}
+
 pub(super) async fn run_dedicated_item_loss(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<bool> {
-    // The unprotected death leaves slot 1 without a backpack. Isolate it from
-    // the shared slot used by the C20c fallback to earn carried gold.
-    let prepared = character_prep::dedicated_character(clients, "NODE_BOOT_C20B_ACCOUNT")
-        .await
-        .and_then(|dedicated| dedicated.replace_slot(clients, 1));
+    // The unprotected death leaves slot 1 without a backpack, so the shared slot is not used.
+    // The bank holds exactly the amulet's price: the coin carried later comes from a real kill.
+    character_prep::declare_seeded(
+        "C20b",
+        "level-12-sorcerer,amulet-price-in-bank,placement",
+        "the amulet costs 50000 gold, which rats cannot earn in the row",
+    );
+    let prepared = dedicated_slot(
+        clients,
+        "C20b",
+        "NODE_BOOT_C20B_ACCOUNT",
+        (12, "levitate"),
+        i64::from(super::client_row_c20b::AMULET_PRICE),
+    )
+    .await;
     let (accounts, characters) = match prepared {
         Ok(pair) => pair,
         Err(error) => {
@@ -163,7 +231,7 @@ pub(super) async fn run_dedicated_item_loss(
     Ok(verified)
 }
 
-pub(super) async fn run_item_loss(
+async fn run_item_loss(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
@@ -183,19 +251,46 @@ pub(super) async fn run_item_loss(
     verified
 }
 
+fn declare_pvp_fixtures(row: &str) {
+    character_prep::declare_seeded(
+        row,
+        "open-pvp-world,levels,bank-gold,placement",
+        "the baseline World refuses player fights; every purchase, death and refusal is played",
+    );
+}
+
 pub(super) async fn run_blessing_death(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> bool {
-    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[fixture_need(clients, 0).await, fixture_need(clients, 1).await]);
+    use pvp_fixture::{
+        ADVENTURER, CONSUMPTION_KILLER, CONSUMPTION_VICTIM, PvpWorld, TWIST_KILLER,
+    };
+    declare_pvp_fixtures("C20c");
+    let mut consumption = Row::new("C20c", BLESSING_DEATH);
+    let prepared = async {
+        TestResult::Ok((
+            PvpWorld::prepared(clients, "C20c", &[ADVENTURER, CONSUMPTION_KILLER]).await?,
+            PvpWorld::prepared(clients, "C20c", &[TWIST_KILLER, CONSUMPTION_VICTIM]).await?,
+        ))
+    }
+    .await;
+    let (adventurers, victims) = match prepared {
+        Ok(worlds) => worlds,
+        Err(error) => {
+            consumption.finish(Err(verdict::not_started("fixture-prepared", &*error)));
+            return false;
+        }
+    };
+    let (adventurers, victims) = (adventurers.clients(clients), victims.clients(clients));
     let watch = consumption.0.watch();
     let result = watch
         .bound(
             Duration::from_secs(1500),
             "blessing consumption journey deadline; remaining actions unproven",
-            blessing_death(&mut consumption, clients, world, spawns, npcs),
+            blessing_death(&mut consumption, &adventurers, &victims, world, spawns, npcs),
         )
         .await;
     let verified = result.is_ok() && consumption.complete();
@@ -209,15 +304,31 @@ pub(super) async fn run_blessing_services(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
-    // Purchase qualification precedes consumption: Character 0 must retain its
-    // never-aggressed low-level Adventurer eligibility for both protected deaths.
-    let mut services = Row::new("P16", BLESSING_SERVICES).needs(&[fixture_need(clients, 1).await, fixture_need(clients, 0).await]);
+    use pvp_fixture::{ADVENTURER, PvpWorld, SERVICES_KILLER, SERVICES_VICTIM};
+    // This row leaves Twist of Fate held, so its victim is not the consumption row's.
+    declare_pvp_fixtures("P16");
+    let mut services = Row::new("P16", BLESSING_SERVICES);
+    let prepared = async {
+        TestResult::Ok((
+            PvpWorld::prepared(clients, "P16", &[ADVENTURER, SERVICES_KILLER]).await?,
+            PvpWorld::prepared(clients, "P16", &[ADVENTURER, SERVICES_VICTIM]).await?,
+        ))
+    }
+    .await;
+    let (adventurers, buyers) = match prepared {
+        Ok(worlds) => worlds,
+        Err(error) => {
+            services.finish(Err(verdict::not_started("fixture-prepared", &*error)));
+            return;
+        }
+    };
+    let (adventurers, buyers) = (adventurers.clients(clients), buyers.clients(clients));
     let watch = services.0.watch();
     let result = watch
         .bound(
             Duration::from_secs(1800),
             "blessing services journey deadline; remaining actions unproven",
-            blessing_services(&mut services, clients, world, spawns, npcs),
+            blessing_services(&mut services, &adventurers, &buyers, world, spawns, npcs),
         )
         .await;
     services.finish(result);
@@ -769,7 +880,7 @@ async fn resting_bonuses(
         row.pass("resting-area-classification", (status_outside, status_inside));
         Ok(())
     }.await;
-    let cleanup = return_and_release(&mut client, world).await;
+    let cleanup = return_and_release(&mut client, Slot::shared(clients, "P10"), world).await;
     result.and(cleanup)
 }
 
@@ -954,7 +1065,7 @@ async fn temple_respawn(
             y: i32::from(home.y),
             floor: basis.floor(home.floor),
         };
-        travel_to_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
+        approach_spawn(&mut client, Slot::shared(clients, "C20d"), world, spawns, "oteryn:creature.poison_spider").await?;
         let encounter = client.world_spatial().actor_position;
         if encounter.floor == temple.floor
             && encounter
@@ -1035,16 +1146,8 @@ async fn temple_respawn(
     }
     .await;
     // Preserve the entry position required by the pre-existing phases, even on failure.
-    let restore: TestResult = async {
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            at == TOWN
-        })
-        .ok_or("E2EF6 return route unavailable")?;
-        walk(&mut client, world, &path).await
-    }
-    .await;
-    let released = logout(&mut client).await;
-    result.and(restore).and(released)
+    let cleanup = return_and_release(&mut client, Slot::shared(clients, "C20d"), world).await;
+    result.and(cleanup)
 }
 
 /// Observe live progression through the GeneralStats tab and its negotiated extensions.
@@ -1369,17 +1472,8 @@ async fn first_vocation(
         row.pass("relog-vocation-xp-level", earned);
         Ok(())
     }.await;
-    let restore: TestResult = async {
-        client.session_mut().attack_target(None).await?;
-        let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            at == TOWN
-        })
-        .ok_or("Oressa journey return route unavailable")?;
-        walk(&mut client, world, &back).await
-    }
-    .await;
-    let released = logout(&mut client).await;
-    result.and(restore).and(released)
+    let cleanup = return_and_release(&mut client, Slot::shared(clients, "S16a"), world).await;
+    result.and(cleanup)
 }
 
 const EXPERIENCE_LOSS: &[&str] = &[
@@ -1503,63 +1597,127 @@ async fn wait_inventory(
     }
 }
 
-async fn return_and_release(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let restore: TestResult = async {
-        client.session_mut().attack_target(None).await?;
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            at == TOWN
-        })
-        .ok_or("death row cleanup: no walking route back to entry")?;
-        walk(client, world, &path).await
+/// The character a row plays, for the fixture placements the row declares.
+#[derive(Clone, Copy)]
+struct Slot<'a> {
+    clients: &'a SeamClients<'a>,
+    index: usize,
+    row: &'static str,
+}
+
+impl<'a> Slot<'a> {
+    fn shared(clients: &'a SeamClients<'a>, row: &'static str) -> Self {
+        Self {
+            clients,
+            index: 1,
+            row,
+        }
     }
-    .await;
+}
+
+/// Walk to the goal. A temple respawn or a distant NPC can leave no walking route inside one
+/// town; then the character logs out and re-enters at `start`, as a declared placement.
+async fn reach(
+    client: &mut DevClientSession,
+    slot: Slot<'_>,
+    world: &BundleWorld,
+    start: Option<TilePos>,
+    purpose: &str,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult {
+    let mut path = route(world, tile(client.world_spatial().actor_position)?, &goal);
+    if path.is_none() {
+        let start = start.ok_or_else(|| format!("no walkable fixture tile near {purpose}"))?;
+        place(client, slot, start, purpose).await?;
+        path = route(world, start, &goal);
+    }
+    let path = path.ok_or_else(|| format!("no walking route to {purpose}"))?;
+    walk(client, world, &path).await
+}
+
+async fn place(
+    client: &mut DevClientSession,
+    slot: Slot<'_>,
+    at: TilePos,
+    purpose: &str,
+) -> TestResult {
+    client.session_mut().attack_target(None).await?;
+    logout(client).await?;
+    character_prep::place_released_character(slot.clients, slot.index, slot.row, at, purpose)
+        .await?;
+    *client = connect_character(slot.clients, 0xd5, slot.index).await?;
+    if tile(client.world_spatial().actor_position)? != at {
+        return Err(format!("{} admission did not restore fixture tile {at:?}", slot.row).into());
+    }
+    Ok(())
+}
+
+async fn return_to_town(
+    client: &mut DevClientSession,
+    slot: Slot<'_>,
+    world: &BundleWorld,
+) -> TestResult {
+    client.session_mut().attack_target(None).await?;
+    reach(client, slot, world, Some(TOWN), "town", |at| at == TOWN).await
+}
+
+async fn return_and_release(
+    client: &mut DevClientSession,
+    slot: Slot<'_>,
+    world: &BundleWorld,
+) -> TestResult {
+    let restore = return_to_town(client, slot, world).await;
     let released = logout(client).await;
     restore.and(released)
 }
 
-/// Real kills and corpse loot fund the prerequisites; no fixture or bank read is used.
+/// Stand next to a live creature of this species, walking whenever a route exists.
+async fn approach_spawn(
+    client: &mut DevClientSession,
+    slot: Slot<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult {
+    let here = tile(client.world_spatial().actor_position)?;
+    if authored_spawn_path(world, here, spawns, creature).is_none() {
+        let start = character_prep::spawn_start(world, spawns, creature, |_| true)
+            .ok_or_else(|| format!("no walkable fixture tile near a {creature} spawn"))?;
+        place(client, slot, start, creature).await?;
+    }
+    travel_to_spawn(client, world, spawns, creature).await
+}
+
+/// Level and gold (carried or banked) the next step needs. A prepared character has both;
+/// anything missing comes from real rat kills and their loot.
 async fn earn_death_prerequisites(
     client: &mut DevClientSession,
+    slot: Slot<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     level: u32,
     gold: u64,
 ) -> TestResult {
-    let index = provisioning::item_index()?;
-    let coins = [
-        (provisioning::item_reference(&index, 3031)?, 1),
-        (provisioning::item_reference(&index, 3035)?, 100),
-        (provisioning::item_reference(&index, 3043)?, 10_000),
-    ];
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     loop {
         let build = progress(client).await?;
-        let money: u64 = client
-            .inventory()
-            .ok_or("prerequisite inventory missing")?
-            .entries
-            .iter()
-            .map(|entry| {
-                coins
-                    .iter()
-                    .find(|(key, _)| *key == entry.item_definition_ref)
-                    .map_or(0, |(_, value)| u64::from(entry.count.get()) * value)
-            })
-            .sum();
+        let owned = npc_sweep::balances(client).await?;
+        let money = owned.carried_gold.saturating_add(owned.bank_gold);
         if build.1 >= level && money >= gold {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("player prerequisite blocked: rat hunting/loot budget exhausted; required level={level} carried_gold={gold}; observed XP={} level={} carried_gold={money}", build.0, build.1).into());
+            return Err(format!("player prerequisite blocked: rat hunting/loot budget exhausted; required level={level} gold={gold}; observed XP={} level={} gold={money}", build.0, build.1).into());
         }
-        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await
-            .map_err(|error| format!("player prerequisite blocked: required level={level} carried_gold={gold}, observed XP={} level={} carried_gold={money}; rat route: {error}", build.0, build.1))?;
-        client_hunt::hunt(client).await.map_err(|error| format!("player prerequisite blocked: real rat kill/loot: {error}; required level={level} carried_gold={gold}; before XP={} level={} carried_gold={money}", build.0, build.1))?;
+        approach_spawn(client, slot, world, spawns, "oteryn:creature.rat").await
+            .map_err(|error| format!("player prerequisite blocked: required level={level} gold={gold}, observed XP={} level={} gold={money}; rat route: {error}", build.0, build.1))?;
+        client_hunt::hunt(client).await.map_err(|error| format!("player prerequisite blocked: real rat kill/loot: {error}; required level={level} gold={gold}; before XP={} level={} gold={money}", build.0, build.1))?;
     }
 }
 
 async fn approach_service(
     client: &mut DevClientSession,
+    slot: Slot<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     key: &str,
@@ -1567,16 +1725,42 @@ async fn approach_service(
     let npc = npcs.npcs.iter().find(|npc| npc.key == key).ok_or_else(|| {
         format!("player prerequisite blocked: compiled world has no {key} placement")
     })?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+    let start = character_prep::npc_fixture_tile(world, npc);
+    reach(client, slot, world, start, key, |at| {
         npc.placements.iter().any(|place| {
             place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
         })
     })
-    .ok_or_else(|| {
-        format!("player prerequisite blocked: no walking route to {key} within town route budget")
-    })?;
-    walk(client, world, &path).await?;
+    .await?;
     npc_lookup::live_npc(client, world, npc).await
+}
+
+/// Everything a refused service must leave alone: a fee is taken from carried coins first and
+/// then from the bank.
+type Holdings = (Vec<(u8, u32, u32, u32, u16)>, u64);
+
+async fn holdings(client: &mut DevClientSession) -> TestResult<Holdings> {
+    let bank = npc_sweep::balances(client).await?.bank_gold;
+    let carried = custody(client.inventory().ok_or("holdings inventory absent")?);
+    Ok((carried, bank))
+}
+
+async fn unchanged_holdings(
+    client: &mut DevClientSession,
+    before: &Holdings,
+    blocker: &str,
+) -> TestResult {
+    wait_inventory(client, |view| custody(view) == before.0, blocker).await?;
+    let bank = npc_sweep::balances(client).await?.bank_gold;
+    if bank != before.1 {
+        return Err(format!("{blocker}: bank gold {}->{bank}", before.1).into());
+    }
+    Ok(())
+}
+
+async fn total_gold(client: &mut DevClientSession) -> TestResult<u64> {
+    let owned = npc_sweep::balances(client).await?;
+    Ok(owned.carried_gold.saturating_add(owned.bank_gold))
 }
 
 async fn service_talk(
@@ -1662,6 +1846,7 @@ async fn purchase_service(
 /// No SQL receipt reads: new native history plus actual HP loss and temple deltas.
 async fn observed_death(
     client: &mut DevClientSession,
+    slot: Slot<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<(ActorPosition, (u64, u32), (u64, u32))> {
@@ -1686,7 +1871,7 @@ async fn observed_death(
         y: i32::from(home.y),
         floor: basis.floor(home.floor),
     };
-    travel_to_spawn(client, world, spawns, "oteryn:creature.poison_spider").await?;
+    approach_spawn(client, slot, world, spawns, "oteryn:creature.poison_spider").await?;
     let encounter = client.world_spatial().actor_position;
     if encounter == temple {
         return Err("lethal encounter coincides with temple".into());
@@ -1791,13 +1976,13 @@ async fn experience_loss(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
+    let slot = Slot::shared(clients, "C20a");
     let mut client = connect_world(clients, 0xc0).await?;
     let result = async {
         if !blessings(&mut client).await?.is_empty() { return Err("unblessed baseline prerequisite blocked: ordinary Character already holds blessings".into()); }
         let look = self_look(&mut client).await?;
-        if !look.contains(", knight)") { return Err(format!("promotion prerequisite blocked: first-vocation journey has not produced a knight; self LOOK={look}").into()); }
-        // Promotion needs level 20; earn it and the later service fee through real combat.
-        earn_death_prerequisites(&mut client, world, spawns, 20, 0).await?;
+        if !look.contains(", sorcerer)") { return Err(format!("promotion prerequisite blocked: the prepared character is not an unpromoted sorcerer; self LOOK={look}").into()); }
+        earn_death_prerequisites(&mut client, slot, world, spawns, 20, 0).await?;
         row.pass("earned-nonzero-xp", progress(&mut client).await?);
         let mut deaths: Vec<StoredDeath> = Vec::new();
         for (blessed, promoted, check, saved, tag) in [
@@ -1806,8 +1991,8 @@ async fn experience_loss(
             (false, true, "promoted-death-xp-level", "promoted-relog", 0xc3),
         ] {
             if blessed {
-                earn_death_prerequisites(&mut client, world, spawns, 20, 20_000).await?;
-                let npc = approach_service(&mut client, world, npcs, "oteryn:npc.eremo").await?;
+                earn_death_prerequisites(&mut client, slot, world, spawns, 20, 20_000).await?;
+                let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.eremo").await?;
                 let quote = blessing_offer(&mut client, WISDOM).await?;
                 purchase_service(&mut client, npc, "hi", "The Wisdom of Solitude", &quote, "You have received the blessing.").await?;
                 let held = blessings(&mut client).await?;
@@ -1821,13 +2006,13 @@ async fn experience_loss(
                 row.pass("duplicate-blessing-refused", duplicate);
             }
             if promoted {
-                earn_death_prerequisites(&mut client, world, spawns, 20, 20_000).await?;
-                let npc = approach_service(&mut client, world, npcs, "oteryn:npc.king_tibianus").await?;
+                earn_death_prerequisites(&mut client, slot, world, spawns, 20, 20_000).await?;
+                let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.king_tibianus").await?;
                 purchase_service(&mut client, npc, "Hail King!", "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
                 row.pass("promotion-purchased", self_look(&mut client).await?);
             }
             let held_before = blessings(&mut client).await?;
-            let (_, before, after) = observed_death(&mut client, world, spawns).await?;
+            let (_, before, after) = observed_death(&mut client, slot, world, spawns).await?;
             let expected = expected_death_progress(before, u8::from(blessed), promoted)?;
             if after != expected {
                 return Err(format!("death reduction differs: blessed={blessed} promoted={promoted} before={before:?} expected={expected:?} after={after:?}").into());
@@ -1849,7 +2034,7 @@ async fn experience_loss(
         row.pass("receipt-loss-fields", stored);
         Ok(())
     }.await;
-    let cleanup = return_and_release(&mut client, world).await;
+    let cleanup = return_and_release(&mut client, slot, world).await;
     result.and(cleanup)
 }
 
@@ -2052,16 +2237,17 @@ async fn item_loss(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
+    let slot = Slot::shared(clients, "C20b");
     let mut client = connect_world(clients, 0xc4).await?;
     let result: TestResult = async {
         if !blessings(&mut client).await?.is_empty() { return Err("unprotected item-loss prerequisite blocked: ordinary Character has held blessings".into()); }
-        earn_death_prerequisites(&mut client, world, spawns, 9, 1).await?;
+        earn_death_prerequisites(&mut client, slot, world, spawns, 9, 1).await?;
         row.pass("earned-loss-eligible-level", progress(&mut client).await?);
         let index = provisioning::item_index()?;
         // Exercise AoL first so the unprotected death can be terminal: no invented
         // replacement-backpack grant is required to fund the protected case.
-        earn_death_prerequisites(&mut client, world, spawns, 9, 50_000).await?;
-        let npc = approach_service(&mut client, world, npcs, "oteryn:npc.eremo").await?;
+        earn_death_prerequisites(&mut client, slot, world, spawns, 9, 50_000).await?;
+        let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.eremo").await?;
         let amulet = provisioning::item_reference(&index, 3057)?;
         buy_amulet(&mut client, npc, amulet).await?;
         let purchased = wait_inventory(&mut client, |view| view.entries.iter().any(|item| item.item_definition_ref == amulet), "purchased Amulet of Loss inventory delta absent").await?;
@@ -2075,14 +2261,14 @@ async fn item_loss(
         if equipped.outcome != items::ItemMoveOutcome::Moved { return Err(format!("amulet equip refused: {equipped:?}").into()); }
         wait_inventory(&mut client, |view| view.equipment.iter().any(|entry| entry.slot == items::EquipmentSlot::Necklace && entry.item.item_definition_ref == amulet), "amulet necklace native delta absent").await?;
         row.pass("amulet-bought-equipped", client.inventory());
-        travel_to_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
+        approach_spawn(&mut client, slot, world, spawns, "oteryn:creature.poison_spider").await?;
         let protected_position = client.world_spatial().actor_position;
         let ground_before = ground_entries(&mut client, protected_position).await?;
         let ground_signature = custody(&CharacterInventory { entries: ground_before, ..Default::default() });
         let mut expected = client.inventory().ok_or("protected inventory absent")?.clone();
         expected.equipment.retain(|entry| entry.slot != items::EquipmentSlot::Necklace);
         let expected = custody(&expected);
-        let (actual_encounter, _, _) = observed_death(&mut client, world, spawns).await?;
+        let (actual_encounter, _, _) = observed_death(&mut client, slot, world, spawns).await?;
         if actual_encounter != protected_position { return Err("protected death encounter moved after ground baseline".into()); }
         wait_inventory(&mut client, |view| custody(view) == expected, "Amulet of Loss death did not consume only amulet and preserve backpack/contents/equipment").await?;
         row.pass("protected-death-consumes-amulet", &expected);
@@ -2090,17 +2276,16 @@ async fn item_loss(
         if custody(client.inventory().ok_or("protected relog inventory absent")?) != expected { return Err("protected death custody/amulet consumption differs after fresh admission".into()); }
         row.pass("protected-relog-custody", &expected);
         let destination = tile(protected_position)?;
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| at == destination).ok_or("protected death ground return route unavailable")?;
-        walk(&mut client, world, &path).await?;
+        reach(&mut client, slot, world, Some(destination), "protected-death-ground", |at| at == destination).await?;
         let after_ground = custody(&CharacterInventory { entries: ground_entries(&mut client, protected_position).await?, ..Default::default() });
         if after_ground != ground_signature { return Err(format!("protected death changed ground custody: before={ground_signature:?} after={after_ground:?}").into()); }
         row.pass("protected-ground-unchanged", after_ground);
-        earn_death_prerequisites(&mut client, world, spawns, 9, 1).await?;
+        earn_death_prerequisites(&mut client, slot, world, spawns, 9, 1).await?;
         let inventory = client.inventory().ok_or("unprotected inventory missing")?.clone();
         let original = inventory.main_backpack.ok_or("unprotected death requires a real main backpack")?;
         if inventory.entries.is_empty() { return Err("unprotected death requires actual earned loot in backpack".into()); }
         row.pass("unprotected-bag-and-contents", &inventory);
-        let (encounter, _, _) = observed_death(&mut client, world, spawns).await?;
+        let (encounter, _, _) = observed_death(&mut client, slot, world, spawns).await?;
         // The server drops the backpack into the corpse and leaves an empty plain bag in its place.
         let replacement = client_row_c20b::replacement_bag()?;
         let after = wait_inventory(&mut client, |view| view.entries.is_empty()
@@ -2113,9 +2298,7 @@ async fn item_loss(
         row.pass("unprotected-relog-custody", &saved);
         client_row_c20b::capture(&mut client)?;
         let destination = tile(encounter)?;
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| at == destination)
-            .ok_or("no real return route to death ground")?;
-        walk(&mut client, world, &path).await?;
+        reach(&mut client, slot, world, Some(destination), "death-ground", |at| at == destination).await?;
         let ground = ground_entries(&mut client, encounter).await?;
         let mut dropped = None;
         for entry in &ground {
@@ -2131,7 +2314,7 @@ async fn item_loss(
         row.pass("ground-original-bag-contents", &entries);
         Ok(())
     }.await;
-    let cleanup = return_and_release(&mut client, world).await;
+    let cleanup = return_and_release(&mut client, slot, world).await;
     result.and(cleanup)
 }
 
@@ -2160,6 +2343,9 @@ const BLESSING_SERVICES: &[&str] = &[
     "henricus-partial-refused",
     "henricus-relog",
 ];
+const INQUISITION: &str = "oteryn:quest.the_inquisition_quest";
+const INQUISITION_QUESTLINE: &str =
+    "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline";
 const WISDOM: (&str, &str, &str) = (
     "oteryn:npc.eremo",
     "The Wisdom of Solitude",
@@ -2247,6 +2433,7 @@ fn held_with(held: &[String], keys: &[&str]) -> Vec<String> {
 
 async fn buy_blessing(
     client: &mut DevClientSession,
+    slot: Slot<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
@@ -2266,6 +2453,7 @@ async fn buy_blessing(
         let (_, level) = progress(client).await?;
         earn_death_prerequisites(
             client,
+            slot,
             world,
             spawns,
             level,
@@ -2276,9 +2464,11 @@ async fn buy_blessing(
             break;
         }
     }
-    let npc = approach_service(client, world, npcs, service.0).await?;
+    let npc = approach_service(client, slot, world, npcs, service.0).await?;
     service_talk(client, npc, "hi").await?;
     let quote = blessing_offer(client, service).await?;
+    let price = blessing_price(progress(client).await?.1, service.2);
+    let gold = total_gold(client).await?;
     let lines = service_talk(client, npc, service.1).await?;
     if lines != [quote] {
         return Err(format!("blessing quote unavailable for {}: {lines:?}", service.2).into());
@@ -2300,22 +2490,27 @@ async fn buy_blessing(
         )
         .into());
     }
+    let left = total_gold(client).await?;
+    if gold.checked_sub(left) != Some(price) {
+        return Err(format!(
+            "purchase {} charged {gold}->{left}, expected {price}",
+            service.2
+        )
+        .into());
+    }
     Ok(())
 }
 
 async fn duplicate_blessing(
     client: &mut DevClientSession,
+    slot: Slot<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     service: (&str, &str, &str),
 ) -> TestResult {
-    let npc = approach_service(client, world, npcs, service.0).await?;
+    let npc = approach_service(client, slot, world, npcs, service.0).await?;
     let held = blessings(client).await?;
-    let inventory = custody(
-        client
-            .inventory()
-            .ok_or("duplicate purchase inventory absent")?,
-    );
+    let owned = holdings(client).await?;
     service_talk(client, npc, "hi").await?;
     service_talk(client, npc, service.1).await?;
     let lines = service_talk(client, npc, "yes").await?;
@@ -2326,13 +2521,7 @@ async fn duplicate_blessing(
         )
         .into());
     }
-    wait_inventory(
-        client,
-        |view| custody(view) == inventory,
-        "duplicate purchase changed custody",
-    )
-    .await?;
-    Ok(())
+    unchanged_holdings(client, &owned, "duplicate purchase changed holdings").await
 }
 
 async fn saved_blessings(
@@ -2392,12 +2581,20 @@ async fn pvp_meet(
     .ok_or("PvP player route blocked: no reachable non-PZ tile clear of creature spawns")?;
     walk(victim, world, &path).await?;
     let target = tile(victim.world_spatial().actor_position)?;
+    // An earlier row's killer stays in the World until its kill lock ends.
+    let occupied = victim
+        .world_entities()
+        .ok_or("PvP site visibility absent")?
+        .others()
+        .map(|entry| tile(entry.position))
+        .collect::<TestResult<Vec<_>>>()?;
     let path = route(
         world,
         tile(attacker.world_spatial().actor_position)?,
         |at| {
             at.floor == target.floor
                 && at.x.abs_diff(target.x) + at.y.abs_diff(target.y) == 1
+                && !occupied.contains(&at)
                 && world
                     .base()
                     .tile(at.x, at.y, at.floor)
@@ -2585,39 +2782,41 @@ async fn observed_pvp_death(
     Ok((before, progress(victim).await?))
 }
 
-async fn release_fighter(client: &mut DevClientSession) -> TestResult {
-    let stopped = client.session_mut().attack_target(None).await;
-    let released = logout(client).await;
-    stopped?;
-    released
+/// The kill locks its killer in the World for 15 minutes (`pvp/skull.rs` `KILL_BLOCK_US`), so
+/// this killer is left behind; no other row uses it.
+async fn leave_killer(mut client: DevClientSession) -> TestResult {
+    client.session_mut().attack_target(None).await?;
+    Ok(())
 }
 
 async fn adventurer_journey(
     row: &mut Row,
-    clients: &SeamClients<'_>,
+    slot: Slot<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
     tag: u8,
 ) -> TestResult {
+    let clients = slot.clients;
     let mut victim = connect_character(clients, tag, 0).await?;
     let result: TestResult = async {
-        // Character 0 is still ordinary here: this mount precedes fixture provisioning.
-        earn_death_prerequisites(&mut victim, world, spawns, 8, 0).await?;
+        earn_death_prerequisites(&mut victim, slot, world, spawns, 8, 0).await?;
         if !blessings(&mut victim).await?.iter().any(|key| key == WISDOM.2) {
-            buy_blessing(&mut victim, world, spawns, npcs, WISDOM).await?;
+            buy_blessing(&mut victim, slot, world, spawns, npcs, WISDOM).await?;
         }
         let build = progress(&mut victim).await?;
         if !(8..=20).contains(&build.1) {
             return Err(format!("Adventurer player prerequisite blocked: earned victim level={} outside 8..20; previous level>=21 or aggression cannot be reset by a player", build.1).into());
         }
+        return_to_town(&mut victim, slot, world).await?;
         let held = blessings(&mut victim).await?;
         let owned = custody(victim.inventory().ok_or("Adventurer inventory missing")?);
         let mut attacker = connect_world(clients, tag + 1).await?;
         let mut earning_cancelled = false;
         let fight: TestResult = async {
             {
-                let earning = earn_death_prerequisites(&mut attacker, world, spawns, 8, 0);
+                let attacker_slot = Slot { index: 1, ..slot };
+                let earning = earn_death_prerequisites(&mut attacker, attacker_slot, world, spawns, 8, 0);
                 tokio::pin!(earning);
                 loop {
                     match tokio::time::timeout(Duration::from_millis(100), earning.as_mut()).await {
@@ -2650,49 +2849,53 @@ async fn adventurer_journey(
             drop(attacker);
             return fight;
         }
-        let cleanup = release_fighter(&mut attacker).await;
+        let cleanup = leave_killer(attacker).await;
         fight.and(cleanup)
     }.await;
-    let cleanup = return_and_release(&mut victim, world).await;
+    let cleanup = return_and_release(&mut victim, slot, world).await;
     result.and(cleanup)
 }
 
 async fn blessing_death(
     row: &mut Row,
+    adventurers: &SeamClients<'_>,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
-    adventurer_journey(row, clients, world, spawns, npcs, 0xa0).await?;
+    let adventurer = Slot { clients: adventurers, index: 0, row: "C20c" };
+    adventurer_journey(row, adventurer, world, spawns, npcs, 0xa0).await?;
+    let slot = Slot::shared(clients, "C20c");
     let mut client = connect_world(clients, 0xa3).await?;
     let result: TestResult = async {
         // Level 21 permanently excludes Adventurer, so the Twist case cannot
         // accidentally PASS by observing KeepAll from the low-level exemption.
-        earn_death_prerequisites(&mut client, world, spawns, 21, 0).await?;
+        earn_death_prerequisites(&mut client, slot, world, spawns, 21, 0).await?;
         if !blessings(&mut client).await?.is_empty() {
-            observed_death(&mut client, world, spawns).await?;
+            observed_death(&mut client, slot, world, spawns).await?;
             if blessings(&mut client).await? != [TWIST.2] && !blessings(&mut client).await?.is_empty() {
                 return Err("blessing baseline prerequisite: PvE did not clear regular ownership".into());
             }
         }
-        buy_blessing(&mut client, world, spawns, npcs, WISDOM).await?;
-        buy_blessing(&mut client, world, spawns, npcs, TWIST).await?;
+        buy_blessing(&mut client, slot, world, spawns, npcs, WISDOM).await?;
+        buy_blessing(&mut client, slot, world, spawns, npcs, TWIST).await?;
         let both = held_with(&[], &[WISDOM.2, TWIST.2]);
         if blessings(&mut client).await? != both { return Err("regular/Twist ownership baseline differs".into()); }
         row.pass("regular-and-twist-purchased", &both);
-        duplicate_blessing(&mut client, world, npcs, TWIST).await?;
+        duplicate_blessing(&mut client, slot, world, npcs, TWIST).await?;
         row.pass("duplicate-purchase-refused", blessings(&mut client).await?);
-        let (_, _, after) = observed_death(&mut client, world, spawns).await?;
+        let (_, _, after) = observed_death(&mut client, slot, world, spawns).await?;
         let twist = vec![TWIST.2.to_owned()];
         if blessings(&mut client).await? != twist { return Err("PvE must consume regular blessing and retain Twist".into()); }
         row.pass("pve-consumes-regular-keeps-twist", &twist);
         saved_blessings(&mut client, clients, 1, 0xa4, &twist, after).await?;
         row.pass("pve-relog", (&twist, after));
-        buy_blessing(&mut client, world, spawns, npcs, WISDOM).await?;
+        buy_blessing(&mut client, slot, world, spawns, npcs, WISDOM).await?;
+        return_to_town(&mut client, slot, world).await?;
         let mut attacker = connect_character(clients, 0xa5, 0).await?;
         let fight: TestResult = async {
-            earn_death_prerequisites(&mut attacker, world, spawns, 8, 0).await?;
+            earn_death_prerequisites(&mut attacker, Slot { index: 0, ..slot }, world, spawns, 8, 0).await?;
             let (prior, _, _) = client_row_c20c::read_protection(&mut client).await?;
             let prior = prior.0.ok_or("Twist PvP prerequisite has no preceding PvE death receipt")?;
             let (before, after) = observed_pvp_death(&mut client, &mut attacker, world, spawns).await?;
@@ -2715,29 +2918,32 @@ async fn blessing_death(
             client_row_c20c::capture(&client, &result, &frame, TWIST.2)?;
             Ok(())
         }.await;
-        let cleanup = release_fighter(&mut attacker).await;
+        let cleanup = leave_killer(attacker).await;
         fight.and(cleanup)
     }.await;
-    let cleanup = return_and_release(&mut client, world).await;
+    let cleanup = return_and_release(&mut client, slot, world).await;
     result.and(cleanup)
 }
 
 async fn blessing_services(
     row: &mut Row,
+    adventurers: &SeamClients<'_>,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
-    adventurer_journey(row, clients, world, spawns, npcs, 0xb0).await?;
+    let adventurer = Slot { clients: adventurers, index: 0, row: "P16" };
+    adventurer_journey(row, adventurer, world, spawns, npcs, 0xb0).await?;
+    let slot = Slot::shared(clients, "P16");
     let mut client = connect_world(clients, 0xb3).await?;
     let result: TestResult = async {
         // A real PvE death clears previous regular ownership; never delete it in SQL.
-        if !blessings(&mut client).await?.is_empty() { observed_death(&mut client, world, spawns).await?; }
+        if !blessings(&mut client).await?.is_empty() { observed_death(&mut client, slot, world, spawns).await?; }
         let baseline = blessings(&mut client).await?;
         if baseline.iter().any(|key| key != TWIST.2) { return Err(format!("purchase baseline still has regular blessings: {baseline:?}").into()); }
-        let npc = approach_service(&mut client, world, npcs, WISDOM.0).await?;
-        let owned = custody(client.inventory().ok_or("decline inventory missing")?);
+        let npc = approach_service(&mut client, slot, world, npcs, WISDOM.0).await?;
+        let owned = holdings(&mut client).await?;
         service_talk(&mut client, npc, "hi").await?;
         let expected_quote = blessing_offer(&mut client, WISDOM).await?;
         let quote = service_talk(&mut client, npc, WISDOM.1).await?;
@@ -2747,12 +2953,12 @@ async fn blessing_services(
             if lines.iter().any(|line| line == "You have received the blessing.") || blessings(&mut client).await? != baseline {
                 return Err(format!("declined/unquoted blessing confirmation changed ownership: {text} {lines:?}").into());
             }
-            wait_inventory(&mut client, |view| custody(view) == owned, "decline/unquoted confirmation changed custody").await?;
+            unchanged_holdings(&mut client, &owned, "decline/unquoted confirmation changed holdings").await?;
         }
         row.pass("decline-and-unquoted-confirmation-unchanged", &baseline);
         for service in PILGRIMAGE.iter().copied().chain(std::iter::once(TWIST)) {
-            buy_blessing(&mut client, world, spawns, npcs, service).await?;
-            duplicate_blessing(&mut client, world, npcs, service).await?;
+            buy_blessing(&mut client, slot, world, spawns, npcs, service).await?;
+            duplicate_blessing(&mut client, slot, world, npcs, service).await?;
         }
         let expected = held_with(&[], &PILGRIMAGE.iter().map(|service| service.2).chain(std::iter::once(TWIST.2)).collect::<Vec<_>>());
         if blessings(&mut client).await? != expected { return Err("seven regular/enhanced blessings plus Twist not observed".into()); }
@@ -2761,51 +2967,59 @@ async fn blessing_services(
         let build = progress(&mut client).await?;
         saved_blessings(&mut client, clients, 1, 0xb4, &expected, build).await?;
         row.pass("purchases-relog", (&expected, build));
-        observed_death(&mut client, world, spawns).await?;
+        observed_death(&mut client, slot, world, spawns).await?;
         let before = blessings(&mut client).await?;
         if before != [TWIST.2] { return Err(format!("Henricus prerequisite: PvE did not clear regular ownership: {before:?}").into()); }
-        // Henricus charges the five regular prices plus 10%. Only real combat funds it.
+        // Henricus serves only a character that finished The Inquisition, a long quest that is
+        // proved elsewhere: its completion is a declared fixture.
+        character_prep::declare_seeded(
+            "P16",
+            "inquisition-questline=25",
+            "the row proves the Henricus service, not the quest that unlocks it",
+        );
+        logout(&mut client).await?;
+        character_prep::seed_quest_track(clients, 1, INQUISITION, INQUISITION_QUESTLINE, 25).await?;
+        client = connect_world(clients, 0xb7).await?;
+        // He charges the five regular prices plus 10%.
         loop {
             let (_, level) = progress(&mut client).await?;
             let fee = blessing_price(level, WISDOM.2) * 5 * 11 / 10;
-            earn_death_prerequisites(&mut client, world, spawns, level, fee).await?;
+            earn_death_prerequisites(&mut client, slot, world, spawns, level, fee).await?;
             if progress(&mut client).await?.1 == level { break; }
         }
-        let npc = approach_service(&mut client, world, npcs, "oteryn:npc.henricus").await?;
-        // No quest flag is fabricated. The actual server refusal names the exact
-        // player prerequisite if this ordinary character has not earned completion.
+        let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.henricus").await?;
         purchase_service(&mut client, npc, "hi", "blessings",
             "Do you want all five regular blessings at your current level price plus 10%? You must have completed The Inquisition Quest and hold none of these blessings.",
             "You have received the blessings of the Inquisition.").await
-            .map_err(|error| format!("Henricus player prerequisite/purchase blocked: requires real Inquisition questline=25; {error}"))?;
+            .map_err(|error| format!("Henricus player prerequisite/purchase blocked: requires Inquisition questline=25; {error}"))?;
         let five = held_with(&before, &PILGRIMAGE[..5].iter().map(|service| service.2).collect::<Vec<_>>());
         if blessings(&mut client).await? != five { return Err("Henricus did not grant exactly five regular blessings".into()); }
         row.pass("henricus-complete-set", &five);
-        let owned = custody(client.inventory().ok_or("Henricus inventory missing")?);
+        let owned = holdings(&mut client).await?;
         service_talk(&mut client, npc, "blessings").await?;
         let lines = service_talk(&mut client, npc, "yes").await?;
         if lines != ["You already have all five regular blessings."] || blessings(&mut client).await? != five { return Err(format!("Henricus duplicate not refused unchanged: {lines:?}").into()); }
-        wait_inventory(&mut client, |view| custody(view) == owned, "Henricus duplicate charged money").await?;
+        unchanged_holdings(&mut client, &owned, "Henricus duplicate charged money").await?;
         row.pass("henricus-duplicate-refused", lines);
         let build = progress(&mut client).await?;
         saved_blessings(&mut client, clients, 1, 0xb5, &five, build).await?;
         row.pass("henricus-relog", (&five, build));
-        observed_death(&mut client, world, spawns).await?;
-        buy_blessing(&mut client, world, spawns, npcs, WISDOM).await?;
+        observed_death(&mut client, slot, world, spawns).await?;
+        buy_blessing(&mut client, slot, world, spawns, npcs, WISDOM).await?;
         let partial = blessings(&mut client).await?;
-        let npc = approach_service(&mut client, world, npcs, "oteryn:npc.henricus").await?;
-        let owned = custody(client.inventory().ok_or("partial inventory missing")?);
+        let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.henricus").await?;
+        let owned = holdings(&mut client).await?;
         service_talk(&mut client, npc, "hi").await?;
         service_talk(&mut client, npc, "blessings").await?;
         let lines = service_talk(&mut client, npc, "yes").await?;
         if lines != ["You already have a regular blessing. I can only provide the complete set."] || blessings(&mut client).await? != partial { return Err(format!("Henricus partial set not refused unchanged: {lines:?}").into()); }
-        wait_inventory(&mut client, |view| custody(view) == owned, "Henricus partial-set refusal charged money").await?;
+        unchanged_holdings(&mut client, &owned, "Henricus partial-set refusal charged money").await?;
         row.pass("henricus-partial-refused", lines);
         let build = progress(&mut client).await?;
         saved_blessings(&mut client, clients, 1, 0xb6, &partial, build).await?;
         Ok(())
     }.await;
-    let cleanup = return_and_release(&mut client, world).await;
+    let cleanup = return_and_release(&mut client, slot, world).await;
     result.and(cleanup)
 }
 

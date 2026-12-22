@@ -252,7 +252,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$W02_ACCOUNT" && "$account" != "$W03_ACCOUNT" && "$account" != "$W13_ACCOUNT" && "$account" != "$W21_ACCOUNT" && "$account" != "$C17D_ACCOUNT" ]] || requested_vocation=Knight
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" && "$account" != "$W15D_ACCOUNT" ]] || requested_vocation=Monk
     [[ "$account" != "$I17_ACCOUNT" ]] || requested_vocation=Paladin
-    [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" && "$account" != "$E2EF5_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" && "$account" != "$E2EF5_CASTER_ACCOUNT" && "$account" != "$C20A_ACCOUNT" && "$account" != "$C20B_ACCOUNT" ]] || requested_vocation=Sorcerer
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -382,7 +382,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_W02_ACCOUNT=$W02_ACCOUNT" "NODE_BOOT_W03_ACCOUNT=$W03_ACCOUNT"
       "NODE_BOOT_W13_ACCOUNT=$W13_ACCOUNT" "NODE_BOOT_W23_ACCOUNT=$W23_ACCOUNT"
       "NODE_BOOT_W15D_ACCOUNT=$W15D_ACCOUNT" "NODE_BOOT_W21_ACCOUNT=$W21_ACCOUNT"
-      "NODE_BOOT_E2EF5_CASTER_ACCOUNT=$E2EF5_CASTER_ACCOUNT" "NODE_BOOT_C17D_ACCOUNT=$C17D_ACCOUNT")
+      "NODE_BOOT_E2EF5_CASTER_ACCOUNT=$E2EF5_CASTER_ACCOUNT" "NODE_BOOT_C17D_ACCOUNT=$C17D_ACCOUNT"
+      "NODE_BOOT_C20A_ACCOUNT=$C20A_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
@@ -400,7 +401,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_PVP_ADDRESS=127.0.0.1:$PVP_GAME_PORT" "NODE_BOOT_PVP_CONTROL_SOCKET=$PVP_BASE/run/control.sock"
       "NODE_BOOT_PVP_DATABASE_URL=${ADMIN_URL%/*}/$PVP_DATABASE" "NODE_BOOT_PVP_WORLD_ID=$PVP_WORLD_ID"
       "NODE_BOOT_PVP_CHANNEL_ID=$PVP_CHANNEL_ID" "NODE_BOOT_PVP_ACCOUNT_ID=${PVP_ACCOUNT_IDS[0]}"
-      "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}")
+      "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}"
+      "NODE_BOOT_PVP_ADVENTURER_ACCOUNT=${PVP_ACCOUNT_IDS[2]}" "NODE_BOOT_PVP_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[3]}"
+      "NODE_BOOT_PVP_CONSUMPTION_ACCOUNT=${PVP_ACCOUNT_IDS[4]}" "NODE_BOOT_PVP_SERVICES_ACCOUNT=${PVP_ACCOUNT_IDS[5]}"
+      "NODE_BOOT_PVP_CASTER_ACCOUNT=${PVP_ACCOUNT_IDS[6]}" "NODE_BOOT_PVP_CONSUMPTION_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[7]}"
+      "NODE_BOOT_PVP_TWIST_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[8]}" "NODE_BOOT_PVP_SERVICES_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[9]}")
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
@@ -611,13 +616,12 @@ SQL
   evidence "pvp_world world_type=2 database=$PVP_DATABASE port=$PVP_GAME_PORT node=separate_process readiness=true world_epoch=0 boot_seconds=$((SECONDS - boot_started)) world=$PVP_WORLD_ID channel=$PVP_CHANNEL_ID pid=$PVP_NODE_PID baseline_port=$NODE_BOOT_GAME_PORT baseline_pid=$NODE_PID baseline_world_type=1"
 }
 
-pvp_character_bootstrap() { # two level-qualifiable Characters from real Platform intents
-  local index account operation name failed=0
-  local vocations=(Knight Sorcerer)
-  for index in 0 1; do
+pvp_character_bootstrap() { # the arena pair and the prepared fixtures, from real Platform intents
+  local index account operation name expected="" failed=0
+  for index in "${!PVP_ACCOUNT_IDS[@]}"; do
     account="${PVP_ACCOUNT_IDS[$index]}"; operation="${PVP_INTENT_OPERATIONS[$index]}"; name="${PVP_INTENT_NAMES[$index]}"
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
-      "$WORK" "$account" "$PVP_WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "${vocations[$index]}"; then
+      "$WORK" "$account" "$PVP_WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "${PVP_VOCATIONS[$index]}"; then
       echo "platform intent issue failed for PvP operation $operation"
       failed=1
       continue
@@ -626,17 +630,21 @@ pvp_character_bootstrap() { # two level-qualifiable Characters from real Platfor
     pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || pvp_fail "PvP Character bootstrap"
-  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World Characters"
+  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == "${#PVP_ACCOUNT_IDS[@]}" ]] || fail "PvP World Characters"
   local births
   births="$(psql_admin "$PVP_DATABASE" <<SQL
 SELECT r.creation_vocation, r.starter_template_revision, p.projection_revision
 FROM game_character_roots r
 JOIN game_character_account_projections p USING (account_id)
-WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id IN ('${PVP_ACCOUNT_IDS[0]}', '${PVP_ACCOUNT_IDS[1]}')
+WHERE r.world_id = '$PVP_WORLD_ID'
 ORDER BY r.account_id;
 SQL
 )"
-  [[ "$births" == "knight|${INTERPRETATION[3]}|1"$'\n'"sorcerer|${INTERPRETATION[3]}|1" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
+  # The Account ids ascend in declaration order.
+  for index in "${!PVP_VOCATIONS[@]}"; do
+    expected+="${expected:+$'\n'}${PVP_VOCATIONS[$index],,}|${INTERPRETATION[3]}|1"
+  done
+  [[ "$births" == "$expected" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
   # MP01 fights in Thais. Seed the victim's hometown before first admission
   # so the real death/respawn flow returns within walking range of the fight.
   local victim_town
@@ -650,7 +658,7 @@ WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id = '${PVP_ACCOUNT_IDS[1]}';
 SQL
 )"
   [[ "$victim_town" == 8 ]] || pvp_fail "PvP victim Thais hometown readback"
-  evidence "pvp_characters=2 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer projection_revision=1"
+  evidence "pvp_characters=${#PVP_ACCOUNT_IDS[@]} world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=$(IFS=,; echo "${PVP_VOCATIONS[*],,}") projection_revision=1"
 }
 
 pvp_world_shutdown() { # the Open PvP World's node ends cleanly before the lifecycle probes
