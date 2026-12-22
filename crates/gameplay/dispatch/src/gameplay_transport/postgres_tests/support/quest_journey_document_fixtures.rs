@@ -903,9 +903,11 @@ impl Facts {
         let Some((last, before)) = document.steps.split_last() else {
             return false;
         };
-        let from = before
-            .iter()
-            .fold(Some(document.start), |at, step| step.leaves(at));
+        // A later step can give the place back after one that leaves it unknown.
+        let mut from = Some(document.start);
+        for step in before {
+            from = step.leaves(from);
+        }
         // The runner does the step again from the same place, so it must not move the player.
         document.completes
             && last.at.is_none()
