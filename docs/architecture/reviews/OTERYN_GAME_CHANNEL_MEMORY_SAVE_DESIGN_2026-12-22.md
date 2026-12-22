@@ -1,7 +1,8 @@
 # Oteryn Game: play in memory, one save per channel
 
-Status: **design, revision 2, pending second review. No code is allocated.** Date: 2026-12-22.
-Revision 1 is `8f9d5af5419f24934e45eb902882debce955bd47`; section 10 answers each point of its review.
+Status: **design, revision 3, pending third review. No code is allocated.** Date: 2026-12-22.
+Revision 1 is `8f9d5af5419f24934e45eb902882debce955bd47`, revision 2 is `fb07ca60339381a80238870adc006e1a1f77a35a`; section 10 answers
+each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** C2 to C4 are an outline with open findings (8.3).
 Code read at `b64cc301c250634d44492bf682377bf4d3fe6888` (PR #4135). It does not change any contract until
 the amendments in section 6 are accepted. It covers parts A (play does not wait for the database) and
 C (saving in batches). Part B (locks, connections, simultaneous logins) belongs to the capacity design;
@@ -70,7 +71,7 @@ moving an item from a street tile to a house tile.
 | Rows | Class | Note |
 |---|---|---|
 | XP, level, skills, magic level, mana spent, HP/mana, soul, stamina, food, conditions, cooldowns, position | owned | |
-| Kill counters: bestiary, bosstiary, charm points, task and quest progress | owned if the row belongs to one character | account-wide rows are shared |
+| Kill counters: bestiary, bosstiary, charm points, task and quest progress | **commit as today**, one transaction per kill, not in the batch | each kill has its own receipt with its own revision step (`M/0019`); batching them is a later choice (8.3) |
 | Worn equipment, backpack and everything in it, gold coins carried | owned | |
 | Item charges, imbuement time, ammunition | owned | the imbuing itself is commit-first |
 | Ground items and corpses of the channel, outside houses | owned by the channel | |
@@ -104,7 +105,7 @@ list of the channel is saved before it (section 2.4).
 | Guild staff removal | guild rows | notified |
 | Staff confiscation and compensation | refused while online [I] | unchanged. "Online" ends only after the last save (3.5) |
 | Staff outfit correction | goes through the live channel already [I] | unchanged |
-| Staff kick, ban, character rescue; bazaar transfer; activity handoff; arena end; house transfer; **house rent and eviction; bed sleep; offline world administration** | **ends the session** by SQL (`session_state = 3`) or by a disconnect row. Found by search [R]: `node/admin_socket.rs:1613`, `DU/activity_handoff/entry.rs:545`, `DU/arena_match/terminal.rs:61`, `DU/house_transfer.rs:293`, `M/0149:250`, `M/3673:949`, `M/4331:37,111`, `M/4332:36,150` (older house rent versions replaced). The ordinary release is `DU/fresh_admission/offline_terminal.rs:36` | must first ask the owner to save and release (3.6). Added after the review: `DU/core_modules.rs:755-770`, `DU/fresh_admission/retired_holder_release.rs`, and by search `DU/house_scope_handoff.rs:1227` |
+| Staff kick, ban, character rescue; bazaar transfer; activity handoff; arena end; house transfer; **house rent and eviction; bed sleep; offline world administration** | **ends the session** by SQL (`session_state = 3`) or by a disconnect row. Found by search [R]: `DU/activity_handoff/entry.rs:545`, `DU/arena_match/terminal.rs:61`, `DU/house_transfer.rs:293`, `M/0149:250`, `M/3673:949`, `M/4331:37,111`, `M/4332:36,150` (older house rent versions replaced). The ordinary release is `DU/fresh_admission/offline_terminal.rs:36` | must first ask the owner to save and release (3.6). Added after the review: `DU/core_modules.rs:755-770`, `DU/fresh_admission/retired_holder_release.rs`, and by search `DU/house_scope_handoff.rs:1227` |
 | Staff views and tools that read owned rows, bazaar valuation | reads | show the last save, up to 10 s old, and say so. If the reader **decides** from it (bazaar valuation), it needs the save request of 3.6 as well |
 | Ground decay, field expiry, timed item expiry, imbuement clock, server-save sweep of the ground, world reset | item and ground rows | these run inside the node today [R for the owner sweep, `GT/source_item_cycle.rs`]. They become entries in the channel list. Until one is converted it runs as a commit-first action, so the list is saved first |
 
@@ -122,8 +123,8 @@ One list per channel, or per instance, held by the runtime owner. An entry carri
 the command and session that caused it, its transaction and event ids, the ids of new items, the characters,
 items, containers and tiles it touches, and what to write. It also carries **the values as they were right after this action**
 (XP, HP, stack size, revision), because a save may end at any entry and must then write the values of that moment, not of now.
-**All effects of one action are one entry**: a scroll and the XP it gives, an item and the quest state it changes, a kill with its
-XP, charm and task points. They are saved together or not at all. New ids are made in the node. For transaction ids that is already so in many actions
+**All effects of one action are one entry**: a scroll and the XP it gives, an item and the quest state it changes, a kill with the
+XP of all its members (its counters and loot commit apart, 8.2). They are saved together or not at all. New ids are made in the node. For transaction ids that is already so in many actions
 (`operator_files::uuid_v7`) [R]; some let SQL make them (for example `GT/equipment_combat_charges.rs:149`) [R] and have to
 change when they are converted. **Looted items get their
 id in SQL** (`DU/item_mint.rs:850`) [R]. In stage C3 the node must make it when the monster dies, otherwise an item that is not saved has no name.
@@ -144,7 +145,7 @@ wants a receipt and proof for each item transaction. So it depends on the kind:
 
 | Kind | Written as |
 |---|---|
-| XP, skills, HP, conditions, counters, position | one statement per table for all characters of the batch, with the end value and the expected old revision |
+| XP, skills, HP, conditions, position | one statement per table for all characters of the batch, with the end value and the expected old revision |
 | Ammunition, runes, potions, food, charges | all uses of **one stack** in the batch become one consumption with one transaction id, the total, and the list of commands it covers; one statement for all stacks |
 | Moves, equip, loot, floor, quest items | one transaction record for **each** action, as DUR-03 asks, many actions per statement, in **runs** (below) |
 
@@ -167,22 +168,23 @@ today only if a second action cannot lend its proof. Therefore each kind of acti
 |---|---|
 | Item change, mint, container entry, ground place (`M/0011`, `M/0128:540-568`: any loop line of this item in this transaction switches the older proofs off) | the item |
 | One change of the equipment row per action (`M/3769:116-127`) | the character's equipment row |
-| Contents, order and capacity of a container; the order on a tile (`M/0034:11-20`) | the direct container; the tile or corpse |
+| Contents, order, capacity and **owner** of a container; the order on a tile (`M/0034:11-20`) | **every container on the path up to the root**, because the owner and the depth are found by walking up (`M/0227:271-278`); the tile or corpse |
 | A proof through the character root or a character row (`M/0179:95-108`, `M/0009:50-135`) | the character root |
 | Quest rewards and callbacks proven by `xmin` (`M/0999:88`, `1003:96`, `1300:555-566`, `3804:43`, `4255:24`), world tally (`M/4101:57,106`) | the character's quest state; the world tally is shared, so commit first |
-| **One per transaction for everybody:** container sort (`M/0299:18`, `UNIQUE(created_xact_id)`), timed and charge writes (`M/0058:99-105`) | the whole run |
+| **One per transaction for everybody:** container sort (`M/0299:18`, `UNIQUE(created_xact_id)`), timed and charge writes (`M/0058:99-105`) | the whole run, until 8.3 (1) is solved |
 
 **A kind of action without a written key set is a run of one.** That is today's transaction with today's guards. So a kind nobody has
 read is slow, not unsafe. The remaining risk is a key set that is written wrongly; for that, test 4 removes each receipt in a run that contains a second action.
 A kind gets a key set only after the final body of its guards was read in a **migrated database**, because later migrations replaced many of them.
 All guards that use `xmin` are listed in 10.1.
 
-**How values and uses go into a run.** XP **from kills**: the rewards of one character in the run become one receipt with the list of all rewards it covers and one
+**How values and uses go into a run.** In C1 this is fixed by 8.2. XP **from kills**: the rewards of one character in the run become one receipt with the list of all rewards it covers and one
 step of the character revision, because `M/0009` accepts only revision + 1 with one receipt per revision. Each reward keeps its own unique
 occurrence id in a new child table, so it cannot be paid twice. A level-up closes the group. XP that another check proves by its own receipt is **never merged**: a quest
 hand-in, for example, needs a receipt with exactly its occurrence id and amount (`M/1300:555-566`). It keeps its own receipt and revision step, has the character root as a key, and so
 ends the run if the character already has XP in it. HP, conditions and position: the value after the run's last entry
-of that character. Stack uses: the total within this run.
+of that character. Stack uses: the total within this run. **Protective charges of worn items are not merged**: each belongs
+to one swing and one victim and must fall by exactly 1 (`M/3333:20-45`).
 
 **How many runs.** Simulated, not measured: 200 players, 0.3 item actions and 1.2 stack uses per second each, 5 s, about 1,500 entries.
 
@@ -227,18 +229,31 @@ ended so that one transaction takes at most about 100 ms [E], and the rest follo
 there is one write connection: a long batch would block logins.
 
 **Connection.** The batch uses the shared write connection, with the gate taken shared and its characters named
-(cap 5.2), and the member lock. Channels take turns, with their 5 s shifted against each other.
+(cap 5.2), and from cap 4b on the member lock. It **needs no place in the character queue (level 0)**: its values were copied before, and under the
+root lock (level 6) it compares the stored values with those it started from. Channels take turns, with their 5 s shifted against each other.
 
 ### 2.4 Commit-first actions and actions not converted yet
 
 1. Check in memory and **freeze everything the action may read or change**: each character it involves with all of its owned rows, its whole container tree,
    and every tile or corpse it touches. From here until step 4 no action of anybody changes these; others see "busy" or wait.
-   Only HP, conditions, cooldowns and position go on, unless the action reads them. XP for a frozen character, and its death, wait until step 4.
+   Only HP, conditions, cooldowns and position go on, unless the action reads them. XP for a frozen character waits until step 4.
 2. Save the list up to here, as normal runs, and wait for the result. An empty list needs nothing. **If an entry that touched something frozen was dropped (3.4), the
    action ends here** with "try again".
 3. Run the action in its own transaction, with its own locks and gate mode: alone while it is not converted (cap 5.2),
    shared afterwards.
 4. After the commit, update memory, lift the freeze, answer. A refusal only lifts the freeze.
+
+**Rules of the freeze.**
+
+- **All or nothing, never waited for.** Everything is frozen in one step under the runtime lock. If one part is frozen already, nothing is frozen and the action
+  answers "busy" at once; the client may try again. So two actions never wait for each other, and there is no deadlock.
+- **It ends by itself.** It has the deadline of its action (the command deadline that exists today). When it passes before step 3 has started, the freeze is
+  lifted and the action answers "try again". With an unknown result it stays until the result is known.
+- **Death goes first.** If a frozen character is killed, the death is put down at once and takes no more damage or input. An action that has not started step 3
+  ends; one that has is finished first. Then the death commits. A freeze can never save a character.
+- **Others are not delayed.** A kill shared by a party gives XP to all other members at once. The part of the frozen member waits as its own entry with the same death,
+  and enters the list when the freeze is lifted.
+- **Sweeps work tile by tile.** Decay, field expiry and the server-save sweep leave a frozen tile out and come back to it. They never freeze a whole channel.
 
 Reserving only the item that the player named is not enough. An NPC payment looks at **all** coins of the backpack in the database
 (`DU/item_fee_burn.rs:1012-1026`) [R] and may burn a stack that, in memory, was dropped meanwhile and lies in another player's bag. A converted action may freeze less: it
@@ -255,8 +270,9 @@ When both sides are converted they may be joined, if all locks of both are taken
 not converted runs today's SQL after the save, and memory reads the rows it changed again.
 
 **Exempt actions.** Saving first is the rule. A short written list names exceptions, and a test fails if an exempt action reads a waiting
-value. In C1 the list waits only with XP, skills, counters and position, which cannot pass to another character. Exempt there are: potion, rune,
-ammunition, floor and loot moves, and moves within the own backpack. **Not exempt is everything that decides from these values:**
+value. In C1 the list waits only with XP, skills, HP, conditions and position, which cannot pass to another character. Exempt there are: potion, rune,
+ammunition, floor and loot moves, moves within the own backpack, **kill counters and loot of a kill**, and **decay, field expiry and item timers that read
+no waiting value**. **Not exempt is everything that decides from these values:**
 
 - equip and swap: they read the stored level and vocation (`DU/character_equipment.rs:1172-1184`) [R];
 - pickup and loot into the backpack **while a level change of that character waits**: the capacity comes from the stored level (`DU/item_loop_move.rs:12-14`) [R];
@@ -374,8 +390,8 @@ search for `session_state = 3` does not find it [R]. If the predecessor's owner 
 `DU/fresh_admission/retired_holder_release.rs` releases sessions only of holders proven to be ended, under a sealed world reset [R]: that is the
 second case above and stays.
 
-**The database enforces it.** From A2 a trigger on the session table records every end of a session that has neither a release by its owner nor a replaced owner
-behind it. From C1 it refuses. It sees bound parameters and SQL functions alike, which a source check cannot.
+**The database enforces it.** From A2 a trigger on the session table records every end of a session that has no reason of 8.1 (A2.4) behind it. From C1 it refuses.
+It sees bound parameters and SQL functions alike, which a source check cannot.
 
 No code may end a session of a living owner by SQL alone. If it happens anyway (before C1), the run's session check refuses the
 entries of that character, and 3.4 applies. That is safe against duplication, but takes up to 10 s from others too, so it counts
@@ -471,7 +487,8 @@ durable or lost together."
 
 **§15, amendment TIMED-RT-1b, replace** "A physical transaction carries at most one timed write (`DUR03-RL-01-TIMED`)" **by:** "A *logical* transaction carries at most
 one timed write (`DUR03-RL-01-TIMED`). A physical transaction may carry several only for channel-batched mutations, at most one per item." This needs a new version of the
-guard of `M/0058` that compares `transaction_id` instead of the physical transaction and still requires different items. It is a condition for C2.
+guard of `M/0058`. It keeps today's refusal for every physical transaction **without** a row in the table of batch transactions (8.3, 1). Comparing `transaction_id` instead
+would check nothing, because that column is unique already (`M/0054:71`). It is a condition for C2.
 
 **§40, add:** "For a channel-batched mutation the reply to the player is a *runtime result*, not `success acknowledged` in the sense of this section. The
 implication holds from the commit of its batch. A receipt, an audit record, an outbox event and any answer to another service are given only after that commit."
@@ -528,9 +545,9 @@ Each stage is usable alone and reviewed alone. "Cap" gives the place relative to
 | Stage | Content | What the player notices | Cap | Contract change | Way back |
 |---|---|---|---|---|---|
 | **A0** | No runtime or spell-state guard held over a database wait (ranged shot first; casts to be checked). Kill rewards no longer delay the reply of a spell or rune | others no longer wait for one player's shot; faster spell reply | independent, now | none | revert |
-| **A1** | Copy in memory of worn equipment, speed, weapon and talisman, loaded at login, updated after each commit with its revision. Step and swing read no database | steps and swings without database wait | after the character queue (first part of cap T) | none | switch back to the read |
+| **A1** | Copy in memory of worn equipment, speed, weapon and talisman, loaded at login, updated after each commit with its revision. Step and swing read no database | steps and swings without database wait | independent; if the character queue (cap T) exists, the copy uses its order | none | switch back to the read |
 | **A2** | `external_revision`, the notice, the save-and-release request (3.6). Without the list it only refreshes and releases | nothing | after A1 | none | revert; the column stays |
-| **C1** | List, batch, `batch_seq`, hold, final save, table classes. Content: XP, skills, counters, position | hunting without database waits for XP | **after cap 4** (gate, lock order) | 6.1 | switch: every entry is saved at once |
+| **C1** | List, batch, `batch_seq`, hold, final save, table classes. Content: XP from ordinary kills, skills, HP, conditions, position (8.2) | nothing directly; fewer writes per kill and second | **after cap 4** (gate, lock order); the member lock from 4b on | 6.1 | switch: every entry is saved at once |
 | **C2** | Ammunition, runes, potions, food, charges | shots, runes and potions answer at once | after C1 | 6.2 | same switch, per kind |
 | **C3** | Moves, equip, loot, floor, corpses, decay | looting and moving at once | after C2 and **before cap 6 converts the item modules**, so that they are converted once | 6.2 | same switch, per kind |
 | **C4** | Quest state and rewards, remaining timers | | after C3; cap 6 for the rest | none | same switch |
@@ -546,23 +563,9 @@ a logout still waits until the rewards of that player are settled. The capacity 
 (`GT/native_combat_cast.rs`, about line 3164) [counted in code].
 
 **What A1 has to cover.** Step: PvP lock, speed, movement equipment, special movement, field effect. Swing: weapon and talisman. Acceptance: after warm-up a step, a refused step and a swing
-make **zero** passes on the write connection, measured with `observe_passes` (on `-capgame`, not on staging). The copy depends on more than the equipment row:
+make **zero** passes on the write connection, measured with `observe_passes` (on `-capgame`, not on staging). The rules are in 8.1.
 
-| Input of the copy | Changed by | How the copy notices |
-|---|---|---|
-| Which item is worn | writers of the equipment row and slots (list below) | equipment revision |
-| The worn item itself: definition, charges, remaining time, imbuements, forge tier | expiry (changes the definition of a held item in place), charge use, imbuing, forge, repair, ammunition | the item's `state_revision`, the revision of its timed row, and of its imbuement row |
-| Level, vocation, skills, speed values | progression, death, promotion | character revision and the owner in memory |
-| PvP state, special movement | combat, conditions | owner in memory; which of these rows have a writer outside is to be read before A1 |
-
-A1 alone is safe only if every writer of these inputs tells the owner after its commit; the owner then takes over the returned revisions or drops the copy and reads again. The writers of the other
-three rows are to be listed before A1. For the equipment row and slots they are, by search [R], in `DU/`: `character_atelier/custody.rs`, `character_equipment.rs`, `consume_transform.rs`, `consume_transform/cake.rs`, `dawnport_departure.rs`,
-`item_fee_burn/atelier.rs`, `item_loop_move/floor_transform/expiry.rs`, `item_timed_state.rs`, `item_use.rs`, `npc_trade/shop_options.rs`, `player_death_items.rs`,
-`quest_state/native_kills/outfit.rs`, `quest_world_callback.rs`, `spell_item_temporal.rs`, `spell_item_transaction.rs`, `starter_grant.rs`, `starter_grant/newhaven.rs`;
-and SQL functions in `M/0095`, `M/0621` and `M/4153` (which version is current is to be checked). One function applies a change to the copy,
-and test 14 fails for a writer of an input that does not call it. Until a writer returns its new revisions, the copy of that character is dropped after its commit and read again.
-
-New migrations: A2 one (with the session trigger), C1 two (channel row; XP receipt with a list of kill rewards), C2 two (receipt with a command list; timed guard by logical transaction), C3 one or none (the run
+New migrations: A2 one (with the session trigger), C1 two (channel and batch rows; XP receipt with a list of kill rewards), C2 two (receipt with a command list; timed guard that knows batch transactions), C3 one or none (the run
 function, if chosen). Container sort needs none: it stays a run of one. Numbers come from the coordinator.
 
 **Go or stop after each stage.** Before C1, C2 and C3 the statement time and statements per action are taken from the capacity stage 0 ledger
@@ -572,6 +575,99 @@ batch, age of the oldest entry.
 **C2 and C3 probably have to be released together.** With C2 alone every move or loot saves the waiting ammunition first: at 60 moves per second up to 60
 small extra commits per second in one channel [E]. C2 may be built and reviewed first, but is switched on alone only if a measurement shows that it helps.
 C3 is not allocated until the runs of 2.2 were counted on recorded play and one of its two ways to write a run fast enough was measured.
+
+### 8.1 A0, A1 and A2 as they are to be built
+
+**A0.** As above: guards are released before a database wait, the shot or cast is checked again afterwards, kill rewards leave the reply. Approved in the second review.
+
+**A1: the copy of what a step and a swing need**
+
+1. **Content.** One value per character in the runtime owner: worn items with definition, tier, charges, remaining time and imbuements; quiver content; weapon proficiency;
+   talisman and quest-track values; discovery speed; PvP state (skull, blocks, forfeited protection). Level, skills, base speed and haste are in the owner already and are not copied.
+2. **Not in the copy: the character revision.** A step reads it only to hand the same number to the fence check of the same transaction (`DU/character_equipment.rs:400-412`) [R]. It proves nothing.
+3. **The fence.** Today each step checks session and scope generation in the database. With the copy nobody checks them per step. In its place each channel makes **one read per
+   second for all its characters**: the channel's ownership generation, and per character session state, equipment revision, PvP revision and, from A2, `external_revision`.
+   A replaced owner stops the channel; an ended session is closed; a different revision drops that copy. So a missed update lasts at most about 1 s, and a replaced node
+   simulates at most about 1 s longer than today. It still cannot write anything, because every write checks the fence itself. If this read fails for 10 s the channel holds as in 3.2.
+4. **One way in.** `owner_copy.after_commit(character, change)` is called after **every** commit that names the character. The default change is *drop*: the next step or swing reads
+   everything once, in one pass. A writer may instead give the new values with their revisions; the owner takes them only if the revision is the next one, otherwise it drops.
+5. **Two commits out of order.** A read notes the copy's drop counter before it starts. If the counter moved while it ran, its result is not used and it reads again. So an old
+   read never overwrites a newer change.
+6. **While a copy is missing** a step waits for the read, outside the runtime lock, as every step does today.
+7. **Who has to call it.** The complete list with lines is the inventory of 2026-12-22 (`5dd530a9`). In groups:
+
+| Input | Writers | First version |
+|---|---|---|
+| Worn item | own commands (equip, use, craft, imbue, forge, coin exchange, NPC, quest) | drop |
+| | **not the owner's command:** timed item clock (`GT/timed_item_clock.rs:564,675`), imbuement clock (`GT/imbuement_clock.rs:994`), expiry workers, **charges of the defender on an attacker's hit** (`GT/equipment_combat_charges.rs:168`), death losses, corpse and ground workers | the first two and the charges give their new values, because they are frequent; the rest drop |
+| Quiver content | shot, conjure, moves, container sort | the shot gives the new count; the rest drop |
+| PvP state | an attack writes **both** players (`DU/pvp_live.rs:452,473`); a death writes the **killers**, who may be in another channel by then (`DU/pvp_death_consequences.rs:69,195`); expiry worker | drop for each character named; another channel sees it by the read of rule 3 |
+| Talisman, quest tracks, proficiency, discovery speed | task board, quest writers, reward claims, proficiency, discovery | drop |
+| Services on an online character | none may write these inputs: they need the session to have ended | rule 3 as a net |
+
+8. **Tests.** After warm-up a step, a refused step and a swing make **zero** passes on the write connection (`observe_passes`). For each row of the table: change it through its real writer while the
+   player moves; the next step or swing uses the new value. A commit between the start and the end of a read. A replaced node stops within the time of rule 3. Test 14 finds a writer that does not call rule 4.
+9. **Before the code:** the inventory did not trace the step's field pass, the collision of a cask and the step-in effects. If one of them reads another table, it is added to rule 1 or stays a read, and
+   the zero of rule 8 is then claimed only for steps without it.
+
+**A2: outside changes and ending a session**
+
+1. `external_revision` on a new row per character, not on the character root, because the root allows only typed successors (`M/0009:45-73`). Writers of notified rows raise it in their own transaction.
+2. A notice in the node, and the read of A1 rule 3 as the net.
+3. "Save and release this session" as in 3.6. Without the list it only releases.
+4. **The trigger** on the session table. An end (`session_state` becomes 3) is in order when, **at commit**, one of these is true:
+   - the owner's release of this session is recorded in the same or an earlier transaction. The row names session, lease generation and who released. The ordinary release, channel switch, handoff, arena end and house transfer write it;
+   - the session's scope has a **newer assignment generation** than the session, so its owner was replaced;
+   - the registration of the owning node has ended or was replaced.
+
+   The check is deferred to the commit, so the order of statements inside a transaction does not matter. Bed sleep (`M/0149:250`) and rent (`M/4332:36,150`) set state 3
+   themselves, so they pass only with a release row; until they are changed as in 3.6 the trigger **records** them and does not refuse. It is switched to refuse in C1, after the whole test suite left no record.
+
+### 8.2 C1 as it is to be built
+
+**The simple choice.** The batch holds XP of ordinary kills, skill and magic tries, stamina, HP and mana, conditions and position. Everything else commits as today, including kill counters, loot,
+quests and death. This keeps all proofs of the counters as they are.
+
+| Table | Per save and character |
+|---|---|
+| `game_channel_batches` (new): world, channel or instance, ownership generation, `batch_seq`, physical transaction id | one row per channel, updated; first statement |
+| `game_character_roots` | one step for XP, then one step for skills, if there are any |
+| `game_character_xp_receipts` | one row of the new kind *group*; its amount is the sum of its rewards |
+| `game_character_xp_receipt_rewards` (new): reward occurrence (primary key), group receipt, character, amount | one row per rewarded kill |
+| `game_party_kill_xp_receipts`, `game_party_kill_xp_members` | one per kill and one per member, as today. The member row points to the reward instead of the receipt, and `game_party_kill_xp_complete` (`M/0141:102-117`) compares with it |
+| `game_character_progression_state` | level, XP, revision |
+| `game_character_build_receipts`, `game_character_build_state` | one receipt with the values before and after |
+| condition snapshot, position | the last value |
+
+Rules:
+
+1. **One save is one transaction.** Inside C1 no two entries need different runs, because the values of a character are grouped. The section on runs (2.2) starts to matter with C2.
+2. **A cut.** Under the runtime lock the list is closed and the current values of all changed characters are copied. The transaction is built from that copy, outside the lock. Entries after the cut belong to the next save.
+3. **A kill is one entry for all its members.** It is kept or dropped for all of them (3.4).
+4. **Revision.** Counters and other commits move the character revision between two saves, so memory does not predict it. The save locks the root, takes the stored revision and adds one per step. What it does compare is the
+   **XP total and the skill values it started from** with the stored ones, as `DU/character_build/transaction.rs` does today for skills. A difference is a refusal (3.4).
+5. **A reward is paid once.** Under the root lock the save checks the occurrence in both places, single receipts and reward rows. The same check is added to the single path. So a kill counted before a switch of version is not paid again after it.
+6. **Kills that are not ordinary stay whole and commit first**, with today's transaction after a save of the list: every kill where the XP transaction also records something else or another proof needs it in the same
+   transaction. Known: boss room victory (`GT/party_kill_settlement.rs:600-625`), Rotten Blood (`DU/quest_state/rotten_blood.rs:310-335`), Soul War and Primal hazard (`M/0709:42-65`, `M/0708:88`). The kind is decided before the XP is given.
+   **An unknown kind counts as not ordinary.**
+7. **Level-up** starts an early save. Until then the actions of 2.4 that read the level are not exempt.
+8. **Counters and loot of an ordinary kill** commit as today, without a save before them, and need not wait for the XP. The counter's receipt copies the stored level and XP (`DU/bestiary_progress.rs:335-337`); these are the values of that
+   moment in the database and are right as such. A crash can leave the counter without the XP of the same kill, never the other way of getting something twice.
+9. **Death is a commit-first action:** freeze, save the list, then today's death transaction. It therefore reads the true XP and skills. Section 4 describes the same from the player's side.
+10. **The skill worker** (each second) and the position save (each 300 s) end; the batch does both.
+
+**What C1 gives, and what it does not.** After A0 nobody waits for XP or skill commits any more, so C1 changes no waiting time by itself. It removes one transaction per rewarded member and kill and one per training player and second,
+and builds what C2 and C3 stand on. The counter and loot transactions stay. Before C1 is allocated the ledger has to show the share of these two in the write time. If it is small, C1 is built together with C2 and C3 or not at all.
+
+### 8.3 C2 to C4: outline and open findings
+
+Not to be implemented from this document. Each needs its own section first, table by table like 8.2.
+
+1. **Timed guard (C2).** The refusal of a second timed write in one physical transaction may be lifted only if that transaction has its row in `game_channel_batches`, each write is a line of that batch, and the items differ. Runtime code that is not the batch cannot insert such a row.
+2. **Protective charges (C2)** stay one write per swing and victim. Two hits on the same item in one save therefore need two runs, or a proof that covers several swings. Open.
+3. **Kill counters.** To batch them, a grouped receipt per character and race with the list of deaths is needed, and one root step for all, against `M/0019:44-60`, `M/0623` and `M/0009`. Not needed for C1.
+4. **Keys (C3)** contain every container on the path. With that, two moves inside one backpack always collide, so the first row of the table in 2.2 (52 to 93 runs) is the likely one. C3 depends on a run in one round trip or on more write connections.
+5. **Measurement.** There are no measured statement times yet; all go or stop decisions wait for them.
 
 ## 9. Open points
 
@@ -583,9 +679,34 @@ For the review:
 2. The list of random actions (1.3) and the writers not traced (1.4): premium, auction, prey, forge, party, guild. By default they are commit-first, so an unread one is slow, not wrong.
 3. Instances (boss rooms, arena) have their own list. A handoff between channel and instance follows 3.5 and may therefore take one commit longer.
 4. Memory: about 1 KB per entry [E]; at 200 players and 1.5 actions per second for 10 s about 3 MB per channel.
-5. Nothing here is measured. The number of runs is simulated, the read passes are counted in code. The ledger of the capacity session waits for its first run with PostgreSQL.
+5. Whether C1 alone is worth its cost (8.2, last paragraph).
+6. Nothing here is measured. The number of runs is simulated, the read passes are counted in code. The ledger of the capacity session waits for its first run with PostgreSQL.
 
-## 10. Answers to the first review
+## 10. Answers to the reviews
+
+### 10.0 Second review
+
+"Fixed" means: changed in this document. No finding was rejected.
+
+| Point | Answer | Where |
+|---|---|---|
+| **F1** kill counters cannot be batched as written | Fixed by the simple choice: they are not in the batch. Grouped receipts are an open finding for later | 1.2, 8.2, 8.3 (3) |
+| **F2** the timed guard keyed by `transaction_id` checks nothing | Fixed. Lifted only for a transaction with a batch row | 6.2, 8.3 (1) |
+| **F3** protective charges cannot be merged | Fixed: never merged. How two hits on one item fit into one save is open | 2.2, 8.3 (2) |
+| **F4** which session ends are in order | Fixed. Deferred trigger with three accepted reasons; it records first and refuses from C1 on. `admin_socket.rs:1613` was test code and is removed from the list | 8.1 A2.4, 1.4 |
+| **F5** every container on the path is a key | Fixed. The consequence for the number of runs is stated | 2.2, 8.3 (4) |
+| **F6** freeze | Fixed: all or nothing, busy at once, deadline, death first, sweeps per tile, party members not delayed | 2.4 |
+| **F7** decay, field expiry and item timers in C1 | Fixed: exempt if they read no waiting value | 2.4 |
+| B2, I6, I8 "partly" | B2 by F2, I6 by 8.2 (table and rule 5), I8 by F4 | |
+| A1 writer list | Done as an inventory; what it did not trace is named | 8.1 A1.7, A1.9 |
+| Capacity: member lock only from 4b on | Taken over | 2.3, 8 |
+| Capacity: does a batch need level 0 | No. It compares stored values under level 6 | 2.3 |
+| Capacity: the character queue is now the first part of stage T | Taken over; nothing here assumes it | 8 |
+| Capacity: no measured times yet | Stated as a condition | 8.2, 8.3 (5) |
+
+### 10.0a First review
+
+Where revision 3 changed an answer again, 10.0 counts.
 
 "Fixed" means: changed in this document. No finding was rejected.
 
