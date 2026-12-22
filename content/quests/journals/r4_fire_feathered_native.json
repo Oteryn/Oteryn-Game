@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.fire_feathered_native",
+      "title": "The Fire-Feathered Serpent World Change",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/fire-feathered-native/completed",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The Fire-Feathered Sea Serpent",
+          "track": "oteryn:quest-progress/fire-feathered-native/completed",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You returned the darkness, life and light energies to the Guardian of the Deep Seas."
+        }
+      ]
+    }
+  ]
+}

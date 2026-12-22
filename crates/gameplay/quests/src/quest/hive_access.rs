@@ -23,36 +23,6 @@ pub fn permit_valid(purchased: i64, now: i64) -> bool {
 /// BR 45931@401315: each claim checks the lifetime total without spending it.
 pub const INSECTOID_QUEST: &str = "oteryn:quest.authored.insectoid_outfits_quest";
 pub const COSTUME_ROOM_STAGE: u8 = 3;
-const COSTUME_CLAIMS: &str = "oteryn:quest-progress/hive/insectoid-claims";
-
-pub(super) fn costume_journal() -> super::log::QuestLogQuest {
-    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
-
-    QuestLogQuest {
-        key: INSECTOID_QUEST.into(),
-        title: "Insectoid Outfits Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((COSTUME_CLAIMS.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Western Hive Costume Room".into(),
-            track: COSTUME_CLAIMS.into(),
-            start_value: 1,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "You earned the Insectoid outfit. Return with an active scent and 500 total War Experience for the first addon."),
-                    (2, "You earned the first addon. Return with an active scent and 1,000 total War Experience for the second addon."),
-                    (3, "You earned both Insectoid addons and Bane of the Hive."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    }
-}
 
 pub fn costume_claim_requirement(key: &str) -> Option<i64> {
     match key {
@@ -853,6 +823,8 @@ pub fn callbacks() -> Vec<Callback> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const COSTUME_CLAIMS: &str = "oteryn:quest-progress/hive/insectoid-claims";
 
     #[test]
     fn hive_costume_room_claims_have_cumulative_thresholds_and_once_only_rewards()

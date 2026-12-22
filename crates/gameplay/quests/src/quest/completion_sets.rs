@@ -573,40 +573,16 @@ fn retain_classic_predecessors(
     catalogue: &mut QuestStateCatalogue,
     rules: &BTreeMap<String, CompletionSet>,
 ) -> Result<(), String> {
-    for (quest, objective, new_tracks, new_transitions, had_claim_set) in [
-        (
-            "oteryn:quest.berserker_treasure_quest",
-            "oteryn:quest-death/berserker-treasure",
-            &[
-                "oteryn:quest-progress/berserker-treasure/kills",
-                "oteryn:quest-progress/quest/u6_4/berserker_treasure/rewards/white_pearls/claimed",
-            ][..],
-            &["oteryn:quest-transition/quest/u6_4/berserker_treasure/rewards/white_pearls/chest"][..],
-            false,
-        ),
-        (
-            "oteryn:quest.black_knight_quest",
-            "oteryn:quest-death/black-knight",
-            &[
-                "oteryn:quest-progress/black-knight/chamber",
-                "oteryn:quest-progress/black-knight/kills",
-            ][..],
-            &[
-                "oteryn:quest-callback/black-knight-chamber",
-                "oteryn:quest-door-use/m01c-black-knight-villa",
-            ][..],
-            true,
-        ),
-    ] {
+    for (file, quest, before) in super::definition_predecessors::before_death_objectives()? {
         let objective = super::death_objectives::load()?
             .iter()
-            .find(|row| row.key == objective)
-            .ok_or("classic death objective")?;
+            .find(|row| row.key == before.objective)
+            .ok_or_else(|| format!("{file}: unknown death objective {}", before.objective))?;
         let plan = super::death_objectives::plan_key(objective)?;
         let tracks: BTreeMap<_, _> = catalogue
             .tracks
             .iter()
-            .filter(|(key, track)| track.quest == quest && !new_tracks.contains(&key.as_str()))
+            .filter(|(key, track)| track.quest == quest && !before.tracks.contains(*key))
             .map(|(key, track)| (key.clone(), track.clone()))
             .collect();
         let transitions: BTreeMap<_, _> = catalogue
@@ -616,19 +592,19 @@ fn retain_classic_predecessors(
                 transition.quest == quest
                     && key.as_str() != objective.key
                     && key.as_str() != plan
-                    && !new_transitions.contains(&key.as_str())
+                    && !before.transitions.contains(*key)
                     && !transition
                         .effects
                         .iter()
-                        .any(|effect| new_tracks.contains(&effect.track.as_str()))
+                        .any(|effect| before.tracks.contains(&effect.track))
             })
             .map(|(key, transition)| (key.clone(), transition.clone()))
             .collect();
         let mut hash = super::definition_hash(quest, &tracks, &transitions);
-        if had_claim_set {
+        if before.had_claim_set {
             let mut rule = rules.get(quest).cloned().ok_or("classic claim set")?;
             rule.required_progress
-                .retain(|track, _| !new_tracks.contains(&track.as_str()));
+                .retain(|track, _| !before.tracks.contains(track));
             hash = Sha256::new()
                 .chain_update(hash)
                 .chain_update(serde_json::to_vec(&rule).map_err(|error| error.to_string())?)
@@ -773,11 +749,8 @@ pub(super) fn journey_predecessors(
             },
         );
     }
-    // Helheim and Okolnir already record their Premium cave entries.
-    for quest in [
-        "oteryn:quest.berserk_potion_quest",
-        "oteryn:quest.frost_dragon_quest",
-    ] {
+    // The published definition already records the entry that the binding extends.
+    for quest in super::definition_predecessors::extended_without_defaults()? {
         if bindings.quests.iter().any(|binding| binding.quest == quest)
             && let Some(hash) = catalogue.definition_hash(quest)
         {

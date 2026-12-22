@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.battle_axe_quest",
+      "title": "Battle Axe Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/kv/battleaxe/claimed",
+        "at_least": 1
+      },
+      "missions": []
+    }
+  ]
+}

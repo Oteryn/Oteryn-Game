@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.nightmare_isles_mini_world_change",
+      "title": "Nightmare Isles Mini World Change",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Nightmare River",
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s1",
+          "start_value": -1,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": -1,
+              "text": "Enter the Nightmare Isles when this entrance is open."
+            },
+            {
+              "value": 0,
+              "blank": true
+            },
+            {
+              "value": 1,
+              "text": "You explored this entrance to the Nightmare Isles."
+            }
+          ]
+        },
+        {
+          "name": "Nightmare Coast",
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s2",
+          "start_value": -1,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": -1,
+              "text": "Enter the Nightmare Isles when this entrance is open."
+            },
+            {
+              "value": 0,
+              "blank": true
+            },
+            {
+              "value": 1,
+              "text": "You explored this entrance to the Nightmare Isles."
+            }
+          ]
+        },
+        {
+          "name": "Nightmare in the Tar Pits",
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s3",
+          "start_value": -1,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": -1,
+              "text": "Enter the Nightmare Isles when this entrance is open."
+            },
+            {
+              "value": 0,
+              "blank": true
+            },
+            {
+              "value": 1,
+              "text": "You explored this entrance to the Nightmare Isles."
+            }
+          ]
+        },
+        {
+          "name": "Creatures of the Nightmare Isles",
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s4",
+          "start_value": 0,
+          "end_value": 20,
+          "text": "Visit all three entrances, then read the diary page near the island landing. Defeat 20 creatures on the islands."
+        }
+      ]
+    }
+  ]
+}

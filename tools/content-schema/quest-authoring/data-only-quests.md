@@ -7,8 +7,15 @@ journey test works. The task record is `OTV2-20261221-quest-content-modules`.
 
 Rust holds mechanics with typed parameters; Quest keys, NPCs, positions and stages are JSON
 only. A Quest PR has no `.rs` file. A mechanic PR adds the kind, its schema, its journey step
-and one pilot document, when a Quest needs it. A later test refuses new Quest keys in
-production Rust. Old Quests move in batches, each proven by an identical registry capture.
+and one pilot document, when a Quest needs it. Old Quests move in batches, each proven by
+an identical registry capture.
+
+A test in the `quests` crate (`quest_key_literals_tests.rs`) counts the Quest, progress and
+transition key literals of each production source against
+`crates/gameplay/quests/tests/fixtures/quest_key_literals.txt`. A new file or a higher count
+fails: put the key in an entry file. A lower count fails too: lower the number, so that the
+list only shrinks. Comments and inline tests count; `*_tests.rs`, `tests/` and the published
+definition hashes do not.
 
 ## Entry files
 
@@ -36,10 +43,18 @@ still need Rust:
    refuse the field, so authored rows cannot enter the pinned source registry. A written
    `null` is refused in both.
 2. New directory `content/quests/journals/`: `r4_<name>.json` holds typed journal
-   rows (key, title, kind, start, missions, per-stage text). A row must name an
-   admitted track of its own Quest and stay inside its bounds, and every value of a
-   mission's range needs a text. A key that already has a journal is refused. Errors
-   name the file, those of the shared title and text bounds included.
+   rows (key, title, kind, start, missions). A mission has one text per stage value, or
+   one text for its whole range; either can be made of pieces that show a track's value or
+   percentage. A row must name admitted tracks of its own Quest and stay inside their
+   bounds, and every value of a mission's range needs a text or `"blank": true`. A key that
+   already has a journal is refused. Only a row with `"replaces_source": true` takes over a
+   source journal, one that has no start and no mission; `"replaces_bound_source": true`
+   takes over one that has either. Each must find its journal. A journal that shows a part of
+   another Quest names it in `"parent_quest"` and may use its tracks; `"done_from"` marks a
+   mission done before the end of its range. `"projected": true` shows account grants, on
+   tracks that `durability` projects; a new projection needs Rust. `"moves_from"` takes a
+   mission with its texts out of the source journal of another Quest. Errors name the file,
+   those of the shared title and text bounds included.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
    `content/dialogues/quests/`, through the shared generator, as `quests` does. An entry
    greeting also opens an NPC known only through the native contacts that the boot passes,
@@ -59,6 +74,15 @@ still need Rust:
    entries name. A sum cannot work, because an entry may only read a track, or may create
    one by an NPC storage write without a declaration. A new hand-listed track is one
    sorted line there. No assertion is loosened.
+5. `content/quests/personal-events/` holds the personal policy of a shared world event: absent
+   donor mission, World event only or counter, the counter helper, and the NPC callbacks that
+   stay offered. An invalid row fails the boot; a Quest without a row has no policy.
+6. `content/quests/world-contributions/` holds the callbacks that take one Item and credit one
+   of the two known World counters. A new counter needs Rust in `durability`.
+7. `content/quests/definition-predecessors/` chooses how the loader rebuilds an earlier
+   definition that saved Characters still hold, one row per changed Quest. The rows never
+   enter a definition hash. A definition that the forms cannot rebuild needs Rust.
+
 Hand lists of existing Quests keep their order: it is a precedence.
 
 ## Which shapes are covered
@@ -67,12 +91,12 @@ Which Quests ship with only a test in Rust:
 
 | Quest shape | Only a Rust test? |
 |---|---|
-| World step or use, NPC accept and report, tracks, offer, plain greeting, per-stage journal | yes, both pilots |
+| World step or use, NPC accept and report, tracks, offer, plain greeting, journal with per-stage or fixed texts | yes, both pilots |
 | Original Quest as a binding: NPC talk and carried use | yes, by design; definition in the existing original shard |
 | Imported Quest as a binding with existing stage kinds and donor or canonical sources | yes, if its shape passes the validators |
 | NPC rule programme, schema 2, `quest-authored-*` | yes, by design |
 | Repeated word or position in several stages of one Quest | yes in one binding record; no as entry rows |
-| Counter mission | yes for a small range, one text per value |
+| Counter mission | yes, with a text piece that shows the counter |
 | World stage with only `oteryn-authored:` sources inside a binding | no; make it a World entry |
 | World entry that shares a track with a binding | not traced |
 | Selected tool with a new effect or key | no, closed list in `dispatch` |

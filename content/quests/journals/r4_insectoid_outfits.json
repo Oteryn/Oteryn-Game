@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.insectoid_outfits_quest",
+      "title": "Insectoid Outfits Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/hive/insectoid-claims",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Western Hive Costume Room",
+          "track": "oteryn:quest-progress/hive/insectoid-claims",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "You earned the Insectoid outfit. Return with an active scent and 500 total War Experience for the first addon."
+            },
+            {
+              "value": 2,
+              "text": "You earned the first addon. Return with an active scent and 1,000 total War Experience for the second addon."
+            },
+            {
+              "value": 3,
+              "text": "You earned both Insectoid addons and Bane of the Hive."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
