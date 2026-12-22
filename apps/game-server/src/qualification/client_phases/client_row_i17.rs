@@ -100,11 +100,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, row: Row) {
     ));
 }
 
-fn reference(id: u32) -> TestResult<NonZeroU32> {
+pub(super) fn reference(id: u32) -> TestResult<NonZeroU32> {
     provisioning::item_reference(&provisioning::item_index()?, id)
 }
 
-fn worn(inventory: &CharacterInventory, definition: NonZeroU32) -> Option<item_view::EquipmentSlot> {
+pub(super) fn worn(inventory: &CharacterInventory, definition: NonZeroU32) -> Option<item_view::EquipmentSlot> {
     inventory
         .equipment
         .iter()
@@ -112,7 +112,7 @@ fn worn(inventory: &CharacterInventory, definition: NonZeroU32) -> Option<item_v
         .map(|entry| entry.slot)
 }
 
-fn carried(inventory: &CharacterInventory, definition: NonZeroU32) -> u64 {
+pub(super) fn carried(inventory: &CharacterInventory, definition: NonZeroU32) -> u64 {
     inventory
         .entries
         .iter()
@@ -122,7 +122,7 @@ fn carried(inventory: &CharacterInventory, definition: NonZeroU32) -> u64 {
 }
 
 /// Definitions and quantities without the per-session item handles.
-fn custody(inventory: &CharacterInventory) -> (BTreeMap<u8, u32>, BTreeMap<u32, u64>) {
+pub(super) fn custody(inventory: &CharacterInventory) -> (BTreeMap<u8, u32>, BTreeMap<u32, u64>) {
     let mut entries = BTreeMap::new();
     for item in &inventory.entries {
         *entries.entry(item.item_definition_ref.get()).or_default() += u64::from(item.count.get());
@@ -135,13 +135,13 @@ fn custody(inventory: &CharacterInventory) -> (BTreeMap<u8, u32>, BTreeMap<u32, 
     (equipment, entries)
 }
 
-fn current<S: SessionStream>(session: &Session<S>) -> TestResult<CharacterInventory> {
+pub(super) fn current<S: SessionStream>(session: &Session<S>) -> TestResult<CharacterInventory> {
     Ok(session.inventory().cloned().ok_or("inventory snapshot absent")?)
 }
 
 /// Read frames until the inventory satisfies `reached`. The reads depend only on received
 /// content, so the replay consumes the same frames.
-async fn until<S: SessionStream>(
+pub(super) async fn until<S: SessionStream>(
     session: &mut Session<S>,
     step: &str,
     reached: impl Fn(&CharacterInventory) -> bool,
@@ -371,7 +371,7 @@ async fn play_jewelry<S: SessionStream>(session: &mut Session<S>) -> TestResult<
 }
 
 /// Repeat a refused jewelry press until it commits.
-async fn press_after_delay<S: SessionStream>(
+pub(super) async fn press_after_delay<S: SessionStream>(
     session: &mut Session<S>,
     definition: NonZeroU32,
 ) -> TestResult<CharacterInventory> {
@@ -392,7 +392,7 @@ async fn press_after_delay<S: SessionStream>(
         .await
 }
 
-async fn logout<S: SessionStream>(session: &mut Session<S>) -> TestResult {
+pub(super) async fn logout<S: SessionStream>(session: &mut Session<S>) -> TestResult {
     let outcome = session.logout().await?;
     if outcome.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=logout;observed={outcome:?}").into());
@@ -521,37 +521,48 @@ async fn journey(clients: &SeamClients<'_>, row: Row) -> TestResult<String> {
     Ok(format!("steps={};durable=pass;replay=pass{uncovered}", played.steps.len()))
 }
 
-/// `start <inventory>`, then `press <definition> <outcome> <inventory>` or `move <inventory>`
-/// per step, with the inventory as the hex of its wire encoding.
-fn export(row: Row, played: &Played) -> TestResult {
+/// The inventory's wire encoding without the per-session appearances.
+pub(super) fn inventory_hex(inventory: &CharacterInventory) -> TestResult<String> {
+    let bytes = item_view::encode_character_inventory_with_equip_drop(inventory, true)
+        .map_err(|error| format!("inventory encode: {error:?}"))?;
+    Ok(hex(&bytes))
+}
+
+pub(super) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Write one evidence file when the run collects captures.
+pub(super) fn write_capture(name: &str, text: &str) -> TestResult {
+    use std::io::Write;
     let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return Ok(());
     };
-    let hex = |inventory: &CharacterInventory| -> TestResult<String> {
-        let bytes = item_view::encode_character_inventory_with_equip_drop(inventory, true)
-            .map_err(|error| format!("I17 inventory encode: {error:?}"))?;
-        Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-    };
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(Path::new(&directory).join(name))?
+        .write_all(text.as_bytes())?;
+    Ok(())
+}
+
+/// `start <inventory>`, then `press <definition> <outcome> <inventory>` or `move <inventory>`
+/// per step, with the inventory as the hex of its wire encoding.
+fn export(row: Row, played: &Played) -> TestResult {
     let mut text = String::new();
     for &(id, _) in row.items() {
         text.push_str(&format!("item {id} {}\n", reference(id)?));
     }
-    text.push_str(&format!("start {}\n", hex(&played.start)?));
+    text.push_str(&format!("start {}\n", inventory_hex(&played.start)?));
     for step in &played.steps {
         match step.press {
             Some((definition, outcome)) => text.push_str(&format!(
                 "press {definition} {} {}\n",
                 outcome as u8,
-                hex(&step.after)?
+                inventory_hex(&step.after)?
             )),
-            None => text.push_str(&format!("move {}\n", hex(&step.after)?)),
+            None => text.push_str(&format!("move {}\n", inventory_hex(&step.after)?)),
         }
     }
-    use std::io::Write;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(Path::new(&directory).join(row.capture_file()))?
-        .write_all(text.as_bytes())?;
-    Ok(())
+    write_capture(row.capture_file(), &text)
 }
