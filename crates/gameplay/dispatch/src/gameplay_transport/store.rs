@@ -215,7 +215,7 @@ fn platform_documents() -> impl Iterator<Item = (&'static str, &'static serde_js
         )
 }
 
-fn platform_document(revision: &str) -> Option<&'static serde_json::Value> {
+pub(super) fn platform_document(revision: &str) -> Option<&'static serde_json::Value> {
     platform_documents().find_map(|(known, document)| (known == revision).then_some(document))
 }
 
@@ -948,7 +948,7 @@ async fn purchase_retained_or_new(
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };
     if let Some(result) =
-        service_session::decided(owner, account, *fence.character_id.as_bytes(), request).await?
+        service_session::repeated(owner, admitted, catalogue, request, customization.as_ref()).await?
     {
         service_session::first_prey_list(owner, admitted, &request.offer_key, &result).await;
         return Some(result);

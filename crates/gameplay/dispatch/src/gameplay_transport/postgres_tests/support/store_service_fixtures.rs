@@ -2,7 +2,7 @@
 #![allow(clippy::expect_used)]
 
 use super::TestResult;
-use super::fixture::{Harness, debug, id};
+use super::fixture::{Harness, debug, id, run};
 use super::store_fixtures::{platform_answer, platform_bytes, sha256, uuid};
 use crate::gameplay_transport::store::active_catalogue_revision;
 use crate::native_admission_source::descriptor::Operation;
@@ -358,4 +358,22 @@ pub(super) async fn wildcards(h: &Harness) -> TestResult<i64> {
     )
     .fetch_one(&h.pool)
     .await?)
+}
+
+/// Run one scenario on its own database, or nothing without PostgreSQL.
+pub(super) fn case(
+    tag: &'static str,
+    exercise: impl AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
+) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(tag, move || {
+        run(async move |admin| {
+            let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+            let result = exercise(&harness).await;
+            harness.cleanup().await?;
+            result
+        })
+    })
 }

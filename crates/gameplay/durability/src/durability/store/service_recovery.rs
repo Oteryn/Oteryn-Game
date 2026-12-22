@@ -20,6 +20,9 @@ pub struct StoreServicePurchase {
     pub offer_key: String,
     pub catalog_revision: String,
     pub price: u64,
+    /// The binding of the request with its customization, if it still has to be
+    /// compared with the journal.
+    pub binding: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +214,16 @@ impl DurabilityRoot {
         purchase: &StoreServicePurchase,
     ) -> Result<Option<StoreServiceOutcome>, DurabilityError> {
         let purchase = purchase.clone();
+        let binding_digest = purchase.binding.clone().map(|binding| {
+            PurchaseRequest {
+                purchase_request_id: purchase.purchase_id,
+                account_id: purchase.account_id,
+                character_id: purchase.character_id,
+                binding,
+            }
+            .binding_digest()
+            .to_vec()
+        });
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -232,7 +245,8 @@ impl DurabilityRoot {
                            AND p.state=2 AND p.account_id=$2 AND p.character_id=$3
                            AND h.offer_key=$4
                            AND (p.purchase_request_id<>$1
-                                OR (h.catalog_revision=$5 AND h.price=$6))",
+                                OR (h.catalog_revision=$5 AND h.price=$6
+                                    AND ($7::bytea IS NULL OR p.binding_digest=$7)))",
                     )
                     .bind(Uuid::from_bytes(purchase.purchase_id))
                     .bind(Uuid::from_bytes(purchase.account_id))
@@ -243,6 +257,7 @@ impl DurabilityRoot {
                         i64::try_from(purchase.price)
                             .map_err(|_| DurabilityError::InvalidConfiguration)?,
                     )
+                    .bind(binding_digest)
                     .fetch_optional(&mut *tx)
                     .await?;
                     commit_semantic_read(tx, deadline).await?;

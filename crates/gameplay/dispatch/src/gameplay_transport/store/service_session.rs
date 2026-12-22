@@ -1,8 +1,9 @@
 //! What the buyer's session does with a paid Store service: it decides the unit
 //! and tells the player that it was applied, refused or is still being processed.
 use super::{
-    AdmittedSession, ComposedFreshAdmission, StorePlatform, gameplay_fence, platform_unit_kind,
-    purchase_recovery, refusal, rules, service_worker, uuid_bytes, uuid_text, wire,
+    AdmittedSession, ComposedFreshAdmission, RuntimeCatalogue, StorePlatform, character_services,
+    gameplay_fence, hireling, platform_unit_kind, purchase_recovery, refusal, rules,
+    service_worker, uuid_bytes, uuid_text, wire,
 };
 use crate::durability::store::{
     StoreServiceOperation, StoreServiceOutcome, StoreServicePresence, StoreServicePurchase,
@@ -83,13 +84,64 @@ pub(super) fn in_conflict(unit_kind: &str, purchase: &[u8; 16]) -> bool {
     kept
 }
 
+/// What the journal keeps for this request. `None` is a customization that does not
+/// fit the offer.
+fn requested_binding(
+    admitted: AdmittedSession,
+    catalogue: &RuntimeCatalogue,
+    (account, character): ([u8; 16], [u8; 16]),
+    request: &wire::StorePurchaseRequest,
+    customization: Option<&wire::StoreHirelingCustomization>,
+) -> Option<Vec<u8>> {
+    let quote = service_worker::bought(
+        request.purchase_request_id,
+        account,
+        character,
+        &request.catalog_revision,
+        &request.offer_key,
+        request.price,
+    )?
+    .binding_digest();
+    if let Some(action) =
+        character_services::action(request, admitted, customization.is_some()).ok()?
+    {
+        return character_services::request_binding(quote, &action);
+    }
+    let action = match (catalogue.hireling(&request.offer_key), customization) {
+        (Some(offer), customization) => Some(hireling::action(offer, customization)?),
+        (None, None) => None,
+        (None, Some(_)) => return None,
+    };
+    hireling::request_binding(quote, action.as_ref())
+}
+
+/// The answer to a repeated request. The same purchase with another name or hireling
+/// is no repetition: the reservation refuses it.
+pub(super) async fn repeated(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    catalogue: &RuntimeCatalogue,
+    request: &wire::StorePurchaseRequest,
+    customization: Option<&wire::StoreHirelingCustomization>,
+) -> Option<Option<wire::StorePurchaseResult>> {
+    let account = admitted.controller?.account_id;
+    let character = *admitted.item_fence?.character_id.as_bytes();
+    let buyer = (account, character);
+    match requested_binding(admitted, catalogue, buyer, request, customization) {
+        Some(binding) => decided(owner, account, character, request, Some(binding)).await,
+        None => Some(None),
+    }
+}
+
 /// The answer to a purchase that this store has already decided. A refusal released
 /// the reservation, so only its stored decision can answer the same request again.
-pub(super) async fn decided(
+/// Without a binding the caller has already compared the journal.
+async fn decided(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     account: [u8; 16],
     character: [u8; 16],
     request: &wire::StorePurchaseRequest,
+    binding: Option<Vec<u8>>,
 ) -> Option<Option<wire::StorePurchaseResult>> {
     if request.currency != "TIBIA_COIN" || !sold(&request.catalog_revision, &request.offer_key) {
         return Some(None);
@@ -103,6 +155,7 @@ pub(super) async fn decided(
             offer_key: request.offer_key.clone(),
             catalog_revision: request.catalog_revision.clone(),
             price: request.price,
+            binding,
         })
         .await
         .inspect_err(purchase_recovery::flag_durable)
@@ -132,7 +185,7 @@ pub(super) async fn settle(
     };
     let account = *binding.account_id.as_bytes();
     let character = *binding.character_id.as_bytes();
-    if let Some(result) = decided(owner, account, character, &request).await? {
+    if let Some(result) = decided(owner, account, character, &request, None).await? {
         first_prey_list(owner, admitted, &binding.offer_key, &result).await;
         return Some(result);
     }
