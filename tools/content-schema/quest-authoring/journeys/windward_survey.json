@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.authored.windward_survey",
+  "coverage": "slice",
+  "scope": "Refusals, survey, room inspection, wall return and report. The earlier Stag stage is seeded.",
+  "start": [32428, 32490, -5],
+  "npcs": {"oteryn:npc.onfroi_day": [32428, 32489, -5]},
+  "steps": [
+    {"step": "east", "at": [32429, 32490, -5]},
+    {"seed": {"oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline": 12}},
+    {"talk": "windward survey", "npc": "oteryn:npc.onfroi_day", "expect": "rejected", "reply": "I cannot start a survey for you right now."},
+    {"step": "north", "at": [32429, 32490, -5], "tracks": {}},
+    {"seed": {"oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline": 13}},
+    {"step": "north", "at": [32518, 32490, -1]},
+    {"walk": [32519, 32487, -1], "reach": 0},
+    {"step": "north", "expect": "blocked", "at": [32519, 32487, -1]},
+    {"use": [32519, 32486, -1], "ordinal": 1, "expect": "committed", "at": [32429, 32490, -5], "tracks": {}},
+    {"talk": "windward report", "npc": "oteryn:npc.onfroi_day", "expect": "rejected", "reply": "I cannot file a report until you check the floor."},
+    {"talk": "windward survey", "npc": "oteryn:npc.onfroi_day", "expect": "ok", "reply": "Check the floor one pace north of where you enter the survey room. Meet me here during the day and say {windward report}.", "tracks": {"oteryn:quest-progress/windward-survey/stage": 1}},
+    {"step": "north", "at": [32518, 32490, -1]},
+    {"step": "north", "at": [32518, 32489, -1], "tracks": {"oteryn:quest-progress/windward-survey/stage": 2}},
+    {"walk": [32519, 32487, -1], "reach": 0},
+    {"use": [32519, 32486, -1], "ordinal": 1, "expect": "committed", "at": [32429, 32490, -5], "completed": false},
+    {"talk": "windward report", "npc": "oteryn:npc.onfroi_day", "expect": "ok", "reply": "I have logged the floor check in the survey ledger."}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/windward-survey/stage": 3}}
+}

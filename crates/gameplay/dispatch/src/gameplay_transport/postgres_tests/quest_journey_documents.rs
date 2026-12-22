@@ -1,0 +1,293 @@
+//! The journey documents are checked without PostgreSQL: every committed one is valid, and
+//! one that would prove too little is refused by the rule that it breaks.
+use super::TestResult;
+use super::quest_journey_document_fixtures::{
+    self as documents, Document, Facts, SLICES, check_set, parse, slice_of, validate,
+};
+use crate::content::ContentActivationController;
+use serde_json::{Value, json};
+
+const GEOMANCER_TRACK: &str = "oteryn:quest-progress/chosen-source/geomancer_quest/s1";
+const SURVEY_TRACK: &str = "oteryn:quest-progress/windward-survey/stage";
+const STAG_TRACK: &str =
+    "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline";
+
+#[test]
+fn quest_journey_documents_are_valid() -> TestResult {
+    let (facts, items) = (Facts::load()?, documents::items()?);
+    let all = documents::documents()?;
+    check_set(&all)?;
+    let refusals = all
+        .iter()
+        .filter_map(|document| {
+            let error = validate(document, &facts, &items).err()?;
+            Some(format!(
+                "{}/{}.json: {error}",
+                documents::DIRECTORY,
+                document.name
+            ))
+        })
+        .collect::<Vec<_>>();
+    if refusals.is_empty() {
+        Ok(())
+    } else {
+        Err(refusals.join("\n").into())
+    }
+}
+
+fn geomancer() -> Value {
+    json!({
+        "schema": 1,
+        "quest": "oteryn:quest.geomancer_quest",
+        "coverage": "journey",
+        "scope": "A valid journey for these tests.",
+        "start": [32419, 32017, -7],
+        "steps": [
+            {"step": "west", "at": [32418, 32017, -7]},
+            {"walk": [32456, 32008, -13], "reach": 1},
+            claim([32456, 32008, -13]),
+        ],
+        "end": {"completes": false, "tracks": {}},
+    })
+}
+
+fn survey() -> Value {
+    json!({
+        "schema": 1,
+        "quest": "oteryn:quest.authored.windward_survey",
+        "coverage": "slice",
+        "scope": "A valid slice for these tests.",
+        "start": [32428, 32490, -5],
+        "npcs": {"oteryn:npc.onfroi_day": [32428, 32489, -5]},
+        "steps": [
+            {"seed": {STAG_TRACK: 13}},
+            {"talk": "windward report", "npc": "oteryn:npc.onfroi_day", "expect": "ok", "reply": "Filed."},
+        ],
+        "end": {"completes": true, "tracks": {SURVEY_TRACK: 3}},
+    })
+}
+
+/// A slice of another quest that only claims at `cell`.
+fn only_claim(quest: &str, coverage: &str, cell: [i32; 3]) -> Value {
+    let mut document = geomancer();
+    document["quest"] = json!(quest);
+    document["coverage"] = json!(coverage);
+    document["steps"] = json!([claim(cell)]);
+    document
+}
+
+fn claim(cell: [i32; 3]) -> Value {
+    json!({"claim": cell, "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1}]})
+}
+
+/// `base` with the value at the JSON pointer `path` replaced.
+fn with(mut base: Value, path: &str, value: Value) -> TestResult<Value> {
+    *base.pointer_mut(path).ok_or("no such document field")? = value;
+    Ok(base)
+}
+
+/// `base` with one more step before step `index`.
+fn insert(mut base: Value, index: usize, step: Value) -> TestResult<Value> {
+    base["steps"]
+        .as_array_mut()
+        .ok_or("steps")?
+        .insert(index, step);
+    Ok(base)
+}
+
+fn without(mut base: Value, index: usize) -> TestResult<Value> {
+    base["steps"].as_array_mut().ok_or("steps")?.remove(index);
+    Ok(base)
+}
+
+fn check(document: &Value, facts: &Facts, items: &ContentActivationController) -> TestResult {
+    validate(&parse("test", document)?, facts, items)
+}
+
+#[test]
+fn quest_journey_documents_refuse_weak_documents() -> TestResult {
+    let (facts, items) = (Facts::load()?, documents::items()?);
+    check(&geomancer(), &facts, &items)?;
+    check(&survey(), &facts, &items)?;
+    let cache = json!([32456, 32008, -13]);
+    let mut unknown_field = geomancer();
+    unknown_field["skip_login"] = json!(true);
+    let talk = "/steps/1/talk";
+    let weak = [
+        (1, "unknown field", unknown_field),
+        (
+            1,
+            "unknown step kind",
+            insert(geomancer(), 1, json!({"kill": "oteryn:creature.rat"}))?,
+        ),
+        (
+            1,
+            "two step kinds",
+            with(
+                geomancer(),
+                "/steps/0",
+                json!({"step": "west", "travel": cache}),
+            )?,
+        ),
+        (
+            1,
+            "positive floor",
+            with(geomancer(), "/start", json!([32419, 32017, 7]))?,
+        ),
+        (
+            1,
+            "unknown quest",
+            with(geomancer(), "/quest", json!("oteryn:quest.no_such_quest"))?,
+        ),
+        (
+            1,
+            "journey of a quest without a definition",
+            with(survey(), "/coverage", json!("journey"))?,
+        ),
+        (
+            1,
+            "unknown NPC",
+            with(survey(), "/steps/1/npc", json!("oteryn:npc.nobody"))?,
+        ),
+        (1, "NPC without a cell", with(survey(), "/npcs", json!({}))?),
+        (
+            1,
+            "unknown item",
+            with(
+                geomancer(),
+                "/steps/2/gives/0/item",
+                json!("oteryn:item.tibia.none"),
+            )?,
+        ),
+        (
+            1,
+            "track of another quest",
+            with(geomancer(), "/end/tracks", json!({SURVEY_TRACK: 1}))?,
+        ),
+        (2, "last step is a walk", without(geomancer(), 2)?),
+        (
+            2,
+            "last talk is refused",
+            with(survey(), "/steps/1/expect", json!("rejected"))?,
+        ),
+        (
+            3,
+            "claim of nothing",
+            with(geomancer(), "/steps/2/claim", json!([32457, 32008, -13]))?,
+        ),
+        (
+            3,
+            "claim of another quest",
+            with(geomancer(), "/steps/2/claim", json!([32500, 32175, -14]))?,
+        ),
+        (3, "unknown words", with(survey(), talk, json!("hello"))?),
+        (
+            4,
+            "one claim of three",
+            only_claim(
+                "oteryn:quest.ghoul_room_quest",
+                "journey",
+                [32500, 32175, -14],
+            ),
+        ),
+        (5, "entry left out", without(geomancer(), 0)?),
+        (
+            5,
+            "blocked entry",
+            with(
+                geomancer(),
+                "/steps/0",
+                json!({"step": "west", "expect": "blocked"}),
+            )?,
+        ),
+        (
+            6,
+            "start on the entry",
+            with(geomancer(), "/start", json!([32418, 32017, -7]))?,
+        ),
+        (
+            6,
+            "start at the cache",
+            with(geomancer(), "/start", json!([32455, 32009, -13]))?,
+        ),
+        (
+            6,
+            "travel to the inspection",
+            insert(survey(), 1, json!({"travel": [32518, 32489, -1]}))?,
+        ),
+        (
+            7,
+            "travel in a journey",
+            insert(geomancer(), 1, json!({"travel": [32419, 32017, -7]}))?,
+        ),
+        (
+            7,
+            "seed in a journey",
+            insert(geomancer(), 0, json!({"seed": {STAG_TRACK: 13}}))?,
+        ),
+        (
+            7,
+            "seed of the quest itself",
+            with(survey(), "/steps/0/seed", json!({SURVEY_TRACK: 2}))?,
+        ),
+        (
+            7,
+            "seed that no callback requires",
+            with(survey(), "/steps/0/seed", json!({GEOMANCER_TRACK: 1}))?,
+        ),
+        (
+            8,
+            "claim without gives",
+            with(geomancer(), "/steps/2/gives", json!([]))?,
+        ),
+        (
+            8,
+            "nothing earned",
+            with(survey(), "/end/completes", json!(false))?,
+        ),
+        (
+            9,
+            "one claim twice",
+            insert(geomancer(), 2, claim([32456, 32008, -13]))?,
+        ),
+        (
+            10,
+            "level 25",
+            only_claim("oteryn:quest.draconia_quest", "slice", [32803, 31582, -2]),
+        ),
+    ];
+    for (rule, case, document) in weak {
+        let Err(error) = check(&document, &facts, &items) else {
+            return Err(format!("{case} was accepted").into());
+        };
+        let error = error.to_string();
+        assert!(
+            error.starts_with(&format!("rule {rule}: ")),
+            "{case}: {error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn quest_journey_documents_refuse_a_weak_set() -> TestResult {
+    let document = |name: &str| parse(name, &geomancer());
+    let same = check_set(&[document("one")?, document("two")?]);
+    assert!(same.is_err_and(|error| error.to_string().starts_with("rule 9: ")));
+
+    let names = (0..SLICES * 100)
+        .map(|number| format!("quest_{number}"))
+        .filter(|name| slice_of(name) == 0)
+        .take(5);
+    let mut crowded = names
+        .map(|name| {
+            let mut own = document(&name)?;
+            own.quest = name;
+            Ok(own)
+        })
+        .collect::<TestResult<Vec<Document>>>()?;
+    let full = check_set(&crowded);
+    assert!(full.is_err_and(|error| error.to_string().contains("choose another file name")));
+    crowded.pop();
+    check_set(&crowded)
+}
