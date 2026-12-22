@@ -386,3 +386,18 @@ fn an_activity_reset_keeps_the_negotiated_forge_tier_filter() {
     panel.reset_activity_scope();
     assert!(panel.details.presentation_selected);
 }
+
+#[test]
+fn a_refused_legacy_book_does_not_keep_another_listings_page() -> Result<(), &'static str> {
+    let mut panel = MarketPanel {
+        selected: true,
+        view: MarketView::Own,
+        page: 2,
+        ..Default::default()
+    };
+    let command = panel.request_legacy_book(42).ok_or("book")?;
+    assert_eq!(command.0.page, 0);
+    apply_result(&mut panel, &market_reply(2, 16));
+    assert_eq!(panel.page, 0);
+    Ok(())
+}

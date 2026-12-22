@@ -261,6 +261,8 @@ impl Outbox {
                 intent.side,
                 intent.expected_unit_price,
             ) {
+                panel.live.feedback =
+                    tr!("The shop quote changed. Check the new price before trading").into();
                 panel.finish_request();
                 return Ok(());
             }
