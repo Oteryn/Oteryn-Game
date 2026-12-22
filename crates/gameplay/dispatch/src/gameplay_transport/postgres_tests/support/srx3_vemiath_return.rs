@@ -30,6 +30,7 @@ pub(super) async fn exercise(
     let clock = NativeOwnerClock::new(&view);
     clock.set(view.owner_now().get());
     super::srx3_activity_source_fixture::drive_native_cycle(&view).await?;
+    super::first_step_statics::load_first_step_statics(&view)?;
     let (boss, target) = {
         let runtime = view.runtime.lock().await;
         let creature = runtime

@@ -100,6 +100,7 @@ fn srx3_claustrophobic_actual_world_step_starts_source_raid_postgres() -> TestRe
                 frame.source_position((position.x, position.y, position.floor)),
                 Some([34013, 31048, 9])
             );
+            super::first_step_statics::load_first_step_statics(&owner)?;
             let (moved, _) = owner
                 .ordinary_paced_step(
                     actor,
