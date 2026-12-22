@@ -54,7 +54,11 @@ impl PlayLink {
     }
     /// OpenChannelList (Ctrl+O): show the channel list dialog next to the console.
     pub fn chat_channel_dialog_open(&self) {
-        lock(&self.mailbox).chat.console.dialog.show();
+        {
+            let mut mailbox = lock(&self.mailbox);
+            mailbox.chat.console.dialog.show();
+            mailbox.chat.console.guests.refresh();
+        }
         self.open_chat();
     }
     /// The dialog's state and one caption per row.
@@ -426,6 +430,7 @@ fn dialog_entries(mailbox: &Mailbox) -> Vec<ChannelEntry> {
         mailbox.chat_private.list.as_ref(),
         mailbox.chat_public.rooms,
         oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
+        &mailbox.chat.console.guests.rooms,
         mailbox.chat_party_room.selected,
     )
 }
@@ -509,6 +514,12 @@ impl Mailbox {
                             );
                         }
                         _ => {}
+                    }
+                    if let oteryn_session::ChatLine::Guild(line) = &delta.value {
+                        oteryn_client_ui::chat_guild_guest::line_received(
+                            &mut self.chat,
+                            line.guild_id,
+                        );
                     }
                     self.chat.pending_lines = self.chat.pending_lines.wrapping_add(1);
                     self.chat

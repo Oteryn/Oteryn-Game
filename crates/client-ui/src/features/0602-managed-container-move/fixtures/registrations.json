@@ -3,18 +3,21 @@
     "mechanic": "0602-managed-container-move",
     "kind": "handlers",
     "id": "0602-managed-container-move-confirm",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [
       6365
     ],
     "direction": "client_to_server",
-    "reason": "The native preview and confirmation UI is delivered by the client lane.",
+    "capability": 602,
+    "entry_owner": "native",
+    "entry": "features/0602-managed-container-move/protocol.rs::PlayLink::managed_move",
+    "test": "bevy_shell/game_ui/inventory/bulk.rs::managed_move_previews_and_confirms_without_an_open_destination",
     "not_applicable": {
       "state": "The server owns the previewed item set and receipt.",
-      "protocol": "The client does not yet offer capability 602.",
-      "view": "The client has no preview panel for this command.",
-      "input": "The client has no confirmation action for this command.",
-      "settings": "This operation has no client setting."
+      "protocol": "Session sends the preview and its confirmation on the negotiated capability.",
+      "view": "The Move contents picker shows the preview and the moved stacks.",
+      "input": "Managed destinations requests the preview and Confirm move commits it.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

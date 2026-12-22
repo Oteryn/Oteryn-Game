@@ -36,8 +36,22 @@ pub fn query(panel: &mut Panel, applicants: bool, next: bool) -> Option<ServerMe
     let command = request(panel, 444, payload)?;
     panel.applicants = applicants;
     panel.first_applicants_page = applicants && after.is_none();
+    panel.later_page = next;
+    panel.refresh_due &= next;
     panel.selected_row = 0;
     panel.result = None;
+    Some(command)
+}
+/// Reads the open first page again once the server announced a change. The shown page and its
+/// selection stay until the reply; the pending request blocks actions on them. A later page stays
+/// as it is, see [`Panel::outdated`].
+pub fn refresh(panel: &mut Panel) -> Option<ServerMechanicCommand> {
+    if !panel.refresh_due || !panel.open || panel.outdated() {
+        return None;
+    }
+    let (shown, row) = (panel.result.clone(), panel.selected_row);
+    let command = query(panel, panel.applicants, false)?;
+    (panel.result, panel.selected_row) = (shown, row);
     Some(command)
 }
 pub fn member(panel: &mut Panel, cancel: bool) -> Option<ServerMechanicCommand> {
@@ -66,11 +80,16 @@ pub fn leader(panel: &mut Panel, action: u8) -> Option<ServerMechanicCommand> {
     };
     request(panel, 446, encode_leader_action(action).ok()?)
 }
-/// Applies a Team Finder reply; `true` when it stored a fresh page from the server.
+/// Applies a Team Finder reply; `true` when it stored a fresh page from the server. A list read
+/// that failed leaves no rows, so nobody acts on a page the server no longer vouches for.
 pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> bool {
     let Some(kind) = panel.pending.take() else {
         return false;
     };
+    let selected = panel.handle();
+    if kind == 444 {
+        panel.result = None;
+    }
     panel.feedback = match response.status {
         CommandStatus::Rejected if kind == 444 => {
             if panel.applicants {
@@ -94,7 +113,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                 }
                 Ok(result) => {
                     panel.result = Some(result);
-                    panel.selected_row = 0;
+                    panel.select_handle(selected);
                     panel.feedback = tr!("Page received").into();
                     return true;
                 }

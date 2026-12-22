@@ -3,14 +3,20 @@
 //! invitation and disband notices to them.
 use super::*;
 use oteryn_protocol_oteryn::zones_nologout::{
-    CAPABILITY_PARTY_LOOT_NOTICE_V1, CAPABILITY_ZONES_NOLOGOUT_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1,
-    SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES, decode_party_loot_notice,
-    decode_server_message,
+    CAPABILITY_PARTY_LOOT_NOTICE_V1, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
+    CAPABILITY_ZONES_NOLOGOUT_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT,
+    STATE_DOMAIN_SERVER_MESSAGES, decode_party_loot_notice, decode_server_message,
+    decode_server_notification,
 };
 
 pub(super) fn is_party_loot(event: &SessionEvent) -> bool {
     matches!(event, SessionEvent::ServerMessage(delta)
         if matches!(delta.value, ServerMessage::PartyLoot(_)))
+}
+
+/// A category is queued only in front of its own message and shares that message's queue slot.
+pub(super) fn is_category(event: &SessionEvent) -> bool {
+    matches!(event, SessionEvent::ServerMessageCategory(_))
 }
 
 pub(super) fn validate_join(
@@ -94,6 +100,7 @@ pub(super) fn apply<S: SessionStream>(
             value,
         }));
     }
+    let mut category = ServerMessageCategory::Default;
     let value = if delta.delta_type == DELTA_TYPE_PARTY_LOOT_NOTICE_V1 {
         if !loot_notices {
             return Err(SessionError::CapabilityNotSelected {
@@ -107,7 +114,10 @@ pub(super) fn apply<S: SessionStream>(
         })
     } else {
         check_delta(&delta, 1, entry.1)?;
-        decode_server_message(delta.payload)
+        decode_server_notification(delta.payload).map(|notice| {
+            category = notice.category;
+            notice.message
+        })
     }
     .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
     if let Some(capability) = value.required_capability()
@@ -116,6 +126,16 @@ pub(super) fn apply<S: SessionStream>(
         return Err(SessionError::CapabilityNotSelected { capability });
     }
     entry.1 = delta.new_revision;
+    if category != ServerMessageCategory::Default
+        && session.is_selected(CAPABILITY_SERVER_MESSAGE_CATEGORY_V1)
+    {
+        session.queue_event(SessionEvent::ServerMessageCategory(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: delta.base_revision,
+            new_revision: delta.new_revision,
+            value: category,
+        }))?;
+    }
     Ok(SessionEvent::ServerMessage(AppliedDelta {
         server_sequence: sequence,
         base_revision: delta.base_revision,

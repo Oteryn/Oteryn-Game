@@ -344,6 +344,14 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         None
     }
+    /// The id the next command will carry.
+    fn next_command_id(&self) -> u64 {
+        0
+    }
+    /// Drains the NPC purchases whose items reached the inventory.
+    fn take_delivered_npc_purchases(&mut self) -> Vec<u64> {
+        Vec::new()
+    }
     fn next_receipt_key(&self) -> Option<oteryn_session::command_receipt::ReceiptKey> {
         None
     }
@@ -415,6 +423,13 @@ super::feature_0014_container_tree::protocol::session_trait! {
         _intent: &oteryn_session::ChatIntent,
     ) -> impl Future<Output = Result<oteryn_session::ChatOutcome, SessionError>> + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 259 }) }
+    }
+    fn guild_guest_say(
+        &mut self,
+        _guild: [u8; 16],
+        _text: &str,
+    ) -> impl Future<Output = Result<oteryn_session::ChatOutcome, SessionError>> + Send {
+        async { Err(SessionError::CapabilityNotSelected { capability: oteryn_session::guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1 }) }
     }
     fn player_typing_selected(&self) -> bool {
         false
