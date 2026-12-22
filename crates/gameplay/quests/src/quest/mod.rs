@@ -39,6 +39,8 @@ pub mod classic_dialogue;
 pub mod classic_talk;
 pub mod committed_actions;
 pub mod completion_sets;
+#[cfg(test)]
+mod composed_capture_tests;
 pub mod crystal_warlord;
 pub mod cults_of_tibia;
 pub mod dark_trails;
