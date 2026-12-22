@@ -701,12 +701,13 @@ async fn bootstrap_audit_flow(database: &Database) -> TestResult {
 
         // Expiration while still held cannot synthesize or reuse a previous cut.
         let held = hold()?;
-        let blocked = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            store.watermark_facts(),
-        )
-        .await?;
-        assert!(blocked.is_err(), "a still-held holder must not return facts");
+        let blocked =
+            tokio::time::timeout(std::time::Duration::from_secs(2), store.watermark_facts())
+                .await?;
+        assert!(
+            blocked.is_err(),
+            "a still-held holder must not return facts"
+        );
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
 
         // Poll while still held, and only then return the holder. The old publisher
@@ -732,13 +733,18 @@ async fn bootstrap_audit_flow(database: &Database) -> TestResult {
         .await;
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         std::future::poll_fn(|cx| {
-            assert!(watermark.as_mut().poll(cx).is_pending(), "older waiter keeps its turn");
+            assert!(
+                watermark.as_mut().poll(cx).is_pending(),
+                "older waiter keeps its turn"
+            );
             Poll::Ready(())
         })
         .await;
         allow_older.send(()).map_err(|()| "older waiter dropped")?;
         older.await?;
-        watermark.await.map_err(|_| "publisher could not read fresh watermark facts")?
+        watermark
+            .await
+            .map_err(|_| "publisher could not read fresh watermark facts")?
     };
     assert_eq!(facts.projection_epoch, 1);
     // Never later than the read.
