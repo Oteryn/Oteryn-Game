@@ -47,15 +47,16 @@ readonly W15D_ACCOUNT=01934f10-7c00-7000-8000-000000000036
 readonly W21_ACCOUNT=01934f10-7c00-7000-8000-000000000037
 readonly E2EF5_CASTER_ACCOUNT=01934f10-7c00-7000-8000-000000000039
 readonly C17D_ACCOUNT=01934f10-7c00-7000-8000-00000000003a
+readonly C20A_ACCOUNT=01934f10-7c00-7000-8000-000000000040
 readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
-readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427 01934f10-7c04-7028-805b-3b1122334428 01934f10-7c04-7029-805b-3b1122334429 01934f10-7c04-702a-805b-3b112233442a 01934f10-7c04-702b-805b-3b112233442b 01934f10-7c04-702c-805b-3b112233442c 01934f10-7c04-702e-805b-3b112233442e 01934f10-7c04-702f-805b-3b112233442f 01934f10-7c04-702d-805b-3b112233442d 01934f10-7c04-7030-805b-3b1122334430 01934f10-7c04-7031-805b-3b1122334431 01934f10-7c04-7033-805b-3b1122334433 01934f10-7c04-7034-805b-3b1122334434 01934f10-7c04-7035-805b-3b1122334435 01934f10-7c04-7036-805b-3b1122334436 01934f10-7c04-7037-805b-3b1122334437 01934f10-7c04-7038-805b-3b1122334438 01934f10-7c04-7039-805b-3b1122334439 01934f10-7c04-703a-805b-3b112233443a 01934f10-7c04-7022-805b-3b1122334422)
+readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427 01934f10-7c04-7028-805b-3b1122334428 01934f10-7c04-7029-805b-3b1122334429 01934f10-7c04-702a-805b-3b112233442a 01934f10-7c04-702b-805b-3b112233442b 01934f10-7c04-702c-805b-3b112233442c 01934f10-7c04-702e-805b-3b112233442e 01934f10-7c04-702f-805b-3b112233442f 01934f10-7c04-702d-805b-3b112233442d 01934f10-7c04-7030-805b-3b1122334430 01934f10-7c04-7031-805b-3b1122334431 01934f10-7c04-7033-805b-3b1122334433 01934f10-7c04-7034-805b-3b1122334434 01934f10-7c04-7035-805b-3b1122334435 01934f10-7c04-7036-805b-3b1122334436 01934f10-7c04-7037-805b-3b1122334437 01934f10-7c04-7038-805b-3b1122334438 01934f10-7c04-7039-805b-3b1122334439 01934f10-7c04-703a-805b-3b112233443a 01934f10-7c04-7040-805b-3b1122334440 01934f10-7c04-7022-805b-3b1122334422)
 readonly SOULPIT_INSTANCE_ID=01934f10-7c05-7001-805b-3b1122334401
 readonly SOULPIT_REPLACEMENT_INSTANCE_ID=01934f10-7c05-7002-805b-3b1122334401
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
-readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player" "Catalogue Player" "Monk Qualification Player" "Master Task Player" "Task Threshold Player" "Task Board Player" "Rune Caster" "Rune Target" "Augment Monk" "Locate Caster" "Locate Target" "Temple Respawn Player" "Coin Conversion Player" "Primal Bag Player" "Item Loss Player" "Spellbook Monk" "Boosted Hunt Player" "Expiry Hunt Player" "Boosted Boss Player" "Scholar Monk" "Escort Knight" "Pickup Player" "Rune Scholar" "Challenge Knight" "Boss Chain Knight")
+readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player" "Catalogue Player" "Monk Qualification Player" "Master Task Player" "Task Threshold Player" "Task Board Player" "Rune Caster" "Rune Target" "Augment Monk" "Locate Caster" "Locate Target" "Temple Respawn Player" "Coin Conversion Player" "Primal Bag Player" "Item Loss Player" "Spellbook Monk" "Boosted Hunt Player" "Expiry Hunt Player" "Boosted Boss Player" "Scholar Monk" "Escort Knight" "Pickup Player" "Rune Scholar" "Challenge Knight" "Loss Sorcerer" "Boss Chain Knight")
 # Runtime build writers bind to the shipped training formula's content revision,
 # just as the S3-B seam does; progression is initialized from this interpretation.
 # The served readiness.content_revision is this same revision: the quest and Task Board
@@ -64,9 +65,13 @@ readonly INTERPRETATION=(nb-profile-1 nb-ruleset-1 s3b-content-1 newhaven-starte
 # The second, Open PvP (world_type=2) World of the World pass: its own Accounts, intents and node.
 readonly PVP_WORLD_ID=01934f10-7c02-7002-805b-3b1122334402
 readonly PVP_CHANNEL_ID=01934f10-7c03-7002-805b-3b1122334402
-readonly PVP_ACCOUNT_IDS=(01934f10-7c00-7000-8000-000000000005 01934f10-7c00-7000-8000-000000000006)
-readonly PVP_INTENT_OPERATIONS=(01934f10-7c04-7005-805b-3b1122334405 01934f10-7c04-7006-805b-3b1122334406)
-readonly PVP_INTENT_NAMES=("Arena One" "Arena Two")
+# The two arena players, then the prepared fixtures: Adventurer victim, killer, one victim
+# each for the blessing consumption and blessing service rows, the rune caster and three more
+# killers. A kill locks its killer in the World for 15 minutes, so no fight reuses one.
+readonly PVP_ACCOUNT_IDS=(01934f10-7c00-7000-8000-000000000005 01934f10-7c00-7000-8000-000000000006 01934f10-7c00-7000-8000-00000000003b 01934f10-7c00-7000-8000-00000000003c 01934f10-7c00-7000-8000-00000000003d 01934f10-7c00-7000-8000-00000000003e 01934f10-7c00-7000-8000-00000000003f 01934f10-7c00-7000-8000-000000000041 01934f10-7c00-7000-8000-000000000042 01934f10-7c00-7000-8000-000000000043)
+readonly PVP_INTENT_OPERATIONS=(01934f10-7c04-7005-805b-3b1122334405 01934f10-7c04-7006-805b-3b1122334406 01934f10-7c04-703b-805b-3b112233443b 01934f10-7c04-703c-805b-3b112233443c 01934f10-7c04-703d-805b-3b112233443d 01934f10-7c04-703e-805b-3b112233443e 01934f10-7c04-703f-805b-3b112233443f 01934f10-7c04-7041-805b-3b1122334441 01934f10-7c04-7042-805b-3b1122334442 01934f10-7c04-7043-805b-3b1122334443)
+readonly PVP_INTENT_NAMES=("Arena One" "Arena Two" "Arena Adventurer" "Arena Killer" "Arena Pilgrim" "Arena Penitent" "Arena Runecaster" "Arena Hunter" "Arena Avenger" "Arena Warden")
+readonly PVP_VOCATIONS=(Knight Sorcerer Sorcerer Knight Sorcerer Sorcerer Sorcerer Knight Knight Knight)
 readonly PVP_DATABASE=oteryn_node_boot_pvp
 readonly COMPOSE_FILE=tools/qualification/wp5_s3a/compose.yml
 readonly COMPOSE_S3B=tools/qualification/wp5_s3b/compose.override.yml
@@ -261,15 +266,16 @@ esac
 node_boot_groups="${NODE_BOOT_E2E_ONLY:-}"
 node_boot_groups=${node_boot_groups//[[:space:]]/}
 # The Open PvP World is a second full node on the same runner. Start it only for a
-# selection with a row that connects to it: the mp group, S02.full or P12c.full.
+# selection with a row that connects to it: the mp, f5, f6, f7cont and p16 groups,
+# S02.full, P12c.full or C20c.client.
 node_boot_needs_pvp_world() {
   local group row
   [[ -n "$node_boot_groups" ]] || return 0
   for group in ${node_boot_groups//,/ }; do
     case "$group" in
-      c19a|core|creature_sweep|f4|f5|f6|f7add|f7clock|f7cont|f7forge|f7run|interaction_sweep|npc_sweep|p16|quest_sweep) ;;
+      c19a|core|creature_sweep|f4|f7add|f7clock|f7forge|f7run|interaction_sweep|npc_sweep|quest_sweep) ;;
       rows)
-        for row in S02.full P12c.full; do
+        for row in S02.full P12c.full C20c.client; do
           [[ "$(NODE_BOOT_E2E_ONLY="$node_boot_groups" python3 \
             "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" "$row")" == 0 ]] || return 0
         done ;;
@@ -280,6 +286,12 @@ node_boot_needs_pvp_world() {
 }
 pvp_world=1
 node_boot_needs_pvp_world || pvp_world=0
+# The blessing service row visits every pilgrimage NPC. Humphrey, Kais, Kawill and Nomad
+# stand outside the town regions.
+if [[ "$NODE_BOOT_WORLD_PROFILE" == town && ( -z "$node_boot_groups" \
+  || ",$node_boot_groups," == *,f6,* || ",$node_boot_groups," == *,p16,* ) ]]; then
+  WORLD_REGIONS+=';126,123;128,127;127,124;124,122'
+fi
 # The NPC sweep uses authored placement cells in addition to the normal profile.
 # Retain the town entry and existing qualification facts in the same bundle.
 if [[ "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]]; then
@@ -349,7 +361,7 @@ if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
-  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT" "$C11_ACCOUNT_ID" "$P04_ACCOUNT_ID" "$P04_399_ACCOUNT_ID" "$P04_400_ACCOUNT_ID" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$C12_MONK_ACCOUNT" "$C05_EXIVA_ACCOUNT" "$C05_TARGET_ACCOUNT" "$C20D_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I08_ACCOUNT" "$C20B_ACCOUNT" "$G13_MONK_ACCOUNT" "$W02_ACCOUNT" "$W03_ACCOUNT" "$W13_ACCOUNT" "$W15D_ACCOUNT" "$W21_ACCOUNT" "$W23_ACCOUNT" "$E2EF5_CASTER_ACCOUNT" "$C17D_ACCOUNT")
+  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT" "$C11_ACCOUNT_ID" "$P04_ACCOUNT_ID" "$P04_399_ACCOUNT_ID" "$P04_400_ACCOUNT_ID" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$C12_MONK_ACCOUNT" "$C05_EXIVA_ACCOUNT" "$C05_TARGET_ACCOUNT" "$C20D_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I08_ACCOUNT" "$C20B_ACCOUNT" "$G13_MONK_ACCOUNT" "$W02_ACCOUNT" "$W03_ACCOUNT" "$W13_ACCOUNT" "$W15D_ACCOUNT" "$W21_ACCOUNT" "$W23_ACCOUNT" "$E2EF5_CASTER_ACCOUNT" "$C17D_ACCOUNT" "$C20A_ACCOUNT")
   [[ -z "$w11_rows" ]] || BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID")
 fi
 readonly BOOTSTRAP_ACCOUNTS

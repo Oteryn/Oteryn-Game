@@ -140,6 +140,24 @@ pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) 
     Ok(())
 }
 
+/// Give one unused character its level and vocation build, then release it.
+pub(super) async fn prepare_build(
+    clients: &SeamClients<'_>,
+    index: usize,
+    level: u32,
+    profile: &'static str,
+) -> TestResult {
+    let client = connect_character(clients, 0x9e, index).await?;
+    let mut client =
+        provisioning::provision_profile(client, clients, index, level, profile).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("{profile} fixture logout refused: {detail}").into());
+    }
+    drop(client);
+    wait_character_released(clients, index).await
+}
+
 pub(super) async fn place_released_character(
     clients: &SeamClients<'_>,
     index: usize,

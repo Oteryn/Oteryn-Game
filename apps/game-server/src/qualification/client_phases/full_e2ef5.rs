@@ -77,12 +77,10 @@ const HASTE_ACTIONS: &[&str] = &[
     "expiry-fresh-admission",
 ];
 
-/// Every row that casts from slot 1; without the caster none of them can start.
-const CASTER_ROWS: [(&str, &[&str]); 9] = [
+/// Every row that casts from the prepared slot 1; without the caster none of them can start.
+const CASTER_ROWS: [(&str, &[&str]); 7] = [
     ("C17a", HASTE_ACTIONS),
     ("C17c", ILLUSION_ACTIONS),
-    ("C16b", PARALYZE_ACTIONS),
-    ("C16a", BARRIER_ACTIONS),
     ("C18a", AIM_ACTIONS),
     ("C17d", CHALLENGE_ACTIONS),
     ("C16d", TILE_ITEM_ACTIONS),
@@ -105,14 +103,7 @@ async fn prepared_slot(
         characters: &characters,
         ..*clients
     };
-    let client = connect_character(&scoped, 0x9e, index).await?;
-    let mut client = provisioning::provision_profile(client, &scoped, index, 100, profile).await?;
-    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("{profile} fixture logout refused: {detail}").into());
-    }
-    drop(client);
-    wait_character_released(&scoped, index).await?;
+    character_prep::prepare_build(&scoped, index, 100, profile).await?;
     Ok((accounts, characters))
 }
 
@@ -126,6 +117,7 @@ async fn release_fixture(clients: &SeamClients<'_>, index: usize) {
 const CASTER_GOLD: i64 = 100_000;
 
 pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
+    rune_rows(clients, world).await;
     character_prep::declare_seeded(
         "E2EF5",
         "level-100-sorcerer,level-100-knight,bank-gold",
@@ -138,7 +130,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
             characters: &slots.1,
             ..*clients
         };
-        full_row_e06::deposit_bank_gold(&scoped, "E2EF5", CASTER_GOLD).await?;
+        full_row_e06::deposit_bank_gold(&scoped, 1, "E2EF5", CASTER_GOLD).await?;
         TestResult::Ok(slots)
     }
     .await;
@@ -204,7 +196,6 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
         .await;
         row.finish(result);
     }
-    rune_rows(clients, world).await;
     combat_row(clients, world, "C18a", AIM_ACTIONS, 0xc0, 1).await;
     challenge_row(clients, world).await;
     tile_item_row(clients, world).await;
@@ -1163,11 +1154,31 @@ const BARRIER_ACTIONS: &[&str] = &[
     "fresh-admission-barrier-custody",
 ];
 
+/// Paralyze and Wild Growth are refused on a no-PvP World, so both rows use the Open PvP one.
 async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
-    for (id, actions, tag) in [
+    use pvp_fixture::{ADVENTURER, PvpWorld, RUNE_CASTER};
+    let rows = [
         ("C16b", PARALYZE_ACTIONS, 0xb0),
         ("C16a", BARRIER_ACTIONS, 0xb4),
-    ] {
+    ];
+    for (id, _, _) in rows {
+        character_prep::declare_seeded(
+            id,
+            "open-pvp-world,level-100-sorcerer,bank-gold",
+            "level, vocation and opening gold are fixtures; every rune is bought and cast by the player",
+        );
+    }
+    let fixture = match PvpWorld::prepared(clients, "E2EF5", &[ADVENTURER, RUNE_CASTER]).await {
+        Ok(fixture) => fixture,
+        Err(error) => {
+            for (id, actions, _) in rows {
+                Row::new(id, actions).finish(Err(verdict::not_started("fixture-prepared", &*error)));
+            }
+            return;
+        }
+    };
+    let clients = &fixture.clients(clients);
+    for (id, actions, tag) in rows {
         let mut row = Row::new(id, actions);
         let watch = row.0.watch();
         let result: TestResult = async {
@@ -1743,8 +1754,7 @@ async fn paralyze(
         "illegal-floor-no-cost",
         illegal_floor(client, reference).await?,
     );
-    // Character 0 is the ordinary shared player; only the caster in slot 1 has a
-    // prepared level. No PvP policy or war is granted.
+    // The target in slot 0 is a real player of the same Open PvP World.
     let mut peer = admit_row(clients, 0xb1, 0).await?;
     let result: TestResult = tokio::time::timeout(Duration::from_secs(140), async {
         let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at).is_some())

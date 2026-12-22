@@ -245,7 +245,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         "bank-gold-10000001",
         "Donate one gold and the whole area goal; the donations themselves are native",
     );
-    full_row_e06::deposit_bank_gold(clients, "W12", i64::from(ONE_GOLD + GOAL_AMOUNT))
+    full_row_e06::deposit_bank_gold(clients, 1, "W12", i64::from(ONE_GOLD + GOAL_AMOUNT))
         .await
         .map_err(|error| Failure::new(1, format!("opening-bank-gold={error}")))?;
     let world = qualification_world(clients).map_err(|error| Failure::new(1, error.to_string()))?;

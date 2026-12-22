@@ -3713,11 +3713,38 @@ const IMBUE_ACTIONS: &[&str] = &[
 async fn continuation_rows(clients: &SeamClients<'_>) {
     for (id, actions) in [("S08", PVP_ACTIONS), ("P21", IMBUE_ACTIONS)] {
         let mut row = JourneyRow::new(id, actions);
+        // The baseline World refuses player fights. The attacker must still be unskulled.
+        let arena = if id == "S08" {
+            character_prep::declare_seeded(
+                id,
+                "open-pvp-world,levels",
+                "the baseline World refuses player fights; skull, locks and frag are played",
+            );
+            match pvp_fixture::PvpWorld::prepared(
+                clients,
+                id,
+                &[pvp_fixture::KILLER, pvp_fixture::ADVENTURER],
+            )
+            .await
+            {
+                Ok(arena) => Some(arena),
+                Err(error) => {
+                    row.finish(&Err(verdict::not_started("fixture-prepared", &*error)));
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
+        // One bundle serves both Worlds; the loader holds it under the baseline identity.
+        let baseline = clients;
+        let arena = arena.as_ref().map(|arena| arena.clients(clients));
+        let clients = arena.as_ref().unwrap_or(clients);
         let watch = row.actions.watch();
         let mut connections = [None, None];
         let mut pvp_connections = [None, None];
         let result = async {
-            let world = qualification_world(clients)?;
+            let world = qualification_world(baseline)?;
             if id == "S08" {
                 pvp_journey(
                     &mut row,

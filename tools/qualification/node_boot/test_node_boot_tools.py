@@ -456,6 +456,11 @@ class WorldFixtureTests(unittest.TestCase):
             ('npc_sweep', '', []),
             ('core,f4', '', []),
             ('npc_sweep,mp', '', secondary),
+            ('core,f5', '', secondary),
+            ('core,f6', '', secondary),
+            ('core,f7cont', '', secondary),
+            ('p16', '', secondary),
+            ('rows', '111:1', secondary),
             ('future_group', '', secondary),
             ('', '', secondary),
             ('rows', '0:10', []),
@@ -544,7 +549,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 38), ('W11.full', 39)):
+        for w11_rows, count in (('', 39), ('W11.full', 40)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -705,7 +710,7 @@ class ReuseTests(unittest.TestCase):
             self.assertIn('reason=kept_stack_missing_premium_activation', rows.stdout)
             w10 = self.run_guard(temp, 1, f'{without_activation}; OTERYN_E2E_ROW_BATCH=193:1')
             self.assertEqual(w10.returncode, 0, w10.stdout + w10.stderr)
-            for mode, groups in ((1, 'f6'), ('teardown', 'rows')):
+            for mode, groups in ((1, 'f4'), ('teardown', 'rows')):
                 result = self.run_guard(
                     temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
                 )

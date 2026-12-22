@@ -265,20 +265,23 @@ pub(super) async fn seed_gold(clients: &SeamClients<'_>) -> TestResult {
     if bank_balance(clients, 1).await? != 0 {
         return Ok(());
     }
-    deposit_gold(clients, "E06", 10_000).await
+    deposit_gold(clients, 1, "E06", 10_000).await
 }
 
-/// Append one opening deposit to the bank chain of the shared character 1.
+/// Append one opening deposit to the bank chain of character `index`.
 pub(super) async fn deposit_gold(
     clients: &SeamClients<'_>,
+    index: usize,
     row: &str,
     amount: i64,
 ) -> TestResult {
     let mut db = PgConnection::connect(clients.url).await?;
     let mut tx = db.begin().await?;
     let disposable: bool = sqlx::query_scalar(
-        "SELECT current_database()='oteryn_node_boot' AND session_user='oteryn_node_boot_admin'
-                AND to_regclass('qualification_market_clock.offset') IS NOT NULL",
+        "SELECT session_user='oteryn_node_boot_admin'
+                AND (current_database()='oteryn_node_boot_pvp'
+                     OR (current_database()='oteryn_node_boot'
+                         AND to_regclass('qualification_market_clock.offset') IS NOT NULL))",
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -318,8 +321,8 @@ pub(super) async fn deposit_gold(
          ON CONFLICT (account_id, world_id)
           DO UPDATE SET balance=EXCLUDED.balance, last_entry_id=EXCLUDED.last_entry_id",
     )
-    .bind(clients.characters[1].as_slice())
-    .bind(&clients.accounts[1])
+    .bind(clients.characters[index].as_slice())
+    .bind(&clients.accounts[index])
     .bind(clients.world.as_slice())
     .bind(clients.channel.as_slice())
     .bind(clients.scope_generation.to_string())

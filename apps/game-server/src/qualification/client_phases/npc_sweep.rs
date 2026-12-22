@@ -1210,7 +1210,7 @@ fn check_reply(reply: &NpcConversation, expected: &[String], player: &str) -> Te
     Ok(())
 }
 
-async fn balances(
+pub(super) async fn balances(
     client: &mut DevClientSession,
 ) -> TestResult<npc_shop::resources::ResourceBalances> {
     tokio::time::timeout(
