@@ -145,9 +145,8 @@ Base `3dc7c9cd74`. No row, field or order changes, so every definition hash must
    binding row with the whole composed registry: shared events outside a reviewed pair
    list, a shared mount or outfit, and one tool on one target definition.
 
-**Not enabled yet.** The boot call, `shared_event_pairs.txt` and the test that compares it
-go in one later commit, after the capture ran on a build machine and the list was read.
-About 113 lines are expected; far more means stop. A Quest PR never adds a line.
+Enabled at boot. `shared_event_pairs.txt` holds the 110 pairs of the shipped documents,
+written by the capture test, which also compares it. A Quest PR never adds a line.
 
 Which Quests ship with only a test in Rust:
 
@@ -261,19 +260,37 @@ Backlog of the runner (Codex round 1, P2):
 - After login only claims beside the player are tried again.
 - After login the backpack is read from PostgreSQL, not from the client's inventory view.
 
+Backlog of the reviews of the joined branch (P2):
+
+- Toothless Tim's `yes` at topic 3482 has two callbacks that differ only in the creation sex,
+  so the talk is refused as ambiguous. Smaralda's two `join` rows can both qualify. Both are
+  older content defects that the pair list made visible.
+- The server boot reports only `quest state catalogue` for a refused overlap.
+- The pair list test compares bytes, so it fails on a CRLF checkout.
+
+## Rule for later Quests (owner, 2026-12-22)
+
+Rust holds mechanics with typed parameters; Quest keys, NPCs, positions and stages are JSON
+only. A Quest PR has no `.rs` file. A mechanic PR adds the kind, its schema, its journey step
+and one pilot document, when a Quest needs it. A later test refuses new Quest keys in
+production Rust. Old Quests move in batches, each proven by an identical registry capture.
+
 ## Validation
 
-- Step 3: nothing was compiled or run on PostgreSQL in the authoring container. The Python
-  coverage test and the shard checker pass. `tools/ci/pg_test_durations.json` has no way to mark
-  an estimate, so the new tests are absent until they are measured.
+- Step 3 on `6fca718783`: format, check and Clippy (`-D warnings`, every PostgreSQL shard
+  mounted) pass. Both pilot documents play through on PostgreSQL, the second login included.
+  Four wrong copies (item, end track, missing `at`, track after a refused talk) each fail with
+  the file and the step. The other journey and chest cases run on the same head; their result
+  is on the PR. `tools/ci/pg_test_durations.json` cannot mark an estimate, so the new tests
+  are absent until they are measured.
+- Step 2: the composed capture (hashes and row keys) and the whole registry dump are identical
+  between the capture base `6f6b51d51f` and `607b50c0f3`. All 1,198 `quests` tests pass on
+  `318d40514d`.
 - Step 1 items 1 to 5 are written. Nothing was compiled in the authoring container, and
   the commit after the last fixture capture not at all before CI.
 - Captured with `OTERYN_QUEST_CAPTURE` and committed: `quest_entry_pilot.txt` (`quests`)
   and `npc_entry_pilot.txt` (`npc`) on the base, and `embedded_tracks.txt` (`quests`,
   2,781 lines: the last total, 2,789, less the eight tracks that the entries name).
-- Pending: the PostgreSQL journeys of both pilots on this head.
-- Step 2 was written without a compiler; only `cargo fmt` ran. Pending on a build machine:
-  the composed capture on both commits, the pair capture and the `quests` tests.
 - An entry-only Quest (World step-in, NPC accept and report with a new track, offer,
   greeting, journal) was traced through every whole-registry assertion in `quests`, `npc`
   and `dispatch`. Each takes its rows from the entry files or compares only named rows.
