@@ -1,7 +1,8 @@
 //! I17b: hotkey equip toggles a worn item off into the managed container.
-//! Buys a leather helmet (3355), equips it by definition id (Moved, Head, backpack debit), sends
-//! the same hotkey again (worn match: Moved, item back in the main backpack, slot empty), equips
-//! once more and re-reads the worn item after logout and a fresh admission, then toggles off.
+//! Takes the worn starter leather helmet (3355) off, or buys one when none is worn, equips it by
+//! definition id (Moved, Head, backpack debit), sends the same hotkey again (worn match: Moved,
+//! item back in the main backpack, slot empty), equips once more and re-reads the worn item after
+//! logout and a fresh admission, then toggles off.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use std::collections::{BTreeMap, BTreeSet};
@@ -290,10 +291,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     // Earlier rows may leave a helmet in the shared character's backpack: count from here.
     let base = quantity(&client, helmet)?;
     if worn(&client, helmet).is_some() {
-        logout(&mut client).await?;
-        return Err("step=precondition observed=helmet-already-worn;needed:unworn-helmet".into());
+        expect(&mut client, helmet, "starter-toggle-off", Out::Moved).await?;
+        settle(&mut client, helmet, false).await?;
+        wait_quantity(&mut client, helmet, base + 1).await?;
+    } else {
+        buy(&mut client, world, 3355, 1).await?;
     }
-    buy(&mut client, world, 3355, 1).await?;
     expect(&mut client, helmet, "equip", Out::Moved).await?;
     settle(&mut client, helmet, true).await?;
     let after_equip = quantity(&client, helmet)?;

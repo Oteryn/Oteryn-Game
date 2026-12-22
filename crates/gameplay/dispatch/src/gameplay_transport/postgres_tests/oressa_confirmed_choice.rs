@@ -3,7 +3,7 @@ use super::death_ml_loss_composed_fixtures::{current_fence, production_generatio
 use super::fixture::{Harness, debug, id};
 use super::full_world_support::relogin_request;
 use super::item_look_fixtures::read_frame;
-use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
+use super::kill_reward_e2e_fixtures::scenario_thread::{LARGE_STACK_BYTES, run_async_with_stack};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
@@ -42,7 +42,8 @@ const LEVEL: u32 = 8;
 
 #[test]
 fn oressa_confirmed_choice_relog_postgres() -> TestResult {
-    run_async(async |admin| {
+    // The debug journey with the client runtime overflows the default 64 MiB stack.
+    run_async_with_stack(LARGE_STACK_BYTES, async |admin| {
         let h = Harness::create_with_admission_seed(admin, "s16a_oressa", false, false).await?;
         eprintln!("PG_EXECUTED S16a oressa_confirmed_choice_relog_postgres");
         let result = journey(&h).await;

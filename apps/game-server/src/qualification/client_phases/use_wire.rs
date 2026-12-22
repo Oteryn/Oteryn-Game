@@ -17,7 +17,7 @@ pub(super) async fn use_wire<'a>(
     evidence("stage=use_wire");
     // USE-WIRE-V1 (#162 5868482467, M2b): the released character[1] (now TERMINAL, above) is
     // admitted fresh (a 3rd durable admission — the receipt count never decreases, see
-    // `committed_admissions`), then drives the full door interaction in one batch (see
+    // `committed_admissions`), then drives the full door interaction in paced segments (see
     // `use_wire_frames` for the exact expected disposition of each command). The connection ends
     // the same way the "admission" stage's own `session` does (a command replay closes it): the
     // resulting durable GameSession becomes RECONNECTABLE and is then released after its own
@@ -86,10 +86,11 @@ pub(super) async fn use_wire<'a>(
                         step_frame(7, StepDirection::North),
                         use_frame(8, door_key, 0)?,
                         use_frame(9, "oteryn:cell/unknown", 2)?,
-                        // Replays the already-consumed CommandId 6.
-                        use_frame(6, door_key, 1)?,
                     ]),
                 ),
+                // Replays the already-consumed CommandId 6. A replay is classified on receipt and
+                // closes the connection, so it follows command 9's result.
+                (snapshot + 14, segment(vec![use_frame(6, door_key, 1)?])),
             ];
             let exchange =
                 exchange_must_close_paced(address, exact, &segments, Duration::from_secs(20)).await;

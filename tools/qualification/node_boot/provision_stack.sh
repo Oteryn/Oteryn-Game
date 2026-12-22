@@ -33,6 +33,10 @@ PY_REUSED_GROUPS
     then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack'; exit 2
     fi
+    # A reused stack starts no Open PvP node, so no row that connects to one can run on it.
+    if [[ "$NODE_BOOT_WORLD" == 1 && "$pvp_world" == 1 ]]; then
+      echo 'NODE_BOOT_RESULT=BLOCKED reason=pvp_rows_require_fresh_stack'; exit 2
+    fi
     if [[ "$NODE_BOOT_WORLD" == 1 && ( "${kept_world_profile:-}" != "$NODE_BOOT_WORLD_PROFILE"
       || "${kept_world_regions:-}" != "$WORLD_REGIONS" ) ]]; then
       blocked kept_stack_world_regions_mismatch
@@ -174,7 +178,7 @@ pg_observability_dump() { # stage exit: statements, lock waits and slow statemen
 }
 save_reuse_state() { # the seam stage's inputs, for NODE_BOOT_REUSE_STACK=1
   local names=(WORK node_log failed_node_log WP5_PKI WP5_SCRATCH WP5_PORT WP5_DB_PASSWORD WP5_DB_ROOT_PASSWORD
-    WP5_APP_KEY PG_PORT PG_ADMIN_PASSWORD CONTROL_PASSWORD RUNTIME_PASSWORD ADMIN_URL FRESH_SEED_HEX
+    WP5_APP_KEY PG_PORT PG_ADMIN_PASSWORD CONTROL_PASSWORD RUNTIME_PASSWORD ADMIN_URL TEST_ADMIN_URL FRESH_SEED_HEX
     RECOVERY_SEED_HEX MAP_REVISION NODE_PID NODE_CLOCK_FEATURES NODE_SPAWN_FEATURES NODE_GAMEPLAY_ENV PG_OBS)
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     names+=(GP_HARNESS_PID GP_PG_CONTAINER WP5_SERVER_NAME WP5_SOURCE_AUTHORITY WP5_ROUTE_REVISION)
@@ -377,6 +381,14 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 [[ "$(echo 'SHOW server_version_num' | psql_admin oteryn_node_boot)" == 180006 ]] || fail "postgres_version"
 [[ "$(echo 'SHOW ssl' | psql_admin oteryn_node_boot)" == on ]] || fail "postgres_tls"
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
+# The dispatch PostgreSQL tests accept only this admin name on the maintenance database;
+# each creates and drops its own database in this disposable cluster.
+# Slow statements are logged with their text, so a statement with a password logs no duration.
+psql_admin postgres <<SQL
+SET log_min_duration_statement = -1;
+CREATE ROLE oteryn_test_admin LOGIN SUPERUSER PASSWORD '$PG_ADMIN_PASSWORD';
+SQL
+TEST_ADMIN_URL="postgresql://oteryn_test_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/postgres"
 
 capture_s16a() {
   [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] || return 0
@@ -386,7 +398,7 @@ capture_s16a() {
   if [[ -z "$capture_dir" ]]; then
     capture_dir="$(mktemp -d "$WORK/s16a-captures.XXXXXX")" || return 1
   fi
-  if ! E2E_ALL_CAPTURE_DIR="$capture_dir" OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" \
+  if ! E2E_ALL_CAPTURE_DIR="$capture_dir" OTERYN_TEST_POSTGRES_ADMIN_URL="$TEST_ADMIN_URL" \
     bash "$GAME_SOURCE/tools/qualification/node_boot/s16a_capture.sh"; then
     printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S16a.client status=FAIL seconds=0 cause=assertion root=S16a.client/capture-or-replay'
     return 1
@@ -546,6 +558,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   psql_admin oteryn_node_boot < "$GAME_SOURCE/tools/qualification/node_boot/market_clock.sql"
 fi
 psql_admin oteryn_node_boot <<SQL
+SET log_min_duration_statement = -1;
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;

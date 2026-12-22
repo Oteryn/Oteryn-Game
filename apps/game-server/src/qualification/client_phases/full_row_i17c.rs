@@ -302,7 +302,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let sword = reference(3265)?;
     let quiver = reference(35562)?;
     let arrow = reference(3447)?;
-    let mut client = connect_world(clients, 0xe3).await?;
+    character_prep::declare_seeded(
+        "I17c.full",
+        "20 carried platinum coins",
+        "the four purchases cost more than the starter gold",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xe3, &[(3035, 20)]).await?;
     let shield_base = quantity(&client, shield)?;
     buy(&mut client, world, 3412, 1).await?;
     buy(&mut client, world, 3265, 1).await?;
