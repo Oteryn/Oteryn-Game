@@ -52,6 +52,24 @@ enum Row {
     AuthoredGameplay(GroupRow),
     Daily(GroupRow),
     TokenExchange(GroupRow),
+    HuntWrath(GroupRow),
+    /// The tracks and transitions that a binding added to a published Quest.
+    QuestSlice {
+        quest: String,
+        added_tracks: Vec<String>,
+        added_transitions: Vec<String>,
+        #[serde(default, rename = "note")]
+        _note: Option<String>,
+    },
+    DailyNpc {
+        quest: String,
+        active: String,
+        current_npc: String,
+        previous: String,
+        added_tracks: Vec<String>,
+        #[serde(default, rename = "note")]
+        _note: Option<String>,
+    },
     ContentTrainSuccessor {
         quest: String,
         unit: String,
@@ -88,6 +106,23 @@ struct GroupRow {
 
 type Group = (String, DefinitionHash, Vec<DefinitionHash>);
 
+#[derive(PartialEq)]
+struct QuestSlice {
+    quest: String,
+    added_tracks: Vec<String>,
+    added_transitions: Vec<String>,
+}
+
+/// A pre-NPC save: the tracks in `added_tracks` first appeared after it.
+#[derive(PartialEq)]
+struct DailyNpc {
+    quest: String,
+    active: DefinitionHash,
+    current_npc: DefinitionHash,
+    previous: DefinitionHash,
+    added_tracks: Vec<String>,
+}
+
 /// The validated rows by kind, each in the order of the files and their rows.
 struct Tables {
     citation_refreshes: Vec<(String, Vec<DefinitionHash>, DefinitionHash)>,
@@ -96,6 +131,9 @@ struct Tables {
     authored_gameplay: Vec<Group>,
     daily: Vec<Group>,
     token_exchange: Vec<Group>,
+    hunt_wrath: Vec<Group>,
+    quest_slices: Vec<QuestSlice>,
+    daily_npc: Vec<DailyNpc>,
     content_train_successors: Vec<(String, DefinitionHash, DefinitionHash)>,
     npc_snapshots: Vec<(String, DefinitionHash, DefinitionHash, DefinitionHash)>,
     source_routes: Vec<(String, DefinitionHash)>,
@@ -110,6 +148,9 @@ impl Tables {
             authored_gameplay: Vec::new(),
             daily: Vec::new(),
             token_exchange: Vec::new(),
+            hunt_wrath: Vec::new(),
+            quest_slices: Vec::new(),
+            daily_npc: Vec::new(),
             content_train_successors: Vec::new(),
             npc_snapshots: Vec::new(),
             source_routes: Vec::new(),
@@ -132,6 +173,43 @@ impl Tables {
             Row::AuthoredGameplay(row) => add(&mut self.authored_gameplay, group(row)?),
             Row::Daily(row) => add(&mut self.daily, group(row)?),
             Row::TokenExchange(row) => add(&mut self.token_exchange, group(row)?),
+            Row::HuntWrath(row) => add(&mut self.hunt_wrath, group(row)?),
+            Row::QuestSlice {
+                quest,
+                added_tracks,
+                added_transitions,
+                ..
+            } => {
+                // A row without transitions would apply to every catalogue.
+                if added_transitions.is_empty() {
+                    return Err("empty transition list".to_owned());
+                }
+                add(
+                    &mut self.quest_slices,
+                    QuestSlice {
+                        quest: quest_key(quest)?,
+                        added_tracks: keys(added_tracks, "oteryn:quest-progress/")?,
+                        added_transitions: keys(added_transitions, "oteryn:quest-")?,
+                    },
+                )
+            }
+            Row::DailyNpc {
+                quest,
+                active,
+                current_npc,
+                previous,
+                added_tracks,
+                ..
+            } => add(
+                &mut self.daily_npc,
+                DailyNpc {
+                    quest: quest_key(quest)?,
+                    active: digest(&active)?,
+                    current_npc: digest(&current_npc)?,
+                    previous: digest(&previous)?,
+                    added_tracks: keys(added_tracks, "oteryn:quest-progress/")?,
+                },
+            ),
             Row::ContentTrainSuccessor {
                 quest, unit, train, ..
             } => add(
@@ -183,6 +261,15 @@ fn quest_key(key: String) -> Result<String, String> {
     } else {
         Err(format!("invalid Quest {key}"))
     }
+}
+
+fn keys(keys: Vec<String>, prefix: &str) -> Result<Vec<String>, String> {
+    for (number, key) in keys.iter().enumerate() {
+        if !key.starts_with(prefix) || !valid_quest_key(key) || keys[..number].contains(key) {
+            return Err(format!("invalid or repeated key {key}"));
+        }
+    }
+    Ok(keys)
 }
 
 fn digest(text: &str) -> Result<DefinitionHash, String> {
@@ -264,6 +351,10 @@ fn token_exchange_predecessors() -> impl Iterator<Item = GameplayPredecessors> {
     groups(&tables().token_exchange)
 }
 
+fn hunt_wrath_predecessors() -> impl Iterator<Item = GameplayPredecessors> {
+    groups(&tables().hunt_wrath)
+}
+
 fn content_train_successors() -> impl Iterator<Item = (&'static str, DefinitionHash, DefinitionHash)>
 {
     tables()
@@ -293,28 +384,6 @@ pub(super) const DRAGON_CORPSE_PREDECESSOR: (&str, DefinitionHash) = (
     "oteryn:quest.dragon_corpse_quest",
     hash(b"ba645250c7b9827e710e57059c40e56ba56c1950c76433932125927c670b2f06"),
 );
-
-const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
-const BIGFOOT_DAILY_PIN: DefinitionHash =
-    hash(b"df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf");
-const DANGEROUS_DEPTHS: &str = "oteryn:quest.dangerous_depths_quest";
-const DANGEROUS_DEPTHS_DAILY_PIN: DefinitionHash =
-    hash(b"1f206ab405b56a5c5bf53cd78dd1759399a4eefecc03b396812a00e7ea7f2110");
-const BIGFOOT_CRYSTAL_PACKAGES: &str =
-    "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened";
-const REGIONAL_HUNT_PIN: DefinitionHash =
-    hash(b"8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99");
-const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
-    hash(b"34f99d4f5307560cceb0221e943d498ef2727242dcffbeef18fc22b5052b63f6");
-// Payback Time added three transitions over existing tracks. The Zalamon Wrath opening and
-// crate rows then dropped their Premium gate (Crystal zalamon.lua has none); measured with
-// quest_definition_hashes, the NPC rule pin is unchanged.
-const WRATH_PIN: DefinitionHash =
-    hash(b"94d55a22bc0ef6116c81a4bfb86cab5a1d8e69c11f0a81eec0464bf2702f78ab");
-const WRATH_BEFORE_ZALAMON_PREMIUM: DefinitionHash =
-    hash(b"256a27adb0005f131a32656c35fe4f4fc5fb84fc24bf0480d122c6ea76edaa8d");
-const WRATH_NPC_PIN: DefinitionHash =
-    hash(b"23f754285625228422afc6e6465e7d68adde04fa1c91e2ab47037586e6719b8a");
 
 pub(super) fn retain_source_route_predecessors(catalogue: &mut QuestStateCatalogue) {
     for (quest, saved) in source_route_predecessors() {
@@ -612,41 +681,9 @@ pub(super) fn retain_authored_predecessors(catalogue: &mut QuestStateCatalogue) 
 /// These bindings only add tracks and transitions. Preserve the definition of
 /// each quest before those additions so characters already on the route can continue.
 pub(super) fn retain_quest_slice_predecessors(catalogue: &mut QuestStateCatalogue) {
-    const ADDITIONS: &[(&str, &[&str], &[&str])] = &[
-        (
-            "oteryn:quest.between_the_lines_quest",
-            &["oteryn:quest-progress/quest/between_the_lines/inkwing"],
-            &["oteryn:quest-transition/between-the-lines/inkwing-defeat"],
-        ),
-        (
-            "oteryn:quest.bloody_tusks_quest",
-            &[],
-            &["oteryn:quest-reward/bloody-tusks-into-the-grave"],
-        ),
-        (
-            "oteryn:quest.feral_trappers_quest",
-            &["oteryn:quest-progress/m01c-feral-trappers-crocodiles"],
-            &["oteryn:quest-transition/native-kills/m01c-feral-trappers-crocodile"],
-        ),
-        (
-            "oteryn:quest.the_dream_courts_quest",
-            &[],
-            &[
-                "oteryn:quest-reward/dream-courts-join-summer",
-                "oteryn:quest-reward/dream-courts-report-ward-stones",
-                "oteryn:quest-transition/dream-courts/nightmare-beast-defeat",
-            ],
-        ),
-        (
-            "oteryn:quest.the_ice_islands_quest",
-            &["oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal"],
-            &[
-                "oteryn:quest-reward/waterskin-of-mead-memory-crystal-report",
-                "oteryn:quest-reward/waterskin-of-mead-mine-handoff",
-            ],
-        ),
-    ];
-    for &(quest, added_tracks, added_transitions) in ADDITIONS {
+    for slice in &tables().quest_slices {
+        let quest = slice.quest.as_str();
+        let (added_tracks, added_transitions) = (&slice.added_tracks, &slice.added_transitions);
         if !added_transitions
             .iter()
             .all(|key| catalogue.transition(key).is_some())
@@ -656,14 +693,14 @@ pub(super) fn retain_quest_slice_predecessors(catalogue: &mut QuestStateCatalogu
         let tracks = catalogue
             .tracks
             .iter()
-            .filter(|(key, track)| track.quest == quest && !added_tracks.contains(&key.as_str()))
+            .filter(|(key, track)| track.quest == quest && !added_tracks.contains(key))
             .map(|(key, track)| (key.clone(), track.clone()))
             .collect();
         let transitions = catalogue
             .transitions
             .iter()
             .filter(|(key, transition)| {
-                transition.quest == quest && !added_transitions.contains(&key.as_str())
+                transition.quest == quest && !added_transitions.contains(key)
             })
             .map(|(key, transition)| (key.clone(), transition.clone()))
             .collect();
@@ -789,64 +826,7 @@ fn retain(
 }
 
 pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatalogue) {
-    // Captured with quest_definition_hashes on the merge base, origin/main,
-    // the reviewed branch tips, and the current catalogue. Existing defaults are unchanged.
-    const PINS: &[GameplayPredecessors] = &[
-        (
-            "oteryn:quest.killing_in_the_name_of_quest",
-            REGIONAL_HUNT_PIN,
-            &[
-                hash(b"70acf81ba8173e19f9932c9b932d80bf41cf6c2f13e63d5587b9dc4a1f96e051"),
-                hash(b"92bf087bc5d571e39874da82ba7e1b8d24d60fdebc569d16420fb5b947b057c0"),
-                hash(b"4a317ee678707134f01b13b2bd781e299c7d781df6bb6efb644259f7b62085d3"),
-                hash(b"dbb0bbd7ead5a280f2085e685637ff0071e3c04013fb937376d89901950e6e61"),
-                hash(b"eec799aef21078c75e2e7ffaabab6e71f8c59f9310d376854f9bbe9ab57ddab5"),
-                hash(b"a7f389a365008c76a903abdf77166d015d73d5824067df9b08a83d89d00d06c2"),
-                hash(b"c52fbe6ca8b4f44b34216ac7f1b1220cf101d4af00d8991fa45cabe4847a3294"),
-                hash(b"0fd0c8c8cc7691bd22cb31db5f67fbdff23d2a452ce2388e08e019739b789f27"),
-            ],
-        ),
-        (
-            "oteryn:quest.wrath_of_the_emperor_quest",
-            WRATH_PIN,
-            &[
-                hash(b"7c993a123fbb6efa4726cc53c5637c2c39fdc5f0ca1108b0ae29462b166922d7"),
-                hash(b"4008c942f4be671e371d178b248ccb8b4c2e4b1abc21a8792d321843074d31dc"),
-                hash(b"1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8"),
-                hash(b"43fbc448d162ab6f6801c1de3b566669a10d2bee97b27b1fc10058a9ff7d99cd"),
-                hash(b"542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6"),
-                hash(b"2956758279011af614d2ef72d62625dfa7532a8788fdc04ac9d9bbbf46c48e86"),
-                hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
-                // Origin/staging 4acfc377b before Payback Time.
-                hash(b"35444919ad3980650d3f18523963a8e843a7fbbd89d993cf8071a95303a3f177"),
-                // Origin/staging 831da7fde1, before the Zalamon opening dropped its Premium gate.
-                WRATH_BEFORE_ZALAMON_PREMIUM,
-            ],
-        ),
-        (
-            "oteryn:quest.hunting_for_tokens",
-            hash(b"2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"),
-            &[
-                hash(b"697aa47c5147077c4931644597aefe3ef96698212b6e1f4c84143d90d32a9592"),
-                hash(b"0ef835e4fe57b7f3483e2e3f5b7c88086e5b83e94f09ddbdcd1c276f9155ca83"),
-            ],
-        ),
-        (
-            "oteryn:quest.present_quest",
-            hash(b"50822b5d22b5c9763a4892271213c5f15a332bd9bf56d30ee5e8e750dd5dbd11"),
-            &[hash(
-                b"5d491ab6c563697f5d5318b0b9c3464878c505c7cb10c7a9f116cc712bddc859",
-            )],
-        ),
-        (
-            "oteryn:quest.vampire_hunter_quest",
-            hash(b"8296a12d921ee5e0c5a64636fd14690104160faafa8e0e10f09d6975fac6c7a0"),
-            &[hash(
-                b"1c364b5af97b6e6a9bea86be0e9bed30a8778c234e49af4bf81d23977950931e",
-            )],
-        ),
-    ];
-    retain(catalogue, PINS.iter().copied(), None);
+    retain(catalogue, hunt_wrath_predecessors(), None);
     retain(catalogue, token_exchange_predecessors(), None);
 }
 
@@ -855,118 +835,26 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
 
     // Preserve each pre-NPC catalogue's absent-track values. The listed tracks
     // first appeared after the saved definition (origin/main, e2750951 or 6ed77c6).
-    for (quest, active, current_npc, previous, added_tracks) in [
-        (
-            BIGFOOT,
-            BIGFOOT_DAILY_PIN,
-            hash(b"5b0174c4ef48cb8a07af8b714a8147f12a34c1cad004617791b3ce66f2f25d24"),
-            hash(b"f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8"),
-            &[BIGFOOT_CRYSTAL_PACKAGES][..],
-        ),
-        (
-            BIGFOOT,
-            BIGFOOT_DAILY_PIN,
-            hash(b"5b0174c4ef48cb8a07af8b714a8147f12a34c1cad004617791b3ce66f2f25d24"),
-            hash(b"dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e"),
-            &[],
-        ),
-        (
-            "oteryn:quest.killing_in_the_name_of_quest",
-            REGIONAL_HUNT_PIN,
-            REGIONAL_HUNT_NPC_PIN,
-            hash(b"0e8dbe9c22d927f578ce13cc34422aca2ba6c26d115e16ec5f4efc0559858e3e"),
-            &[],
-        ),
-        (
-            DANGEROUS_DEPTHS,
-            DANGEROUS_DEPTHS_DAILY_PIN,
-            hash(b"e5858e053f87e18aff3b8719ad1e6631264aa546ce702be8a27dd36e9ec9c8ea"),
-            hash(b"b40749d3d6b71955c959b55b17a6041183beb23d80ac97e6ce96a5997ea25722"),
-            &[],
-        ),
-        (
-            "oteryn:quest.killing_in_the_name_of_quest",
-            REGIONAL_HUNT_PIN,
-            REGIONAL_HUNT_NPC_PIN,
-            hash(b"a93a877941b43d3bd8af8164f1703f9be75d069267f9d507f016097a869494a8"),
-            &[
-                "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
-                "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
-                "oteryn:quest-progress/hunting-tasks/minotaurs/phase",
-                "oteryn:quest-progress/hunting-tasks/necromancers/phase",
-                "oteryn:quest-progress/hunting-tasks/pirates/boss-visits",
-                "oteryn:quest-progress/hunting-tasks/pirates/phase",
-            ],
-        ),
-        (
-            "oteryn:quest.killing_in_the_name_of_quest",
-            REGIONAL_HUNT_PIN,
-            REGIONAL_HUNT_NPC_PIN,
-            hash(b"3ab25e379c74158e9a2f9a093fd6684084de2e257e6d179ac39f426268768ff1"),
-            &[
-                "oteryn:quest-progress/chosen/killing_in_the_name_of/count",
-                "oteryn:quest-progress/chosen/killing_in_the_name_of/phase",
-                "oteryn:quest-progress/chosen/killing_in_the_name_of/reported",
-                "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
-                "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
-                "oteryn:quest-progress/hunting-tasks/minotaurs/phase",
-                "oteryn:quest-progress/hunting-tasks/necromancers/phase",
-                "oteryn:quest-progress/hunting-tasks/pirates/boss-visits",
-                "oteryn:quest-progress/hunting-tasks/pirates/phase",
-            ],
-        ),
-        (
-            "oteryn:quest.wrath_of_the_emperor_quest",
-            WRATH_PIN,
-            WRATH_NPC_PIN,
-            hash(b"f3d60b1ad2225008433ceaea7e987126f6303e627da3a332c4ef54d4dedd3adb"),
-            &[
-                "oteryn:quest-progress/wrath-city/completed",
-                "oteryn:quest-progress/wrath-city/crate-collected-at",
-                "oteryn:quest-progress/wrath-city/fish-collected-at",
-                "oteryn:quest-progress/wrath-city/last-report",
-            ],
-        ),
-        (
-            "oteryn:quest.wrath_of_the_emperor_quest",
-            WRATH_PIN,
-            WRATH_NPC_PIN,
-            hash(b"6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6"),
-            &[
-                "oteryn:quest-progress/1150",
-                "oteryn:quest-progress/chosen/wrath/crystals",
-                "oteryn:quest-progress/chosen/wrath/magistrati",
-                "oteryn:quest-progress/chosen/wrath/nobles",
-                "oteryn:quest-progress/chosen/wrath/stage",
-                "oteryn:quest-progress/wrath-city/completed",
-                "oteryn:quest-progress/wrath-city/crate",
-                "oteryn:quest-progress/wrath-city/crate-collected-at",
-                "oteryn:quest-progress/wrath-city/fish",
-                "oteryn:quest-progress/wrath-city/fish-collected-at",
-                "oteryn:quest-progress/wrath-city/last-report",
-                "oteryn:quest-progress/wrath-city/prisoners",
-                "oteryn:quest-progress/wrath-city/supplies",
-            ],
-        ),
-    ] {
-        if catalogue.definition_hash(quest) != Some(active) {
+    for row in &tables().daily_npc {
+        let quest = row.quest.as_str();
+        if catalogue.definition_hash(quest) != Some(row.active) {
             continue;
         }
         let Some((_, source_defaults)) = catalogue
             .npc_legacy
             .get(quest)
-            .filter(|(pin, _)| *pin == current_npc)
+            .filter(|(pin, _)| *pin == row.current_npc)
         else {
             continue;
         };
         let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
-        if predecessors.iter().all(|entry| entry.hash != previous) {
+        if predecessors.iter().all(|entry| entry.hash != row.previous) {
             let mut defaults = source_defaults.clone();
-            for &track in added_tracks {
+            for track in &row.added_tracks {
                 defaults.remove(track);
             }
             predecessors.push(NpcDefinitionPredecessor {
-                hash: previous,
+                hash: row.previous,
                 defaults,
             });
         }
@@ -1022,6 +910,14 @@ fn tibia_tales_before_fountain(catalogue: &QuestStateCatalogue) -> Option<Defini
 mod tests {
     use super::*;
     use crate::quest::{loader, npc_rules};
+
+    const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
+    const BIGFOOT_CRYSTAL_PACKAGES: &str =
+        "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened";
+    const DANGEROUS_DEPTHS: &str = "oteryn:quest.dangerous_depths_quest";
+    // Origin/staging 831da7fde1, before the Zalamon opening dropped its Premium gate.
+    const WRATH_BEFORE_ZALAMON_PREMIUM: DefinitionHash =
+        hash(b"256a27adb0005f131a32656c35fe4f4fc5fb84fc24bf0480d122c6ea76edaa8d");
 
     const GRAVE_DANGER_PRE_ZELOS: DefinitionHash =
         hash(b"9f3e5b1cb514d0aa4c8b475fd041fc61910791a53da2ce3ebd1cc80c9d31d2ab");
@@ -1148,6 +1044,61 @@ mod tests {
     }
 
     #[test]
+    fn invalid_slice_and_daily_rows_are_refused_with_their_file_name() -> Result<(), String> {
+        let slice = serde_json::json!({
+            "kind": "quest_slice",
+            "quest": "oteryn:quest.black_knight_quest",
+            "added_tracks": [],
+            "added_transitions": ["oteryn:quest-reward/black-knight"]
+        });
+        let daily = serde_json::json!({
+            "kind": "daily_npc",
+            "quest": "oteryn:quest.black_knight_quest",
+            "active": "a".repeat(64),
+            "current_npc": "b".repeat(64),
+            "previous": "c".repeat(64),
+            "added_tracks": ["oteryn:quest-progress/black-knight"]
+        });
+        parse(&[(PINS_NAME, &pin_document(&[slice.clone(), daily.clone()]))])?;
+        let changed = |row: &serde_json::Value, field: &str, value: serde_json::Value| {
+            let mut row = row.clone();
+            row[field] = value;
+            row
+        };
+        for rows in [
+            vec![changed(&slice, "added_transitions", serde_json::json!([]))],
+            vec![changed(
+                &slice,
+                "added_tracks",
+                serde_json::json!(["oteryn:quest.black_knight_quest"]),
+            )],
+            vec![changed(
+                &slice,
+                "added_transitions",
+                serde_json::json!(["oteryn:item.sword"]),
+            )],
+            vec![changed(&slice, "tracks", serde_json::json!([]))],
+            vec![changed(&daily, "previous", "c".repeat(63).into())],
+            vec![changed(
+                &daily,
+                "added_tracks",
+                serde_json::json!([
+                    "oteryn:quest-progress/black-knight",
+                    "oteryn:quest-progress/black-knight"
+                ]),
+            )],
+            vec![daily.clone(), daily],
+        ] {
+            let text = pin_document(&rows);
+            let error = parse(&[(PINS_NAME, &text)])
+                .err()
+                .ok_or_else(|| format!("accepted {text}"))?;
+            assert!(error.starts_with(PINS_NAME), "{error}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_second_file_appends_its_pin_rows() -> Result<(), String> {
         let mut second = pin_row();
         second["current"] = "c".repeat(64).into();
@@ -1171,6 +1122,9 @@ mod tests {
             authored_gameplay_predecessors().count(),
             daily_predecessors().count(),
             token_exchange_predecessors().count(),
+            hunt_wrath_predecessors().count(),
+            tables().quest_slices.len(),
+            tables().daily_npc.len(),
             content_train_successors().count(),
             npc_snapshot_predecessors().count(),
             source_route_predecessors().count(),

@@ -83,7 +83,11 @@ still need Rust:
    definition that saved Characters still hold, one row per changed Quest. The rows never
    enter a definition hash. A definition that the forms cannot rebuild needs Rust.
 8. `content/quests/published-pins/` holds the published definition hashes that a changed
-   definition still accepts (citation refreshes, predecessors and train successors).
+   definition still accepts (citation refreshes, predecessors, quest slices,
+   pre-NPC defaults and train successors).
+9. `content/quests/kill-counters/` holds the fixed native kill counters and, per row, their
+   rule. A new rule kind needs Rust.
+10. `content/quests/kill-objectives/` holds the native kill objectives and the Spike party hunts.
 
 Hand lists of existing Quests keep their order: it is a precedence.
 

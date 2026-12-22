@@ -40,7 +40,7 @@ quest/ice_islands_seals.rs 4
 quest/ice_seal_paint.rs 4
 quest/isle_of_evil.rs 4
 quest/item_disguises.rs 2
-quest/kill_objectives.rs 24
+quest/kill_objectives.rs 3
 quest/koshei_amulet.rs 5
 quest/last_creep_native.rs 2
 quest/lightbearer.rs 2
@@ -56,10 +56,9 @@ quest/make_believe/gong.rs 4
 quest/mod.rs 13
 quest/monk_shrines.rs 11
 quest/native_kill_goals.rs 5
-quest/native_kills.rs 68
-quest/native_kills/fugue.rs 4
-quest/native_kills/great_dragon_hunt.rs 5
-quest/native_kills/phase_settlements.rs 13
+quest/native_kills.rs 18
+quest/native_kills/fugue.rs 2
+quest/native_kills/phase_settlements.rs 3
 quest/native_kills/registry.rs 2
 quest/native_rules.rs 1
 quest/nimmersatt.rs 1
