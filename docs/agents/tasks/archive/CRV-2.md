@@ -61,7 +61,7 @@ owned_paths:
 - New tests before the fixes: 7 failed, 2 guards passed; after them: 9 passed.
 - Review follow-up tests on the code before the follow-up: 3 failed; after it: 3 passed.
 - `cargo test --locked -p oteryn-client-ui --quiet`: pass
-- `cargo test --locked -p oteryn-client --features bevy-shell --lib --quiet`: 4397 passed, 1 failed
+- `cargo test --locked -p oteryn-client --features bevy-shell --lib --quiet`: 4399 passed, 1 failed
   (the base failure named above), 2 ignored
 - `cargo clippy --locked -p oteryn-client -p oteryn-client-ui --all-targets --quiet -- -D warnings`: pass
 - `cargo clippy --locked -p oteryn-client --features bevy-shell --all-targets --quiet -- -D warnings`: pass
