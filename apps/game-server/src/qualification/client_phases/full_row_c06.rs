@@ -221,7 +221,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                     cooldown_until = cooldown_until.max(tokio::time::Instant::now() + Duration::from_millis(remaining));
                 }
             }
-            matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged)
+            // A regeneration tick is not the rune: require full health or a rune-sized gain.
+            matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged
+                && (delta.value.health == delta.value.max_health
+                    || delta.value.health - damaged >= 20))
         },
     )
     .await?;

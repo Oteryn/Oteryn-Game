@@ -337,23 +337,32 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("cooldown-no-cost", cooldown.result_server_sequence)?;
     let session = caster.join_snapshot().game_session_id;
     let position = caster.world_spatial().actor_position;
-    logout(&mut caster).await?;
+    full_e2ef5::with_observer_liveness(
+        &mut observer,
+        super::full_row_p05::logout_after_combat(&mut caster),
+    )
+    .await?;
+    // Mana regenerates while the fight lock runs out: compare with the vitals at logout.
+    let left = caster
+        .actor_vitals()
+        .copied()
+        .ok_or("step=fresh-admission-condition observed=no-vitals-at-logout")?;
     caster = connect_character(clients, 0xb3, 1).await?;
     if caster.join_snapshot().game_session_id == session
         || caster.world_spatial().actor_position != position
         || caster
             .actor_vitals()
-            .is_none_or(|v| v.mana != paid.mana || v.soul != paid.soul)
+            .is_none_or(|v| v.mana != left.mana || v.soul != left.soul)
     {
         return Err("step=fresh-admission-condition observed=session/position/vitals-mismatch need=durable-condition-state".into());
     }
     observer
-        .service_liveness(Duration::from_millis(100))
+        .service_liveness(Duration::from_millis(1_000))
         .await?;
     if visible(&observer, own(&caster)?) {
         return Err("step=fresh-admission-condition observed=caster-visible need=reloaded-invisibility-condition".into());
     }
-    row.pass("fresh-admission-condition", cast.result_server_sequence)?;
+    row.pass("fresh-admission-condition", observer.last_server_sequence())?;
     let back = cleanup_route(world, tile(caster.world_spatial().actor_position)?)
         .ok_or("step=cleanup observed=no-caster-route-home")?;
     full_e2ef5::with_observer_liveness(

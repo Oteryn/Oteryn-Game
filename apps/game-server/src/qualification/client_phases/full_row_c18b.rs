@@ -339,14 +339,11 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
     }
 
     attempt.at("fresh-admission");
+    let old_session = client.join_snapshot().game_session_id;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    // Read after the accepted reply: vitals regenerate while the fight lock runs out.
     let retained_position = client.world_spatial().actor_position;
     let retained_vitals = client.actor_vitals().copied().ok_or("actor-vitals-absent")?;
-    let old_session = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout-refused".into());
-    }
     drop(client);
     let client = connect_character(clients, 0xc9, 1).await?;
     attempt.observed(client.join_snapshot().game_session_id);

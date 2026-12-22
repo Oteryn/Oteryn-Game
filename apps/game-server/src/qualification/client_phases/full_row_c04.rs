@@ -458,12 +458,9 @@ async fn journey(
     }
     row.pass(6, &recovered);
 
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    // Read after the accepted reply: mana regenerates while the fight lock runs out.
     let durable_mana = mana(&client)?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("LOGOUT refused after cast lifecycle".into());
-    }
     let mut fresh = connect_world(clients, 0xc5)
         .await
         .map_err(|error| admission_error("fresh-admission", error))?;
