@@ -33,6 +33,10 @@ PY_REUSED_GROUPS
     then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack'; exit 2
     fi
+    # A reused stack starts no Open PvP node, so no row that connects to one can run on it.
+    if [[ "$NODE_BOOT_WORLD" == 1 && "$pvp_world" == 1 ]]; then
+      echo 'NODE_BOOT_RESULT=BLOCKED reason=pvp_rows_require_fresh_stack'; exit 2
+    fi
     if [[ "$NODE_BOOT_WORLD" == 1 && ( "${kept_world_profile:-}" != "$NODE_BOOT_WORLD_PROFILE"
       || "${kept_world_regions:-}" != "$WORLD_REGIONS" ) ]]; then
       blocked kept_stack_world_regions_mismatch
@@ -379,7 +383,11 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
 # The dispatch PostgreSQL tests accept only this admin name on the maintenance database;
 # each creates and drops its own database in this disposable cluster.
-echo "CREATE ROLE oteryn_test_admin LOGIN SUPERUSER PASSWORD '$PG_ADMIN_PASSWORD'" | psql_admin postgres
+# Slow statements are logged with their text, so a statement with a password logs no duration.
+psql_admin postgres <<SQL
+SET log_min_duration_statement = -1;
+CREATE ROLE oteryn_test_admin LOGIN SUPERUSER PASSWORD '$PG_ADMIN_PASSWORD';
+SQL
 TEST_ADMIN_URL="postgresql://oteryn_test_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/postgres"
 
 capture_s16a() {
@@ -550,6 +558,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   psql_admin oteryn_node_boot < "$GAME_SOURCE/tools/qualification/node_boot/market_clock.sql"
 fi
 psql_admin oteryn_node_boot <<SQL
+SET log_min_duration_statement = -1;
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;

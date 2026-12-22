@@ -544,7 +544,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 29), ('W11.full', 30)):
+        for w11_rows, count in (('', 30), ('W11.full', 31)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -554,10 +554,19 @@ WORK=.
                 self.assertEqual(len(set(accounts)), count)
                 for row in ("C05_EXIVA_ACCOUNT", "C05_TARGET_ACCOUNT", "C06_CASTER_ACCOUNT",
                             "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT", "C20D_ACCOUNT",
-                            "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT"):
+                            "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT", "G13_MONK_ACCOUNT"):
                     account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
                     self.assertIn(account, accounts)
 
+
+
+class SecretLoggingTests(unittest.TestCase):
+    def test_role_passwords_are_created_with_duration_logging_off(self):
+        text = (HERE / 'provision_stack.sh').read_text()
+        blocks = [block for block in re.findall(r'<<SQL\n(.*?)\nSQL\n', text, re.DOTALL) if 'PASSWORD' in block]
+        self.assertEqual(sum(block.count("LOGIN") for block in blocks), text.count("PASSWORD '$"))
+        for block in blocks:
+            self.assertTrue(block.startswith('SET log_min_duration_statement = -1;\n'), block)
 
 
 class ReuseTests(unittest.TestCase):
@@ -646,6 +655,19 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(),
                                      'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack')
             self.assertEqual(self.run_guard(temp, 'teardown', 'NODE_BOOT_E2E_ONLY=mp').returncode, 0)
+
+    def test_reuse_refuses_rows_that_connect_to_the_pvp_world(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for batch, allowed in (('44:1', False), ('52:1', False), ('45:7', True)):
+                with self.subTest(batch=batch):
+                    self.assertEqual(self.save_state(temp, batch=batch).returncode, 0)
+                    result = self.run_guard(temp, 1, f'export OTERYN_E2E_ROW_BATCH={batch}')
+                    if allowed:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                        self.assertEqual(result.stdout.strip(),
+                                         'NODE_BOOT_RESULT=BLOCKED reason=pvp_rows_require_fresh_stack')
 
     def test_w11_reruns_require_the_same_compiled_world_regions(self):
         with tempfile.TemporaryDirectory() as temp:
