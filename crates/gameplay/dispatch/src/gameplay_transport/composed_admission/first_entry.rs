@@ -113,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.writer_released.notify_one();
         }
         phase.set("reserve_precondition");
-        match self.current_assignment_precondition().await {
+        match self.observed_assignment_precondition().await {
             Ok(true) => {}
             Ok(false) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
@@ -399,7 +399,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         stage("durable_position_read");
         phase.set("reserve_precondition");
-        match self.current_assignment_precondition().await {
+        match self.observed_assignment_precondition().await {
             Ok(true) => {}
             Ok(false) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
@@ -408,10 +408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // P18: a busy holder waits at the failing dependency within this budget
         // instead of replaying first entry.
         let Ok(equipment_effects) = self
-            .read_admission_effects_within(
-                game_session_id,
-                Some((budget, position_fence.item_fence())),
-            )
+            .read_admission_effects_within(game_session_id, Some((budget, position_fence)))
             .await
         else {
             return phase.unavailable("equipment_effects_unavailable");

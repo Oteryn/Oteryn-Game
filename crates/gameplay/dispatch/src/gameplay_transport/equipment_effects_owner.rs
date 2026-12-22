@@ -6,7 +6,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
 use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentSnapshot;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::gameplay_transport::{AdmissionRetryBudget, operator_event};
 use oteryn_gameplay_combat_rules::attack::AttackConstants;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
@@ -893,7 +893,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn read_admission_effects_within(
         &self,
         session: crate::foundation::GameSessionId,
-        entry: Option<(&AdmissionRetryBudget<'_>, CurrentCharacterItemFence)>,
+        entry: Option<(&AdmissionRetryBudget<'_>, CurrentCharacterGameplayFence)>,
     ) -> Result<Option<AdmissionEffects>, ()> {
         let Some(native) = self
             .active_generation
@@ -901,23 +901,39 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let equipment = match entry {
-            Some((budget, _)) => super::read_current_equipment_within(self, session, budget).await,
-            None => super::read_current_equipment(self, session).await,
-        }
-        .ok_or(())?;
+        let (equipment, fence) = match entry {
+            // One snapshot proves the session and reads its equipment.
+            Some((budget, expected)) => {
+                let digest = native.source_digest();
+                super::require_pinned_equipment(self, &expected.item_fence()).await?;
+                let read = read_effects_dependency(Some(budget), "equipment_snapshot", || {
+                    self.root.observe_movement_equipment(
+                        self.character,
+                        self.holder,
+                        session,
+                        digest,
+                    )
+                })
+                .await
+                .map_err(|_| ())?;
+                if *read.fence() != expected.item_fence() {
+                    return Err(());
+                }
+                (read.equipment().clone(), expected)
+            }
+            None => {
+                let equipment = super::read_current_equipment(self, session)
+                    .await
+                    .ok_or(())?;
+                let fence = self
+                    .current_quest_fence_durable(session)
+                    .await
+                    .map_err(|_| ())?
+                    .ok_or(())?;
+                (equipment, fence)
+            }
+        };
         let budget = entry.map(|(budget, _)| budget);
-        let fence = read_effects_dependency(budget, "equipment_session_fence", || {
-            self.current_quest_fence_durable(session)
-        })
-        .await
-        .map_err(|_| ())?
-        .ok_or(())?;
-        if let Some((_, expected)) = entry
-            && fence.item_fence() != expected
-        {
-            return Err(());
-        }
         self.equipment_effects_from_snapshot(session, equipment, fence, native, None, budget)
             .await
             .map(Some)
@@ -1054,6 +1070,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 Some(origin) => {
                     self.root
                         .read_house_worn_imbuements(self.character, self.holder, fence, origin)
+                        .await
+                }
+                // Only a first entry brings a budget.
+                None if budget.is_some() => {
+                    self.root
+                        .observe_worn_imbuements(self.character, self.holder, fence)
                         .await
                 }
                 None => {

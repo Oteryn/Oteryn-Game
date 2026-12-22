@@ -471,7 +471,7 @@ pub(super) async fn lock_equipment_content(
     Ok(())
 }
 
-async fn assert_equipment_content(
+pub(super) async fn assert_equipment_content(
     tx: &mut Transaction<'_, Postgres>,
     world: &[u8; 16],
     channel: &[u8; 16],
@@ -1606,8 +1606,8 @@ impl DurabilityRoot {
         let record = recovery.record_for(self).map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| Box::pin(async move {
+            let mut tx = super::db::begin_observation_transaction(connection, deadline).await?;
             super::character_authority::observe_recovery_fence(&mut tx, &record).await?;
             let current = store.current_session_in_transaction(&mut tx, session).await?;
             if current.session_state() != crate::foundation::GameSessionState::Active {

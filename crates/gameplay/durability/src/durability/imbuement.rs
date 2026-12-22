@@ -182,6 +182,45 @@ impl DurabilityRoot {
             .await
     }
 
+    /// The worn imbuements a login projects, from a read connection. Every later write of
+    /// them proves its own fence and rows.
+    pub async fn observe_worn_imbuements(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<Vec<EquippedImbuement>, DurabilityError> {
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                let mut tx = super::db::begin_observation_transaction(connection, deadline).await?;
+                super::character_authority::observe_recovery_fence(&mut tx, &record).await?;
+                if super::character_progression::observe_item_only_fence(
+                    &mut tx,
+                    &fence.item_fence(),
+                    &node,
+                )
+                .await?
+                .is_err()
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let rows = read_worn_in_transaction(
+                    &mut tx,
+                    fence.character_id,
+                    fence.runtime_scope.world_id(),
+                )
+                .await?;
+                super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(rows)
+            })
+        })
+        .await
+    }
+
     /// Read-only House projection. The ordinary Channel checkpoint writer stays closed.
     pub async fn read_house_worn_imbuements(
         &self,

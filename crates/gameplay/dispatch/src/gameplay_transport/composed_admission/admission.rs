@@ -889,12 +889,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
     ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
         let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
-        let Some(assignment) = self.root.read_runtime_scope_assignment(scope).await? else {
-            return Ok(false);
+        let assignment = self.root.read_runtime_scope_assignment(scope).await?;
+        Ok(self.assignment_is_current(assignment).await)
+    }
+
+    /// The same comparison for a first entry, from a read connection. The admission commit
+    /// proved the assignment under its locks, and every later write proves it again.
+    pub(super) async fn observed_assignment_precondition(
+        &self,
+    ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
+        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
+        let assignment = self.root.observe_runtime_scope_assignment(scope).await?;
+        Ok(self.assignment_is_current(assignment).await)
+    }
+
+    async fn assignment_is_current(
+        &self,
+        assignment: Option<crate::durability::runtime_scope_assignment::RuntimeScopeAssignment>,
+    ) -> bool {
+        let Some(assignment) = assignment else {
+            return false;
         };
         let fact = self.holder.fact();
         let binding = self.runtime.lock().await.binding();
-        Ok(assignment.state == AssignmentState::Assigned
+        assignment.state == AssignmentState::Assigned
             && assignment.holder == Some(fact)
             && binding.matches_committed_assignment(
                 self.world_id,
@@ -904,7 +922,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 assignment.ownership_generation,
                 assignment.source_revision,
                 &assignment.decision_identity,
-            ))
+            )
     }
 
     /// Commit the reserved actor of a fresh admission. S15a: the commit starts Crystal's login
