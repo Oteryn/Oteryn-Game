@@ -549,30 +549,34 @@ fn finish_filter(
     let mut filter = panel.details.filter;
     filter.search = search.value().to_string();
     filter.depot_only = checked;
+    let invalid = || {
+        play.link
+            .market_filter_error(oteryn_client_ui::tr!("Enter valid catalogue filter values"));
+    };
     for (_, field, text) in &fields {
         let value = text.value().to_string();
         match field.kind {
             FilterKind::Vocation => {
                 let Some(value) = optional_number(&value) else {
-                    return;
+                    return invalid();
                 };
                 filter.vocation = value;
             }
             FilterKind::Minimum => {
                 let Some(value) = optional_number(&value) else {
-                    return;
+                    return invalid();
                 };
                 filter.minimum_level = value;
             }
             FilterKind::Maximum => {
                 let Some(value) = optional_number(&value) else {
-                    return;
+                    return invalid();
                 };
                 filter.maximum_level = value;
             }
             FilterKind::Forge => {
                 let Some(value) = optional_number(&value) else {
-                    return;
+                    return invalid();
                 };
                 filter.forge_class = value;
             }
@@ -589,5 +593,7 @@ fn finish_filter(
     if filter.valid() {
         play.link
             .market_query(MarketQuery::Catalogue { filter, page: 0 });
+    } else {
+        invalid();
     }
 }

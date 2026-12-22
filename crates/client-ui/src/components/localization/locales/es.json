@@ -5,6 +5,8 @@
  "Hireling checkout answered. The purchase outcome is unknown.": "Se registró la selección del sirviente. Se desconoce el resultado de la compra.",
  "Hireling purchase confirmed.": "Compra del sirviente confirmada.", "VIP contact added.": "Contacto VIP añadido.", "Bounty Talisman updated.": "Talismán de recompensas actualizado.", "Cast consent updated.": "Consentimiento de retransmisión actualizado.",
  "Crash report delivered.": "Informe de fallo enviado.", "Survey delivered.": "Encuesta enviada.",
+ "Enter valid catalogue filter values": "Introduce valores válidos en los filtros del catálogo",
+ "Finish or cancel the current trade first": "Termina o cancela primero el intercambio actual",
  "No Worlds or Channels are available. Try signing in again later.": "No hay mundos ni canales disponibles. Intenta iniciar sesión más tarde.",
  "World and Channel selection is disabled on this Platform.": "La selección de mundo y canal está desactivada en esta plataforma.",
  "The World and Channel registry is temporarily unavailable. Try signing in again later.": "El registro de mundos y canales no está disponible temporalmente. Intenta iniciar sesión más tarde.",

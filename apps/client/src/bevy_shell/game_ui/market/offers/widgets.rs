@@ -132,12 +132,19 @@ pub(in super::super) fn editor(
             },
         ),
     );
-    let quantity = field(
+    let quantity = drafts.field(
         commands,
-        skin,
-        Field::Quantity,
+        DraftRole::Quantity(selected.map(|offer| offer.offer)),
         "1",
-        "market.offer.quantity",
+        |commands| {
+            field(
+                commands,
+                skin,
+                Field::Quantity,
+                "1",
+                "market.offer.quantity",
+            )
+        },
     );
     commands.entity(accept).add_child(quantity);
     button(

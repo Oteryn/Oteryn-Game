@@ -13,6 +13,8 @@ pub struct MarketPanel {
     pub hand_filter: Option<u8>,
     pub hand_positions: std::collections::BTreeMap<u32, Option<u8>>,
     pub hand_pending: Option<u32>,
+    /// Lookups without an answer; skipped until the hand filter is used again.
+    pub hand_failed: std::collections::BTreeSet<u32>,
     pub funds: Option<(u64, u64)>,
     pub funds_pending: bool,
     pub funds_feedback: Option<&'static str>,
@@ -40,6 +42,7 @@ impl Default for MarketPanel {
             hand_filter: None,
             hand_positions: Default::default(),
             hand_pending: None,
+            hand_failed: Default::default(),
             funds: None,
             funds_pending: false,
             funds_feedback: None,
@@ -148,9 +151,13 @@ impl MarketPanel {
 
     pub fn reset_activity_scope(&mut self) {
         self.pending = None;
+        // Negotiated with the session, not per activity.
+        let presentation_selected = self.details.presentation_selected;
         self.details = Default::default();
+        self.details.presentation_selected = presentation_selected;
         self.hand_pending = None;
         self.hand_positions.clear();
+        self.hand_failed.clear();
         self.funds_pending = false;
         self.funds = None;
         self.funds_feedback = None;

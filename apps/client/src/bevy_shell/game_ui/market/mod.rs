@@ -158,7 +158,15 @@ fn project(
     }
     let mut drafts = Drafts(previous.iter().filter(|_| same_session).collect());
     if state.seen.as_ref() != Some(&panel) {
-        state.offer = None;
+        // Only the unchanged offer in the same listing stays selected; its index may move.
+        state.offer = state.offer.and_then(|index| {
+            let old = state.seen.as_ref().filter(|_| same_session)?;
+            if old.view != panel.view || old.definition != panel.definition {
+                return None;
+            }
+            let row = old.rows.get(index)?;
+            panel.rows.iter().position(|next| next == row)
+        });
     }
     state.dirty = false;
     let revision = state.key.map_or(0, |key| key.revision.wrapping_add(1));

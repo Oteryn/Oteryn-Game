@@ -11,7 +11,6 @@ struct Row {
 #[derive(Clone)]
 struct Quote {
     key: Key,
-    panel: MarketPanel,
     item_name: String,
     offer: MarketRow,
 }
@@ -86,14 +85,22 @@ fn available(owner: &HostOwner) -> bool {
             .as_ref()
             .is_some_and(|play| !play.view.gameplay_input_blocked(&play.link))
 }
-fn valid(owner: &HostOwner, market: &State, quote: &Quote) -> bool {
-    available(owner)
-        && owner.generation() == quote.key.generation
-        && market.key == Some(quote.key)
-        && owner
-            .play
-            .as_ref()
-            .is_some_and(|play| play.link.market_panel() == quote.panel)
+fn listed(panel: &MarketPanel, offer: &MarketRow) -> bool {
+    panel.open
+        && panel.selected
+        && panel.view == oteryn_client_ui::market::MarketView::Browse
+        && panel.pending.is_none()
+        && panel.details.pending.is_none()
+        && panel.definition == offer.definition
+        && panel.rows.contains(offer)
+}
+/// The live panel, while the confirmed offer is still listed exactly as quoted.
+fn valid(owner: &HostOwner, quote: &Quote) -> Option<MarketPanel> {
+    if !available(owner) || owner.generation() != quote.key.generation {
+        return None;
+    }
+    let panel = owner.play.as_ref()?.link.market_panel();
+    listed(&panel, &quote.offer).then_some(panel)
 }
 fn select(
     event: On<Activate>,
@@ -118,17 +125,11 @@ fn select(
     };
     let panel = play.link.market_panel();
     if market.seen.as_ref() != Some(&panel)
-        || !panel.open
-        || !panel.selected
-        || panel.view != oteryn_client_ui::market::MarketView::Browse
-        || panel.pending.is_some()
-        || panel.details.pending.is_some()
-        || panel.definition != row.offer.definition
+        || !listed(&panel, &row.offer)
         || row.offer.side != 2
         || row.offer.state != 1
         || row.offer.amount == 0
         || row.offer.price == 0
-        || !panel.rows.contains(&row.offer)
     {
         return;
     }
@@ -142,7 +143,6 @@ fn select(
     state.clear();
     state.quote = Some(Quote {
         key: row.key,
-        panel,
         item_name,
         offer: row.offer.clone(),
     });
@@ -186,7 +186,6 @@ fn activate(
     controls: Query<&Control>,
     fields: Query<(Entity, &EditableText), With<Quantity>>,
     owner: NonSend<HostOwner>,
-    market: Res<State>,
     mut state: ResMut<PurchaseState>,
     guard: ModalGuard,
 ) {
@@ -200,10 +199,10 @@ fn activate(
         state.clear();
         return;
     }
-    let Some(quote) = state
+    let Some((quote, panel)) = state
         .quote
         .as_ref()
-        .filter(|quote| valid(&owner, &market, quote))
+        .and_then(|quote| Some((quote, valid(&owner, quote)?)))
     else {
         state.clear();
         return;
@@ -227,8 +226,7 @@ fn activate(
                 return;
             };
             if let Some(play) = &owner.play {
-                play.link
-                    .market_buy_bound(&quote.panel, &quote.offer, amount);
+                play.link.market_buy_bound(&panel, &quote.offer, amount);
             }
             // Consume this consent even if authority changed during the atomic owner check.
             state.clear();
@@ -238,7 +236,6 @@ fn activate(
 }
 fn finish(
     owner: NonSend<HostOwner>,
-    market: Res<State>,
     mut state: ResMut<PurchaseState>,
     fields: Query<&EditableText, With<Quantity>>,
     controls: Query<&Control>,
@@ -253,10 +250,11 @@ fn finish(
         || !controls
             .get(source)
             .is_ok_and(|control| control.revision == revision)
-        || !state
+        || state
             .quote
             .as_ref()
-            .is_some_and(|quote| valid(&owner, &market, quote))
+            .and_then(|quote| valid(&owner, quote))
+            .is_none()
     {
         return;
     }
@@ -272,7 +270,6 @@ fn finish(
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
-    market: Res<State>,
     skin: Res<Skins>,
     mut state: ResMut<PurchaseState>,
     mut focus: ResMut<InputFocus>,
@@ -281,7 +278,7 @@ fn project(
     if state
         .quote
         .as_ref()
-        .is_some_and(|quote| !valid(&owner, &market, quote))
+        .is_some_and(|quote| valid(&owner, quote).is_none())
     {
         state.clear();
     }

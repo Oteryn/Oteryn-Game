@@ -219,15 +219,24 @@ pub(super) fn build(
                 source,
                 item.count
             );
-            button(
+            let select = button(
                 commands,
                 skins,
                 row,
                 action(Kind::Select(item.handle)),
                 &caption,
-                110.,
+                150.,
                 panel,
             );
+            let shown = Offer {
+                definition: item.item_definition_ref.get(),
+                count: item.count.get(),
+                sub_type: item.sub_type,
+                appearance_id: std::num::NonZeroU16::new(item.appearance_id),
+            };
+            if let Some(icon) = artwork(commands, shown, false) {
+                commands.entity(select).add_child(icon);
+            }
             if panel.items.can_open {
                 button(
                     commands,

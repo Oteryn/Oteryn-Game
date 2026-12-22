@@ -22,6 +22,8 @@ pub struct CoinPanel {
     pub offer_cursor: String,
     pub last_operation: String,
     pub feedback: String,
+    /// The pending request is the confirmation's first send, not a retry.
+    first_send: bool,
 }
 fn uuid(v: &[u8; 16]) -> String {
     let h = v.iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -231,6 +233,7 @@ pub fn coin_control(
         _ => return None,
     };
     let payload = wire::encode(&r).ok()?;
+    p.first_send = action == 6;
     p.pending = Some(r);
     p.feedback = "Waiting for the server".into();
     Some(ServerMechanicCommand {
@@ -290,7 +293,14 @@ pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
                         | "idempotency_conflict"
                 )
             );
-        if completed || refused {
+        // "unavailable" precedes recording, so only a first send proves nothing is retained.
+        let unsent =
+            p.first_send && pending.as_ref() == Some(confirmed) && value["result"] == "unavailable";
+        let unknown = pending
+            .as_ref()
+            .is_some_and(|r| r.action == 8 && r.offer == confirmed.operation)
+            && value["result"] == "not_found";
+        if completed || refused || unsent || unknown {
             p.confirmed = None;
             p.reviewed = None;
         }
