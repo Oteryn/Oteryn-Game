@@ -18,9 +18,9 @@ async fn fixture_need(clients: &SeamClients<'_>, index: usize) -> verdict::Need 
 // Why a release wait ended without the terminal release.
 enum ReleaseError {
     /// The session was still live or in grace when the deadline passed.
-    Unreleased(Box<dyn Error>),
+    Unreleased(Box<dyn std::error::Error>),
     /// The database did not answer, so the fixture's state is unknown.
-    Unreadable(Box<dyn Error>),
+    Unreadable(Box<dyn std::error::Error>),
 }
 
 // A journey can lose its socket before logout, or be cancelled by its deadline.
