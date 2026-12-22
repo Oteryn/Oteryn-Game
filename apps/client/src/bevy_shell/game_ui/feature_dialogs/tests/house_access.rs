@@ -947,3 +947,5 @@ fn entrance_map_keeps_the_edit_row_bound_while_a_bid_is_pending() -> TestResult 
 fn house_type_status_name_and_area_controls_preserve_original_row_numbers() -> TestResult {
     house_window_action("Catalogue filters", 2, "")
 }
+
+mod sorting;

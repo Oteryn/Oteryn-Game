@@ -86,7 +86,7 @@ pub(in super::super) fn editor(
     parent: Entity,
     key: Key,
     panel: &MarketPanel,
-    ware: Option<&Ware>,
+    item: Option<(u32, &str)>,
     offer: Option<usize>,
     sell: bool,
     drafts: &mut Drafts,
@@ -155,7 +155,7 @@ pub(in super::super) fn editor(
         parent,
         &format!(
             "Create offer: {}",
-            ware.map_or("select an item", |ware| ware.name.as_str())
+            item.map_or("select an item", |(_, name)| name)
         ),
     );
     let types = row(commands, parent);
@@ -165,7 +165,7 @@ pub(in super::super) fn editor(
         types,
         key,
         Operation::Sell(false),
-        "Buy",
+        oteryn_client_ui::tr!("Buy"),
         "market.create.buy",
     );
     button(
@@ -174,7 +174,7 @@ pub(in super::super) fn editor(
         types,
         key,
         Operation::Sell(true),
-        "Sell",
+        oteryn_client_ui::tr!("Sell"),
         "market.create.sell",
     );
     let form = row(commands, parent);
@@ -190,7 +190,7 @@ pub(in super::super) fn editor(
         label(commands, skin, form, caption);
         let editor = drafts.field(
             commands,
-            DraftRole::Offer(ware.map(|ware| ware.definition), kind),
+            DraftRole::Offer(item.map(|(definition, _)| definition), kind),
             initial,
             |commands| field(commands, skin, kind, initial, name),
         );

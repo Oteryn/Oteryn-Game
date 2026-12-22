@@ -92,6 +92,15 @@ impl PlayLink {
             row.size = size;
         }
     }
+    /// The map fixture in a session that also negotiated the auction order.
+    pub(crate) fn bevy_house_auction_fixture(&self) {
+        self.bevy_house_map_fixture();
+        lock(&self.mailbox)
+            .properties
+            .house
+            .model
+            .auction_order_selected = true;
+    }
     /// The list fixture with three entrances: two on floor 7, one a floor below.
     pub(crate) fn bevy_house_map_fixture(&self) {
         self.bevy_house_list_fixture();

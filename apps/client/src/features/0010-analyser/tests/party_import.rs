@@ -269,6 +269,136 @@ fn live_party_split_edits_survive_refresh_reset_and_export_without_changing_fact
     Ok(())
 }
 
+/// Shop and market quotes never touch the shared hunt; only a new hunt or member set drops edits.
+#[test]
+fn party_split_edits_survive_live_prices_until_the_hunt_or_members_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::analyser::party::{HuntInterval, ValuationSource};
+    use oteryn_client_ui::analyser::PriceSource;
+    use oteryn_session::{AppliedDelta, SessionEvent, npc_service};
+    let member = |handle, name: &str, loot_value, supply_cost| Member {
+        handle,
+        name: name.into(),
+        available: true,
+        loot_value,
+        supply_cost,
+        ..Default::default()
+    };
+    let rows = vec![
+        member(9, "Alice", 1000, 100),
+        member(7, "Bob", 0, 300),
+        member(5, "Cara", 600, 0),
+    ];
+    // Last case: the third member leaves, the interval keeps its number.
+    for (number, last, kept) in [(4, 3, true), (5, 3, false), (4, 2, false)] {
+        let (link, mut incoming, outbox) = play_channel();
+        outbox.analyser_initialize(true);
+        {
+            let mut mailbox = lock(&link.mailbox);
+            mailbox.party.selected = true;
+            let analyser = &mut mailbox.analyser;
+            analyser.capabilities.party_interval = true;
+            for (item, source) in [(42, PriceSource::Merchant), (43, PriceSource::Market)] {
+                analyser.loot_sources.insert(item, source);
+                std::sync::Arc::make_mut(&mut analyser.loot_prices).insert(item, 1);
+            }
+        }
+        let mut sequence = 0;
+        let mut refresh = |number, members: &[Member]| -> Result<(), Box<dyn std::error::Error>> {
+            link.analyser_party_refresh();
+            let crate::combat_input::PlayCommand::Feature(command) = incoming.try_recv()? else {
+                return Err("party query".into());
+            };
+            assert_eq!(command.kind, wire::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL);
+            sequence += 1;
+            outbox.analyser_result(
+                &command,
+                &GatedCommandResult {
+                    command_id: sequence,
+                    server_sequence: sequence,
+                    status: oteryn_session::CommandStatus::Accepted,
+                    payload: HuntInterval {
+                        number,
+                        elapsed_seconds: 60,
+                        source: ValuationSource::Market,
+                        members: members.to_vec(),
+                    }
+                    .encode()?,
+                },
+            );
+            Ok(())
+        };
+        refresh(4, &rows)?;
+        let tools = oteryn_client_ui::analyser::Tool::ALL.len();
+        for (action, name, cost) in [(20, "Bob", "200"), (21, "Cara", "")] {
+            submit(
+                &link.mailbox,
+                &link.commands,
+                tools + action,
+                vec![String::new(), name.into(), cost.into()],
+            );
+        }
+        assert!(link.analyser_text().contains("Alice pays Bob: 700 gold"));
+
+        outbox.push(vec![SessionEvent::NpcTradeWindow(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: npc_service::NpcTradeWindow {
+                details: Vec::new(),
+                open: Some((
+                    oteryn_session::EntityRef {
+                        identity: [9; 16],
+                        generation: 2,
+                    },
+                    7,
+                )),
+                offers: vec![npc_service::NpcOffer {
+                    item_definition_ref: 42,
+                    side: oteryn_client_ui::npc_shop::NpcTradeSide::Sell,
+                    count: 1,
+                    unit_price: 12,
+                }],
+            },
+        })]);
+        {
+            let mut mailbox = lock(&link.mailbox);
+            mailbox.market.details.statistics = Some(oteryn_client_ui::market::details::Statistics {
+                definition: 43,
+                average: Some(77),
+                ..Default::default()
+            });
+            mailbox.publish_market_statistics();
+        }
+        let panel = link.analyser_panel();
+        assert_eq!(panel.loot_prices.get(&42), Some(&12), "merchant quote");
+        assert_eq!(panel.loot_prices.get(&43), Some(&77), "market average");
+
+        if last == 2 {
+            // A party roster change empties the shown measurements before the next refresh.
+            lock(&link.mailbox).analyser.party.clear();
+        }
+        refresh(number, rows.get(..last).ok_or("rows")?)?;
+        let text = link.analyser_text();
+        let panel = link.analyser_panel();
+        assert_eq!(
+            panel
+                .party_adjustments
+                .iter()
+                .map(|(name, edit)| (name.as_str(), edit.extra_cost, edit.excluded))
+                .collect::<Vec<_>>(),
+            if kept {
+                vec![("Bob", 200, false), ("Cara", 0, true)]
+            } else {
+                vec![]
+            },
+            "hunt {number}, {last} members"
+        );
+        assert_eq!(text.contains("Alice pays Bob: 700 gold"), kept, "{text}");
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn party_import_releases_mailbox_during_io_and_revalidates_session()
