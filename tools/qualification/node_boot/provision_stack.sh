@@ -461,6 +461,10 @@ fi
 if [[ -z "$NODE_BOOT_LIBTEST" ]]; then
   cargo +1.100.1 build --locked -p oteryn-game-server --bins "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
   cargo +1.100.1 test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    # G05 and G38 run client library tests inside a row; build them before the row's watchdog.
+    cargo +1.100.1 test --locked -p oteryn-client --lib --no-run || echo "client test prebuild failed; G05.full and G38.full report it" >&2
+  fi
 fi
 
 # Deployment administration: service user, directories, roles, migration.
