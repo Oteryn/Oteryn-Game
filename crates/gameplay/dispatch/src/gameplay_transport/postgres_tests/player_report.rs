@@ -2,7 +2,7 @@
 use super::fixture::{self, Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::domain::CharacterId;
-use crate::durability::guild_chat_fixture as characters;
+use crate::durability::{CheckoutOutcome, guild_chat_fixture as characters};
 use crate::foundation::{MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -12,8 +12,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::player_report::PlayerReportOutcome;
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, fixture_checkout,
-    item_fence_of,
+    ComposedFreshAdmission, ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, item_fence_of,
 };
 use oteryn_protocol_oteryn::player_report::*;
 use oteryn_protocol_oteryn::{
@@ -81,9 +80,10 @@ async fn hold_until_parked(
 ) -> TestResult<std::convert::Infallible> {
     guards.0.notified().await;
     let mut held = loop {
-        match fixture_checkout(h.root.checkout_ready()) {
-            Ok(held) => break held,
-            Err(_) => tokio::task::yield_now().await,
+        match h.root.checkout_ready().checkout_outcome() {
+            CheckoutOutcome::Acquired(held) => break held,
+            CheckoutOutcome::Busy(_) => tokio::task::yield_now().await,
+            CheckoutOutcome::Failed(error) => return Err(error.into()),
         }
     };
     guards.1.notify_one();

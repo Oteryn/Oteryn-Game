@@ -170,7 +170,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Some(recovery)
         } else {
             prepare_current_session(&h).await?;
-            if matches!(case, Case::P22c) {
+            if matches!(case, Case::P22c | Case::DepotSearchRollback) {
                 Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
             } else {
                 None
