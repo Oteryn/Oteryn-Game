@@ -1,5 +1,7 @@
 //! E2EF5: player speech -> cast dispatcher -> appearance frames -> fresh admission.
-//! No privileged provisioning or database access. Unfinished rows emit no invented verdict.
+//! The caster and the Challenge knight are dedicated characters that start from a declared
+//! level, vocation and bank balance. Every cast, purchase and refusal below is an ordinary
+//! player exchange. Unfinished rows emit no invented verdict.
 use super::*;
 use oteryn_dev_client::{
     ChatDisposition, ChatIntent, ChatSpeechMode, DevClientSession, SessionEvent,
@@ -75,7 +77,85 @@ const HASTE_ACTIONS: &[&str] = &[
     "expiry-fresh-admission",
 ];
 
+/// Every row that casts from slot 1; without the caster none of them can start.
+const CASTER_ROWS: [(&str, &[&str]); 9] = [
+    ("C17a", HASTE_ACTIONS),
+    ("C17c", ILLUSION_ACTIONS),
+    ("C16b", PARALYZE_ACTIONS),
+    ("C16a", BARRIER_ACTIONS),
+    ("C18a", AIM_ACTIONS),
+    ("C17d", CHALLENGE_ACTIONS),
+    ("C16d", TILE_ITEM_ACTIONS),
+    ("C13", SUMMON_ACTIONS),
+    ("C16c", ACQUIRE_ACTIONS),
+];
+
+/// Replace one slot of `clients` with a dedicated level 100 character that no other row uses.
+async fn prepared_slot(
+    clients: &SeamClients<'_>,
+    account_env: &str,
+    index: usize,
+    profile: &'static str,
+) -> TestResult<(Vec<String>, Vec<[u8; 16]>)> {
+    let (accounts, characters) = character_prep::dedicated_character(clients, account_env)
+        .await?
+        .replace_slot(clients, index)?;
+    let scoped = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let client = connect_character(&scoped, 0x9e, index).await?;
+    let mut client = provisioning::provision_profile(client, &scoped, index, 100, profile).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("{profile} fixture logout refused: {detail}").into());
+    }
+    drop(client);
+    wait_character_released(&scoped, index).await?;
+    Ok((accounts, characters))
+}
+
+async fn release_fixture(clients: &SeamClients<'_>, index: usize) {
+    if let Err(error) = wait_character_released(clients, index).await {
+        evidence(&format!("E2EF5_GAP fixture character {index} release: {error}"));
+    }
+}
+
+/// Opening bank gold for the runes and Items the caster buys from live vendors.
+const CASTER_GOLD: i64 = 100_000;
+
 pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
+    character_prep::declare_seeded(
+        "E2EF5",
+        "level-100-sorcerer,level-100-knight,bank-gold",
+        "level, vocation and opening gold are fixtures; every rune is bought and cast by the player",
+    );
+    let prepared = async {
+        let slots = prepared_slot(clients, "NODE_BOOT_E2EF5_CASTER_ACCOUNT", 1, "sorcerer").await?;
+        let scoped = SeamClients {
+            accounts: &slots.0,
+            characters: &slots.1,
+            ..*clients
+        };
+        full_row_e06::deposit_bank_gold(&scoped, "E2EF5", CASTER_GOLD).await?;
+        TestResult::Ok(slots)
+    }
+    .await;
+    let (accounts, characters) = match prepared {
+        Ok(slots) => slots,
+        Err(error) => {
+            for (id, actions) in CASTER_ROWS {
+                Row::new(id, actions).finish(Err(verdict::not_started("fixture-prepared", &*error)));
+            }
+            return;
+        }
+    };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     // An error, including admission failure, belongs to one row only.
     for (id, actions, tag, limit) in [
         ("C17a", HASTE_ACTIONS, 0xa4, 520),
@@ -125,9 +205,29 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
         row.finish(result);
     }
     rune_rows(clients, world).await;
-    combat_rows(clients, world).await;
-    companion_rows(clients, world).await;
+    combat_row(clients, world, "C18a", AIM_ACTIONS, 0xc0, 1).await;
+    challenge_row(clients, world).await;
     tile_item_row(clients, world).await;
+    // The owner deaths cost the caster its backpack, so nothing that shops follows them.
+    companion_rows(clients, world).await;
+    release_fixture(clients, 1).await;
+}
+
+/// C17d casts from slot 0, which must be a Knight; the caster is the competing player.
+async fn challenge_row(clients: &SeamClients<'_>, world: &BundleWorld) {
+    match prepared_slot(clients, "NODE_BOOT_C17D_ACCOUNT", 0, "knight").await {
+        Ok((accounts, characters)) => {
+            let clients = &SeamClients {
+                accounts: &accounts,
+                characters: &characters,
+                ..*clients
+            };
+            combat_row(clients, world, "C17d", CHALLENGE_ACTIONS, 0xc4, 0).await;
+            release_fixture(clients, 0).await;
+        }
+        Err(error) => Row::new("C17d", CHALLENGE_ACTIONS)
+            .finish(Err(verdict::not_started("fixture-prepared", &*error))),
+    }
 }
 
 pub(super) fn own_binding(client: &mut DevClientSession) -> TestResult<Binding> {
@@ -711,7 +811,7 @@ async fn cast_support(
     let player_level = level(client).await?;
     let cast = say(client, words).await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
-        return Err(format!("C17a player cast {words} refused: {:?}; observed_level={player_level} required_level={} observed_mana={} cost={:?} required_vocations={:?} premium_required={}; no fixture promotion or mana minting permitted; source:crates/gameplay/dispatch/src/gameplay_transport/composed_admission/spells.rs:225", cast.disposition, spell.level, before.mana, spell.mana, spell.vocations, spell.premium).into());
+        return Err(format!("C17a player cast {words} refused: {:?}; observed_level={player_level} required_level={} observed_mana={} cost={:?} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/composed_admission/spells.rs:225", cast.disposition, spell.level, before.mana, spell.mana, spell.vocations, spell.premium).into());
     }
     let crate::spell::ManaCost::Fixed(mana) = spell.mana else {
         return Err("C17a non-fixed mana cost".into());
@@ -1643,8 +1743,8 @@ async fn paralyze(
         "illegal-floor-no-cost",
         illegal_floor(client, reference).await?,
     );
-    // Character 0 is still an ordinary player here: this mount precedes all
-    // profile provisioning. No PvP policy, war, level or vocation is granted.
+    // Character 0 is the ordinary shared player; only the caster in slot 1 has a
+    // prepared level. No PvP policy or war is granted.
     let mut peer = admit_row(clients, 0xb1, 0).await?;
     let result: TestResult = tokio::time::timeout(Duration::from_secs(140), async {
         let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at).is_some())
@@ -1991,43 +2091,45 @@ const CHALLENGE_ACTIONS: &[&str] = &[
     "fresh-admission-spell-access",
 ];
 
-async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
-    for (id, actions, tag) in [
-        ("C18a", AIM_ACTIONS, 0xc0),
-        ("C17d", CHALLENGE_ACTIONS, 0xc4),
-    ] {
-        let mut row = Row::new(id, actions);
-        let watch = row.0.watch();
-        let result: TestResult = async {
-            let _row = watch.enter();
-            let mut client = admit_row(clients, tag, usize::from(id != "C17d")).await?;
-            let mut peer_cancelled = false;
-            let mut completed = false;
-            let deadline = format!("{id} 420s journey deadline; required actions unproven");
-            let result = watch
-                .bound(Duration::from_secs(420), deadline, async {
-                    let result = if id == "C18a" {
-                        directional_aim(&mut row, &mut client, clients, world).await
-                    } else {
-                        challenge(&mut row, &mut client, clients, world, &mut peer_cancelled).await
-                    };
-                    completed = true;
-                    result
-                })
-                .await;
-            if !completed || peer_cancelled {
-                return result;
-            }
-            let cleanup = rune_cleanup(&mut client, world).await;
-            if let Err(error) = &cleanup {
-                evidence(&format!("E2EF5_GAP {id} cleanup: {error}"));
-            }
-            result?;
-            cleanup
+async fn combat_row(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    id: &'static str,
+    actions: &'static [&'static str],
+    tag: u8,
+    character: usize,
+) {
+    let mut row = Row::new(id, actions);
+    let watch = row.0.watch();
+    let result: TestResult = async {
+        let _row = watch.enter();
+        let mut client = admit_row(clients, tag, character).await?;
+        let mut peer_cancelled = false;
+        let mut completed = false;
+        let deadline = format!("{id} 420s journey deadline; required actions unproven");
+        let result = watch
+            .bound(Duration::from_secs(420), deadline, async {
+                let result = if id == "C18a" {
+                    directional_aim(&mut row, &mut client, clients, world).await
+                } else {
+                    challenge(&mut row, &mut client, clients, world, &mut peer_cancelled).await
+                };
+                completed = true;
+                result
+            })
+            .await;
+        if !completed || peer_cancelled {
+            return result;
         }
-        .await;
-        row.finish(result);
+        let cleanup = rune_cleanup(&mut client, world).await;
+        if let Err(error) = &cleanup {
+            evidence(&format!("E2EF5_GAP {id} cleanup: {error}"));
+        }
+        result?;
+        cleanup
     }
+    .await;
+    row.finish(result);
 }
 
 fn player_spell_index(
@@ -2086,7 +2188,7 @@ async fn player_spell(
     };
     if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
     {
-        return Err(format!("{words} native player cast refused: {:?}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; ordinary provisioned character has no fixture progression; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, spell.level, before.mana, spell.vocations, spell.premium).into());
+        return Err(format!("{words} native player cast refused: {:?}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, spell.level, before.mana, spell.vocations, spell.premium).into());
     }
     if result.actor_vitals_delta.as_ref().is_none_or(|delta| {
         delta.server_sequence == 0
@@ -2645,7 +2747,7 @@ async fn challenge(
     let vocation = current_vocation(client).await?;
     if !spell.vocations.contains(&vocation) {
         return Err(format!(
-            "Challenge requires an admitted Knight vocation {:?}; character_index=0 served={vocation:?}; reference bootstrap uses one profile for both characters; source:tools/qualification/node_boot/run.sh:1258",
+            "Challenge requires an admitted Knight vocation {:?}; character_index=0 served={vocation:?}; source:tools/qualification/node_boot/stage_scenarios.sh",
             spell.vocations
         ).into());
     }
