@@ -712,7 +712,12 @@ pub(super) async fn wire_conversation_with_prefix_refusal(
                         oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(
                             command.payload,
                         )
-                        .map_err(|e| format!("{e:?}"))?;
+                        .map_err(|e| {
+                            format!(
+                                "talk command {} answered {:?} error {}: {e:?}",
+                                command.command_id, command.status, command.error_code
+                            )
+                        })?;
                     if command.command_id == last {
                         result = Some(disposition);
                     } else {

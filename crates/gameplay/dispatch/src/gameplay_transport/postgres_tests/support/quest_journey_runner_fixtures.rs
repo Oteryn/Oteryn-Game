@@ -107,6 +107,7 @@ pub(super) async fn exercise(
     document: &Document,
 ) -> TestResult {
     let mut place = "set-up".to_owned();
+    let (wall, steady) = (std::time::SystemTime::now(), std::time::Instant::now());
     let played = caught(play_through(owner, admitted, h, document, &mut place)).await;
     let Err(error) = played else {
         return Ok(());
@@ -115,7 +116,22 @@ pub(super) async fn exercise(
         Ok(at) => format!("[{},{},{}]", at.x, at.y, at.floor),
         Err(_) => "an unknown position".to_owned(),
     };
-    Err(format!("{place}: {error}; player at {player}").into())
+    // A wall clock that steps back makes the server refuse a valid session as stale, and the
+    // wire answer is only `Rejected`. Name both facts, so that the cause can be read here.
+    let fence = match owner.current_quest_fence(admitted.game_session_id).await {
+        Ok(Some(_)) => "current",
+        Ok(None) => "absent",
+        Err(()) => "refused",
+    };
+    let elapsed = steady.elapsed().as_secs_f64();
+    let clock = match std::time::SystemTime::now().duration_since(wall) {
+        Ok(passed) => passed.as_secs_f64() - elapsed,
+        Err(back) => -back.duration().as_secs_f64() - elapsed,
+    };
+    Err(format!(
+        "{place}: {error}; player at {player}; quest fence {fence}; wall clock moved {clock:+.3} s against the steady clock"
+    )
+    .into())
 }
 
 /// The shared helpers assert. Their panic becomes the error of the current step.

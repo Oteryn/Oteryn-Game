@@ -24,6 +24,12 @@ use std::sync::Arc;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+/// Pythius must be defeated before his chest opens; the full journey earns the track.
+const FIREWALKER_CLAIM: &str =
+    "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots";
+const PYTHIUS_DEFEATED: &str =
+    "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated";
+
 #[path = "quest_container_chests/forgemaster.rs"]
 pub(super) mod forgemaster;
 
@@ -1156,6 +1162,19 @@ fn scenario_case(
                 )
                 .await?;
             }
+            if claim == FIREWALKER_CLAIM {
+                super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                    &harness,
+                    &owner,
+                    &admitted,
+                    &[(PYTHIUS_DEFEATED.to_owned(), 1)],
+                    1,
+                )
+                .await?;
+            }
+            // `discover` selects the item capabilities. A join with them refuses the stale
+            // fence before the USE is read, so the stale probe keeps the earlier selection.
+            let probe_capabilities = admitted.continuity.selected_capabilities;
             if strong_potions {
                 use crate::gameplay_transport::capabilities::SelectedCapabilities;
                 admitted.continuity.selected_capabilities =
@@ -1167,6 +1186,7 @@ fn scenario_case(
                 .await?;
             }
             let mut stale = admitted;
+            stale.continuity.selected_capabilities = probe_capabilities;
             let mut stale_fence = fence;
             stale_fence.character_lease_generation += 1;
             stale.item_fence = Some(stale_fence);

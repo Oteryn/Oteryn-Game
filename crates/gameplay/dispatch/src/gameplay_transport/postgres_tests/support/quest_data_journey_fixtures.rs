@@ -1146,7 +1146,11 @@ async fn reward(
             let terminal = catalogue
                 .transition(key)
                 .ok_or("compiled chest transition")?;
-            assert!(terminal.completes, "terminal chest must complete its quest");
+            assert!(
+                terminal.completes,
+                "terminal chest {key} must complete {}",
+                terminal.quest
+            );
             let now: i64 =
                 sqlx::query_scalar("SELECT extract(epoch from transaction_timestamp())::bigint")
                     .fetch_one(&harness.pool)
