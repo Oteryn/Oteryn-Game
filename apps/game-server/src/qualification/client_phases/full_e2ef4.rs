@@ -1116,11 +1116,11 @@ async fn fund_market(
     if needed == 0 {
         return Ok(());
     }
-    let gap = "market-funding: no reachable authored banker Paulie for earned gold deposit; source:content/world/npc-placements/placements-00000-00055.json:1";
+    let gap = "market-funding: no reachable authored Thais banker Naji for earned gold deposit; source:content/world/npc-placements/placements-00500-00999.json";
     let banker = npcs
         .npcs
         .iter()
-        .find(|npc| npc.key == "oteryn:npc.paulie")
+        .find(|npc| npc.key == "oteryn:npc.naji")
         .ok_or(gap)?;
     if route(world, tile(client.world_spatial().actor_position)?, |at| {
         banker
