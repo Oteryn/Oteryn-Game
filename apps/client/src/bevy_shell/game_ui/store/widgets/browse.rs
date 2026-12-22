@@ -1,4 +1,5 @@
 use super::*;
+use oteryn_client_runtime::cui3::store::cosmetic_tokens;
 
 pub(super) fn controls(
     commands: &mut Commands,
@@ -8,7 +9,7 @@ pub(super) fn controls(
     panel: &StorePanel,
     fields: &[String; 5],
 ) {
-    let ready = panel.selected && !panel.pending && panel.confirmed_purchase.is_none();
+    let ready = idle(panel) && panel.confirmed_purchase.is_none();
     field(
         commands,
         skin,
@@ -76,7 +77,7 @@ pub(super) fn products(
         }
     }
     controls(commands, skin, root, key, panel, fields);
-    let ready = panel.selected && !panel.pending && panel.confirmed_purchase.is_none();
+    let ready = idle(panel) && panel.confirmed_purchase.is_none();
     let content = row(commands, root);
     commands.entity(content).try_insert(Node {
         flex_grow: 1.,
@@ -223,6 +224,15 @@ pub(super) fn products(
             extensions::name_change(commands, skin, details, key, &fields[4], ready);
         }
         if panel.token_supported {
+            // Tokens pay for few products; coins can always be chosen again.
+            let switchable = panel.cosmetic_tokens.is_none()
+                || offer.currency == cosmetic_tokens::CURRENCY
+                || panel
+                    .browser
+                    .page
+                    .as_ref()
+                    .and_then(|page| page.products.get(panel.browser.selected))
+                    .is_some_and(|product| cosmetic_tokens::eligible(&product.category));
             button(
                 commands,
                 skin,
@@ -234,33 +244,40 @@ pub(super) fn products(
                 } else {
                     "Switch coins / tokens"
                 },
-                ready,
+                ready && switchable,
             );
         }
-        if panel.confirmed_purchase.is_none() {
-            button(
-                commands,
-                skin,
-                details,
-                key,
-                Kind::Buy,
-                "Buy…",
-                buy_enabled(panel, fields),
-            );
-            if !buy_enabled(panel, fields) && !panel.pending {
-                label(
-                    commands,
-                    skin,
-                    details,
-                    if store::is_name_change(panel) {
-                        "Purchase unavailable: check the new name and coin balance"
-                    } else if hiring(quote) && hireling_sex(fields).is_none() {
-                        oteryn_client_ui::tr!("Choose Male or Female before buying the hireling")
-                    } else {
-                        "Purchase unavailable: check balance and payment currency"
-                    },
-                );
-            }
-        }
+        buy(commands, skin, details, key, panel, fields);
     }
+}
+
+/// The Buy button for the selected offer, with the reason when it cannot be used.
+pub(super) fn buy(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    key: Key,
+    panel: &StorePanel,
+    fields: &[String; 5],
+) {
+    if panel.confirmed_purchase.is_some() {
+        return;
+    }
+    let enabled = buy_enabled(panel, fields);
+    button(commands, skin, parent, key, Kind::Buy, "Buy…", enabled);
+    if enabled || panel.pending {
+        return;
+    }
+    label(
+        commands,
+        skin,
+        parent,
+        if store::is_name_change(panel) {
+            "Purchase unavailable: check the new name and coin balance"
+        } else if panel.catalogue.as_ref().is_some_and(hiring) && hireling_sex(fields).is_none() {
+            oteryn_client_ui::tr!("Choose Male or Female before buying the hireling")
+        } else {
+            "Purchase unavailable: check balance and payment currency"
+        },
+    );
 }

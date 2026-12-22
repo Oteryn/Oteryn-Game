@@ -54,11 +54,15 @@ pub(super) fn perform(
         return false;
     };
     if let Kind::Page(step) = action.kind {
-        return state.confirmation.is_none()
+        let sent = state.confirmation.is_none()
             && state
                 .seen
                 .as_ref()
                 .is_some_and(|displayed| play.link.store_browse_page(&displayed.store, step));
+        if sent {
+            state.notice_ended = true;
+        }
+        return sent;
     }
     let current = Snapshot::read(&play.link);
     if !current.store.open || state.seen.as_ref() != Some(&current) {
@@ -78,10 +82,33 @@ pub(super) fn perform(
         return false;
     }
     let panel = &current.store;
-    if !panel.selected || panel.pending || panel.gift.pending.is_some() {
+    if !idle(panel) {
         return false;
     }
     state.fields = values;
+    if matches!(
+        action.kind,
+        Kind::Product(_)
+            | Kind::Category(_)
+            | Kind::Search
+            | Kind::ClearSearch
+            | Kind::Sort(_)
+            | Kind::Home
+            | Kind::Products
+            | Kind::NameChange
+            | Kind::Gift
+            | Kind::Transfer
+            | Kind::History(_)
+            | Kind::Ledger(_)
+    ) {
+        // Only the window drops the notice: other panels still wait for the purchase result.
+        state.notice_ended = true;
+        if !matches!(action.kind, Kind::History(_)) {
+            link.store_leave_history();
+        }
+    } else if matches!(action.kind, Kind::Buy | Kind::Confirm | Kind::RetryPurchase) {
+        state.notice_ended = false;
+    }
     let success = match action.kind {
         Kind::CoinCheckout => link.open_coin_checkout(),
         Kind::Buy => {
@@ -143,12 +170,23 @@ pub(super) fn perform(
         }
         Kind::Home => {
             state.page = Page::Products;
+            state.products = None;
             state.fields = Default::default();
             link.store_home()
         }
         Kind::NameChange => {
             state.page = Page::NameChange;
-            true
+            let browser = &panel.browser;
+            if state.products.is_none()
+                && browser.search != oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
+            {
+                state.products = Some((
+                    browser.category.clone(),
+                    browser.search.clone(),
+                    browser.sort,
+                ));
+            }
+            link.store_open_name_change()
         }
         Kind::ValidateName => {
             (state.page == Page::NameChange || store::is_name_change(panel))
@@ -157,8 +195,13 @@ pub(super) fn perform(
         Kind::Products => {
             state.page = Page::Products;
             state.fields = Default::default();
-            state.fields[3] = panel.browser.search.clone();
-            link.store_refresh_products();
+            if let Some((category, search, sort)) = state.products.take() {
+                link.store_browse(&category, &search, sort, 0);
+                state.fields[3] = search;
+            } else {
+                state.fields[3] = panel.browser.search.clone();
+                link.store_refresh_products();
+            }
             true
         }
         Kind::RetryPurchase => link.store_retry_purchase_bound(panel),
@@ -170,7 +213,8 @@ pub(super) fn perform(
                 Kind::Sort(sort) => sort,
                 _ => panel.browser.sort,
             };
-            if panel.browser.recent {
+            // Home lists recent offers only; a search looks through the whole Store.
+            if panel.browser.recent && state.fields[3].trim().is_empty() {
                 link.store_browse_recent(&state.fields[3], sort, 0);
             } else {
                 link.store_browse(&panel.browser.category, &state.fields[3], sort, 0);

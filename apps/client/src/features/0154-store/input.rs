@@ -92,6 +92,14 @@ impl PlayLink {
         store.open = open;
         if !open {
             store.gift_open = false;
+            // The next opening starts on the products, not on a past tab or its lookup.
+            store.page = oteryn_client_ui::store::StorePage::Catalogue;
+            if store.browser.search
+                == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
+            {
+                store.browser.category = "featured".into();
+                store.browser.search.clear();
+            }
             store.name_input = None;
             mailbox.discovery.history.open = false;
             #[cfg(bevy_shell)]
@@ -340,6 +348,84 @@ impl PlayLink {
             return false;
         }
         true
+    }
+
+    /// Reads the shown page and its coin balance again without a player action.
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_reload_page(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        if let Some(command) = oteryn_client_ui::store::reload_page(store)
+            && self
+                .commands
+                .send(PlayCommand::ServerMechanic(command))
+                .is_err()
+        {
+            store.abandon_browse();
+            store.feedback = Some(tr!("The session has ended").into());
+        }
+    }
+
+    /// Reads the token balance without a player action; the shown message stays.
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_refresh_tokens(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        if !store.token_supported {
+            return;
+        }
+        let Some(command) = oteryn_client_ui::store::command(6187, Vec::new())
+            .and_then(|command| oteryn_client_ui::store::background(store, command))
+        else {
+            return;
+        };
+        store.token_balance_refresh = false;
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(command))
+            .is_err()
+        {
+            store.pending = false;
+            store.feedback = Some(tr!("The session has ended").into());
+        }
+    }
+
+    /// Selects the Character Name Change offer, loading it unless the shown page has it.
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_open_name_change(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        let shown = store.browser.page.as_ref().and_then(|page| {
+            page.products.iter().position(|product| {
+                product.offer.offer_key
+                    == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
+            })
+        });
+        if let Some(index) = shown {
+            return oteryn_client_ui::store::select_product(store, index);
+        }
+        let Some(command) = oteryn_client_ui::store::open_name_change(store) else {
+            return false;
+        };
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(command))
+            .is_err()
+        {
+            store.abandon_browse();
+            store.feedback = Some(tr!("The session has ended").into());
+            return false;
+        }
+        true
+    }
+
+    /// A left History tab does not come back.
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_leave_history(&self) {
+        let store = &mut lock(&self.mailbox).store;
+        if store.page == oteryn_client_ui::store::StorePage::History {
+            store.page = oteryn_client_ui::store::StorePage::Catalogue;
+        }
     }
 
     pub fn store_category(&self, key: &str) -> bool {
@@ -645,6 +731,19 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_store_home_initialize(&self) {
         self.bevy_store_initialize();
         self.store_extensions_initialize(true, false);
+    }
+    pub(crate) fn bevy_store_name_initialize(&self) {
+        self.bevy_store_initialize();
+        self.store_extensions_initialize(false, true);
+    }
+    pub(crate) fn bevy_store_paid_awaiting(&self) {
+        lock(&self.0).store.paid_awaiting_delivery_supported = true;
+    }
+    pub(crate) fn bevy_store_modal_answered(
+        &self,
+        answer: oteryn_client_runtime::server_modal::Answer,
+    ) {
+        self.store_modal_answered(answer);
     }
     pub(crate) fn bevy_store_open_reply(
         &self,

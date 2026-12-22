@@ -20,6 +20,8 @@ pub struct StorePanel {
     pub cosmetic_tokens: Option<u64>,
     pub token_supported: bool,
     pub token_balance_refresh: bool,
+    /// Coins were spent or bought elsewhere: read the shown page and its balance again.
+    pub balance_refresh: bool,
     pub gift: super::GiftPanel,
     pub browser: super::Browser,
     pub coin_history: super::CoinHistory,
@@ -48,6 +50,8 @@ pub struct StorePanel {
     pub hireling_id: Option<[u8; 16]>,
     /// Frozen confirmed wire request; uncertain outcomes retry these exact bytes.
     pub confirmed_purchase: Option<Vec<u8>>,
+    /// The confirmed purchase was created here and never reached the network.
+    pub purchase_unsent: bool,
     pub purchase_request_id: [u8; 16],
     pub purchase_confirmed: bool,
     pub fulfilment_unit_id: String,
@@ -59,6 +63,8 @@ pub struct StorePanel {
     pub inbox_page_cursor: Option<[u8; 16]>,
     pub inbox_query_pending: Option<Option<[u8; 16]>>,
     pub feedback: Option<String>,
+    /// The message a pending background read must keep on screen.
+    pub retained_feedback: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
