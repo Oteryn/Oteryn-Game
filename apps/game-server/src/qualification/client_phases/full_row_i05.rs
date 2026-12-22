@@ -196,12 +196,7 @@ async fn buy_energy_ring(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("energy-ring-seller-unreachable:sellers={sellers:?}"))?;
     walk_town_actions(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|view| view.iter().find(|entry| {
-        entry.kind == oteryn_dev_client::EntityKind::Npc && seller.placements.iter().any(|place| {
-            entry.position.x == i32::from(place.x) && entry.position.y == i32::from(place.y)
-                && entry.position.floor == -i16::from(place.floor)
-        })
-    })).map(|entry| entry.entity).ok_or("energy-ring-seller-actor-missing")?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
     for text in ["hi", "trade"] {
         let reply = shop_runtime::talk(client.session_mut(), &npc::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != npc::NpcIntentDisposition::Ok {

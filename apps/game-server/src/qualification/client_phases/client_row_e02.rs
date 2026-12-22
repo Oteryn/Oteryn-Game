@@ -3,7 +3,7 @@
 //! inventory views are session-owned and re-encoded with the production encoder (C09/I11 practice).
 use super::*;
 use oteryn_dev_client::client_runtime::npc_shop as runtime;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::item_view;
 use oteryn_protocol_oteryn::npc_service as wire;
 use std::collections::BTreeMap;
@@ -96,17 +96,6 @@ async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> Te
         .map_err(|error| format!("step=talk-{text} observed=malformed-conversation:{error:?}").into())
 }
 
-fn visible_npc(client: &DevClientSession, npc: &oteryn_world_bundle::npc::Npc) -> Option<EntityRef> {
-    client.world_entities()?.iter().find(|entity| {
-        entity.kind == EntityKind::Npc
-            && npc.placements.iter().any(|placement| {
-                entity.position.x == i32::from(placement.x)
-                    && entity.position.y == i32::from(placement.y)
-                    && entity.position.floor == -i16::from(placement.floor)
-            })
-    }).map(|entity| entity.entity)
-}
-
 pub(super) async fn approach(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -119,7 +108,7 @@ pub(super) async fn approach(
         })
     }).ok_or_else(|| format!("step=walk-npc observed=no-route:{}", npc.key))?;
     walk(client, world, &path).await?;
-    visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key).into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 async fn find_exchange_npc(
@@ -134,7 +123,7 @@ async fn find_exchange_npc(
             continue;
         };
         walk(client, world, &path).await?;
-        let actor = visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key))?;
+        let actor = npc_lookup::live_npc(client, world, npc).await?;
         let greeting = talk(client, actor, "hi").await?;
         attempted.push(format!("{}:hi={:?}", npc.key, greeting.lines));
         let reply = talk(client, actor, "change gold").await?;
@@ -175,7 +164,7 @@ async fn earn_gold(
             continue;
         };
         walk(client, world, &path).await?;
-        let actor = visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key))?;
+        let actor = npc_lookup::live_npc(client, world, npc).await?;
         let greeting = talk(client, actor, "hi").await?;
         let trade = talk(client, actor, "trade").await?;
         attempts.push(format!("{}:hi={:?}:trade={:?}", npc.key, greeting.lines, trade.lines));

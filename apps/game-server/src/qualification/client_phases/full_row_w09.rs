@@ -1042,12 +1042,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if tile(client.world_spatial().actor_position)? != CAST_TILE {
         return Err("W09 admission was not at the planned casting tile".into());
     }
-    let placement = metadata
+    let king = metadata
         .npcs
         .npcs
         .iter()
         .find(|npc| npc.key == "oteryn:npc.king_tibianus")
-        .and_then(|npc| npc.placements.first())
+        .ok_or("W09 compiled King Tibianus absent")?;
+    let placement = king
+        .placements
+        .first()
         .ok_or("W09 compiled King Tibianus placement absent")?;
     let king_tile = TilePos {
         x: placement.x,
@@ -1076,20 +1079,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     walk_castle_floor(&mut client, world, CASTLE_AUDIENCE).await?;
-    let king = {
-        let entities = client.world_entities().ok_or("W09 NPC visibility absent")?;
-        let mut matches = entities.iter().filter(|entry| {
-            entry.kind == oteryn_dev_client::EntityKind::Npc
-                && entry
-                    .display_name
-                    .is_some_and(|name| name.as_str() == Ok("King Tibianus"))
-        });
-        let king = matches.next().ok_or("W09 named King Tibianus absent")?;
-        if matches.next().is_some() || tile(king.position)? != king_tile {
-            return Err("W09 King Tibianus identity or placement ambiguous".into());
-        }
-        king.entity
-    };
+    let king = npc_lookup::live_npc(&mut client, world, king).await?;
     let before = carried_gold(&mut client).await?;
     // Global Hail King transcript: https://www.tibiawiki.com.br/wiki/King_Tibianus
     talk_once(

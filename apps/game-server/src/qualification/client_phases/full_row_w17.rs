@@ -145,6 +145,15 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// Every state field, without the disposition, which answers the command itself.
+fn same_drome_state(a: &DromeResult, b: &DromeResult) -> bool {
+    let state = |reply: &DromeResult| DromeResult {
+        disposition: 0,
+        ..*reply
+    };
+    state(a) == state(b)
+}
+
 fn arena_entrance(at: TilePos) -> bool {
     at.floor == -6 && (32220..=32260).contains(&at.x) && (31080..=31105).contains(&at.y)
 }
@@ -188,7 +197,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         if left.disposition != 1 {
             return Err(format!("step-7 Tibiadrome Leave observed={left:?}").into());
         }
-    } else if drome_enter.disposition != 3 || drome_enter != drome_before {
+    } else if drome_enter.disposition != 3 || !same_drome_state(&drome_enter, &drome_before) {
         return Err(format!(
             "step-7 Tibiadrome eligibility refusal mutated state before={drome_before:?} observed={drome_enter:?}"
         )
@@ -206,7 +215,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let drome_after = drome(&mut client, DromeAction::Status).await?;
-    if drome_enter.disposition != 1 && drome_after != drome_before {
+    if drome_enter.disposition != 1 && !same_drome_state(&drome_after, &drome_before) {
         return Err(format!(
             "step-8 fresh-admission Tibiadrome state mismatch before={drome_before:?} observed={drome_after:?}"
         )

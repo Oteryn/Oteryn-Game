@@ -26,6 +26,8 @@ mod mp;
 #[path = "quest_sweep.rs"]
 mod quest_sweep;
 pub(in crate::qualification) use mp::legacy_d150;
+#[path = "npc_lookup.rs"]
+mod npc_lookup;
 #[path = "npc_sweep.rs"]
 mod npc_sweep;
 

@@ -141,23 +141,7 @@ pub(super) async fn approach_npc(
     })
     .ok_or_else(|| format!("step=npc-approach no legitimate walking route to {key}"))?;
     walk_town_actions(client, world, &path).await?;
-    client
-        .world_entities()
-        .and_then(|view| {
-            view.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|place| {
-                        entry.position
-                            == ActorPosition {
-                                x: i32::from(place.x),
-                                y: i32::from(place.y),
-                                floor: -i16::from(place.floor),
-                            }
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("step=npc-approach actor {key} absent after walking").into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 async fn talk_with(

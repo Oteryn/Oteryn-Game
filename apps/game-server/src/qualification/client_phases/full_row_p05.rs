@@ -806,21 +806,7 @@ async fn buy_talisman_from_hanna(
     };
     let path = route(world, from, near_hanna).ok_or("Hanna has no walking route")?;
     walk(client, world, &path).await?;
-    let basis = spatial_basis::current(client)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == EntityKind::Npc
-                    && hanna.placements.iter().any(|p| {
-                        entry.position.x == i32::from(p.x)
-                            && entry.position.y == i32::from(p.y)
-                            && entry.position.floor == basis.floor(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("Hanna actor absent at placement")?;
+    let actor = npc_lookup::live_npc(client, world, hanna).await?;
     for text in ["hi", "trade"] {
         let response = npc_shop::talk(
             client.session_mut(),

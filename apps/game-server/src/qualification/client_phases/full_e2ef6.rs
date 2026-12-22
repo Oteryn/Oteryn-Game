@@ -1123,7 +1123,6 @@ async fn approach_oressa(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    let basis = spatial_basis::current(client)?;
     let npc = npcs
         .npcs
         .iter()
@@ -1134,14 +1133,7 @@ async fn approach_oressa(
             && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3)
     }).ok_or("Oressa prerequisite blocked: no player walking route to oteryn:npc.oressa within the existing town route budget")?;
     walk(client, world, &path).await?;
-    client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|placement| {
-            entry.position.x == i32::from(placement.x)
-                && entry.position.y == i32::from(placement.y)
-                && entry.position.floor == basis.floor(placement.floor)
-        })
-    })).map(|entry| entry.entity)
-        .ok_or_else(|| "Oressa prerequisite blocked: no native NPC actor at the compiled Oressa placement after walking there".into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 /// Consume a new conversation frame after this particular command result. A
@@ -1558,7 +1550,6 @@ async fn approach_service(
     npcs: &oteryn_world_bundle::npc::Table,
     key: &str,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    let basis = spatial_basis::current(client)?;
     let npc = npcs.npcs.iter().find(|npc| npc.key == key).ok_or_else(|| {
         format!("player prerequisite blocked: compiled world has no {key} placement")
     })?;
@@ -1571,26 +1562,7 @@ async fn approach_service(
         format!("player prerequisite blocked: no walking route to {key} within town route budget")
     })?;
     walk(client, world, &path).await?;
-    client
-        .world_entities()
-        .and_then(|view| {
-            view.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|place| {
-                        entry.position
-                            == ActorPosition {
-                                x: i32::from(place.x),
-                                y: i32::from(place.y),
-                                floor: basis.floor(place.floor),
-                            }
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| {
-            format!("player prerequisite blocked: no native {key} actor after walking to placement")
-                .into()
-        })
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 async fn service_talk(

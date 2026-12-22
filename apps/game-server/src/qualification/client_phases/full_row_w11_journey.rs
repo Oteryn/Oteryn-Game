@@ -125,19 +125,7 @@ async fn speak(
         })
     })
     .await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        tile(entity.position)
-                            .is_ok_and(|at| (at.x, at.y, at.floor) == (p.x, p.y, p.floor))
-                    })
-            })
-        })
-        .ok_or_else(|| format!("published NPC {key} absent from entity frames"))?
-        .entity;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in lines {
         let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
             client.session_mut(),

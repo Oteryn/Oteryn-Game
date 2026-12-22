@@ -3,7 +3,7 @@
 //! The replies are replayed through the production reducer `apply` in
 //! `apps/client/src/features/0115-mail/protocol.rs` (wired by `Outbox::properties_result`).
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind};
+use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{mail, npc_service};
 use std::num::NonZeroU32;
 
@@ -67,22 +67,7 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Some(actor) = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == EntityKind::Npc
-                        && npc.placements.iter().any(|p| {
-                            entity.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entity| entity.entity)
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
         else {
             continue;
         };
