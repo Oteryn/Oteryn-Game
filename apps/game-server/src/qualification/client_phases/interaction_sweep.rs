@@ -211,7 +211,20 @@ fn row_token(value: &str) -> String {
 struct Tally {
     pass: usize,
     fail: usize,
+    /// Rows the harness cannot judge (no driver, oracle or item). Never a PASS.
+    gap: usize,
 }
+
+fn harness_gap(cause: &str) -> bool {
+    cause.ends_with("-harness-unavailable")
+        || matches!(
+            cause,
+            "reward-callback-oracle-missing" | "fixture-tool-unavailable"
+        )
+}
+
+/// A repeated USE inside the 200 ms world action cooldown (map_door.rs:37) is refused unread.
+const USE_PACE: Duration = Duration::from_millis(250);
 
 struct Rows<'a> {
     key: String,
@@ -242,19 +255,28 @@ impl Rows<'_> {
 
     fn fail(&mut self, detail: &str) {
         let root = self.steps[self.next];
-        self.tally.fail += 1;
-        self.emit(
-            "FAIL",
-            detail
-                .split_once(':')
-                .map(|(cause, _)| cause)
-                .filter(|cause| cause.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
-                .unwrap_or(root),
-            detail,
-        );
+        let cause = detail
+            .split_once(':')
+            .map(|(cause, _)| cause)
+            .filter(|cause| cause.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+            .unwrap_or(root);
+        let (count, cause, blocked) = if harness_gap(cause) {
+            (
+                &mut self.tally.gap,
+                format!("harness-gap.{cause}"),
+                format!("blocked-by-harness-gap.{root}"),
+            )
+        } else {
+            (
+                &mut self.tally.fail,
+                cause.to_owned(),
+                format!("blocked-by-{root}"),
+            )
+        };
+        *count += self.steps.len() - self.next;
+        self.emit("FAIL", &cause, detail);
         while self.next < self.steps.len() {
-            self.tally.fail += 1;
-            self.emit("FAIL", &format!("blocked-by-{root}"), "earlier-step-failed");
+            self.emit("FAIL", &blocked, "earlier-step-failed");
         }
     }
 }
@@ -381,6 +403,10 @@ fn map_entries(
     let mut by_unique = BTreeMap::<u16, Vec<&callbacks::Callback>>::new();
     for callback in &callbacks {
         if callback.trigger != Trigger::Use {
+            evidence(&format!(
+                "interaction_sweep census-gap callback={} trigger={:?} cause=harness-gap.unsupported-wire-trigger",
+                callback.key, callback.trigger
+            ));
             continue;
         }
         for position in callback
@@ -409,6 +435,7 @@ fn map_entries(
             by_appearance.entry(appearance).or_default().push(callback);
         }
     }
+    let mut selected = std::collections::BTreeSet::<&str>::new();
     let facts = world.facts().pinned();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
@@ -529,6 +556,9 @@ fn map_entries(
                                 selector.appearance,
                             )
                     });
+                if let Some(callback) = callback {
+                    selected.insert(callback.key.as_str());
+                }
                 let action = if let Some(callback) = callback {
                     Some(match callback.lever {
                         Some(poses) => MapAction::Lever {
@@ -599,6 +629,14 @@ fn map_entries(
         }
         Ok(())
     })?;
+    for callback in &callbacks {
+        if callback.trigger == Trigger::Use && !selected.contains(callback.key.as_str()) {
+            evidence(&format!(
+                "interaction_sweep census-gap callback={} cause=harness-gap.no-map-entry",
+                callback.key
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -752,6 +790,7 @@ async fn tool_use(
         use_with_position: None,
     })
     .map_err(|error| format!("tool-intent: {error:?}"))?;
+    tokio::time::sleep(USE_PACE).await;
     let reply = client.session_mut().world_context_use(&payload).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("tool-command-refused: {:?}", reply.status).into());
@@ -1557,6 +1596,7 @@ async fn use_target(
     client: &mut DevClientSession,
     target: &WorldObjectTarget,
 ) -> TestResult<UseOutcome> {
+    tokio::time::sleep(USE_PACE).await;
     Ok(client
         .session_mut()
         .use_object(&target.placement, target.expected_revision)
@@ -1867,6 +1907,36 @@ async fn session<'a>(
     slot.as_mut().ok_or_else(|| "missing sweep session".into())
 }
 
+/// Starts a map entry where the fixture was first admitted, so an earlier entry's travel cannot
+/// decide the next entry's route.
+async fn reposition(
+    slot: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+    home: &mut Option<TilePos>,
+) -> TestResult {
+    let client = session(slot, clients).await?;
+    let at = tile(client.world_spatial().actor_position)?;
+    let target = *home.get_or_insert(at);
+    if at == target {
+        return Ok(());
+    }
+    if let Err(error) = release(client).await {
+        // The dropped connection is released by loss detection, which the placement awaits.
+        evidence(&format!("interaction_sweep reposition logout={error}"));
+    }
+    *slot = None;
+    character_prep::place_released_character(
+        clients,
+        1,
+        "interaction_sweep",
+        target,
+        "entry-start",
+    )
+    .await?;
+    session(slot, clients).await?;
+    Ok(())
+}
+
 fn bound_claim<'a>(bindings: &'a BindingReport, key: &str) -> TestResult<&'a [BoundPlacement]> {
     if let Some(claim) = bindings
         .served
@@ -2002,6 +2072,7 @@ pub(super) async fn run(
         connections,
     };
     let mut client = None;
+    let mut home = None;
     let mut tallies = BTreeMap::<&str, Tally>::new();
     let began = Instant::now();
     for (family, key, entry) in entries {
@@ -2022,6 +2093,9 @@ pub(super) async fn run(
         };
         let result =
             tokio::time::timeout(Duration::from_secs(deadline_seconds), async {
+                if !matches!(entry, Entry::Document(_)) {
+                    reposition(&mut client, clients, &mut home).await?;
+                }
                 match entry {
                     Entry::Document(document) => {
                         let race = reports.get(key).copied().flatten().ok_or(
@@ -2192,21 +2266,24 @@ pub(super) async fn run(
     };
     for (family, tally) in &tallies {
         evidence(&format!(
-            "interaction_sweep slice family={family} rows_pass={} rows_fail={}",
-            tally.pass, tally.fail
+            "interaction_sweep slice family={family} rows_pass={} rows_fail={} rows_harness_gap={}",
+            tally.pass, tally.fail, tally.gap
         ));
     }
     let pass: usize = tallies.values().map(|tally| tally.pass).sum();
     let fail: usize = tallies.values().map(|tally| tally.fail).sum();
+    let gap: usize = tallies.values().map(|tally| tally.gap).sum();
     evidence(&format!(
-        "interaction_sweep summary total={total} selected={selected} rows_pass={} rows_fail={} seconds={:.3} mode=seeded",
+        "interaction_sweep summary total={total} selected={selected} rows_pass={} rows_fail={} rows_harness_gap={gap} seconds={:.3} mode=seeded",
         pass,
         fail,
         began.elapsed().as_secs_f64()
     ));
     release?;
-    if fail != 0 {
-        return Err(format!("interaction_sweep has {fail} FAIL rows").into());
+    if fail + gap != 0 {
+        return Err(
+            format!("interaction_sweep has {fail} FAIL rows and {gap} harness-gap rows").into(),
+        );
     }
     Ok(())
 }
