@@ -327,7 +327,7 @@ build_revision="test-build"
         .bind(finalization_time)
         .execute(&pool)
         .await?;
-    let page = root.finalize_character_service_deletion_page(&authority, &node, None).await?;
+    let page = root.finalize_character_service_deletion_page(&authority, &node, None, &Default::default()).await?;
     assert_eq!(page.finalized, 1);
     assert_eq!(page.failed, 0);
     let terminal_request = request(62, 37)?;
