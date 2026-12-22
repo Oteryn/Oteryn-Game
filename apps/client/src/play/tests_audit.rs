@@ -551,7 +551,7 @@ fn elite_bounty_completion_projects_platinum_reward_balances() -> Result<(), Str
 }
 
 #[path = "tests_audit/logout.rs"]
-mod logout;
+pub(in crate::play) mod logout;
 
 #[path = "tests_audit/server_answers.rs"]
 mod server_answers;
