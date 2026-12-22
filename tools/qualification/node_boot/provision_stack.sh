@@ -429,13 +429,15 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
     -v core_second="$SECOND_ACCOUNT_ID" -v packet_first="$PACKET_ACCOUNT_ID" \
     -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" -v c12_monk="$C12_MONK_ACCOUNT" \
     -v light="$LIGHT_ACCOUNT_ID" -v e2ef5_caster="$E2EF5_CASTER_ACCOUNT" -v c17d="$C17D_ACCOUNT" \
-    -v c20a="$C20A_ACCOUNT" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
+    -v c20a="$C20A_ACCOUNT" \
+    -v s13c="$S13C_ACCOUNT" -v m11b="$M11B_ACCOUNT" -v m11b_client="$M11B_CLIENT_ACCOUNT" -v i19="$I19_ACCOUNT" -v s04c_client="$S04C_CLIENT_ACCOUNT" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
     SELECT DISTINCT account_id FROM (VALUES
         (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid), (:'c12_monk'::uuid),
         (:'light'::uuid), (:'e2ef5_caster'::uuid), (:'c17d'::uuid),
-        (:'c20a'::uuid), (:'pvp_caster'::uuid)
+        (:'c20a'::uuid), (:'s13c'::uuid), (:'m11b'::uuid), (:'m11b_client'::uuid), (:'i19'::uuid), (:'s04c_client'::uuid),
+        (:'pvp_caster'::uuid)
     ) AS selected(account_id)
     RETURNING account_id
 ), grants AS (

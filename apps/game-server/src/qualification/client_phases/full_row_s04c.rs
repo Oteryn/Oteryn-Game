@@ -172,6 +172,9 @@ fn same_chat_session(before: &[u8; 16], after: &[u8; 16]) -> bool {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S04C_ACCOUNT").await?;
+    let scoped = dedicated.clients(clients);
+    let clients = &scoped;
     let mut client = connect_speaker(clients, "S04c.full", 0xc4, 0).await?;
     offered_rooms(&mut client).await?;
     for room in ROOMS {

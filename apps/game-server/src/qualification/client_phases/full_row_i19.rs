@@ -206,6 +206,13 @@ async fn use_recipe(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_I19_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let client = connect_world(clients, 0xdf).await?;
     let mut client = provisioning::provision_profile(client, clients, 1, 100, "gem-use").await?;
     let index = provisioning::item_index()?;
