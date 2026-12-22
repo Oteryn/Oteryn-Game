@@ -173,6 +173,12 @@ pub struct DeliveryIntent {
     #[serde(skip)]
     pub binding_digest: String,
 }
+/// A listed operation. A service has its own decision path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreOperation {
+    Service(service::ServiceIntent),
+    Other(DeliveryIntent),
+}
 fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -465,6 +471,10 @@ impl StoreClient {
     pub fn coins(&mut self) -> Option<&mut crate::coins::CoinClient> {
         self.coins.as_mut()
     }
+    /// The authority that signs every receipt of this client.
+    pub fn source_authority(&self) -> &str {
+        &self.source_authority
+    }
     async fn request(&mut self, op: Operation, body: String) -> Result<Vec<u8>, ProtocolError> {
         self.transport
             .exchange(op, &body)
@@ -555,21 +565,34 @@ impl StoreClient {
             })
     }
 
+    /// Read a listed operation of any unit kind.
+    pub async fn read_operation(
+        &mut self,
+        kind: OperationKind,
+        id: &str,
+    ) -> Result<StoreOperation, ProtocolError> {
+        let raw = self.read_intent_bytes(kind, id).await?;
+        let intent = decode_intent(&raw)?;
+        if intent.operation_id != id || intent.operation_kind != kind {
+            return Err(ProtocolError::Malformed);
+        }
+        if intent.unit_kind == "SERVICE" {
+            return service::ServiceIntent::new(intent, raw).map(StoreOperation::Service);
+        }
+        Ok(StoreOperation::Other(intent))
+    }
+
+    /// Read an operation that is not a service. Only a stored service decision may
+    /// answer a service, so a path that does not know the kind leaves it pending.
     pub async fn read_intent(
         &mut self,
         kind: OperationKind,
         id: &str,
     ) -> Result<DeliveryIntent, ProtocolError> {
-        let intent = decode_intent(&self.read_intent_bytes(kind, id).await?)?;
-        if intent.operation_id != id || intent.operation_kind != kind {
-            return Err(ProtocolError::Malformed);
+        match self.read_operation(kind, id).await? {
+            StoreOperation::Other(intent) => Ok(intent),
+            StoreOperation::Service(_) => Err(ProtocolError::UnknownResult),
         }
-        // Only a stored service decision may answer a service. A path that does
-        // not know the kind must leave it pending; see `read_service`.
-        if intent.unit_kind == "SERVICE" {
-            return Err(ProtocolError::UnknownResult);
-        }
-        Ok(intent)
     }
 
     /// Read a listed operation as a service. `None` is another unit kind.
@@ -578,15 +601,10 @@ impl StoreClient {
         kind: OperationKind,
         id: &str,
     ) -> Result<Option<service::ServiceIntent>, ProtocolError> {
-        let raw = self.read_intent_bytes(kind, id).await?;
-        let intent = decode_intent(&raw)?;
-        if intent.operation_id != id || intent.operation_kind != kind {
-            return Err(ProtocolError::Malformed);
-        }
-        if intent.unit_kind != "SERVICE" {
-            return Ok(None);
-        }
-        service::ServiceIntent::new(intent, raw).map(Some)
+        Ok(match self.read_operation(kind, id).await? {
+            StoreOperation::Service(intent) => Some(intent),
+            StoreOperation::Other(_) => None,
+        })
     }
 
     /// Resolve the exact immutable intent named by this reconciliation row.

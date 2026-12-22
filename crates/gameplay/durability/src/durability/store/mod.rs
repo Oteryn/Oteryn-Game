@@ -20,10 +20,14 @@ mod purchase_history;
 pub(in crate::durability) mod reward_access;
 pub(in crate::durability) mod service_blessings;
 mod service_decision;
+mod service_recovery;
 pub(in crate::durability) mod services;
 pub use service_decision::{
     StoreServiceDecision, StoreServiceEffect, StoreServiceOffer, StoreServiceOperation,
     StoreServicePresence, StoreServicePublication, StoreServiceWait,
+};
+pub use service_recovery::{
+    OpenStoreServicePurchase, OpenStoreServiceState, UnansweredStoreService,
 };
 pub use services::{StorePreyPack, StoreService, StoreServiceDelivery};
 mod storage;

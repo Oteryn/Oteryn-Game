@@ -106,6 +106,9 @@ pub enum StoreServiceOperation {
 pub struct StoreServicePublication {
     pub operation_id: String,
     pub receipt: Vec<u8>,
+    /// The receipt of the generation before the restore. Platform may already
+    /// hold it, when only its acknowledgement was lost.
+    pub earlier: Option<Vec<u8>>,
 }
 
 type Outcome<T> = Result<Result<T, StoreServiceWait>, DurabilityError>;
@@ -346,8 +349,12 @@ impl DurabilityRoot {
                     let ledger = Ledger::new(&source, &recovery);
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let rows: Vec<(Vec<u8>, String, i64)> = sqlx::query_as(
-                        "SELECT d.intent,d.result_code,d.decided_at
+                    let rows: Vec<(Vec<u8>, String, i64, Option<Vec<u8>>)> = sqlx::query_as(
+                        "SELECT d.intent,d.result_code,d.decided_at,
+                             (SELECT earlier.receipt FROM game_store_service_receipts earlier
+                              WHERE earlier.operation_id=r.operation_id
+                                AND earlier.recovery_generation<$2::text::numeric
+                              ORDER BY earlier.recovery_generation DESC LIMIT 1)
                          FROM game_store_service_receipts r
                          JOIN game_store_service_decisions d USING(operation_id)
                          WHERE r.acknowledged_at IS NULL AND r.operation_id>$1
@@ -357,10 +364,11 @@ impl DurabilityRoot {
                          ORDER BY r.operation_id LIMIT 16",
                     )
                     .bind(after)
+                    .bind(&ledger.generation)
                     .fetch_all(&mut *tx)
                     .await?;
                     let mut pending = Vec::with_capacity(rows.len());
-                    for (raw, code, decided_at) in rows {
+                    for (raw, code, decided_at, earlier) in rows {
                         let intent = ServiceIntent::decode(&raw)
                             .map_err(|_| DurabilityError::InvalidStoredState)?;
                         let receipt = ledger
@@ -369,6 +377,7 @@ impl DurabilityRoot {
                         pending.push(StoreServicePublication {
                             operation_id: intent.operation_id().to_owned(),
                             receipt,
+                            earlier,
                         });
                     }
                     commit_semantic_transaction(tx, deadline).await?;
@@ -378,7 +387,8 @@ impl DurabilityRoot {
             .await
     }
 
-    /// Platform accepted exactly these receipt bytes.
+    /// Platform accepted exactly these receipt bytes, so nothing of the operation
+    /// is left to publish.
     pub async fn acknowledge_store_service_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -396,7 +406,9 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let acknowledged = sqlx::query(
                         "UPDATE game_store_service_receipts SET acknowledged_at=statement_timestamp()
-                         WHERE operation_id=$1 AND receipt=$2 AND acknowledged_at IS NULL",
+                         WHERE operation_id=$1 AND acknowledged_at IS NULL AND EXISTS (
+                             SELECT 1 FROM game_store_service_receipts accepted
+                             WHERE accepted.operation_id=$1 AND accepted.receipt=$2)",
                     )
                     .bind(operation)
                     .bind(receipt)

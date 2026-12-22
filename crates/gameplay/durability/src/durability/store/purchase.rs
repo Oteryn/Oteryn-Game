@@ -319,20 +319,21 @@ impl DurabilityRoot {
             request,
             answer,
             history,
-            Some((recovery, node.clone(), fence)),
+            Some((recovery, Some((node.clone(), fence)))),
         )
         .await
     }
 
-    async fn retain_store_answer(
+    /// `authority` without a session belongs to a worker: it proves only the
+    /// recovery generation.
+    pub(super) async fn retain_store_answer(
         &self,
         request: PurchaseRequest,
         answer: Vec<u8>,
         history: Option<StorePurchaseHistoryEntry>,
         authority: Option<(
             CharacterRecoveryFenceV1,
-            NodeIncarnationProof,
-            CurrentCharacterGameplayFence,
+            Option<(NodeIncarnationProof, CurrentCharacterGameplayFence)>,
         )>,
     ) -> Result<Vec<u8>, StoreDurabilityError> {
         request.validate()?;
@@ -355,11 +356,13 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if let Some((recovery, node, fence)) = authority {
+                    if let Some((recovery, session)) = authority {
                         assert_recovery_fence(&mut tx, &recovery).await?;
                         lock_admission_relations(&mut tx).await?;
                         lock_request(&mut tx, &request).await?;
-                        if !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                        if let Some((node, fence)) = session
+                            && !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await?
+                        {
                             return Ok(Err(StoreDurabilityError::AuthorityRejected));
                         }
                     } else {
@@ -403,6 +406,7 @@ impl DurabilityRoot {
                         for sql in [
                             "DELETE FROM game_prey_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
                             "DELETE FROM game_charm_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+                            "DELETE FROM game_store_service_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND operation_id IS NULL",
                         ] {
                             sqlx::query(sql).bind(request.purchase_request_id.as_slice())
                                 .bind(request.character_id.as_slice()).execute(&mut *tx).await?;

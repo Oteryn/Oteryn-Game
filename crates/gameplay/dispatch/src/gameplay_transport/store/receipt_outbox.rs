@@ -36,22 +36,30 @@ async fn run_v1_receipt_outbox(
 ) {
     let mut tick = worker_tick();
     let mut cursor = OperationCursor::default();
+    let mut services = super::service_worker::Worker::default();
     loop {
         tick.tick().await;
         publish_pending(root, &mut client).await;
+        services.tick(root, authority, &mut client).await;
         let Ok(page) = client.list_pending(&cursor).await else {
             continue;
         };
         for entry in &page.entries {
-            reconcile_operation(
-                root,
-                Some(authority),
-                None,
-                &mut client,
-                entry.operation_kind,
-                &entry.operation_id,
-            )
-            .await;
+            let id = &entry.operation_id;
+            match entry.operation_kind {
+                OperationKind::Deliver => {
+                    let other = services.deliver_listed(root, authority, &mut client, id).await;
+                    if let Some(intent) = other {
+                        reconcile_delivery(root, Some(authority), None, &mut client, intent).await;
+                    }
+                }
+                OperationKind::RevokeUnclaimed => {
+                    services.refund_listed(root, authority, &mut client, id).await;
+                }
+                kind => {
+                    reconcile_operation(root, Some(authority), None, &mut client, kind, id).await;
+                }
+            }
         }
         cursor = page
             .entries
@@ -221,38 +229,40 @@ async fn reconcile_operation(
         }
         OperationKind::Deliver => {
             let intent = client.read_intent(OperationKind::Deliver, id).await.ok()?;
-            let operation = uuid_bytes(id)?;
-            if intent.unit_kind == "PREMIUM_TIME" {
-                return register_premium_delivery(
-                    root,
-                    client,
-                    &intent,
-                    operation,
-                    restore_generation,
-                )
-                .await;
+            reconcile_delivery(root, authority, restore_generation, client, intent).await
+        }
+        _ => None,
+    }
+}
+
+async fn reconcile_delivery(
+    root: &DurabilityRoot,
+    authority: Option<&ReconciledCharacterAuthority<'_, '_>>,
+    restore_generation: Option<u64>,
+    client: &mut StoreClient,
+    intent: DeliveryIntent,
+) -> Option<()> {
+    let operation = uuid_bytes(&intent.operation_id)?;
+    if intent.unit_kind == "PREMIUM_TIME" {
+        return register_premium_delivery(root, client, &intent, operation, restore_generation)
+            .await;
+    }
+    match root.read_retained_store_delivery(operation).await.ok()? {
+        Some(receipt)
+            if intent.account_id == receipt.account_id
+                && intent.entitlement_id == receipt.fulfilment_unit_id =>
+        {
+            publish_delivery(root, client, &intent, &receipt).await.ok()?;
+            if authority.is_some() {
+                let _ = root.mark_store_receipt_acknowledged(operation).await;
             }
-            match root.read_retained_store_delivery(operation).await.ok()? {
-                Some(receipt)
-                    if intent.account_id == receipt.account_id
-                        && intent.entitlement_id == receipt.fulfilment_unit_id =>
-                {
-                    publish_delivery(root, client, &intent, &receipt)
-                        .await
-                        .ok()?;
-                    if authority.is_some() {
-                        let _ = root.mark_store_receipt_acknowledged(operation).await;
-                    }
-                    Some(())
-                }
-                None if restore_generation.is_some() => {
-                    publish_restore_conflict(root, client, &intent, restore_generation?).await
-                }
-                None if !root.has_store_restore_conflict(operation).await.ok()? => {
-                    recover_cosmetic(root, authority?, client, intent).await
-                }
-                _ => None,
-            }
+            Some(())
+        }
+        None if restore_generation.is_some() => {
+            publish_restore_conflict(root, client, &intent, restore_generation?).await
+        }
+        None if !root.has_store_restore_conflict(operation).await.ok()? => {
+            recover_cosmetic(root, authority?, client, intent).await
         }
         _ => None,
     }

@@ -1978,6 +1978,19 @@ the node's Store mTLS identity to republish retained Store decisions while
 waiting for the restore notice acknowledgement. Run it again with the same
 restore request if Platform is temporarily unavailable.
 
+Units of the kind `SERVICE` need the node's runtime login: only that role may write
+a service decision together with its effect. Give it to the tool in the optional
+section `[store_services.database]` of the ops config, with the same keys as
+`[database]`. Without the section, `character restore` refuses a store that holds
+service decisions before it writes anything; a store without them restores as
+before. When Platform reopened services, `character restore` stops after the notice
+is recorded and asks for `oteryn-game-ops character restore-services
+--notice-config <path> --node-config <path>`. That command decides every reopened
+service against the restored state, publishes the receipts and can run again.
+Then re-run `character restore` with the same request. A service that names a
+catalogue revision unknown to the build stops the command before its first
+decision: install a build that knows the revision.
+
 Before booting **every node** of a stack restored from backup, set the top-level
 node TOML option `store_purchases = "disabled_restored_backup"`. Restore detection
 is operator-owned; the default is `"enabled"`. Unknown or malformed values prevent

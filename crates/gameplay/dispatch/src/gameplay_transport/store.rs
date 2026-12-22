@@ -52,6 +52,11 @@ pub use prey_v2::price_list_pair as prey_store_price_list_pair;
 pub(super) mod purchase_recovery;
 #[path = "store/receipt_outbox.rs"]
 pub(super) mod receipt_outbox;
+#[path = "store/service_worker.rs"]
+pub(super) mod service_worker;
+pub use service_worker::{
+    StoreServiceRestoreError, reopened_store_services, restore_store_services,
+};
 #[path="store/services.rs"] mod services;
 pub use receipt_outbox::{drain_prey_store_recovery, run_prey_store_recovery, run_retained_store_reconciliation, run_store_receipt_outbox};
 #[path = "store/hireling.rs"]
@@ -196,21 +201,58 @@ pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'st
         .filter(|kind| matches!(*kind, "ITEM" | "COSMETIC"))
 }
 
+/// Every Platform catalogue this build knows, the active one first.
+fn platform_documents() -> impl Iterator<Item = (&'static str, &'static serde_json::Value)> {
+    let known = PLATFORM_OFFERS
+        .iter()
+        .map(|document| (PLATFORM_REVISION.as_str(), document))
+        .chain(
+            PLATFORM_PREDECESSORS
+                .iter()
+                .map(|(revision, document)| (revision.as_str(), document)),
+        );
+    #[cfg(test)]
+    let known = known.chain(
+        PLATFORM_SERVICES
+            .iter()
+            .map(|(revision, document)| (revision.as_str(), document)),
+    );
+    known
+}
+
+/// The active catalogue with its services sold as the unit kind `SERVICE`.
+#[cfg(test)]
+pub(super) static PLATFORM_SERVICES: LazyLock<Option<(String, serde_json::Value)>> =
+    LazyLock::new(|| {
+        let mut document = PLATFORM_OFFERS.clone()?;
+        for offer in document["offers"].as_array_mut()? {
+            for unit in offer["units"].as_array_mut()? {
+                if unit["product_id"] == crate::native_admission_source::store::service::PRODUCT {
+                    unit["unit_kind"] = "SERVICE".into();
+                }
+            }
+        }
+        let revision = platform_revision(&serde_json::to_vec(&document).ok()?);
+        Some((revision, document))
+    });
+
+fn platform_document(revision: &str) -> Option<&'static serde_json::Value> {
+    platform_documents().find_map(|(known, document)| (known == revision).then_some(document))
+}
+
+fn platform_offer(revision: &str, offer_key: &str) -> Option<&'static serde_json::Value> {
+    platform_document(revision)?["offers"]
+        .as_array()?
+        .iter()
+        .find(|offer| offer["offer_key"] == offer_key)
+}
+
 /// The one unit the Platform catalogue of `revision` lists for `offer_key`.
 pub(super) fn platform_unit(revision: &str, offer_key: &str) -> Option<&'static serde_json::Value> {
-    let document = if revision == PLATFORM_REVISION.as_str() {
-        PLATFORM_OFFERS.as_ref()?
-    } else {
-        &PLATFORM_PREDECESSORS
-            .iter()
-            .find(|(old, _)| old == revision)?
-            .1
-    };
-    let offers = document.get("offers")?.as_array()?;
-    let offer = offers
-        .iter()
-        .find(|offer| offer["offer_key"] == offer_key)?;
-    let [unit] = offer["units"].as_array()?.as_slice() else {
+    let [unit] = platform_offer(revision, offer_key)?["units"]
+        .as_array()?
+        .as_slice()
+    else {
         return None;
     };
     Some(unit)

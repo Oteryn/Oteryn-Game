@@ -1,0 +1,212 @@
+//! Purchases of a Store service whose reservation is still open: the answer was
+//! lost, or the unit was refunded in a time that this store no longer remembers.
+use super::super::{
+    DurabilityError, DurabilityRoot,
+    character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
+    db::{begin_semantic_transaction, commit_semantic_read},
+};
+use super::character_services::StoreCharacterService;
+use super::hireling_model::HirelingStoreAction;
+use super::{PurchaseRequest, StoreDurabilityError, StorePurchaseHistoryEntry};
+use sqlx::{Row, types::Uuid};
+
+/// One purchase that holds a reservation and has no decision.
+pub struct OpenStoreServicePurchase {
+    pub purchase_id: [u8; 16],
+    pub account_id: [u8; 16],
+    pub character_id: [u8; 16],
+    pub world_id: [u8; 16],
+    pub state: OpenStoreServiceState,
+}
+
+pub enum OpenStoreServiceState {
+    /// Sent more than a minute ago and never answered.
+    Unanswered(UnansweredStoreService),
+    /// Platform accepted it and named this delivery.
+    Accepted {
+        operation_id: String,
+        offer_key: String,
+        catalog_revision: String,
+    },
+}
+
+/// The journal keeps only a digest of the offer that was bought.
+pub struct UnansweredStoreService {
+    binding_digest: Vec<u8>,
+    customization: Customization,
+}
+
+enum Customization {
+    None,
+    Hireling(HirelingStoreAction),
+    Character(StoreCharacterService),
+}
+
+impl OpenStoreServicePurchase {
+    /// The journalled request, when `quote` is the binding of the offer that was
+    /// bought. The reserved customization is added here.
+    pub fn request(
+        &self,
+        unanswered: &UnansweredStoreService,
+        quote: Vec<u8>,
+    ) -> Option<PurchaseRequest> {
+        let request = PurchaseRequest {
+            purchase_request_id: self.purchase_id,
+            account_id: self.account_id,
+            character_id: self.character_id,
+            binding: match &unanswered.customization {
+                Customization::None => quote,
+                Customization::Hireling(action) => action.purchase_binding(&quote)?,
+                Customization::Character(action) => action.purchase_binding(&quote)?,
+            },
+        };
+        (request.binding_digest().as_slice() == unanswered.binding_digest).then_some(request)
+    }
+}
+
+impl DurabilityRoot {
+    /// Page the open service purchases, 16 at a time, in the order of their
+    /// purchase ids. `after` is the last one of the previous page.
+    pub async fn open_store_service_purchases(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        after: [u8; 16],
+    ) -> Result<Vec<OpenStoreServicePurchase>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let rows = sqlx::query(
+                        "WITH reserved AS (
+                             SELECT purchase_id AS id,NULL::bytea AS action,false AS customized,
+                                    NULL::text AS name
+                             FROM game_store_service_purchases
+                             WHERE purchase_id>$1 AND operation_id IS NULL
+                               AND kind IN ('PREY_WILDCARDS','XP_BOOST')
+                             UNION ALL
+                             SELECT purchase_id,NULL,false,NULL FROM game_charm_expansion_purchases
+                             WHERE purchase_id>$1
+                             UNION ALL
+                             SELECT purchase_id,NULL,false,NULL FROM game_prey_expansion_purchases
+                             WHERE purchase_id>$1 AND slot_account_id IS NOT NULL
+                             UNION ALL
+                             SELECT purchase_request_id,action,false,NULL
+                             FROM game_hireling_store_reservations
+                             WHERE purchase_request_id>$1 AND state=1 AND kind IN (2,3,4)
+                             UNION ALL
+                             SELECT purchase_request_id,NULL,true,requested_name
+                             FROM game_store_character_service_reservations
+                             WHERE purchase_request_id>$1 AND state=1)
+                         SELECT p.purchase_request_id,p.account_id,p.character_id,p.binding_digest,
+                                COALESCE(p.checkout_world_id,c.world_id) AS world_id,
+                                r.action,r.customized,r.name,
+                                game_store_accepted_operation(p.answer)::text AS operation,
+                                h.offer_key,h.catalog_revision
+                         FROM reserved r
+                         JOIN store_purchase_requests p ON p.purchase_request_id=r.id
+                         JOIN game_character_roots c ON c.character_id=p.character_id
+                         LEFT JOIN game_store_purchase_history h
+                             ON h.purchase_request_id=p.purchase_request_id
+                         WHERE (p.state=1 AND p.created_at<statement_timestamp()-interval '1 minute')
+                            OR (p.state=2 AND h.purchase_request_id IS NOT NULL
+                                AND game_store_accepted_operation(p.answer) IS NOT NULL
+                                AND NOT EXISTS (SELECT 1 FROM game_store_service_decisions d
+                                    WHERE d.operation_id=game_store_accepted_operation(p.answer))
+                                AND NOT EXISTS (SELECT 1 FROM store_delivery_receipts s
+                                    WHERE s.operation_id=game_store_accepted_operation(p.answer))
+                                AND NOT EXISTS (SELECT 1 FROM game_store_restore_conflicts x
+                                    WHERE x.operation_id=game_store_accepted_operation(p.answer)))
+                         ORDER BY p.purchase_request_id LIMIT 16",
+                    )
+                    .bind(Uuid::from_bytes(after))
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    let mut open = Vec::with_capacity(rows.len());
+                    for row in rows {
+                        let id = |column: &str| {
+                            row.try_get::<Uuid, _>(column).map(|id| *id.as_bytes())
+                        };
+                        let state = match row.try_get::<Option<String>, _>("operation")? {
+                            Some(operation_id) => OpenStoreServiceState::Accepted {
+                                operation_id,
+                                offer_key: row.try_get("offer_key")?,
+                                catalog_revision: row.try_get("catalog_revision")?,
+                            },
+                            None => OpenStoreServiceState::Unanswered(UnansweredStoreService {
+                                binding_digest: row.try_get("binding_digest")?,
+                                customization: customization(
+                                    row.try_get("action")?,
+                                    row.try_get("customized")?,
+                                    row.try_get("name")?,
+                                )?,
+                            }),
+                        };
+                        open.push(OpenStoreServicePurchase {
+                            purchase_id: id("purchase_request_id")?,
+                            account_id: id("account_id")?,
+                            character_id: id("character_id")?,
+                            world_id: id("world_id")?,
+                            state,
+                        });
+                    }
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(open)
+                })
+            })
+            .await
+    }
+
+    /// Retain the answer to a repeated service purchase without a session. A
+    /// refusal releases every reservation of the purchase in the same transaction.
+    pub async fn record_store_service_answer(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        request: PurchaseRequest,
+        answer: Vec<u8>,
+        history: Option<StorePurchaseHistoryEntry>,
+    ) -> Result<Vec<u8>, StoreDurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        self.retain_store_answer(request, answer, history, Some((recovery, None)))
+            .await
+    }
+
+    /// Whether this store decided a service, so that a restore must be able to
+    /// decide a reopened one. The control role may read it.
+    pub async fn has_store_service_decision(&self) -> Result<bool, DurabilityError> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let found = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_store_service_decisions)",
+                    )
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(found)
+                })
+            })
+            .await
+    }
+}
+
+fn customization(
+    action: Option<Vec<u8>>,
+    character: bool,
+    name: Option<String>,
+) -> Result<Customization, DurabilityError> {
+    Ok(match (action, character, name) {
+        (Some(action), ..) => Customization::Hireling(
+            serde_json::from_slice(&action).map_err(|_| DurabilityError::InvalidStoredState)?,
+        ),
+        (None, true, Some(name)) => Customization::Character(StoreCharacterService::Rename(name)),
+        (None, true, None) => Customization::Character(StoreCharacterService::SexChange),
+        (None, false, _) => Customization::None,
+    })
+}
