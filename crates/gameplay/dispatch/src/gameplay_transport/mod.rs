@@ -388,6 +388,10 @@ pub const MAX_CONNECTIONS: usize = 256;
 pub const MAX_NODE_CONNECTIONS: usize = 2 * MAX_CONNECTIONS;
 /// Registered Server Seam hard maximum of concurrent handshake/auth units.
 pub const MAX_HANDSHAKE_UNITS: usize = 64;
+/// Largest entry frame that waits for its admission without a handshake unit. A bootstrap with
+/// the largest admission material and capability list fits. All pre-admission connections
+/// together retain at most 8 MiB this way; a larger frame keeps its unit.
+const MAX_ENTRY_FRAME_WITHOUT_UNIT: usize = 32 * 1024;
 
 /// Pause after a listener accept error before accepting again.
 const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);

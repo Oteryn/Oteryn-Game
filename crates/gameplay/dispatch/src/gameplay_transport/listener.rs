@@ -557,6 +557,9 @@ where
         ));
         return None;
     }
+    // The handshake is done. A login that waits in the admission must not keep others from
+    // theirs: the pre-admission connections and the evidence queue bound it from here.
+    let unit = (frame.len() > super::MAX_ENTRY_FRAME_WITHOUT_UNIT).then_some(unit);
     let admit_started = tokio::time::Instant::now();
     use connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
     let join_deadline = admit_started + crate::durability::ROOT_RECOVERY_WINDOW;

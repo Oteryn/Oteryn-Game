@@ -129,4 +129,24 @@ The owner approved this on 2026-12-22 (decision 1 in chapter 9 of
   at the same moment. With more online, fewer can, and the total never passes 512.
 - A cast viewer is never admitted, so it still counts as a connection before admission.
 - At either limit the listener stops accepting, and the connection waits in the listen backlog, as before.
+- The owner decided that players online get a limit of their own. The number 512 is not the owner's: the Game
+  capacity lane chose it as the start value for the step of 200 players. It follows
+  `listener.max_connections`, so a node can be set lower. The planned values are 1000 for the step of 500
+  players and 2000 for 1000, each after its own measurement.
 - Worst case of the outbound queues (`NET03-OUTBOUND-QUEUE-BYTES`): 512 MiB. Not measured.
+
+## Amendment 2026-12-22: a login gives its handshake unit back before its admission
+
+`NET03-HANDSHAKE-AUTH-WORK` stays 64. A login used to keep its unit until its admission ended, so at most 64
+logins were admitted at once and the others waited behind them. The unit bounds work for peers nobody has
+authenticated: the processor time of TLS handshakes and entry frames of up to 1 MiB each.
+
+- A fresh or resumed login gives the unit back once the handshake is done and its entry frame is read, if
+  that frame has at most 32 KiB. The largest admission material and capability list fit in that.
+- From there `NET03-PREADMISSION-CONNECTIONS` and the queue of the admission evidence bound the login.
+- The processor time of handshakes is bounded as before. Entry frames retain at most 64 MiB under units and
+  8 MiB without one.
+- A larger entry frame, a cast viewer and a World login probe keep the unit until they are answered. They have
+  no queue of their own.
+- Up to 256 logins can now read the database and wait for evidence before their grant is checked, instead of
+  64. Each of them has paid for a handshake under a unit first.

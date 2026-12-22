@@ -15,5 +15,6 @@
     "hard maximum accepted",
     "hard maximum + 1 rejected as CAPACITY_EXCEEDED before allocation or partial mutation",
     "checked arithmetic overflow rejected before allocation or partial mutation"
-  ]
+  ],
+  "notes": "Amendment 2026-12-22: a fresh or resumed login gives its unit back when the TLS handshake is done and its entry frame of at most 32 KiB is read. Its admission is bounded by NET03-PREADMISSION-CONNECTIONS and the admission evidence queue. A larger entry frame, a cast viewer and a World login probe keep the unit until they are answered."
 }
