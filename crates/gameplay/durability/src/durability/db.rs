@@ -44,6 +44,9 @@ const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes:
     oteryn_error_codes::Category::InternalUnavailable,
     oteryn_error_codes::Progression::Retryable,
 );
+/// A pass runs short, bounded statements. PostgreSQL may compile the first execution of
+/// one for longer than the whole pass deadline.
+const JIT_OFF: (&str, &str) = ("jit", "off");
 const DB_PASS_DEADLINE_MILLIS: u64 = 2_000;
 pub const DB_PASS_DEADLINE: Duration = Duration::from_millis(DB_PASS_DEADLINE_MILLIS);
 // The client stops waiting for a COMMIT this long before the pass deadline, where
@@ -1466,7 +1469,8 @@ impl DurabilityRootConfig {
         .ssl_tls13_only(true)
         .ssl_session_resumption(false)
         .authentication_policy(PgAuthenticationPolicy::ScramSha256)
-        .statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
+        .statement_cache_capacity(STATEMENT_CACHE_CAPACITY)
+        .options([JIT_OFF]);
         // The chat relay pool (CHAT-2B) takes the same verified endpoint and credentials but
         // stays outside the WP3 root budget: it is a separate pool on the node runtime and
         // never carries durability work. The retained-receipt publisher takes the budgeted
@@ -1907,6 +1911,7 @@ impl DurabilityRoot {
         // Exercise the production SQL wire profile in every root-backed PG fixture.
         let options = database_url
             .parse::<PgConnectOptions>()?
+            .options([JIT_OFF])
             .oteryn_wp3_resource_budget(Arc::new(RootBudgetAdapter {
                 ledger: RootLedgerHandle::Test(Arc::new(RootResidentLedger::new(
                     ROOT_TOTAL_RESIDENT_BYTES,
