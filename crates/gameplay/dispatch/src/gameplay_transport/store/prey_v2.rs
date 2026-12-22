@@ -25,6 +25,11 @@ struct PriceRow<'a> {
 
 /// Game-authored canonical S-5 pair. The v1 artifact is the active v1 feed.
 pub fn price_list_pair(purchasable: bool) -> Option<(&'static [u8], Vec<u8>)> {
+    let v1 = std::str::from_utf8(PLATFORM_CATALOGUE_JSON).ok()?;
+    Some((PLATFORM_CATALOGUE_JSON, v2_price_list(v1, purchasable)?))
+}
+
+fn v2_price_list(v1: &str, purchasable: bool) -> Option<Vec<u8>> {
     #[derive(Deserialize)]
     struct Feed<'a> {
         #[serde(borrow)]
@@ -34,13 +39,15 @@ pub fn price_list_pair(purchasable: bool) -> Option<(&'static [u8], Vec<u8>)> {
     struct Key<'a> {
         offer_key: &'a str,
     }
-    let v1 = std::str::from_utf8(PLATFORM_CATALOGUE_JSON).ok()?;
     v1.strip_prefix(r#"{"contract_version":1,"offers":["#)?;
-    // A v2 Prey row replaces any v1 row with the same offer key.
+    // A v2 Prey row replaces any v1 row with the same offer key, and the services that
+    // sell the same goods.
     let mut offers = Vec::new();
     for row in serde_json::from_str::<Feed<'_>>(v1).ok()?.offers {
         let key = serde_json::from_str::<Key<'_>>(row.get()).ok()?.offer_key;
-        if !rules::PREY_OFFERS.iter().any(|offer| offer.key == key) {
+        if !rules::PREY_OFFERS.iter().any(|offer| offer.key == key)
+            && !service_worker::sells_prey(&serde_json::from_str(row.get()).ok()?)
+        {
             offers.push(row.get().to_owned());
         }
     }
@@ -63,7 +70,7 @@ pub fn price_list_pair(purchasable: bool) -> Option<(&'static [u8], Vec<u8>)> {
         offers.push(serde_json::to_string(&row).ok()?);
     }
     let v2 = format!(r#"{{"contract_version":2,"offers":[{}]}}"#, offers.join(","));
-    Some((PLATFORM_CATALOGUE_JSON, v2.into_bytes()))
+    Some(v2.into_bytes())
 }
 
 static SELECTED_REVISION: LazyLock<Option<String>> =
@@ -71,6 +78,16 @@ static SELECTED_REVISION: LazyLock<Option<String>> =
 
 fn selected(client: Option<&Client>, world: &str, mode: StorePurchaseMode) -> bool {
     mode == StorePurchaseMode::Enabled && client.is_some_and(|client| client.sales_selected(world))
+}
+
+/// Whether the v2 sales of this World are selected, even while purchases are disabled.
+pub(super) async fn sells(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> bool {
+    let Some(platform) = owner.store.as_ref() else { return false };
+    let world = uuid_text(admitted.world_id.as_bytes());
+    platform.lock().await.prey_v2().is_some_and(|client| client.sales_selected(&world))
 }
 
 pub(super) async fn catalogue(
@@ -191,6 +208,28 @@ mod tests {
             let row = offers.iter().find(|row| row["offer_key"] == binding.key).ok_or(binding.key)?;
             assert_eq!(row["purchasable"], false);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_v2_price_list_replaces_the_prey_services() -> Result<(), Box<dyn std::error::Error>> {
+        let (_, document) = PLATFORM_SERVICES.as_ref().ok_or("service catalogue")?;
+        let rows = document["offers"].as_array().ok_or("offers")?;
+        let v1 = format!(
+            r#"{{"contract_version":1,"offers":{}}}"#,
+            serde_json::to_string(rows)?
+        );
+        let v2: serde_json::Value =
+            serde_json::from_slice(&v2_price_list(&v1, true).ok_or("v2 price list")?)?;
+        let v2 = v2["offers"].as_array().ok_or("offers")?;
+        let sold = |list: &[serde_json::Value], key: &str| {
+            list.iter().any(|row| row["offer_key"] == key)
+        };
+        for key in ["store:prey-wildcards-5", "store:prey-wildcards-20"] {
+            assert!(sold(rows, key) && !sold(v2, key), "{key}");
+        }
+        assert!(!v2.iter().any(service_worker::sells_prey));
+        assert!(sold(v2, "store:charm-expansion"));
         Ok(())
     }
 }

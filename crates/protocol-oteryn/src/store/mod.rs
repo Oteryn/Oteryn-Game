@@ -7,6 +7,7 @@ mod hireling_purchase;
 mod history;
 mod inbox_claim;
 mod purchase;
+mod refusal_reason;
 
 pub use catalogue::*;
 pub use coin_history::*;
@@ -14,6 +15,7 @@ pub use hireling_purchase::*;
 pub use history::*;
 pub use inbox_claim::*;
 pub use purchase::*;
+pub use refusal_reason::*;
 
 pub use crate::charm_wire::CyclopediaWireError as StoreWireError;
 use crate::charm_wire::{read_bytes, read_varint, set_once};

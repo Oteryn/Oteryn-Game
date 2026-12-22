@@ -146,11 +146,12 @@ Read-only command 6118 extends the existing capability with hierarchical categor
 ## Character name input
 
 Capability 587 requires selected STORE_V1 (154) and the configured Store
-client. This is name-syntax preflight for the Character Name Change input.
+client. It checks a name against the naming policy before the Character Name
+Change is bought.
 Crystal 201189f8 `data/modules/scripts/gamestore/init.lua:1779–1817` and the
 [Fandom archive](https://tibia.fandom.com/wiki/Name_Change) document a
 Store-supplied new name. Game applies its existing CharacterName policy
-revision 1.
+revision 1 and the reserved and blocked names of revision 2.
 
 ### Character name input request
 
@@ -160,18 +161,20 @@ and single interior spaces, 2–29 bytes). It never trims or rewrites the input.
 
 ### Character name input result
 
-One byte, 1 for syntactically valid and 0 for invalid. Invalid UTF-8 or
+One byte, 1 for a name that a Character may newly take and 0 for one that the
+naming policy refuses. Invalid UTF-8 or
 oversize framing yields Rejected without a payload. This request neither
 reserves a name nor checks availability. It cannot debit the Wallet, rename
-a Character, or activate the offline Platform-issued rename service. The
+a Character, or start the paid Character Name Change. The
 strict codecs and behaviour for command 185 remain unchanged.
 
 ## Paid delivery refusal (capability 753)
 
 `STORE_PAID_AWAITING_DELIVERY_V1` (753, requires STORE_V1) adds
 `StorePurchaseCode::PaidAwaitingDelivery = 7`. This code carries no order or
-operation fields and is sent with a rejected command only after a paid delivery
-attempt is definitively refused. The paid purchase and its reservation remain.
+operation fields and is sent with a rejected command when a paid delivery
+attempt is definitively refused, or while a paid service is still being processed
+(see capability 802 below). The paid purchase and its reservation remain.
 Clients without 753 receive the existing rejected command with an empty payload;
 all six legacy purchase result encodings are unchanged.
 
@@ -188,3 +191,26 @@ the existing `OfferUnavailable` Store result (code 3). This tells the native
 client to clear its saved confirmation and allow another purchase. Without
 capability 753, the restore conflict reply is an empty rejection.
 Store history has no pending-delivery field; this extension does not add one.
+
+## Refusal reason of a paid service (capability 802)
+
+`STORE_REFUSAL_REASON_V1` (802, requires STORE_V1) adds varint field 4 to the
+result of command 185. It is present only with `OfferUnavailable` (code 3), when
+Game refused a paid service after Platform charged it. Platform has then accepted
+that refusal. The client shows the reason and says that the refund appears in the
+coin history. It never says that the coins are already back: support may still have
+to settle the refund.
+
+| Value | Reason |
+|---|---|
+| 1 | the name is taken, reserved or not allowed |
+| 2 | the service is already owned or active |
+| 3 | the whole unit does not fit under a limit |
+| 4 | the Character, the Hireling or the Account cannot receive it |
+| 5 | the purchase was refunded before it was applied |
+| 6 | another refusal |
+
+Until Platform has accepted the refusal, the purchase is still being processed:
+the client gets code 7 with capability 753, and an empty rejection without it. The
+same purchase request ID returns the final result later. Clients without 802
+receive the plain code 3. All other result encodings are unchanged.
