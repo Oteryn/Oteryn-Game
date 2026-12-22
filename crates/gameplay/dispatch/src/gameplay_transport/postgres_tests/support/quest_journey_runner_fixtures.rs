@@ -1,0 +1,876 @@
+//! Plays the quest journey documents on the composed owner and PostgreSQL. A document
+//! states what the player sees and gets; keys, receipts and refusals come from the
+//! catalogue. The runner owns the ending, so that no document can leave it out.
+#![allow(
+    dead_code,
+    reason = "the slice tests are mounted in only their PostgreSQL shard"
+)]
+
+use super::classic_quest_native_fixtures as native;
+use super::fixture::{Harness, debug, id};
+use super::l6_paradox_native_fixtures::at;
+use super::qh_authored_cases_fixtures::framed_talk_with;
+use super::quest_journey_document_fixtures::{
+    Action, DIRECTORY, Document, Facts, Gift, Step, Tracks, beside, documents, load, slice_of,
+};
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::content::world_reward_claims::bind_embedded_reward_claims;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::map::overlay::TilePos;
+use crate::map::view::placement_key;
+use oteryn_gameplay_quests::quest::world_callbacks::{Position, legacy_world_claim};
+use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
+use oteryn_protocol_oteryn::quest_log::{
+    CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView,
+    decode_quest_log, encode_quest_log_query,
+};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDisposition,
+};
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+/// Plays one document alone, without a rebuild after an edit.
+const SELECTED: &str = "OTERYN_QUEST_JOURNEY";
+/// The occurrences below are taken by other seeding fixtures.
+const FIRST_SEED: u8 = 179;
+
+fn has_database() -> bool {
+    std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()
+}
+
+/// Every document of `slice` plays, so that one run reports all failures.
+pub(super) fn run_slice(slice: u32) -> TestResult {
+    if !has_database() || std::env::var_os(SELECTED).is_some() {
+        return Ok(());
+    }
+    let failures = documents()?
+        .iter()
+        .filter(|document| slice_of(&document.name) == slice)
+        .filter_map(|document| play(document).err())
+        .map(|error| error.to_string())
+        .collect::<Vec<_>>();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n").into())
+    }
+}
+
+pub(super) fn run_selected() -> TestResult {
+    let Some(name) = std::env::var_os(SELECTED) else {
+        return Ok(());
+    };
+    let document = load(&name.to_string_lossy())?;
+    if !has_database() {
+        return Ok(());
+    }
+    play(&document)
+}
+
+fn play(document: &Document) -> TestResult {
+    let (route, start) = (
+        format!("classic-native-document-{}", document.name),
+        document.start,
+    );
+    let started = std::time::Instant::now();
+    // The same stack as the other journeys on this host.
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "quest-journey-document",
+        256 << 20,
+        move || super::quest_world_callbacks_fixtures::scenario(&route, start, false),
+    )
+    .map_err(|error| format!("{DIRECTORY}/{}.json {error}", document.name))?;
+    println!(
+        "POSTGRES_CASE_COMPLETED quest-journey-{} duration={:?}",
+        document.name,
+        started.elapsed()
+    );
+    Ok(())
+}
+
+pub(super) async fn exercise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    document: &Document,
+) -> TestResult {
+    let mut place = "set-up".to_owned();
+    let played = caught(play_through(owner, admitted, h, document, &mut place)).await;
+    let Err(error) = played else {
+        return Ok(());
+    };
+    let player = match at(owner, admitted).await {
+        Ok(at) => format!("[{},{},{}]", at.x, at.y, at.floor),
+        Err(_) => "an unknown position".to_owned(),
+    };
+    Err(format!("{place}: {error}; player at {player}").into())
+}
+
+/// The shared helpers assert. Their panic becomes the error of the current step.
+async fn caught(played: impl Future<Output = TestResult>) -> TestResult {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::task::Poll;
+    let mut played = Box::pin(played);
+    std::future::poll_fn(|context| {
+        catch_unwind(AssertUnwindSafe(|| played.as_mut().poll(context))).unwrap_or_else(|panic| {
+            let reason = panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| panic.downcast_ref::<&str>().copied())
+                .unwrap_or("panicked");
+            Poll::Ready(Err(reason.into()))
+        })
+    })
+    .await
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Receipt {
+    id: String,
+    transition: String,
+    quest: String,
+    completes: bool,
+    tracks: Tracks,
+}
+
+type ReceiptRow = (String, String, String, bool, Vec<String>, Vec<i64>);
+
+/// Instance, parent, definition, quantity, key, text, fluid, charges and running timer.
+type ItemRow = (
+    String,
+    String,
+    String,
+    i64,
+    Option<i64>,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+    bool,
+);
+
+/// Everything durable that a journey may change.
+#[derive(Clone, Debug, PartialEq)]
+struct State {
+    tracks: Tracks,
+    completed: BTreeSet<String>,
+    receipts: Vec<Receipt>,
+    items: Vec<ItemRow>,
+    claims: Vec<String>,
+    /// Claim and item of each reward-claim mint.
+    mints: Vec<(String, String)>,
+}
+
+impl State {
+    async fn read(h: &Harness) -> TestResult<Self> {
+        let character = id(41);
+        let tracks: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT track_key,value FROM game_character_quest_tracks
+             WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(character.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        let completed: Vec<String> = sqlx::query_scalar(
+            "SELECT quest_key FROM game_character_quest_states
+             WHERE character_id=encode($1,'hex')::uuid AND completed_character_revision IS NOT NULL",
+        )
+        .bind(character.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        let receipts: Vec<ReceiptRow> = sqlx::query_as(
+            "SELECT cause_id::text||':'||cause_ordinal::text||':'||transition_key,transition_key,
+                quest_key,completes,track_keys,values_after
+             FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid
+             ORDER BY committed_character_revision,1",
+        )
+        .bind(character.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        let items: Vec<ItemRow> = sqlx::query_as(
+            "WITH RECURSIVE held(item,parent) AS (
+                SELECT item_instance_id,parent_item_instance_id FROM game_item_container_entries
+                WHERE character_id=encode($1,'hex')::uuid
+                UNION ALL
+                SELECT n.item_instance_id,n.parent_item_instance_id
+                FROM game_item_nested_entries n JOIN held ON held.item=n.parent_item_instance_id)
+             SELECT i.item_instance_id::text,held.parent::text,i.definition_production_key,i.quantity,
+                k.key_number::bigint,x.text,f.fluid_subtype::bigint,t.charges::bigint,
+                t.remaining_ms IS NOT NULL
+             FROM held JOIN game_item_instances i ON i.item_instance_id=held.item
+             LEFT JOIN game_item_keys k ON k.item_instance_id=held.item
+             LEFT JOIN game_item_texts x ON x.item_instance_id=held.item
+             LEFT JOIN game_item_fluid_states f ON f.item_instance_id=held.item
+             LEFT JOIN game_item_timed_states t ON t.item_instance_id=held.item
+             ORDER BY i.item_instance_id",
+        )
+        .bind(character.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        let claims: Vec<String> = sqlx::query_scalar(
+            "SELECT claim_production_key FROM game_reward_claims
+             WHERE character_id=encode($1,'hex')::uuid ORDER BY claim_production_key",
+        )
+        .bind(character.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        let mints: Vec<(String, String)> = sqlx::query_as(
+            "SELECT claim_production_key,item_instance_id::text FROM game_reward_claim_mint_receipts
+             WHERE character_id=encode($1,'hex')::uuid
+             ORDER BY claim_production_key,item_instance_id",
+        )
+        .bind(character.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        Ok(Self {
+            tracks: tracks.into_iter().collect(),
+            completed: completed.into_iter().collect(),
+            receipts: receipts
+                .into_iter()
+                .map(
+                    |(id, transition, quest, completes, tracks, values)| Receipt {
+                        id,
+                        transition,
+                        quest,
+                        completes,
+                        tracks: tracks.into_iter().zip(values).collect(),
+                    },
+                )
+                .collect(),
+            items,
+            claims,
+            mints,
+        })
+    }
+
+    /// The items by kind, state and contents, with their total quantity.
+    fn backpack(&self) -> TestResult<BTreeMap<Gift, i64>> {
+        let held = self
+            .items
+            .iter()
+            .map(|row| row.0.as_str())
+            .collect::<BTreeSet<_>>();
+        let top = self
+            .items
+            .iter()
+            .filter(|row| !held.contains(row.1.as_str()))
+            .map(|row| self.gift(row))
+            .collect::<TestResult<Vec<_>>>()?;
+        Ok(tally(top))
+    }
+
+    fn gift(&self, row: &ItemRow) -> TestResult<Gift> {
+        let (item, _, definition, quantity, key, text, fluid, charges, timed) = row;
+        if *timed {
+            return Err(
+                format!("{definition} has a running timer, which no document states").into(),
+            );
+        }
+        let mut contents = self
+            .items
+            .iter()
+            .filter(|child| child.1 == *item)
+            .map(|child| self.gift(child))
+            .collect::<TestResult<Vec<_>>>()?;
+        contents.sort();
+        Ok(Gift {
+            item: definition.clone(),
+            quantity: *quantity,
+            contents,
+            fluid: *fluid,
+            charges: *charges,
+            text: text.clone(),
+            key: *key,
+        })
+    }
+
+    fn completed(&self, document: &Document) -> bool {
+        self.completed.contains(&document.quest)
+    }
+}
+
+fn tally(gifts: Vec<Gift>) -> BTreeMap<Gift, i64> {
+    let mut tally = BTreeMap::<Gift, i64>::new();
+    for mut gift in gifts {
+        let quantity = std::mem::take(&mut gift.quantity);
+        *tally.entry(gift).or_default() += quantity;
+    }
+    tally
+}
+
+/// The elements that `after` has more often than `before`.
+fn added<T: Clone + PartialEq>(before: &[T], after: &[T]) -> Vec<T> {
+    let mut left = before.to_vec();
+    after
+        .iter()
+        .filter(|new| match left.iter().position(|old| old == *new) {
+            Some(index) => {
+                left.remove(index);
+                false
+            }
+            None => true,
+        })
+        .cloned()
+        .collect()
+}
+
+/// What the map serves at the object of a claim step.
+struct Claim {
+    key: String,
+    /// A plain reward claim. Otherwise a quest callback owns the reward.
+    plain: bool,
+}
+
+impl Claim {
+    fn refusal(&self) -> UseDisposition {
+        if self.plain {
+            UseDisposition::NothingToUse
+        } else {
+            UseDisposition::Rejected
+        }
+    }
+}
+
+type Claims = BTreeMap<(Position, u8), Claim>;
+
+fn resolve_claims(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    document: &Document,
+    facts: &Facts,
+) -> TestResult<Claims> {
+    let map = owner.bundle_map().ok_or("journey map")?;
+    let served = bind_embedded_reward_claims(map.overlay.base().as_ref(), &|_| true)?.served;
+    let mut claims = Claims::new();
+    for step in &document.steps {
+        let Action::Claim(cell, ordinal) = step.action else {
+            continue;
+        };
+        let key = placement_key(tile(cell), ordinal).ok_or("claim placement")?;
+        let bound = served.iter().find_map(|claim| {
+            let placement = claim
+                .placements
+                .iter()
+                .find(|placement| placement.bundle_placement_key == key)?;
+            Some((claim.key.as_str(), placement.reward_callback.is_none()))
+        });
+        let claim = match bound {
+            Some((key, plain)) if facts.owns(&document.quest, key) => Claim {
+                key: key.to_owned(),
+                plain,
+            },
+            Some((key, _)) => {
+                return Err(format!("{} is {key} of another quest", step.label).into());
+            }
+            None => {
+                let callback = facts
+                    .reward_use(&document.quest, cell, ordinal)
+                    .ok_or_else(|| format!("{} holds no reward on this map", step.label))?;
+                let legacy = legacy_world_claim(callback)?;
+                Claim {
+                    key: legacy.map_or(&callback.key, |claim| &claim.key).clone(),
+                    plain: false,
+                }
+            }
+        };
+        claims.insert((cell, ordinal), claim);
+    }
+    Ok(claims)
+}
+
+fn tile(at: Position) -> TilePos {
+    TilePos {
+        x: at.x,
+        y: at.y,
+        floor: at.floor,
+    }
+}
+
+async fn play_through(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    document: &Document,
+    place: &mut String,
+) -> TestResult {
+    let facts = Facts::load()?;
+    let npcs = prepare(owner, admitted, document).await?;
+    let claims = resolve_claims(owner, document, &facts)?;
+    let mut entered = !document.journey;
+    let mut seeds = FIRST_SEED;
+    let mut last_receipts = Vec::new();
+    for (index, step) in document.steps.iter().enumerate() {
+        *place = format!("step {} ({})", index + 1, step.label);
+        let last = index + 1 == document.steps.len();
+        let (from, before) = (at(owner, admitted).await?, State::read(h).await?);
+        act(owner, admitted, h, step, &npcs, &mut seeds).await?;
+        let (landed, after) = (at(owner, admitted).await?, State::read(h).await?);
+        let expected = match step.action {
+            Action::Step(_, StepDisposition::Moved) | Action::Walk(..) | Action::Travel(_) => {
+                step.at.unwrap_or(landed)
+            }
+            _ => step.at.unwrap_or(from),
+        };
+        same("position", &landed, &expected)?;
+        let (tracks, completed) = if last {
+            (Some(&document.tracks), Some(document.completes))
+        } else {
+            (step.tracks.as_ref(), step.completed)
+        };
+        let receipts = check_progress(&facts, document, step, tracks, completed, &before, &after)?;
+        check_gains(step, &claims, &receipts, &before, &after)?;
+        if !entered {
+            entered = check_entry(&facts, document, step, from, &before, &receipts)?;
+        }
+        if before.tracks != after.tracks {
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
+        }
+        if let Action::Claim(cell, ordinal) = step.action {
+            repeat_claim(owner, admitted, h, &claims, cell, ordinal, &after).await?;
+        }
+        last_receipts = receipts;
+    }
+    if !entered {
+        return Err("no step ran the entry of the quest".into());
+    }
+
+    *place = "ending: repeat".to_owned();
+    let end = State::read(h).await?;
+    repeat_last(
+        owner,
+        admitted,
+        document,
+        &facts,
+        &npcs,
+        &claims,
+        &last_receipts,
+    )
+    .await?;
+    same("durable state", &State::read(h).await?, &end)?;
+    let (stood, listed) = (at(owner, admitted).await?, journal(owner, admitted).await?);
+
+    *place = "ending: login".to_owned();
+    login(owner, admitted, h, document).await?;
+    same("position", &at(owner, admitted).await?, &stood)?;
+    same("durable state", &State::read(h).await?, &end)?;
+    same("journal", &journal(owner, admitted).await?, &listed)?;
+
+    *place = "ending: repeat after login".to_owned();
+    repeat_last(
+        owner,
+        admitted,
+        document,
+        &facts,
+        &npcs,
+        &claims,
+        &last_receipts,
+    )
+    .await?;
+    same("durable state", &State::read(h).await?, &end)?;
+    for (cell, ordinal) in claims.keys().filter(|(cell, _)| beside(*cell, stood)) {
+        repeat_claim(owner, admitted, h, &claims, *cell, *ordinal, &end).await?;
+    }
+    Ok(())
+}
+
+fn same<T: PartialEq + std::fmt::Debug>(what: &str, found: &T, expected: &T) -> TestResult {
+    if found == expected {
+        Ok(())
+    } else {
+        Err(format!("{what}: expected {expected:?}, got {found:?}").into())
+    }
+}
+
+/// Client capabilities, and the contacts at their published or stated cells.
+async fn prepare(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    document: &Document,
+) -> TestResult<BTreeMap<String, EntityRef>> {
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            11,
+            CAPABILITY_PACED_MOVEMENT_V1,
+            15,
+            18,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ],
+    )
+    .ok_or("journey capabilities")?;
+    let keys = document.talks_to().into_iter().collect::<Vec<_>>();
+    let mut wanted = vec![CAPABILITY_QUEST_LOG_V1];
+    if !keys.is_empty() {
+        wanted.push(CAPABILITY_NPC_SERVICE_V1);
+    }
+    super::qd_world_fixtures::select_talk_capabilities(owner, admitted, &wanted)?;
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut cells = Vec::new();
+    for npc in &keys {
+        let cell = document.npc_cell(npc)?;
+        if !native::walkable(owner, cell) {
+            return Err(format!("{npc} cannot stand at {cell:?}").into());
+        }
+        cells.push(cell);
+    }
+    let actors = super::classic_quests_fixtures::install_npcs(
+        owner,
+        admitted,
+        &keys,
+        Some(cells.as_slice()),
+        |_| (0, 0),
+    )
+    .await?;
+    Ok(keys.into_iter().map(str::to_owned).zip(actors).collect())
+}
+
+async fn act(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    step: &Step,
+    npcs: &BTreeMap<String, EntityRef>,
+    seeds: &mut u8,
+) -> TestResult {
+    match &step.action {
+        Action::Step(direction, expected) => {
+            native::expect_step(owner, admitted, *direction, *expected).await?;
+        }
+        Action::Walk(to, reach) => {
+            native::walk_to(owner, admitted, *to, *reach).await?;
+        }
+        Action::Use(cell, ordinal, expected) => {
+            let disposition = native::use_object(owner, admitted, *cell, *ordinal).await?;
+            same("answer", &disposition, expected)?;
+        }
+        Action::Key(cell, number) => {
+            native::use_carried_key(owner, admitted, h, *cell, *number).await?;
+        }
+        Action::Claim(cell, ordinal) => {
+            let disposition = native::use_object(owner, admitted, *cell, *ordinal).await?;
+            same("answer", &disposition, &UseDisposition::Committed)?;
+        }
+        Action::Talk {
+            npc,
+            text,
+            expected,
+            reply,
+        } => {
+            let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
+            framed_talk_with(
+                owner,
+                admitted,
+                Some(actor),
+                true,
+                text,
+                *expected,
+                Some(reply.as_str()),
+            )
+            .await?;
+        }
+        Action::Seed(tracks) => {
+            let values = tracks.clone().into_iter().collect::<Vec<_>>();
+            super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                h, owner, admitted, &values, *seeds,
+            )
+            .await?;
+            *seeds = seeds.checked_add(1).ok_or("too many seeds")?;
+        }
+        Action::Travel(to) => {
+            super::questpc8_mystery_geometry_fixtures::arrive(owner, admitted, tile(*to)).await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
+        }
+    }
+    Ok(())
+}
+
+/// Tracks, completion and receipts move together, and only as the step states. Returns the
+/// new receipts.
+fn check_progress(
+    facts: &Facts,
+    document: &Document,
+    step: &Step,
+    tracks: Option<&Tracks>,
+    completed: Option<bool>,
+    before: &State,
+    after: &State,
+) -> TestResult<Vec<Receipt>> {
+    let mut expected = before.tracks.clone();
+    if let Some(tracks) = tracks {
+        expected.retain(|track, _| {
+            facts
+                .catalogue
+                .track(track)
+                .is_none_or(|own| own.quest != document.quest)
+        });
+        expected.extend(tracks.clone());
+    }
+    if let Action::Seed(tracks) = &step.action {
+        expected.extend(tracks.clone());
+    }
+    same("tracks", &after.tracks, &expected)?;
+
+    let was = before.completed(document);
+    same(
+        "completed",
+        &after.completed(document),
+        &completed.unwrap_or(was),
+    )?;
+    let mut quests = before.completed.clone();
+    if after.completed(document) {
+        quests.insert(document.quest.clone());
+    }
+    same("completed quests", &after.completed, &quests)?;
+
+    if !after.receipts.starts_with(&before.receipts) {
+        return Err("an earlier quest receipt changed".into());
+    }
+    let new = after.receipts[before.receipts.len()..].to_vec();
+    if matches!(step.action, Action::Seed(_)) {
+        same("receipts", &new, &Vec::new())?;
+        return Ok(new);
+    }
+    let changed = after
+        .tracks
+        .iter()
+        .filter(|(track, value)| before.tracks.get(*track) != Some(*value))
+        .collect::<BTreeMap<_, _>>();
+    let finished = after.completed(document) && !was;
+    if changed.is_empty() && !finished {
+        same("receipts", &new, &Vec::new())?;
+        return Ok(new);
+    }
+    if let Some(other) = new.iter().find(|receipt| receipt.quest != document.quest) {
+        return Err(format!("receipt of another quest: {other:?}").into());
+    }
+    let written = new
+        .iter()
+        .flat_map(|receipt| &receipt.tracks)
+        .collect::<BTreeMap<_, _>>();
+    if changed
+        .iter()
+        .any(|(track, value)| written.get(track) != Some(value))
+        || finished && !new.iter().any(|receipt| receipt.completes)
+    {
+        return Err(format!("the new receipts do not carry the change: {new:?}").into());
+    }
+    Ok(new)
+}
+
+/// The backpack gains `gives`, and a claim adds exactly its own claim and mint.
+fn check_gains(
+    step: &Step,
+    claims: &Claims,
+    receipts: &[Receipt],
+    before: &State,
+    after: &State,
+) -> TestResult {
+    let mut expected = before.backpack()?;
+    for (gift, quantity) in tally(step.gives.clone()) {
+        *expected.entry(gift).or_default() += quantity;
+    }
+    let found = after.backpack()?;
+    if found != expected {
+        let only = |left: &BTreeMap<Gift, i64>, right: &BTreeMap<Gift, i64>| {
+            left.iter()
+                .filter(|(gift, quantity)| right.get(*gift) != Some(*quantity))
+                .map(|(gift, quantity)| (gift.clone(), *quantity))
+                .collect::<Vec<_>>()
+        };
+        return Err(format!(
+            "backpack: expected {:?}, got {:?}",
+            only(&expected, &found),
+            only(&found, &expected)
+        )
+        .into());
+    }
+    let rows = added(&before.claims, &after.claims);
+    let mints = added(&before.mints, &after.mints)
+        .into_iter()
+        .map(|(claim, _)| claim)
+        .collect::<Vec<_>>();
+    if let Action::Claim(cell, ordinal) = step.action {
+        let claim = claims.get(&(cell, ordinal)).ok_or("resolved claim")?;
+        let own = vec![claim.key.clone()];
+        same("claims", &rows, &own)?;
+        if claim.plain || !mints.is_empty() {
+            same("reward mints", &mints, &own)?;
+        }
+    } else {
+        same("reward mints", &mints, &Vec::new())?;
+        if let Some(row) = rows
+            .iter()
+            .find(|row| !receipts.iter().any(|new| new.transition == **row))
+        {
+            return Err(format!("unstated claim {row}").into());
+        }
+    }
+    Ok(())
+}
+
+/// Whether `step` is the entry of the quest. If it is, its receipt must carry the values of
+/// the catalogue.
+fn check_entry(
+    facts: &Facts,
+    document: &Document,
+    step: &Step,
+    from: Position,
+    before: &State,
+    receipts: &[Receipt],
+) -> TestResult<bool> {
+    let writers = facts.entries(&document.quest, step, Some(from));
+    if writers.is_empty() {
+        return Ok(false);
+    }
+    let entry = writers.iter().find_map(|writer| {
+        let receipt = receipts
+            .iter()
+            .find(|receipt| receipt.transition == writer.key)?;
+        Some((writer, receipt))
+    });
+    let Some((writer, receipt)) = entry else {
+        return Err("the entry of the quest added no receipt".into());
+    };
+    for state in writer.storage {
+        if state.read_only
+            || state.preserve
+            || state.at_least
+            || state.set_if.is_some()
+            || state.add.is_some()
+        {
+            continue;
+        }
+        let value = if state.increment {
+            let initial = facts.catalogue.track(&state.track).map(|own| own.initial);
+            let held = before.tracks.get(&state.track).copied().or(initial);
+            held.ok_or("entry track")? + state.set
+        } else {
+            state.set
+        };
+        same(
+            &state.track,
+            &receipt.tracks.get(&state.track),
+            &Some(&value),
+        )?;
+    }
+    Ok(true)
+}
+
+async fn repeat_claim(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    claims: &Claims,
+    cell: Position,
+    ordinal: u8,
+    held: &State,
+) -> TestResult {
+    let claim = claims.get(&(cell, ordinal)).ok_or("resolved claim")?;
+    let disposition = native::use_object(owner, admitted, cell, ordinal).await?;
+    same("answer to a second claim", &disposition, &claim.refusal())?;
+    same("state after a second claim", &State::read(h).await?, held)
+}
+
+/// The last step once more, which must be refused.
+async fn repeat_last(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    document: &Document,
+    facts: &Facts,
+    npcs: &BTreeMap<String, EntityRef>,
+    claims: &Claims,
+    receipts: &[Receipt],
+) -> TestResult {
+    match document.steps.last().map(|step| &step.action) {
+        Some(Action::Claim(cell, ordinal)) => {
+            let claim = claims.get(&(*cell, *ordinal)).ok_or("resolved claim")?;
+            let disposition = native::use_object(owner, admitted, *cell, *ordinal).await?;
+            same("answer", &disposition, &claim.refusal())
+        }
+        Some(Action::Talk { npc, text, .. }) => {
+            let refusal = facts
+                .dialogue
+                .iter()
+                .find(|callback| receipts.iter().any(|new| new.transition == callback.key))
+                .and_then(|callback| callback.failure_reply.first())
+                .ok_or("the last talk has no receipt with a refusal")?;
+            let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
+            framed_talk_with(
+                owner,
+                admitted,
+                Some(actor),
+                true,
+                text,
+                NpcIntentDisposition::Rejected,
+                Some(refusal.as_str()),
+            )
+            .await
+        }
+        _ => Err("the last step must be a claim or a talk".into()),
+    }
+}
+
+async fn journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<Option<QuestLogView>> {
+    super::reward_journey_fixtures::wait_for_journal_query(admitted).await?;
+    let command = admitted.continuity.next_command_id;
+    let query = encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?;
+    let reply = super::quest_world_callbacks_fixtures::wire(
+        owner,
+        admitted,
+        command,
+        COMMAND_TYPE_QUEST_LOG_QUERY,
+        query,
+    )
+    .await?;
+    Ok(decode_quest_log(&reply).map_err(debug)?.view)
+}
+
+/// A real logout and a login with a new session.
+async fn login(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    document: &Document,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence absent")?;
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        actor,
+        &AdmissionPosition::FirstLogin,
+        fence
+    ));
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(120))
+        .ok_or("logout clock")?;
+    super::reward_journey_fixtures::reconnect(owner, admitted, h).await?;
+    let session = admitted.game_session_id;
+    if super::quest_journey_document_fixtures::premium(&document.quest)? {
+        owner.admit_premium(id(40), session);
+    }
+    if !document.talks_to().is_empty() {
+        let chat = &owner.states.chat;
+        chat.admit(session, "Quest witness", owner.owner_now());
+        chat.set_npc_service(session);
+    }
+    Ok(())
+}
