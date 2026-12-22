@@ -646,6 +646,19 @@ impl crate::play::Outbox {
         self.bevy_store_initialize();
         self.store_extensions_initialize(true, false);
     }
+    pub(crate) fn bevy_store_name_initialize(&self) {
+        self.bevy_store_initialize();
+        self.store_extensions_initialize(false, true);
+    }
+    pub(crate) fn bevy_store_paid_awaiting(&self) {
+        lock(&self.0).store.paid_awaiting_delivery_supported = true;
+    }
+    pub(crate) fn bevy_store_modal_answered(
+        &self,
+        answer: oteryn_client_runtime::server_modal::Answer,
+    ) {
+        self.store_modal_answered(answer);
+    }
     pub(crate) fn bevy_store_open_reply(
         &self,
         response: oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
