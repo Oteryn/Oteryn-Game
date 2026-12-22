@@ -270,6 +270,7 @@ fn rows() -> Vec<Row> {
                 };
                 let mut mailbox = lock(&link.mailbox);
                 mailbox.quest.state.selected = true;
+                mailbox.quest.state.list = vec![entry(1), entry(2)];
                 mailbox.quest.tracker.auto_add = true;
                 mailbox.quest.tracker.observe(&[entry(1)]);
                 mailbox.quest.tracker.observe(&[entry(1), entry(2)]);
@@ -378,34 +379,71 @@ fn every_dropped_request_can_be_made_again_after_a_refused_logout() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Reads are sent again after the refusal; a dropped mutation is not, and must leave the list usable.
 #[test]
-fn a_dropped_house_list_can_be_opened_again() -> Result<(), String> {
-    let query = |fixture: &Fixture| {
-        fixture.link.house_ownership_open();
-        let marker = fixture.next().map_err(|e| format!("house list: {e:?}"))?;
-        fixture
-            .outbox
-            .fixture_feature_command(marker)
-            .ok_or("house list exchange".to_string())
-    };
-    let control = Fixture::new();
-    lock(&control.link.mailbox)
-        .properties
-        .house
-        .initialize(true);
-    let expected = query(&control)?;
-
+fn a_dropped_house_transfer_leaves_the_house_list_usable() -> Result<(), String> {
+    use oteryn_client_runtime::house::house_sale as wire;
+    let now = 1_800_000_000_000;
     let fixture = Fixture::new();
     lock(&fixture.link.mailbox)
         .properties
         .house
         .initialize(true);
-    fixture.refuse_around(Window::Queued, |f| f.link.house_ownership_open())?;
+    let query = |context: &str| {
+        fixture.link.house_ownership_open();
+        let marker = fixture.next().map_err(|e| format!("{context}: {e:?}"))?;
+        fixture
+            .outbox
+            .fixture_feature_command(marker)
+            .ok_or(format!("{context}: no exchange"))
+    };
+    let first = query("house list")?;
+    let reply = wire::HouseSaleReply {
+        now_unix_ms: now,
+        has_more: false,
+        rows: vec![wire::HouseSaleRow {
+            house: "oteryn:content.house.admiral_s_avenue_1".into(),
+            name: "Harbour Home".into(),
+            revision: 7,
+            owner: "Elara Vale".into(),
+            recipient: String::new(),
+            transfer_state: 0,
+            due_at_unix_ms: 0,
+            price: 0,
+            rent: 50,
+            allowed: (1 << 1) | (1 << 3),
+            move_out_state: 0,
+        }],
+    };
+    fixture.outbox.properties_result(
+        &first,
+        &oteryn_client_runtime::raw_feature::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: wire::encode_reply(&reply).map_err(|e| format!("{e:?}"))?,
+        },
+    );
+    let review = fixture.link.house_ownership_review(
+        3,
+        [
+            "Mira Vale".into(),
+            oteryn_client_ui::house::format_ownership_date(now + 172_800_000),
+            "200".into(),
+        ],
+    )?;
+    fixture.refuse_around(Window::Queued, |f| {
+        f.link.house_ownership_confirm(review, true);
+        assert!(
+            f.link.house_ownership_panel().model.pending(),
+            "transfer not issued"
+        );
+    })?;
     assert!(
         fixture.link.house_ownership_panel().model.available(),
         "a refused logout took the house list away"
     );
-    assert_eq!(query(&fixture)?, expected);
+    assert_eq!(query("house list after the refusal")?, first);
     Ok(())
 }
 
