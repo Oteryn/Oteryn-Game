@@ -59,7 +59,17 @@ impl Window {
 }
 /// A container window's scrolling body.
 #[derive(Component)]
-pub(super) struct Body(pub u8, pub oteryn_session::ItemHandle);
+pub(super) struct Body(pub u8, pub oteryn_session::ItemHandle, pub u16);
+/// The first item shown: another page is another list and starts at the top.
+pub(super) fn page_offset(
+    panel: &oteryn_client_ui::container_tree::ContainerPanel,
+    view: &ContainerView,
+) -> u16 {
+    view.browse
+        .map(|page| page.index)
+        .or_else(|| panel.page(view).map(|page| page.offset))
+        .unwrap_or(0)
+}
 pub(super) fn retain(ui: &mut InventoryUi, owner: &HostOwner, views: Option<&ContainerViews>) {
     ui.windows.retain(|id, window| {
         views.is_some_and(|views| {
@@ -282,7 +292,6 @@ pub(super) fn body(
             },
             ScrollArea,
             ScrollPosition(window.scroll.as_vec2()),
-            Body(view.view_id, view.container_handle),
         ))
         .id();
     commands.entity(panel).add_child(body);

@@ -1072,5 +1072,16 @@
  "That character has no open invitation to your guild": "Den karaktären har ingen öppen inbjudan till ditt gille",
  "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Gästerna i gillechatten ändrades inte. Kontrollera din rang, namnet och om spelaren är online.",
  "Highest heal": "Högsta helning",
- "Highest hit": "Högsta träff"
+ "Highest hit": "Högsta träff",
+ "This world does not support exact upgrade tiers.": "Den här världen stöder inte exakta uppgraderingsnivåer.",
+ "This spell cannot be centered on your tile.": "Den här besvärjelsen kan inte centreras på din ruta.",
+ "Cursor is outside the game window or battle list": "Markören är utanför spelfönstret och stridslistan",
+ "Spell unavailable in the live catalogue": "Besvärjelsen är inte tillgänglig i den aktuella katalogen",
+ "Passive status: no cast command is sent": "Passiv status: inget besvärjelsekommando skickas",
+ "All multiaction slots are cooling down or unavailable": "Alla multiåtgärder laddar om eller är otillgängliga",
+ "Item use unavailable or awaiting the server": "Föremålsanvändning otillgänglig eller väntar på servern",
+ "That item is not visible in inventory or an open container": "Det föremålet syns inte i inventariet eller i en öppen behållare",
+ "No current server target is available": "Inget aktuellt mål från servern",
+ "Item cooldown query unavailable; no action sent": "Kan inte fråga om föremålets omladdning; ingen åtgärd skickades",
+ "Item cooldown data unavailable in this session": "Data om föremåls omladdning är inte tillgängliga i den här sessionen"
 }

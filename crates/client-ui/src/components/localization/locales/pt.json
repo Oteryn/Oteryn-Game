@@ -1072,5 +1072,16 @@
  "That character has no open invitation to your guild": "Esse personagem não tem convite pendente para a sua guilda",
  "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Os convidados do chat da guilda não mudaram. Verifique seu posto, o nome e se o jogador está online.",
  "Highest heal": "Maior cura",
- "Highest hit": "Maior golpe"
+ "Highest hit": "Maior golpe",
+ "This world does not support exact upgrade tiers.": "Este mundo não suporta níveis de aprimoramento exatos.",
+ "This spell cannot be centered on your tile.": "Este feitiço não pode ser centrado no seu quadrado.",
+ "Cursor is outside the game window or battle list": "O cursor está fora da janela do jogo e da lista de batalha",
+ "Spell unavailable in the live catalogue": "Feitiço indisponível no catálogo atual",
+ "Passive status: no cast command is sent": "Status passivo: nenhum comando de conjuração é enviado",
+ "All multiaction slots are cooling down or unavailable": "Todas as multiações estão em recarga ou indisponíveis",
+ "Item use unavailable or awaiting the server": "Uso de item indisponível ou aguardando o servidor",
+ "That item is not visible in inventory or an open container": "Esse item não está visível no inventário nem em um recipiente aberto",
+ "No current server target is available": "Não há alvo atual do servidor",
+ "Item cooldown query unavailable; no action sent": "Não foi possível consultar a recarga do item; nenhuma ação enviada",
+ "Item cooldown data unavailable in this session": "Os dados de recarga de itens não estão disponíveis nesta sessão"
 }

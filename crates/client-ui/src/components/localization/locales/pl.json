@@ -1072,5 +1072,16 @@
  "That character has no open invitation to your guild": "Ta postać nie ma otwartego zaproszenia do twojej gildii",
  "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Lista gości czatu gildii nie zmieniła się. Sprawdź swoją rangę, nazwę postaci i czy gracz jest online.",
  "Highest heal": "Największe leczenie",
- "Highest hit": "Najmocniejsze trafienie"
+ "Highest hit": "Najmocniejsze trafienie",
+ "This world does not support exact upgrade tiers.": "Ten świat nie obsługuje dokładnych poziomów ulepszenia.",
+ "This spell cannot be centered on your tile.": "Tego czaru nie można wyśrodkować na twoim polu.",
+ "Cursor is outside the game window or battle list": "Kursor jest poza oknem gry i listą walki",
+ "Spell unavailable in the live catalogue": "Czar niedostępny w aktualnym katalogu",
+ "Passive status: no cast command is sent": "Status pasywny: nie wysłano komendy rzucenia",
+ "All multiaction slots are cooling down or unavailable": "Wszystkie akcje wielokrotne odnawiają się lub są niedostępne",
+ "Item use unavailable or awaiting the server": "Użycie przedmiotu niedostępne lub trwa oczekiwanie na serwer",
+ "That item is not visible in inventory or an open container": "Tego przedmiotu nie widać w ekwipunku ani w otwartym pojemniku",
+ "No current server target is available": "Brak aktualnego celu z serwera",
+ "Item cooldown query unavailable; no action sent": "Nie można odczytać czasu odnowienia przedmiotu; nie wysłano akcji",
+ "Item cooldown data unavailable in this session": "Czas odnowienia przedmiotów jest niedostępny w tej sesji"
 }
