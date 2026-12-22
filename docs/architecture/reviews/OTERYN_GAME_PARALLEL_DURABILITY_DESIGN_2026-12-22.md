@@ -885,3 +885,49 @@ The review of `dca9eff0` ended with "approve with changes", text only.
 | D2 a weaker case after a key change | **Changed.** Named in the text and in decision 5; the sentence that a row with another key still stops the login was wrong and is corrected | 3.1a, 9 |
 | D3 one writer and the announcement hold per node only | **Changed.** Advisory lock, shared for logins and exclusive for the trust task; it replaces the announcement; first row and old binaries covered; checked against 5.3. One addition: the custody row already lets only one node accept evidence, so two writers meet only around a change of custody | 3.1b, 3.2, 5.1, 5.3 |
 | D4 the measured login | **Changed.** 195 passes added, not split; the row for today is marked as a lower bound, and a second row is extrapolated from the measurement | 1, 2, 2.1, 10 |
+
+## 11. Stage 3 as written, 2026-12-22
+
+Branch `claude/happy-davinci-ijz3wy-cap3`. Written, **not compiled and not tested** when this chapter was
+added. Where it differs from chapter 3, this chapter says what the code does.
+
+**Shared trust (3.1b).** There is no periodic task. A login that finds no young answer reads the trust, and
+the logins with the same key wait for that read. An accepted read answers later logins for 2 s from the start
+of its exchange. At most 200 logins wait, each at most 5 s, and at most 64 keys are remembered. A node
+without logins asks Platform nothing. The owner approved a refresh about every 2 s; the age of what a login
+sees is the same.
+
+**One pass (3.2).** The account answer is accepted, the guards that lag are published and the login is
+composed in one transaction. If the login cannot be composed, the answer is accepted alone, so a refusal is
+kept. Demands of one account follow each other from the exchange to the acceptance. The source slot is free
+after the exchange.
+
+**Who writes the trust guard.** The acceptance of the trust writes it. A login only checks it. If the guard
+still lags, for example after a restart between two versions, the login rolls back and runs once more with
+the trust lock alone.
+
+**Row locks (3.2).** As in the table, with these additions:
+
+- The relation locks of the evidence tables stay `EXCLUSIVE` until stage 4. They also keep out writers that
+  did not get row locks: the assignment owner, the readiness publication, the offline world rebind and the
+  transfers of houses and activities. Stage 4 has to convert or gate them.
+- The reconnect still takes the registration row `FOR UPDATE`. With several write connections each reconnect
+  would stop the logins for one short pass. Convert it before stage 5.
+- Recovery trust is still read by each reconnect. Two answers can arrive in the wrong order; the older one is
+  then refused and the client tries again. The shared read could serve it too. Not decided.
+- One account written for the first time by two connections at once ends with a unique violation and a retry.
+- Custody names one node incarnation, so two nodes cannot accept evidence today. The tests use two
+  connections of one node in its place.
+
+**Limits (3.3).** 32 slots, a queue of 200, free slots in arrival order. Only the admission evidence has
+them; the other clients of the same transport keep two slots and eight requests. The 256 connections before
+admission no longer count the players online. All open connections of one node stay within 512, a new
+registered limit, so 256 players can be online while 256 log in. The numbers for 500 and 1000 come with their
+own measurement.
+
+**Found while writing: the 64 handshake places.** A connection keeps its place (`NET03-HANDSHAKE-AUTH-WORK`)
+from the TLS handshake to the end of its admission, not only for the handshake (`listener.rs`,
+`serve_accepted`). In a burst of 200, 136 connections wait for a place, and their entry deadline runs while
+they wait. So at most 64 logins are inside the admission at once, whatever the slots allow. This limit was
+not changed. The first load test has to report the wait for a place on its own. If it is significant, there are
+two ways: give the place back after the authentication, or raise the number.
