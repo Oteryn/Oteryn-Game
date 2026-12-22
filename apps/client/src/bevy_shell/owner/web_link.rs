@@ -19,9 +19,12 @@ impl HostOwner {
         }
     }
     fn web_link_failed(&mut self) {
-        self.login.form.feedback(
-            "Correct the connection settings to open Platform pages in the browser.".into(),
-        );
+        let message = "Correct the connection settings to open Platform pages in the browser.";
+        // The login window is hidden in play.
+        if let Some(play) = &self.play {
+            play.link.local_persistence_notice(message.into());
+        }
+        self.login.form.feedback(message.into());
     }
     pub(super) fn poll_web_link(&mut self) {
         if self
@@ -77,4 +80,26 @@ impl HostOwner {
             .as_mut()
             .is_some_and(|entry| entry.configure(config))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_web_link_in_play_shows_a_notice() -> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, _outbox) = crate::play::play_channel();
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    link.use_shared_frontend();
+    let mut owner = HostOwner::new(None)?;
+    owner.play = Some(super::ActivePlay { view, link });
+    owner.phase = Phase::Playing;
+    owner.web_link_failed();
+    let notice = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .feedback;
+    assert!(notice.is_some_and(|text| text.contains("Platform pages")));
+    Ok(())
 }

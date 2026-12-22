@@ -235,6 +235,8 @@ pub(super) async fn authorize(
             let world = topology::resolve(&directory, &pair)
                 .ok_or(GameplayEntryError::TopologyUnavailable)?;
             let channels = world.channels.iter().map(ChannelChoice::from).collect();
+            #[cfg(bevy_shell)]
+            let worlds = topology::world_names(&directory);
             let mut rows = crate::character_selection::join(characters, &directory);
             rows.retain(|row| row.available && row.character.world_id == pair.world_id);
             for row in &mut rows {
@@ -369,6 +371,8 @@ pub(super) async fn authorize(
                         channels,
                         #[cfg(bevy_shell)]
                         roster: rows,
+                        #[cfg(bevy_shell)]
+                        worlds,
                     });
                 }
                 SelectionAction::Create => {
@@ -485,6 +489,8 @@ pub(super) struct Authorized {
     pub training_requested: bool,
     #[cfg(bevy_shell)]
     pub roster: Vec<CharacterRow>,
+    #[cfg(bevy_shell)]
+    pub worlds: Vec<(String, String)>,
     pub channels: Vec<ChannelChoice>,
 }
 

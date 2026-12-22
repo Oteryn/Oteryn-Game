@@ -140,6 +140,8 @@ pub(crate) async fn enter_observed(
         channels,
         #[cfg(bevy_shell)]
         roster,
+        #[cfg(bevy_shell)]
+        worlds,
         ..
     } = authorized;
 
@@ -186,6 +188,8 @@ pub(crate) async fn enter_observed(
         channels,
         #[cfg(bevy_shell)]
         roster,
+        #[cfg(bevy_shell)]
+        worlds,
         config,
     };
     let admitted =
@@ -302,6 +306,8 @@ struct NativeAttempt<'a> {
     channels: Vec<crate::character_selection::ChannelChoice>,
     #[cfg(bevy_shell)]
     roster: Vec<crate::character_selection::CharacterRow>,
+    #[cfg(bevy_shell)]
+    worlds: Vec<(String, String)>,
     config: &'a NativeLoginConfig,
 }
 
@@ -452,6 +458,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             channels: self.channels.clone(),
             #[cfg(bevy_shell)]
             roster: self.roster.clone(),
+            #[cfg(bevy_shell)]
+            worlds: self.worlds.clone(),
         })
     }
 

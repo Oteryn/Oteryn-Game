@@ -61,6 +61,8 @@ pub struct Reentry {
     training_roster: Vec<crate::character_selection::CharacterRow>,
     #[cfg(bevy_shell)]
     training_preselect: String,
+    #[cfg(bevy_shell)]
+    world_names: Vec<(String, String)>,
 }
 
 impl Reentry {
@@ -99,6 +101,8 @@ impl Reentry {
             training_roster: Vec::new(),
             #[cfg(bevy_shell)]
             training_preselect: String::new(),
+            #[cfg(bevy_shell)]
+            world_names: Vec::new(),
             revocations: Vec::new(),
         }
     }
@@ -351,6 +355,7 @@ impl Reentry {
             {
                 self.training_preselect = admitted.character_id().to_owned();
                 self.training_roster = admitted.roster.clone();
+                self.world_names = admitted.worlds.clone();
             }
             let target = crate::character_selection::TopologySelection {
                 world_id: admitted.world_id().to_owned(),
@@ -390,6 +395,11 @@ impl Reentry {
     #[cfg(bevy_shell)]
     pub(crate) fn training_roster(&self) -> (&[crate::character_selection::CharacterRow], &str) {
         (&self.training_roster, &self.training_preselect)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn world_names(&self) -> &[(String, String)] {
+        &self.world_names
     }
 
     #[cfg(bevy_shell)]

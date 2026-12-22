@@ -134,3 +134,38 @@ fn a_failed_quick_entry_shows_the_chooser_on_the_next_request()
         .map_err(|_| "failed quick entry scenario panicked")?
         .map_err(Into::into)
 }
+
+#[test]
+fn an_admission_names_the_directory_worlds() -> crate::account_services::test_server::TestResult {
+    crate::account_services::test_server::test_thread(|| {
+        use crate::native_entry::test_support::Stack;
+
+        let stack = Stack::start_two_channels()?;
+        let folder = tempfile::tempdir()?;
+        let mut config = stack.config();
+        config.device_sessions = std::sync::Arc::new(
+            crate::device_login::DeviceLogin::test_fixture(folder.path().to_owned()),
+        );
+        let world = config.world_ref.clone();
+        let mut owner = HostOwner::new(None)?;
+        let entry = owner.entry.as_mut().ok_or("entry")?;
+        assert!(entry.configure(config));
+        assert!(entry.request());
+        entry.wait_for_ready_admission()?;
+        owner.phase = Phase::Entering;
+        // No picker named any World: the character was chosen without it.
+        assert!(owner.selection.known_worlds().is_empty());
+        owner.poll([800, 600]);
+        assert!(owner.play.is_some());
+        assert!(
+            owner
+                .selection
+                .known_worlds()
+                .iter()
+                .any(|(id, _)| *id == world)
+        );
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
