@@ -191,8 +191,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(value) => value,
-            Err(error) => {
-                retain_entry_refusal("loop_training_projection", format_args!("{error:?}"));
+            Err((step, error)) => {
+                retain_entry_refusal(step, format_args!("{error:?}"));
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
                 return;
             }
