@@ -2,6 +2,7 @@
 //! reaches the next step.
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::timed_worn_ring_fixtures::seed_custody;
 use super::{AdmittedSession, Dependencies, TestResult};
 use crate::durability::observe_passes;
 use crate::foundation::{ChannelContentPin, ChannelId, WorldId};
@@ -15,13 +16,6 @@ use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 use oteryn_protocol_oteryn::world_spatial::StepDirection::{self, East, West};
 use std::time::Duration;
-
-#[allow(
-    dead_code,
-    reason = "the shared ring fixture also carries the condition-status check of its own suite"
-)]
-#[path = "timed_worn_ring_regressions/support.rs"]
-mod support;
 
 const LIFE_RING: u32 = 3052;
 
@@ -149,7 +143,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let ring = format!("oteryn:item.tibia.i{LIFE_RING}");
     let ring_revision = index.revision(&ring).ok_or("ring revision")?;
     let backpack = "oteryn:item.tibia.i2854";
-    support::seed_custody(
+    seed_custody(
         h,
         &[
             (

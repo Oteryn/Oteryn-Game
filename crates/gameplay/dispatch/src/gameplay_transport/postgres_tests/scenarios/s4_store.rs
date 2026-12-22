@@ -1,5 +1,5 @@
 //! S4: Platform purchase -> durable Inbox -> backpack -> depot -> successor admission.
-use super::super::store_fixtures::{FakePlatform, Ledger, uuid};
+use super::super::store_fixtures::{FakePlatform, Ledger as StoreLedger, uuid};
 use super::*;
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::store as wire;
@@ -27,11 +27,11 @@ fn scenario() -> TestResult {
                                  owner,
                                  fence,
                                  admitted| {
-        let platform = Arc::new(Mutex::new(Ledger {
+        let platform = Arc::new(Mutex::new(StoreLedger {
             balance: 60,
             world: uuid(admitted.world_id.as_bytes()),
             advertise_claims: true,
-            ..Ledger::default()
+            ..StoreLedger::default()
         }));
         owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
             Box::new(FakePlatform(platform.clone())),

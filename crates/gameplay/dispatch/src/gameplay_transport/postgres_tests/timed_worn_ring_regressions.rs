@@ -4,6 +4,7 @@
 
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::timed_worn_ring_fixtures::{assert_ring_status, seed_custody};
 use super::{Dependencies, TestResult};
 use crate::foundation::{ChannelContentPin, ChannelId, WorldId};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -14,10 +15,6 @@ use crate::gameplay_transport::item_view::ItemKey;
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 use std::time::Duration;
-
-#[path = "timed_worn_ring_regressions/support.rs"]
-mod support;
-use support::{assert_ring_status, seed_custody};
 
 const STEALTH_RING: u32 = 3049;
 const LIFE_RING: u32 = 3052;

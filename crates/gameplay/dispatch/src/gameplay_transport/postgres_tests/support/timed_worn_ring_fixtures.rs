@@ -1,5 +1,7 @@
-use super::super::AdmittedSession;
-use super::{ComposedFreshAdmission, Harness, TestResult, debug, id};
+//! Seeds and checks shared by the worn ring and the owner copy suites.
+use super::fixture::{Harness, debug, id};
+use super::{AdmittedSession, TestResult};
+use crate::gameplay_transport::ComposedFreshAdmission;
 
 pub(super) async fn assert_ring_status(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
