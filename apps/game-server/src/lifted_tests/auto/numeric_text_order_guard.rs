@@ -4,7 +4,7 @@
 use std::path::Path;
 
 /// Merged migrations stay as they are. 3638 orders UUIDs, whose text order equals their order.
-/// 3661 is wrong and is corrected by a later migration.
+/// 3661 is wrong and is corrected by 5216.
 const MERGED: [&str; 2] = ["3638_", "3661_admin_world_lifecycle.sql"];
 
 #[test]
