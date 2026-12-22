@@ -352,7 +352,13 @@ impl HostOwner {
             play.view.cast(spell);
         }
         if crate::input::logout_key(&routed) {
-            if self.settings.preferences.miscellaneous.confirm_logout {
+            // A stalled logout opens the dialog, which offers the local disconnect.
+            if self.settings.preferences.miscellaneous.confirm_logout
+                || play
+                    .link
+                    .stalled_logout(std::time::Instant::now())
+                    .is_some()
+            {
                 self.request_logout_confirmation();
             } else {
                 play.view.logout(&play.link);
