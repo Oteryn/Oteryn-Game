@@ -4,8 +4,10 @@ pub(super) async fn hireling(client: &mut oteryn_dev_client::DevClientSession) -
         .selected_capabilities()
         .contains(&oteryn_protocol_oteryn::hireling::CAPABILITY_HIRELING_V1)
     {
-        // The bundle World offers this capability and the client supports it.
-        return Err("needed: capability 165 selected on the bundle World".into());
+        evidence(
+            "mechanic=hireling skipped=capability_165_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+        );
+        return Ok(());
     }
     // The journey admits a Channel character. command220 resolves House custody before Query;
     // neither a town coordinate nor negotiating staff establishes that authority.

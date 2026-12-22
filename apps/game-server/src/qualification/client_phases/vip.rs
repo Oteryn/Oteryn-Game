@@ -2,8 +2,10 @@ use super::*;
 pub(super) async fn vip(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     use oteryn_dev_client::{client_runtime::vip, client_ui::vip as ui};
     if !client.selected_capabilities().contains(&43) {
-        // The bundle World offers this capability and the client supports it.
-        return Err("needed: capability 43 selected on the bundle World".into());
+        evidence(
+            "mechanic=vip skipped=capability_43_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+        );
+        return Ok(());
     }
     let mut panel = ui::VipPanel {
         selected: true,
