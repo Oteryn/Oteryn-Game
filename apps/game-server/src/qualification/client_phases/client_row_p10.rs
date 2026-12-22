@@ -132,7 +132,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P10 fresh capture directory required")?;
     let root = Path::new(&root);
     let _ = required("NODE_BOOT_CONTROL_SOCKET")?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P10_ACCOUNT").await?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_P10_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
     let clients = &scope;
     let world_id = uuid_text(&clients.world);
