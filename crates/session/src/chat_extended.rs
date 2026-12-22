@@ -16,15 +16,19 @@ use oteryn_protocol_oteryn::chat::private_channel_extended::{
 pub use oteryn_protocol_oteryn::chat::private_channel_extended::{
     ChannelListExtension, ChannelParticipants,
 };
+use oteryn_protocol_oteryn::guild::CAPABILITY_GUILD_BY_NAME_V1;
 
 /// Each extension capability and the capability it requires (CHAT_V1 or private channels).
-pub(super) const REQUIRES: [(u32, u32); 6] = [
+pub(super) const REQUIRES: [(u32, u32); 9] = [
     (CAPABILITY_CHAT_PRIVATE_ECHO_V1, 7),
     (CAPABILITY_CHAT_JOINED_CHANNELS_V1, 80),
     (CAPABILITY_CHAT_CHANNEL_PARTICIPANTS_V1, 80),
     (CAPABILITY_CHAT_LINE_SEQUENCE_V1, 7),
     (CAPABILITY_CHAT_GUILD_GUEST_V1, 36),
     (CAPABILITY_CHAT_GUILD_GUEST_V1, 40),
+    (CAPABILITY_GUILD_BY_NAME_V1, 36),
+    (CAPABILITY_GUILD_BY_NAME_V1, 40),
+    (CAPABILITY_GUILD_BY_NAME_V1, CAPABILITY_CHAT_GUILD_GUEST_V1),
 ];
 
 /// Side data of one chat log line.

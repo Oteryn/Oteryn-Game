@@ -15,9 +15,16 @@ impl Outbox {
         );
     }
 
-    /// The capabilities on top of the guild panel: guest chats (656) and member activity (657).
-    pub(in crate::play) fn guild_extensions_initialize(&self, guests: bool, activity: bool) {
+    /// The capabilities on top of the guild panel: guest chats (656), member activity (657) and
+    /// actions by character name (801).
+    pub(in crate::play) fn guild_extensions_initialize(
+        &self,
+        guests: bool,
+        activity: bool,
+        by_name: bool,
+    ) {
         let mut mailbox = lock(&self.0);
+        mailbox.guild.by_name = by_name;
         mailbox.guild.activity.selected = activity;
         let chats = &mut mailbox.chat.console;
         chats.guests.selected = guests;

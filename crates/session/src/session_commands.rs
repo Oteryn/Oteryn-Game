@@ -449,16 +449,39 @@ impl<S: SessionStream> Session<S> {
         guild: [u8; 16],
         text: &str,
     ) -> Result<ChatOutcome, SessionError> {
-        self.ensure_usable()?;
-        if !self.is_selected(guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1) {
-            return Err(SessionError::CapabilityNotSelected {
-                capability: guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1,
-            });
-        }
-        let payload = guild_guest::encode_intent(&guild_guest::GuildGuestIntent::Send {
+        self.guild_guest(&guild_guest::GuildGuestIntent::Send {
             guild,
             text: text.to_owned(),
-        })?;
+        })
+        .await
+    }
+
+    /// Invites a character to the chat of the own guild as a guest, or excludes it again, by
+    /// name (capability 801). The server decides who may do that and whom it finds.
+    pub async fn guild_guest_edit(
+        &mut self,
+        name: &str,
+        invite: bool,
+    ) -> Result<ChatOutcome, SessionError> {
+        let name = name.to_owned();
+        self.guild_guest(&if invite {
+            guild_guest::GuildGuestIntent::InviteByName { name }
+        } else {
+            guild_guest::GuildGuestIntent::ExcludeByName { name }
+        })
+        .await
+    }
+
+    async fn guild_guest(
+        &mut self,
+        intent: &guild_guest::GuildGuestIntent,
+    ) -> Result<ChatOutcome, SessionError> {
+        self.ensure_usable()?;
+        let capability = intent.required_capability();
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        let payload = guild_guest::encode_intent(intent)?;
         let outcome = self.exchange_chat(&payload, None, None).await;
         self.poison_on_error(outcome)
     }

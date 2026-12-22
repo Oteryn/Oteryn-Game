@@ -214,6 +214,8 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             // Guild message-of-the-day text intents add 763.
             763,
             798,
+            // Guild actions by character name add 801.
+            801,
         ]
     );
 }
