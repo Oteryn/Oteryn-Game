@@ -32,8 +32,12 @@ impl Default for GameplayPreferences {
 }
 
 impl PlayView {
-    pub(in crate::play) fn cancel_chase_for_walk(&self, link: &PlayLink) {
-        if !self.preferences().gameplay.cancel_chase_on_walk {
+    /// Asks once per walk: a walk that waits is tried again every tick.
+    pub(in crate::play) fn cancel_chase_for_walk(&mut self, link: &PlayLink) {
+        if self.chase_cancelled
+            || !self.preferences().gameplay.cancel_chase_on_walk
+            || crate::play::mailbox::lock(&link.mailbox).world_input_blocked()
+        {
             return;
         }
         if let Some(state) = link.battle_panel().combat
@@ -45,6 +49,7 @@ impl PlayView {
                     ..state.modes
                 },
             ));
+            self.chase_cancelled = true;
         }
     }
 

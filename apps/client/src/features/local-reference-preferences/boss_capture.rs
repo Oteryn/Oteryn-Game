@@ -26,6 +26,13 @@ impl BossCapture {
         self.page_total = 0;
     }
 
+    /// The query has no answer. Returns whether it belonged to this scan, which starts over.
+    pub(in crate::play) fn query_dropped(&mut self) -> bool {
+        self.discard = false;
+        self.clear_scan();
+        std::mem::take(&mut self.waiting)
+    }
+
     pub(in crate::play) fn receive(&mut self, result: &GatedCommandResult) -> bool {
         if !std::mem::take(&mut self.waiting) {
             return false;

@@ -91,6 +91,20 @@ fn actor_motion_prewalk_refusal_restores_origin_and_unknown_tile_waits()
 }
 
 #[test]
+fn a_step_that_was_not_sent_is_drawn_at_its_origin() -> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, _outbox) = crate::play::play_channel();
+    let mut view = motion_view(300)?;
+    view.tick(&link).map_err(|_| "tick failed")?;
+    let standing = *view.scene().view();
+    assert!(link.try_ordered_step(StepDir::North));
+    view.arrow(StepDir::East);
+    view.tick(&link).map_err(|_| "tick failed")?;
+    assert_eq!(view.own(), TileCoord::new(100, 200));
+    assert_eq!(*view.scene().view(), standing);
+    Ok(())
+}
+
+#[test]
 fn actor_motion_pushed_origin_does_not_cancel_prediction_and_relocation_does()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut view = motion_view(300)?;

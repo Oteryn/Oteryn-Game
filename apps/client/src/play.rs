@@ -77,6 +77,8 @@ pub struct PlayView {
     chord: oteryn_client_ui::diagonal_movement::ArrowChord,
     /// Arrow, hotkey and click input not yet sent, in the order it was given.
     inputs: VecDeque<Input>,
+    /// The walk waiting at the front of `inputs` already asked the server to stop chasing.
+    chase_cancelled: bool,
     cursor_spell: Option<NonZeroU32>,
     /// The other entities the server reports as visible.
     entities: Vec<WorldSpatialEntity>,

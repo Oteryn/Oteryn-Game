@@ -32,7 +32,7 @@ impl PlayView {
         self.sync_outfit_palette(link)
             .map_err(|_| TickError::Render)?;
         if link.logout_pending() {
-            self.cancel_logout_step();
+            self.cancel_logout_step().map_err(|_| TickError::Render)?;
         }
         while let Some(event) = link.poll() {
             match event {
@@ -65,7 +65,9 @@ impl PlayView {
                     self.enqueue(pushed.sounds);
                 }
                 PlayEvent::Combat(report) => self.apply_combat(report),
-                PlayEvent::LogoutRefused(result) => self.apply_logout_refusal(result),
+                PlayEvent::LogoutRefused(result) => self
+                    .apply_logout_refusal(result)
+                    .map_err(|_| TickError::Render)?,
                 PlayEvent::LoggedOut => return Err(TickError::Terminal(PlayEnd::LoggedOut)),
                 PlayEvent::Ended(class) => {
                     return Err(TickError::Terminal(
@@ -167,6 +169,9 @@ impl PlayView {
         // One chronological queue: each input goes out in the order it was given. A step still
         // in flight holds back the arrow and what was given after it.
         link.pump_bar_item_cooldowns(self.inputs.is_empty());
+        if self.inputs.is_empty() {
+            self.chase_cancelled = false;
+        }
         while let Some(&input) = self.inputs.front() {
             if link.bar_activation_pending()
                 || (matches!(input, Input::Cast(_)) && link.bar_item_read_pending())
@@ -186,16 +191,18 @@ impl PlayView {
                     if !link.request_target_walk(position) {
                         break;
                     }
+                    self.chase_cancelled = false;
                 }
                 Input::Arrow(_) if link.death_reset_pending() => break,
                 Input::Arrow(_) => match self.send_step().map_err(|_| TickError::Render)? {
                     Some(direction) => {
                         self.cancel_chase_for_walk(link);
                         if !link.try_ordered_step(direction) {
-                            self.cancel_logout_step();
+                            self.cancel_logout_step().map_err(|_| TickError::Render)?;
                             self.inputs.push_front(Input::Arrow(direction));
                             break;
                         }
+                        self.chase_cancelled = false;
                     }
                     None => break,
                 },
@@ -209,7 +216,7 @@ impl PlayView {
         {
             self.cancel_chase_for_walk(link);
             if !link.try_ordered_step(direction) {
-                self.cancel_logout_step();
+                self.cancel_logout_step().map_err(|_| TickError::Render)?;
             }
         }
         Ok(())

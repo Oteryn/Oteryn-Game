@@ -1,0 +1,315 @@
+//! A command the session never answered hands its panel back. The matches over the commands
+//! have no wildcard, so a new command must say here what waits for it.
+use crate::combat_input::{ChatCompletion, PlayCommand};
+use crate::play::{Outbox, mailbox::Mailbox, mailbox::lock};
+use oteryn_client_runtime::{guild::GuildCommand, market::MarketCommand};
+use oteryn_session::ChatIntent;
+use std::time::Instant;
+
+mod features;
+mod mechanics;
+
+/// What is certain about a command without an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::play) enum Fate {
+    /// No byte of it left the client.
+    NotSent,
+    /// The server may have applied it, so it is never sent again by itself.
+    Unknown,
+}
+
+impl Fate {
+    pub(super) fn text(self) -> &'static str {
+        match self {
+            Self::NotSent => tr!("Not sent. Try again."),
+            Self::Unknown => tr!("Outcome unknown. Refresh to check."),
+        }
+    }
+}
+
+/// A request marker of a panel.
+trait Pending {
+    /// Clears the marker and says whether a request was open.
+    fn clear(&mut self) -> bool;
+}
+
+impl Pending for bool {
+    fn clear(&mut self) -> bool {
+        std::mem::take(self)
+    }
+}
+
+impl<T> Pending for Option<T> {
+    fn clear(&mut self) -> bool {
+        self.take().is_some()
+    }
+}
+
+/// The feedback line of a panel.
+trait Note {
+    fn note(&mut self, text: &'static str);
+}
+
+impl Note for &'static str {
+    fn note(&mut self, text: &'static str) {
+        *self = text;
+    }
+}
+
+impl Note for String {
+    fn note(&mut self, text: &'static str) {
+        *self = text.into();
+    }
+}
+
+impl<T: From<&'static str>> Note for Option<T> {
+    fn note(&mut self, text: &'static str) {
+        *self = Some(text.into());
+    }
+}
+
+/// Frees one panel. A panel that waits for nothing keeps its own text.
+fn settle(pending: &mut impl Pending, note: &mut impl Note, text: &'static str) -> bool {
+    let open = pending.clear();
+    if open {
+        note.note(text);
+    }
+    open
+}
+
+impl Outbox {
+    /// The logout fence stopped this command. `sent` is false only when nothing was written.
+    pub(in crate::play) fn settle_interrupted(&self, command: PlayCommand, sent: bool) {
+        let fate = if sent { Fate::Unknown } else { Fate::NotSent };
+        lock(&self.0).settle_unsent(command, fate);
+    }
+}
+
+impl Mailbox {
+    /// Settles a command that a scope change dropped. The destination repeats the own-character
+    /// reads from their open markers, so those stay for it.
+    pub(in crate::play) fn settle_retired_scope(&mut self, command: PlayCommand) {
+        use crate::play::feature_0199_cyclopedia_character::input::is_cyclopedia_command;
+        match &command {
+            PlayCommand::HudStamina(_) => {}
+            PlayCommand::Feature(feature) if is_cyclopedia_command(feature) => {}
+            _ => self.settle_unsent(command, Fate::NotSent),
+        }
+    }
+
+    pub(in crate::play) fn settle_unsent(&mut self, command: PlayCommand, fate: Fate) {
+        let text = fate.text();
+        match command {
+            PlayCommand::Feature(command) => features::settle_feature(self, &command, text),
+            PlayCommand::ServerMechanic(command) => {
+                mechanics::settle_mechanic(self, &command, text);
+            }
+            PlayCommand::HudStamina(id) => self.hud_resource.stamina_dropped(id),
+            PlayCommand::SkillsCombat(tab) => self.hud_resource.combat_dropped(tab),
+            PlayCommand::Depot(..) => {
+                settle(&mut self.depot.pending, &mut self.depot.feedback, text);
+            }
+            PlayCommand::DepotContainer(handle) => {
+                settle(&mut self.depot.pending, &mut self.depot.feedback, text);
+                let forge = &mut self.item_forge;
+                if forge.preview.navigation == Some(handle.get()) {
+                    settle(&mut forge.preview.navigation, &mut forge.feedback, text);
+                }
+            }
+            PlayCommand::Animus(_) => {
+                settle(&mut self.animus.pending, &mut self.animus.error, text);
+            }
+            PlayCommand::QuestLog(_) => {
+                self.quest_pending = false;
+                self.quest_automatic_pending = false;
+                self.quest_legacy_lookup = None;
+                self.quest.pending_query = None;
+                self.quest.pending_missions = None;
+                self.quest.mission_removals.clear();
+                self.quest.tracker.command_dropped();
+            }
+            PlayCommand::Exiva(_) => {
+                settle(&mut self.exiva.pending, &mut self.exiva.error, text);
+            }
+            PlayCommand::Prey(_) => {
+                settle(&mut self.prey.pending, &mut self.prey.feedback, text);
+            }
+            PlayCommand::LoyaltySkills(_) => {
+                let panel = &mut self.loyalty_skills;
+                settle(&mut panel.pending, &mut panel.error, text);
+            }
+            PlayCommand::Wheel(_) => {
+                settle(&mut self.wheel.pending, &mut self.wheel.feedback, text);
+            }
+            PlayCommand::TargetWalk(_) => {
+                let walk = &mut self.target_walk;
+                settle(&mut walk.pending, &mut walk.feedback, text);
+            }
+            PlayCommand::ContainerView(_) => {
+                if self.containers.pending {
+                    self.containers.finish(Some(text));
+                }
+            }
+            PlayCommand::WorldContext(_) => {
+                self.use_with_pending = false;
+                if std::mem::take(&mut self.world_context.pending) {
+                    self.world_context.set_feedback(text.into(), Instant::now());
+                }
+                if fate == Fate::Unknown {
+                    // The use may have started an item cooldown.
+                    self.bar_actions.item_cooldowns.clear();
+                }
+            }
+            PlayCommand::Battle(_) => {
+                self.battle.pending = false;
+                self.battle.pending_command = None;
+            }
+            PlayCommand::TaskBoard(_) => features::settle_task_board(self, text),
+            #[cfg(any(test, bevy_shell))]
+            PlayCommand::StashPrices { row, serial } => {
+                if self.stash_price_serial == serial && self.stash_price == Some((row, None)) {
+                    self.stash_price = None;
+                }
+            }
+            PlayCommand::NpcTalk(_) => {
+                settle(
+                    &mut self.dialogue.pending,
+                    &mut self.dialogue.feedback,
+                    text,
+                );
+            }
+            PlayCommand::NpcTrade(command) => self.settle_npc_shop(command.request_id, text),
+            PlayCommand::NpcShop(command) => self.settle_npc_shop(command.request_id, text),
+            PlayCommand::PlayerTyping(_) => self.player_typing.request_dropped(),
+            PlayCommand::DailyReward(_) => {
+                let panel = &mut self.daily_reward;
+                settle(&mut panel.pending, &mut panel.feedback, text);
+            }
+            PlayCommand::BossRewards(_) => {
+                let panel = &mut self.boss_rewards;
+                settle(&mut panel.pending, &mut panel.feedback, text);
+            }
+            PlayCommand::PlayerTrade(_) => {
+                let panel = &mut self.player_trade;
+                settle(&mut panel.pending, &mut panel.feedback, text);
+            }
+            PlayCommand::Vip(_) => {
+                settle(&mut self.vip.pending, &mut self.vip.feedback, text);
+            }
+            PlayCommand::Guild(command) => self.settle_guild(&command, text),
+            PlayCommand::Hireling(_) => {
+                settle(
+                    &mut self.hireling.pending,
+                    &mut self.hireling.feedback,
+                    text,
+                );
+            }
+            PlayCommand::Market(command) => self.settle_market(&command, text),
+            PlayCommand::ChatPublic(intent) | PlayCommand::MovementSpeech(intent) => {
+                self.settle_chat(&intent, None, text);
+            }
+            PlayCommand::ChatComposer(intent, completion) => {
+                self.settle_chat(&intent, Some(&completion), text);
+            }
+            PlayCommand::ChatGuildGuest { completion, .. } => {
+                self.settle_chat_line(completion.as_ref(), text);
+            }
+            // No panel waits for an answer to these.
+            PlayCommand::Combat(_)
+            | PlayCommand::BarCast(..)
+            | PlayCommand::StopAttacking(_)
+            | PlayCommand::ChatClearOldest => {}
+            // The registry settles its own entries, and the logout settles itself.
+            PlayCommand::RegisteredExchange { .. } | PlayCommand::Logout => {}
+            #[cfg(all(test, bevy_shell))]
+            PlayCommand::ProficiencySubmission(_) => {}
+        }
+    }
+
+    fn settle_npc_shop(&mut self, request_id: u64, text: &'static str) {
+        if self.npc_shop.request_id == Some(request_id) {
+            self.npc_shop.finish_request();
+            self.npc_shop.live.feedback = text.into();
+        }
+    }
+
+    fn settle_guild(&mut self, command: &GuildCommand, text: &'static str) {
+        match command {
+            GuildCommand::GuestRooms => self.chat.console.guests.refresh(),
+            GuildCommand::SetMessage(_) => {
+                settle(&mut self.chat.pending, &mut self.chat.feedback, text);
+            }
+            // The own guild is read again with every membership change.
+            GuildCommand::ChatOwn => {}
+            GuildCommand::Intent(_)
+            | GuildCommand::Query(_)
+            | GuildCommand::Activity(_)
+            | GuildCommand::GuestEdit { .. } => {
+                settle(&mut self.guild.pending, &mut self.guild.feedback, text);
+            }
+        }
+    }
+
+    fn settle_market(&mut self, command: &MarketCommand, text: &'static str) {
+        if self.market.pending.as_ref() == Some(command) {
+            settle(&mut self.market.pending, &mut self.market.feedback, text);
+            let inspection = &mut self.discovery.inspection;
+            if command.0.action == 2
+                && inspection.catalogue_market_requested == Some(command.0.definition)
+            {
+                settle(
+                    &mut inspection.catalogue_market_requested,
+                    &mut inspection.feedback,
+                    text,
+                );
+            }
+        }
+        if self.market.details.pending.is_some() {
+            // The book that the change would have refreshed.
+            oteryn_client_ui::market::details::cancel_request(&mut self.market, text);
+        }
+    }
+
+    fn settle_chat_line(&mut self, completion: Option<&ChatCompletion>, text: &'static str) {
+        if let Some(completion) = completion {
+            completion.finish(false);
+        }
+        settle(&mut self.chat.pending, &mut self.chat.feedback, text);
+    }
+
+    fn settle_chat(
+        &mut self,
+        intent: &ChatIntent,
+        completion: Option<&ChatCompletion>,
+        text: &'static str,
+    ) {
+        self.settle_chat_line(completion, text);
+        match intent {
+            ChatIntent::Say { .. }
+            | ChatIntent::Private { .. }
+            | ChatIntent::Room { .. }
+            | ChatIntent::Guild { .. } => {
+                let panel = &mut self.chat_public;
+                settle(&mut panel.pending, &mut panel.feedback, text);
+            }
+            ChatIntent::OpenRoom(_) | ChatIntent::CloseRoom(_) => {
+                let panel = &mut self.chat_public;
+                if settle(&mut panel.pending, &mut panel.feedback, text) {
+                    self.chat.console.focus = None;
+                    self.chat.feedback = Some(text.into());
+                }
+            }
+            ChatIntent::Party { .. } => {
+                let panel = &mut self.chat_party_room;
+                settle(&mut panel.pending, &mut panel.feedback, text);
+            }
+            ChatIntent::PrivateChannel(_) => {
+                let panel = &mut self.chat_private;
+                if settle(&mut panel.pending, &mut panel.feedback, text) {
+                    panel.pending_intent = None;
+                    self.chat.console.focus = None;
+                }
+            }
+        }
+    }
+}

@@ -35,13 +35,14 @@ impl Outbox {
         let raw_wire = {
             let mut mailbox = lock(&self.0);
             if mailbox.logout_pending() {
-                mailbox.world_context.pending = false;
-                mailbox.use_with_pending = false;
-                return Ok(());
+                return Err(oteryn_session::SessionError::LogoutInterrupted { sent: false });
             }
             mailbox.wire_frame() == crate::play::wire_frame::WireFrame::Raw
         };
         let result = session.world_context_response(command, raw_wire).await;
+        if let Err(error @ oteryn_session::SessionError::LogoutInterrupted { .. }) = result {
+            return Err(error);
+        }
         let mut mailbox = lock(&self.0);
         mailbox.world_context.pending = false;
         mailbox.use_with_pending = false;
@@ -115,7 +116,6 @@ impl Outbox {
                 }
                 Ok(())
             }
-            Err(error @ oteryn_session::SessionError::LogoutInterrupted { .. }) => Err(error),
             Err(error) => {
                 mailbox
                     .world_context

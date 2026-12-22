@@ -16,6 +16,11 @@ pub struct ArenaPanel {
 }
 
 impl ArenaPanel {
+    /// The request was dropped unanswered; every click that waited for it goes with it.
+    pub fn request_dropped(&mut self) -> bool {
+        self.pending.take().is_some()
+    }
+
     pub fn end(&mut self) {
         self.selected = false;
         self.hazards = Default::default();
