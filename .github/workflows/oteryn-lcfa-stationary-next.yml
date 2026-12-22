@@ -19,13 +19,11 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 6a79831a1745dca63b65d2e6b55b89dc82f0832a
-      APPROVED_PREDECESSOR_TREE: f71648a6cb851e0c64d2e4fbd677ef5c27738a87
+      APPROVED_PREDECESSOR: 5c915626d7af08103d537713229c8ed3329c3627
+      APPROVED_PREDECESSOR_TREE: e47aaac14978e2cd07aab69132271fae20a06528
       GAME_FIX_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      GAME_TELEMETRY_PARENT: 0e92ad23fb29afe41bdb55698872f1157182937c
-      GAME_TELEMETRY_TREE: 4c87f2210b205066b84050f18aed49097b0ea7be
-        crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs
-        crates/gameplay/durability/src/durability/character_build/persistence.rs
+      GAME_REF: ghcr.io/oteryn/oteryn-full-stack-game@sha256:304d0b68f7b5d4f356877ab2d3db703236a9b3e2c75dca549f919ca905c7d983
+      PLATFORM_REF: ghcr.io/oteryn/oteryn-full-stack-portal@sha256:f06bda46c4f570805682dad9ccd5afbc2aa3c6efd079d5e44c0e31bc289c11fe
       CLIENT_SHA: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
       CLIENT_TREE: 9ea5f3f5efeed50dc2d983fe5781fa4ecc14e33a
       FULL_STACK_PREBUILT: "1"
@@ -39,8 +37,8 @@ jobs:
         with:
           repository: Oteryn/Oteryn-Platform
           ref: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
+          path: _platform
           persist-credentials: false
-          fetch-depth: 12
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
