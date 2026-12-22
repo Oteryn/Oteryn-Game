@@ -3528,6 +3528,9 @@ pub(super) async fn journeys(
         evidence(&format!("world_profile state=failed error={error}"));
         // The profile peer can still occupy the cell used by core's saved-position check.
         wait_character_released(clients, 0).await?;
+        // An aborted journey leaves the character where it stood, or at the default home when it
+        // died there; neither need have a walking route to town. The failure is already recorded.
+        place_released_in_town(clients, 0).await?;
     }
     // The core character starts with one quest, so its journal check compares stored state.
     let started_quest = match quest_sweep::seed_started_quest(clients, 1, CORE_QUEST).await {
@@ -3767,6 +3770,36 @@ async fn core_death(
     evidence(&format!(
         "mechanic=death state=relogged position={respawn:?} health={}",
         client.actor_vitals().ok_or("death relog vitals")?.health
+    ));
+    Ok(())
+}
+
+/// Save the town start as the offline position of a released character.
+async fn place_released_in_town(clients: &SeamClients<'_>, index: usize) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let changed = sqlx::query(
+        "UPDATE game_character_last_positions AS p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions AS s
+               WHERE s.character_id=p.character_id AND s.world_id=p.world_id AND s.session_state<>3
+           )",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(TOWN.x))
+    .bind(i32::from(TOWN.y))
+    .bind(i32::from(-TOWN.floor))
+    .execute(&mut db)
+    .await?
+    .rows_affected();
+    db.close().await?;
+    if changed != 1 {
+        return Err(format!("core fixture placement changed {changed} saved positions").into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT role=core cause=profile-journey-failed position={TOWN:?}"
     ));
     Ok(())
 }
