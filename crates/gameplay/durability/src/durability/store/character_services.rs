@@ -20,12 +20,23 @@ use super::storage::{
 use sqlx::{Row, types::Uuid};
 
 pub const CHARACTER_SEX_CHANGE_OFFER: &str = "store:character-sex-change";
-const ENTITLEMENT: &str = "store-character-service";
+pub(super) const ENTITLEMENT: &str = "store-character-service";
 
 #[derive(Clone, serde::Serialize)]
 pub enum StoreCharacterService {
     Rename(String),
     SexChange,
+}
+
+impl StoreCharacterService {
+    /// The purchase binding of this confirmed customization of `quote`.
+    #[must_use]
+    pub fn purchase_binding(&self, quote: &[u8]) -> Option<Vec<u8>> {
+        let mut binding = b"oteryn:store:character-service:v1\0".to_vec();
+        binding.extend(quote);
+        binding.extend(serde_json::to_vec(self).ok()?);
+        Some(binding)
+    }
 }
 
 pub struct StoreCharacterServiceDelivery {
@@ -358,7 +369,7 @@ impl DurabilityRoot {
     }
 }
 
-async fn root_facts(
+pub(super) async fn root_facts(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: Uuid,
 ) -> Result<sqlx::postgres::PgRow, DurabilityError> {

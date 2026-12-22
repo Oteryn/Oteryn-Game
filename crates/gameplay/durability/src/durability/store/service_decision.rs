@@ -4,15 +4,21 @@
 use super::super::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
+    character_progression::CurrentCharacterGameplayFence,
+    character_services::{Change, change, check_rename, in_session, sex_transition, trusted_now},
     db::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
     },
+    runtime_scope_assignment::NodeIncarnationProof,
     store_hunting_xp,
 };
+use super::character_services::{ENTITLEMENT, StoreCharacterService, root_facts};
+use super::hireling_model::{HirelingStoreAction, HirelingStorePurchase};
+use super::hireling_reservation::apply_effect;
 use super::purchase;
 use super::services::{self, StorePreyPack, StoreService, StoreServiceDelivery};
-use super::storage::{ReceiptPayload, write_receipt};
+use super::storage::{ReceiptPayload, assert_store_fence, write_receipt};
 use super::{
     DeliveryIdentity, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
     StorePurchaseHistoryEntry,
@@ -21,13 +27,14 @@ use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_native_admission_source::store::service::{
     self as wire, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest,
 };
-use sqlx::{Postgres, Transaction, types::Uuid};
+use sqlx::{Postgres, Row, Transaction, types::Uuid};
 
 /// The offer of an intent, resolved from the catalogue revision it names.
 #[derive(Clone, Debug)]
 pub struct StoreServiceOffer {
     pub effect: StoreServiceEffect,
-    /// The binding that the purchase journal keeps for this quote and buyer.
+    /// The binding digest of this quote and buyer, without a customization. The
+    /// customization that the purchase reserved is added here.
     pub quote_binding: Vec<u8>,
     pub price: u64,
 }
@@ -41,6 +48,26 @@ pub enum StoreServiceEffect {
     Blessing(String),
     CharmExpansion,
     PermanentPreySlot,
+    HirelingUnlock(u16),
+    HirelingRename,
+    HirelingSexChange,
+    CharacterRename,
+    CharacterSexChange,
+}
+
+/// Who asks for the decision. Only a change of the Character itself needs it: it
+/// moves the Character revision that a live session holds.
+#[derive(Clone)]
+pub enum StoreServicePresence {
+    /// A worker without a session. The change waits while the Character is in one.
+    Worker,
+    /// The session that controls the Character.
+    Session {
+        node: NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+    },
+    /// The restore tool. No session of the restored store is alive.
+    Restore,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,8 +79,9 @@ pub struct StoreServiceDecision {
     pub fresh: bool,
 }
 
-/// Nothing was written and the operation stays pending. Each reason contradicts
-/// what this store already holds, so the caller raises an alarm.
+/// Nothing was written and the operation stays pending. Each reason but
+/// `InSession` contradicts what this store already holds, so the caller raises an
+/// alarm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreServiceWait {
     /// The operation is decided for other intent bytes, or a refund names a
@@ -63,6 +91,9 @@ pub enum StoreServiceWait {
     OperationInUse,
     /// Platform reports a refund of a unit that was applied here.
     AlreadyApplied,
+    /// The change of a Character waits for the session that controls it, or for
+    /// the end of that session.
+    InSession,
 }
 
 /// The operation of a refunded unit whose intent Platform no longer hands out.
@@ -88,6 +119,7 @@ impl DurabilityRoot {
         source: &str,
         intent: &ServiceIntent,
         offer: Option<StoreServiceOffer>,
+        presence: StoreServicePresence,
     ) -> Outcome<StoreServiceDecision> {
         let recovery = authority
             .record_for(self)
@@ -105,6 +137,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     purchase::lock_request_id(&mut tx, *subject.purchase.as_bytes()).await?;
+                    let presence = Presence::of(&mut tx, &subject, presence).await?;
                     let standing = standing(&mut tx, &subject).await?;
                     lock_operation(&mut tx, subject.operation).await?;
                     if let Some(replay) = ledger.replay(&mut tx, &intent).await? {
@@ -113,10 +146,21 @@ impl DurabilityRoot {
                         }
                         return Ok(replay);
                     }
-                    let code = if in_use(&mut tx, subject.operation).await? {
-                        ServiceCode::OperationConflict
+                    let decided = if in_use(&mut tx, subject.operation).await? {
+                        Ok(ServiceCode::OperationConflict)
                     } else {
-                        decide(&mut tx, &recovery, &subject, &delivery, offer, standing).await?
+                        let context = Context {
+                            recovery: &recovery,
+                            subject: &subject,
+                            delivery: &delivery,
+                            presence,
+                        };
+                        context.decide(&mut tx, offer, standing).await?
+                    };
+                    let code = match decided {
+                        Ok(code) => code,
+                        // The drop rolls back a purchase answer taken from the intent.
+                        Err(wait) => return Ok(Err(wait)),
                     };
                     let receipt = ledger.record(&mut tx, &intent, code).await?;
                     commit_semantic_transaction(tx, deadline).await?;
@@ -482,7 +526,9 @@ async fn standing(
     .fetch_optional(&mut **tx)
     .await?
     .is_some();
-    sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=$1 FOR SHARE")
+    // The strongest lock that an effect takes, so that it never waits for a second
+    // reader of the same row.
+    sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=$1 FOR UPDATE")
         .bind(subject.character)
         .fetch_optional(&mut **tx)
         .await?;
@@ -680,93 +726,395 @@ async fn record_refunded(
     Ok(())
 }
 
-async fn decide(
-    tx: &mut Transaction<'_, Postgres>,
-    recovery: &CharacterRecoveryFenceV1,
-    subject: &Subject,
-    delivery: &ServiceDelivery,
-    offer: Option<StoreServiceOffer>,
-    standing: Standing,
-) -> Result<ServiceCode, DurabilityError> {
-    let Some(offer) = offer else {
-        return Ok(ServiceCode::GrantUnknown);
-    };
-    if !standing.account_found {
-        return Ok(ServiceCode::AccountNotFound);
-    }
-    let request = PurchaseRequest {
-        purchase_request_id: *subject.purchase.as_bytes(),
-        account_id: *subject.account.as_bytes(),
-        character_id: *subject.character.as_bytes(),
-        binding: offer.quote_binding,
-    };
-    let recorded = match purchase::read_request(tx, &request).await {
-        Ok(None) => false,
-        Ok(Some(PurchaseRequestState::Answered(answer))) => {
-            if !same_answer(&answer, &subject.answer()) {
-                return Ok(ServiceCode::IntentInvalid);
+/// Whether the caller may change the Character itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Presence {
+    Free,
+    InSession,
+}
+
+impl Presence {
+    /// The caller holds the admission relations, so no session can begin or end
+    /// before the commit. The fence takes its rows before those of `standing`.
+    async fn of(
+        tx: &mut Transaction<'_, Postgres>,
+        subject: &Subject,
+        presence: StoreServicePresence,
+    ) -> Result<Self, DurabilityError> {
+        let free = match presence {
+            StoreServicePresence::Restore => true,
+            StoreServicePresence::Worker => {
+                !in_session(
+                    tx,
+                    &subject.character.to_string(),
+                    &subject.account.to_string(),
+                )
+                .await?
             }
-            true
-        }
-        // The intent proves the answer that was lost on the way back.
-        Ok(Some(PurchaseRequestState::Sent)) => {
-            let history = StorePurchaseHistoryEntry {
-                order_id: *subject.order.as_bytes(),
-                offer_key: delivery.offer_key.clone(),
-                catalog_revision: delivery.catalog_revision.clone(),
-                price: offer.price,
-                currency: "TIBIA_COIN".into(),
-            };
-            purchase::store_answer(tx, &request, subject.answer().as_bytes(), Some(&history))
+            StoreServicePresence::Session { node, fence } => {
+                fence.character_id.as_bytes() == subject.character.as_bytes()
+                    && assert_store_fence(tx, &fence, &node, None).await?
+            }
+        };
+        Ok(if free { Self::Free } else { Self::InSession })
+    }
+}
+
+/// The customization that the purchase reserved.
+enum Customization {
+    None,
+    Hireling(HirelingStoreAction),
+    Character(StoreCharacterService, Option<(i16, i16)>),
+}
+
+impl Customization {
+    /// `None` when the purchase reserved no customization of this kind.
+    async fn reserved(
+        tx: &mut Transaction<'_, Postgres>,
+        subject: &Subject,
+        effect: &StoreServiceEffect,
+    ) -> Result<Option<Self>, DurabilityError> {
+        match effect {
+            StoreServiceEffect::HirelingUnlock(_)
+            | StoreServiceEffect::HirelingRename
+            | StoreServiceEffect::HirelingSexChange => {
+                let action: Option<Vec<u8>> = sqlx::query_scalar(
+                    "SELECT action FROM game_hireling_store_reservations
+                     WHERE purchase_request_id=$1 AND character_id=$2",
+                )
+                .bind(subject.purchase)
+                .bind(subject.character)
+                .fetch_optional(&mut **tx)
                 .await?;
-            true
-        }
-        Err(StoreDurabilityError::ConflictingBinding) => return Ok(ServiceCode::IntentInvalid),
-        Err(error) => return Err(unsettled(error)),
-    };
-    if !recorded || !standing.eligible {
-        return Ok(ServiceCode::TargetIneligible);
-    }
-    let entitlement = match offer.effect {
-        StoreServiceEffect::PreyWildcards(count) => {
-            let service = StoreService::PreyWildcards { count };
-            return settle(tx, recovery, subject, request, service).await;
-        }
-        StoreServiceEffect::XpBoost(tier) => {
-            let service = StoreService::XpBoost { tier };
-            return settle(tx, recovery, subject, request, service).await;
-        }
-        // The proof of the delivery row adds the copy.
-        StoreServiceEffect::Blessing(key) => format!("store-blessing:{key}"),
-        StoreServiceEffect::CharmExpansion => {
-            if let Some(refusal) = charm_expansion(tx, subject).await? {
-                return Ok(refusal);
+                let action = action
+                    .map(|action| serde_json::from_slice::<HirelingStoreAction>(&action))
+                    .transpose()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?;
+                Ok(action
+                    .filter(|action| match (effect, action) {
+                        (
+                            StoreServiceEffect::HirelingUnlock(sold),
+                            HirelingStoreAction::Unlock { entitlement_id },
+                        ) => sold == entitlement_id,
+                        (
+                            StoreServiceEffect::HirelingRename,
+                            HirelingStoreAction::Rename { .. },
+                        )
+                        | (
+                            StoreServiceEffect::HirelingSexChange,
+                            HirelingStoreAction::SexChange { .. },
+                        ) => true,
+                        _ => false,
+                    })
+                    .map(Self::Hireling))
             }
-            "charm-expansion".into()
+            StoreServiceEffect::CharacterRename | StoreServiceEffect::CharacterSexChange => {
+                let rename = matches!(effect, StoreServiceEffect::CharacterRename);
+                let row: Option<(Option<String>, Option<i16>, Option<i16>)> = sqlx::query_as(
+                    "SELECT requested_name,old_sex,new_sex
+                     FROM game_store_character_service_reservations
+                     WHERE purchase_request_id=$1 AND character_id=$2 AND world_id=$3",
+                )
+                .bind(subject.purchase)
+                .bind(subject.character)
+                .bind(subject.world)
+                .fetch_optional(&mut **tx)
+                .await?;
+                Ok(
+                    row.and_then(|(name, old, new)| match (rename, name, old.zip(new)) {
+                        (true, Some(name), None) => {
+                            Some(Self::Character(StoreCharacterService::Rename(name), None))
+                        }
+                        (false, None, Some(sexes)) => Some(Self::Character(
+                            StoreCharacterService::SexChange,
+                            Some(sexes),
+                        )),
+                        _ => None,
+                    }),
+                )
+            }
+            _ => Ok(Some(Self::None)),
         }
-        StoreServiceEffect::PermanentPreySlot => {
-            if let Some(refusal) = prey_slot_refusal(tx, subject).await? {
-                return Ok(refusal);
+    }
+
+    /// The binding that the purchase journal keeps for this quote.
+    fn binding(&self, quote: Vec<u8>) -> Result<Vec<u8>, DurabilityError> {
+        match self {
+            Self::None => Some(quote),
+            Self::Hireling(action) => action.purchase_binding(&quote),
+            Self::Character(action, _) => action.purchase_binding(&quote),
+        }
+        .ok_or(DurabilityError::InvalidStoredState)
+    }
+}
+
+struct Context<'a> {
+    recovery: &'a CharacterRecoveryFenceV1,
+    subject: &'a Subject,
+    delivery: &'a ServiceDelivery,
+    presence: Presence,
+}
+
+impl Context<'_> {
+    async fn decide(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        offer: Option<StoreServiceOffer>,
+        standing: Standing,
+    ) -> Outcome<ServiceCode> {
+        let subject = self.subject;
+        let Some(offer) = offer else {
+            return Ok(Ok(ServiceCode::GrantUnknown));
+        };
+        if !standing.account_found {
+            return Ok(Ok(ServiceCode::AccountNotFound));
+        }
+        let Some(customization) = Customization::reserved(tx, subject, &offer.effect).await? else {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        };
+        let request = PurchaseRequest {
+            purchase_request_id: *subject.purchase.as_bytes(),
+            account_id: *subject.account.as_bytes(),
+            character_id: *subject.character.as_bytes(),
+            binding: customization.binding(offer.quote_binding)?,
+        };
+        match purchase::read_request(tx, &request).await {
+            Ok(None) => return Ok(Ok(ServiceCode::TargetIneligible)),
+            Ok(Some(PurchaseRequestState::Answered(answer))) => {
+                if !same_answer(&answer, &subject.answer()) {
+                    return Ok(Ok(ServiceCode::IntentInvalid));
+                }
+            }
+            // The intent proves the answer that was lost on the way back.
+            Ok(Some(PurchaseRequestState::Sent)) => {
+                let history = StorePurchaseHistoryEntry {
+                    order_id: *subject.order.as_bytes(),
+                    offer_key: self.delivery.offer_key.clone(),
+                    catalog_revision: self.delivery.catalog_revision.clone(),
+                    price: offer.price,
+                    currency: "TIBIA_COIN".into(),
+                };
+                purchase::store_answer(tx, &request, subject.answer().as_bytes(), Some(&history))
+                    .await?;
+            }
+            Err(StoreDurabilityError::ConflictingBinding) => {
+                return Ok(Ok(ServiceCode::IntentInvalid));
+            }
+            Err(error) => return Err(unsettled(error)),
+        }
+        if !standing.eligible {
+            return Ok(Ok(ServiceCode::TargetIneligible));
+        }
+        let mut entitlement = None;
+        let refusal = match (offer.effect, customization) {
+            (StoreServiceEffect::PreyWildcards(count), _) => {
+                let service = StoreService::PreyWildcards { count };
+                return Ok(Ok(self.settle(tx, request, service).await?));
+            }
+            (StoreServiceEffect::XpBoost(tier), _) => {
+                let service = StoreService::XpBoost { tier };
+                return Ok(Ok(self.settle(tx, request, service).await?));
+            }
+            // The proof of the delivery row adds the copy.
+            (StoreServiceEffect::Blessing(key), _) => {
+                entitlement = Some(format!("store-blessing:{key}"));
+                None
+            }
+            (StoreServiceEffect::CharmExpansion, _) => {
+                entitlement = Some("charm-expansion".into());
+                charm_expansion(tx, subject).await?
             }
             // The proof of the delivery row unlocks the slot.
-            "permanent-prey-slot".into()
+            (StoreServiceEffect::PermanentPreySlot, _) => {
+                entitlement = Some("permanent-prey-slot".into());
+                prey_slot_refusal(tx, subject).await?
+            }
+            (_, Customization::Hireling(action)) => hireling(tx, subject, action).await?,
+            (_, Customization::Character(action, sexes)) => {
+                if self.presence == Presence::InSession {
+                    return Ok(Err(StoreServiceWait::InSession));
+                }
+                entitlement = Some(ENTITLEMENT.into());
+                change_character(tx, subject, &action, sexes).await?
+            }
+            (_, Customization::None) => return Err(DurabilityError::InvalidStoredState),
+        };
+        if let Some(refusal) = refusal {
+            return Ok(Ok(refusal));
         }
+        write_receipt(
+            tx,
+            self.recovery,
+            *subject.operation.as_bytes(),
+            &subject.identity(),
+            ReceiptPayload {
+                purchase_request_id: Some(*subject.purchase.as_bytes()),
+                entitlement_key: entitlement.as_deref(),
+                ..ReceiptPayload::default()
+            },
+        )
+        .await
+        .map_err(unsettled)?;
+        close_outbox(tx, subject).await?;
+        Ok(Ok(ServiceCode::Ok))
+    }
+
+    /// Apply a service that the ordinary Store reservation holds.
+    async fn settle(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        request: PurchaseRequest,
+        service: StoreService,
+    ) -> Result<ServiceCode, DurabilityError> {
+        let delivery = StoreServiceDelivery {
+            identity: self.subject.identity(),
+            request,
+            operation_id: *self.subject.operation.as_bytes(),
+            service,
+        };
+        match services::settlement_state(
+            tx,
+            &delivery.request,
+            &delivery.identity,
+            delivery.operation_id,
+            service,
+        )
+        .await?
+        {
+            Some(false) => {}
+            None => return Ok(ServiceCode::TargetIneligible),
+            // Settled without its delivery row.
+            Some(true) => return Err(DurabilityError::InvalidStoredState),
+        }
+        if let Some(refusal) = refusal(tx, self.subject, service).await? {
+            return Ok(refusal);
+        }
+        services::settle_service(tx, self.recovery, &delivery, false)
+            .await?
+            .map_err(unsettled)?;
+        close_outbox(tx, self.subject).await?;
+        Ok(ServiceCode::Ok)
+    }
+}
+
+/// Apply the reserved change of a hireling, unless the stored state refuses it.
+async fn hireling(
+    tx: &mut Transaction<'_, Postgres>,
+    subject: &Subject,
+    action: HirelingStoreAction,
+) -> Result<Option<ServiceCode>, DurabilityError> {
+    match &action {
+        HirelingStoreAction::Unlock { entitlement_id } => {
+            let (owned, employs): (bool, bool) = sqlx::query_as(
+                "SELECT EXISTS(SELECT 1 FROM game_hireling_entitlements
+                            WHERE character_id=$1 AND entitlement_id=$2::integer),
+                        EXISTS(SELECT 1 FROM game_house_hirelings WHERE owner_character_id=$1)",
+            )
+            .bind(subject.character)
+            .bind(i32::from(*entitlement_id))
+            .fetch_one(&mut **tx)
+            .await?;
+            if owned {
+                return Ok(Some(ServiceCode::AlreadyOwned));
+            }
+            if !employs {
+                return Ok(Some(ServiceCode::TargetIneligible));
+            }
+        }
+        HirelingStoreAction::Rename { hireling_id, .. }
+        | HirelingStoreAction::SexChange { hireling_id } => {
+            // An active hireling stands in a house and keeps its name and look there.
+            let idle: Option<bool> = sqlx::query_scalar(
+                "SELECT NOT active AND lamp_item_instance_id IS NOT NULL
+                 FROM game_house_hirelings
+                 WHERE hireling_id=$1 AND owner_character_id=$2 FOR UPDATE",
+            )
+            .bind(Uuid::from_bytes(*hireling_id))
+            .bind(subject.character)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if idle != Some(true) {
+                return Ok(Some(ServiceCode::TargetIneligible));
+            }
+        }
+        HirelingStoreAction::Hire { .. } => return Err(DurabilityError::InvalidStoredState),
+    }
+    let purchase = HirelingStorePurchase {
+        purchase_request_id: *subject.purchase.as_bytes(),
+        // Not part of the effect. Only a session delivery proves its channel.
+        origin_channel: *subject.world.as_bytes(),
+        action,
     };
-    write_receipt(
+    apply_effect(
         tx,
-        recovery,
+        *subject.character.as_bytes(),
         *subject.operation.as_bytes(),
-        &subject.identity(),
-        ReceiptPayload {
-            purchase_request_id: Some(*subject.purchase.as_bytes()),
-            entitlement_key: Some(&entitlement),
-            ..ReceiptPayload::default()
-        },
+        None,
+        &purchase,
     )
     .await
     .map_err(unsettled)?;
-    close_outbox(tx, subject).await?;
-    Ok(ServiceCode::Ok)
+    Ok(None)
+}
+
+/// Apply the reserved name or sex to the Character, as the session delivery does.
+async fn change_character(
+    tx: &mut Transaction<'_, Postgres>,
+    subject: &Subject,
+    action: &StoreCharacterService,
+    sexes: Option<(i16, i16)>,
+) -> Result<Option<ServiceCode>, DurabilityError> {
+    let root = root_facts(tx, subject.character).await?;
+    let current: String = root.try_get("name")?;
+    let (purpose, name) = match action {
+        StoreCharacterService::Rename(name) => {
+            if check_rename(tx, &root, name, Some(subject.purchase))
+                .await?
+                .is_err()
+            {
+                return Ok(Some(ServiceCode::NameUnavailable));
+            }
+            ("RENAME", name.as_str())
+        }
+        StoreCharacterService::SexChange => {
+            let requested = sexes.map(|(_, new)| new);
+            if sex_transition(&root, requested)? != sexes {
+                return Ok(Some(ServiceCode::TargetIneligible));
+            }
+            ("SEX_CHANGE", current.as_str())
+        }
+    };
+    let now = trusted_now(tx, Some(&subject.account.to_string())).await?;
+    // This ends the hold on the new name before the Character takes it.
+    let ended = sqlx::query(
+        "UPDATE game_store_character_service_reservations SET state=2
+         WHERE purchase_request_id=$1 AND state=1",
+    )
+    .bind(subject.purchase)
+    .execute(&mut **tx)
+    .await?;
+    if ended.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    change(
+        tx,
+        Change {
+            character: &subject.character.to_string(),
+            operation: None,
+            store_purchase: Some(subject.purchase),
+            purpose,
+            sex_change: sexes,
+            revision: &root.try_get::<String, _>("character_revision")?,
+            old_name: &current,
+            new_name: name,
+            old_lifecycle: 1,
+            new_lifecycle: 1,
+            worlds: None,
+            now,
+        },
+    )
+    .await?;
+    Ok(None)
 }
 
 /// Add the expansion that this purchase reserved, unless the Character has it.
@@ -844,44 +1192,6 @@ fn same_answer(stored: &[u8], expected: &str) -> bool {
     let expected = serde_json::from_str::<serde_json::Value>(expected);
     matches!((serde_json::from_slice::<serde_json::Value>(stored), expected),
         (Ok(stored), Ok(expected)) if stored == expected)
-}
-
-/// Apply a service that the ordinary Store reservation holds.
-async fn settle(
-    tx: &mut Transaction<'_, Postgres>,
-    recovery: &CharacterRecoveryFenceV1,
-    subject: &Subject,
-    request: PurchaseRequest,
-    service: StoreService,
-) -> Result<ServiceCode, DurabilityError> {
-    let delivery = StoreServiceDelivery {
-        identity: subject.identity(),
-        request,
-        operation_id: *subject.operation.as_bytes(),
-        service,
-    };
-    match services::settlement_state(
-        tx,
-        &delivery.request,
-        &delivery.identity,
-        delivery.operation_id,
-        service,
-    )
-    .await?
-    {
-        Some(false) => {}
-        None => return Ok(ServiceCode::TargetIneligible),
-        // Settled without its delivery row.
-        Some(true) => return Err(DurabilityError::InvalidStoredState),
-    }
-    if let Some(refusal) = refusal(tx, subject, service).await? {
-        return Ok(refusal);
-    }
-    services::settle_service(tx, recovery, &delivery, false)
-        .await?
-        .map_err(unsettled)?;
-    close_outbox(tx, subject).await?;
-    Ok(ServiceCode::Ok)
 }
 
 /// The rule of the effect at the time of delivery. The reservation of this unit

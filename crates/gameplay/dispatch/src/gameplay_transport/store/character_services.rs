@@ -44,10 +44,7 @@ pub(super) fn action(
 }
 
 pub(super) fn request_binding(quote: [u8; 32], action: &StoreCharacterService) -> Option<Vec<u8>> {
-    let mut binding = b"oteryn:store:character-service:v1\0".to_vec();
-    binding.extend(quote);
-    binding.extend(serde_json::to_vec(action).ok()?);
-    Some(binding)
+    action.purchase_binding(&quote)
 }
 
 /// Resume a confirmation from the journal before this controller starts taking input.
@@ -139,7 +136,9 @@ async fn recover_pending(
                 unit_kind,
             )
             .await?;
-            retain_platform_answer(owner, &binding, &journal, &answer, Some(fence)).await.ok()?
+            retain_platform_answer(owner, &binding, &journal, &answer, Some(fence))
+                .await
+                .ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&bytes).ok()?;
@@ -218,7 +217,10 @@ pub(super) async fn fulfil(
         Err(StoreDurabilityError::CharacterServiceRefused(_)) => {
             return Some(Err(wire::StorePurchaseCode::OfferUnavailable));
         }
-        Err(error) => { super::purchase_recovery::flag(&error); return None; }
+        Err(error) => {
+            super::purchase_recovery::flag(&error);
+            return None;
+        }
     };
     if let StoreCharacterService::Rename(name) = action
         && let Some(actor) = admitted.runtime_actor

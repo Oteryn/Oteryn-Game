@@ -310,7 +310,7 @@ pub(super) async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Resul
 async fn portfolio(tx: &mut Tx<'_>, account: &str) -> Result<(), DurabilityError> {
     super::fresh_admission::lock_admission_portfolios(tx, &[account], true, false).await
 }
-async fn in_session(
+pub(super) async fn in_session(
     tx: &mut Tx<'_>,
     character: &str,
     account: &str,

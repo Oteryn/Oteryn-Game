@@ -23,7 +23,7 @@ mod service_decision;
 pub(in crate::durability) mod services;
 pub use service_decision::{
     StoreServiceDecision, StoreServiceEffect, StoreServiceOffer, StoreServiceOperation,
-    StoreServicePublication, StoreServiceWait,
+    StoreServicePresence, StoreServicePublication, StoreServiceWait,
 };
 pub use services::{StorePreyPack, StoreService, StoreServiceDelivery};
 mod storage;

@@ -4,7 +4,7 @@ use crate::bestiary_postgres_harness::{self as fixture, CHARACTER, Harness, Test
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::store::{
     StorePreyPack, StoreServiceDecision, StoreServiceEffect, StoreServiceOffer,
-    StoreServiceOperation, StoreServiceWait,
+    StoreServiceOperation, StoreServicePresence, StoreServiceWait,
 };
 use crate::durability::{DurabilityError, DurabilityRoot};
 use oteryn_gameplay_native_admission_source::store::service::{ServiceCode, ServiceIntent};
@@ -340,11 +340,22 @@ impl<'a> Case<'a> {
         intent: &ServiceIntent,
         offer: Option<StoreServiceOffer>,
     ) -> TestResult<Decided> {
+        self.decide_as(authority, intent, offer, StoreServicePresence::Worker)
+            .await
+    }
+
+    pub(crate) async fn decide_as(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        intent: &ServiceIntent,
+        offer: Option<StoreServiceOffer>,
+        presence: StoreServicePresence,
+    ) -> TestResult<Decided> {
         ready(&self.h.root).await?;
         Ok(self
             .h
             .root
-            .decide_store_service(authority, SOURCE, intent, offer)
+            .decide_store_service(authority, SOURCE, intent, offer, presence)
             .await
             .map_err(debug)?)
     }
@@ -672,7 +683,13 @@ impl<'a> Case<'a> {
                 self.waiters(if delivery_first { 0 } else { 1 }).await?;
                 self.h
                     .root
-                    .decide_store_service(authority, SOURCE, &delivery, offer())
+                    .decide_store_service(
+                        authority,
+                        SOURCE,
+                        &delivery,
+                        offer(),
+                        StoreServicePresence::Worker,
+                    )
                     .await
                     .map_err(debug)
             };
