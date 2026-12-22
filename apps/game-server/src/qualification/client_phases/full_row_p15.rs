@@ -373,11 +373,9 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
         .into());
     }
     verdict.pass(5, stopped);
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout reply refused; need=accepted durable save".into());
-    }
+    full_row_p05::logout_after_combat(&mut client)
+        .await
+        .map_err(|error| format!("logout={error}; need=accepted durable save"))?;
     drop(client);
     let mut client = connect_character(clients, 0xb6, 0).await?;
     let (weapon, _, _) = carried_weapon(&client)?;
@@ -400,8 +398,7 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
         );
     }
     verdict.pass(6, restored);
-    let _ = client.session_mut().logout().await?;
-    Ok(())
+    full_row_p05::logout_after_combat(&mut client).await
 }
 
 #[cfg(test)]

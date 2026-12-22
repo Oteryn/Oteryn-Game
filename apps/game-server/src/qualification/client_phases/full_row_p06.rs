@@ -189,11 +189,7 @@ async fn own_level(client: &mut DevClientSession) -> TestResult<u32> {
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("Wheel logout observed reply={reply:?}").into());
-    }
-    Ok(())
+    full_row_p05::logout_after_combat(client).await
 }
 
 /// A level 300 Sorcerer of its own, promoted by King Tibianus: the Wheel needs a promoted

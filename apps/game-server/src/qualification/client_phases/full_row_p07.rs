@@ -92,11 +92,7 @@ async fn query(
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("P07 logout observed={reply:?}").into());
-    }
-    Ok(())
+    full_row_p05::logout_after_combat(client).await
 }
 
 pub(super) async fn live_wheel_effects(

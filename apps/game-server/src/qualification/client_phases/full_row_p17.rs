@@ -214,12 +214,7 @@ async fn cast(
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("P17 target logout refused".into());
-    }
-    Ok(())
+    full_row_p05::logout_after_combat(client).await
 }
 
 /// Exiva needs a level 8 caster, which the shared level 1 characters are not.
