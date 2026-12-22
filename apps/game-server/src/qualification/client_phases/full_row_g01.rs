@@ -1,6 +1,7 @@
 //! G01: house controls in the production session (apps/client feature 0049-house).
 //! 1. Admit the node-boot character; require the HOUSE capability in the negotiated session.
-//! 2. Drive the native house panel (`client_ui::house`) and find the served owned row.
+//! 2. Drive the native house panel (`client_ui::house`) and find the served owned row,
+//!    following the catalogue cursor.
 //! 3. Set the guest list through the panel and re-query to prove the ACL revision advances.
 //! 4. Log out, freshly admit, re-query and require the durable ACL revision/ownership to agree.
 //!
@@ -48,6 +49,38 @@ async fn send(
     let reply = raw_feature::send(client.session_mut(), &command).await?;
     panel.apply(&command, &reply);
     Ok(reply)
+}
+
+/// Reads the town catalogue page by page until the authored house is served as owned, leaves
+/// the panel selected on it and returns its ACL revision.
+async fn find_house(
+    client: &mut DevClientSession,
+    panel: &mut panel_ui::Panel,
+) -> TestResult<Option<u64>> {
+    let mut next = false;
+    loop {
+        let previous = panel.page.cursor.clone();
+        let reply = send(client, panel, None, next).await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(format!("step=catalogue observed={:?}", reply.status).into());
+        }
+        let found = panel
+            .page
+            .rows
+            .iter()
+            .position(|row| row.house == HOUSE && row.owned);
+        if let Some(index) = found {
+            panel.index = index;
+            return Ok(Some(panel.page.rows[index].acl_revision));
+        }
+        if panel.page.cursor.is_none() {
+            return Ok(None);
+        }
+        if next && panel.page.cursor == previous {
+            return Err("step=catalogue observed=cursor-did-not-advance".into());
+        }
+        next = true;
+    }
 }
 
 pub(super) fn authored_house() -> TestResult<serde_json::Value> {
@@ -179,17 +212,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .as_str()
         .ok_or("house fixture town")?;
     panel.town = town.into();
-    let query = send(&mut client, &mut panel, None, false).await?;
-    if query.status != CommandStatus::Accepted {
-        return Err(format!("step=catalogue observed={:?}", query.status).into());
-    }
-    panel.index = panel
-        .page
-        .rows
-        .iter()
-        .position(|row| row.house == HOUSE && row.owned)
+    let before = find_house(&mut client, &mut panel)
+        .await?
         .ok_or("step=catalogue observed=authored-house-not-served-as-owned")?;
-    let before = panel.page.rows[panel.index].acl_revision;
     evidence("G01_CHECK step=served-ownership status=PASS");
     let reply = send(
         &mut client,
@@ -209,13 +234,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    send(&mut client, &mut panel, None, false).await?;
-    if !panel
-        .page
-        .rows
-        .iter()
-        .any(|row| row.house == HOUSE && row.owned && row.acl_revision == revision)
-    {
+    if find_house(&mut client, &mut panel).await? != Some(revision) {
         return Err("step=set-guests observed=acl-revision-missing-from-catalogue".into());
     }
     let (result, detail, _, _) = logout_once(&mut client).await?;
@@ -227,13 +246,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut again = panel_ui::Panel::default();
     again.admitted(*world.as_bytes(), fresh.selected_capabilities());
     again.town = town.into();
-    send(&mut fresh, &mut again, None, false).await?;
-    let durable = again
-        .page
-        .rows
-        .iter()
-        .find(|row| row.house == HOUSE && row.owned)
-        .map(|row| row.acl_revision);
+    let durable = find_house(&mut fresh, &mut again).await?;
     let (result, detail, _, _) = fixture_logout_retrying_busy(&mut fresh).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());

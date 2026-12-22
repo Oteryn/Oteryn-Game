@@ -1,6 +1,6 @@
 //! G38: Windows touch joystick and action hotbar (#3074, O035 and O056).
-//! The Linux client library tests exercise touch translation and receipt pacing.
-//! This row checks the corresponding STEP and USE commands against the served World.
+//! This row checks the STEP and USE commands a touch would send against the served World, then
+//! runs the Linux client library tests of touch translation and receipt pacing. PASS needs both.
 use super::*;
 use crate::map::door::AuthoredClosedDoor;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -19,13 +19,26 @@ const SOURCE: &str = concat!(
     "negotiated_touch_diagonals_submit_one_diagonal_step_per_receipt}",
 );
 
+const TOUCH_FILTER: &str = "play::tests::touch_controls::";
+const TOUCH_TESTS: [&str; 4] = [
+    "touch_joystick_uses_paced_keyboard_steps_and_release_stops",
+    "touch_hotbar_world_taps_equal_mouse_context_and_follow_keys",
+    "touch_default_tap_dead_zone_and_contact_ownership",
+    "negotiated_touch_diagonals_submit_one_diagonal_step_per_receipt",
+];
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     // The shortest door approach was 73 paced steps. At 120s the door had
     // opened and closed, but fixture restoration was still in progress.
-    let result =
+    let mut result =
         verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
             .await;
+    if matches!(result, Ok(Ok(()))) {
+        // The wire steps drive no joystick or hotbar; the client's own touch tests must pass.
+        let touch = full_row_g05::client_library_tests(TOUCH_FILTER, &TOUCH_TESTS, None);
+        result = Ok(verdict::observe(touch).await);
+    }
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",

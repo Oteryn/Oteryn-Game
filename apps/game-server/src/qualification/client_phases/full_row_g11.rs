@@ -86,8 +86,10 @@ fn carried(client: &DevClientSession) -> Vec<(ItemHandle, u32)> {
         .inventory()
         .map(|inventory| {
             inventory
-                .entries
+                .main_backpack
                 .iter()
+                .chain(&inventory.entries)
+                .chain(inventory.equipment.iter().map(|entry| &entry.item))
                 .map(|entry| (entry.handle, entry.item_definition_ref.get()))
                 .collect()
         })
@@ -101,10 +103,11 @@ async fn quotes_for(
     only: Option<u32>,
 ) -> TestResult<(Option<(u32, String)>, String)> {
     let mut observed = Vec::new();
-    for (handle, definition) in carried(client).into_iter().take(32) {
-        if only.is_some_and(|wanted| wanted != definition) {
-            continue;
-        }
+    let probed = carried(client)
+        .into_iter()
+        .filter(|(_, definition)| only.is_none_or(|wanted| wanted == *definition))
+        .take(32);
+    for (handle, definition) in probed {
         let (status, payload) = send(
             client,
             CAPABILITY,

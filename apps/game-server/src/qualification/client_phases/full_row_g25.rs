@@ -44,6 +44,20 @@ async fn character_name(clients: &SeamClients<'_>, index: usize) -> TestResult<S
     Ok(name)
 }
 
+/// Coin operations in which the reviewing account is owner, seller or buyer. The wire detail
+/// query names a fresh operation id, so only this count shows that the review created none.
+async fn coin_operations(clients: &SeamClients<'_>) -> TestResult<i64> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let count = sqlx::query_scalar(
+        "SELECT count(*) FROM game_coin_operations WHERE $1::uuid IN (account_id, seller, buyer)",
+    )
+    .bind(clients.accounts[1].as_str())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(count)
+}
+
 use oteryn_protocol_oteryn::{coin_market, coin_transfer};
 
 async fn json_call(
@@ -71,11 +85,19 @@ fn result_of(value: &serde_json::Value) -> String {
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let peer = character_name(clients, 0).await?;
     let world = full_e2ef7::qualification_world(clients)?;
+    let operations = coin_operations(clients).await?;
     let mut client = connect_world(clients, 0xd5).await?;
     let outcome = verdict::observe(body(&mut client, world, &peer)).await;
     let closed = verdict::observe(logout(&mut client)).await;
     let detail = outcome?;
     closed?;
+    let after = coin_operations(clients).await?;
+    if after != operations {
+        return Err(format!(
+            "step=operations observed={after};needed={operations}-review-creates-no-operation"
+        )
+        .into());
+    }
     Ok(detail)
 }
 

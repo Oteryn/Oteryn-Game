@@ -247,7 +247,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     name="${INTENT_NAMES[$index]}"
     index=$((index + 1))
     requested_vocation="$vocation"
-    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" && "$account" != "$G02_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
     [[ "$account" != "$W02_ACCOUNT" && "$account" != "$W03_ACCOUNT" && "$account" != "$W13_ACCOUNT" && "$account" != "$W21_ACCOUNT" && "$account" != "$C17D_ACCOUNT" ]] || requested_vocation=Knight
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" && "$account" != "$W15D_ACCOUNT" ]] || requested_vocation=Monk
@@ -394,7 +394,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_P17_CASTER_ACCOUNT=$P17_CASTER_ACCOUNT" "NODE_BOOT_P06_ACCOUNT=$P06_ACCOUNT"
       "NODE_BOOT_P01_ACCOUNT=$P01_ACCOUNT" "NODE_BOOT_P22D_ACCOUNT=$P22D_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
-    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
+    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT" "NODE_BOOT_G02_ACCOUNT=$G02_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
     test_env+=("NODE_BOOT_C11_ACCOUNT_ID=$C11_ACCOUNT_ID"
       "NODE_BOOT_Q_P04_ACCOUNT=$P04_ACCOUNT_ID" "NODE_BOOT_Q_P04_399_ACCOUNT=$P04_399_ACCOUNT_ID"
