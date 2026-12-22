@@ -742,3 +742,23 @@ fn vip_unavailable_detail_reaches_the_panel_and_keeps_the_list()
     assert!(peer.0.is_empty());
     Ok(())
 }
+
+#[test]
+fn an_account_reply_keeps_the_vip_list_revision() {
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.vip_initialize(true);
+    let reply = |revision, view: &str| VipResponse {
+        status: CommandStatus::Accepted,
+        result: vip::ResultView {
+            code: 1,
+            revision,
+            number: 0,
+            wait: 0,
+            view: view.into(),
+        },
+    };
+    outbox.vip_result(&reply(4, r#"{"entries":[]}"#));
+    assert_eq!(link.vip_panel().revision, 4);
+    outbox.vip_result(&reply(0, r#"{"account_friends":[]}"#));
+    assert_eq!(link.vip_panel().revision, 4);
+}

@@ -157,3 +157,6 @@ mod e2e_s02;
 #[cfg(test)]
 #[path = "tests/e2e_s08.rs"]
 mod e2e_s08;
+#[cfg(test)]
+#[path = "tests/feedback.rs"]
+mod feedback;

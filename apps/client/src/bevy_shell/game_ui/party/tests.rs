@@ -594,6 +594,7 @@ fn stale_revision_selection_pending_capability_and_top_modal_never_dispatch() ->
     Ok(())
 }
 mod context;
+mod refresh;
 
 #[test]
 fn party_combat_rows_show_wire_vitals_summons_and_reachable_filters() -> Result {

@@ -473,3 +473,28 @@ fn text_typed_while_a_send_is_in_flight_stays_as_the_next_draft() -> TestResult 
     }
     Ok(())
 }
+
+#[test]
+fn enter_while_composing_does_not_send() -> TestResult {
+    let (mut app, editor, mut commands) = app()?;
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .queue_edit(bevy::text::TextEdit::ImeSetCompose {
+            value: "ni".into(),
+            cursor: None,
+        });
+    app.update();
+    let composing = app.world().get::<EditableText>(editor).ok_or("editor")?;
+    assert!(composing.is_composing());
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .queue_edit(bevy::text::TextEdit::ImeCommit { value: "ni".into() });
+    app.update();
+    app.update();
+    assert!(sent(&mut commands).is_none());
+    Ok(())
+}
