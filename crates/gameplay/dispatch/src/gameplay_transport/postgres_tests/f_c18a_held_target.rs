@@ -944,9 +944,7 @@ async fn assert_reply_leads_the_reward(
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, command_id);
                     assert_eq!(result.status, CommandStatus::Accepted);
-                    return TestResult::Ok(
-                        actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?,
-                    );
+                    return actor_spell::decode_spell_cast_result(result.payload).map_err(debug);
                 }
             }
         };
