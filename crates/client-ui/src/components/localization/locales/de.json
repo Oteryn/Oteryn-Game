@@ -1083,5 +1083,6 @@
  "That item is not visible in inventory or an open container": "Dieser Gegenstand ist weder im Inventar noch in einem offenen Behälter sichtbar",
  "No current server target is available": "Kein aktuelles Ziel vom Server verfügbar",
  "Item cooldown query unavailable; no action sent": "Abklingzeit des Gegenstands nicht abfragbar; keine Aktion gesendet",
- "Item cooldown data unavailable in this session": "Abklingzeiten von Gegenständen sind in dieser Sitzung nicht verfügbar"
+ "Item cooldown data unavailable in this session": "Abklingzeiten von Gegenständen sind in dieser Sitzung nicht verfügbar",
+ "Correct the connection settings to open Platform pages in the browser.": "Korrigiere die Verbindungseinstellungen, um Plattformseiten im Browser zu öffnen."
 }

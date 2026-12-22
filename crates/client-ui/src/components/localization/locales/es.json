@@ -1083,5 +1083,6 @@
  "That item is not visible in inventory or an open container": "Ese objeto no se ve en el inventario ni en un contenedor abierto",
  "No current server target is available": "No hay ningún objetivo actual del servidor",
  "Item cooldown query unavailable; no action sent": "No se puede consultar la recarga del objeto; no se envió ninguna acción",
- "Item cooldown data unavailable in this session": "Los datos de recarga de objetos no están disponibles en esta sesión"
+ "Item cooldown data unavailable in this session": "Los datos de recarga de objetos no están disponibles en esta sesión",
+ "Correct the connection settings to open Platform pages in the browser.": "Corrige los ajustes de conexión para abrir las páginas de la plataforma en el navegador."
 }

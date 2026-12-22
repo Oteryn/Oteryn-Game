@@ -1083,5 +1083,6 @@
  "That item is not visible in inventory or an open container": "Det föremålet syns inte i inventariet eller i en öppen behållare",
  "No current server target is available": "Inget aktuellt mål från servern",
  "Item cooldown query unavailable; no action sent": "Kan inte fråga om föremålets omladdning; ingen åtgärd skickades",
- "Item cooldown data unavailable in this session": "Data om föremåls omladdning är inte tillgängliga i den här sessionen"
+ "Item cooldown data unavailable in this session": "Data om föremåls omladdning är inte tillgängliga i den här sessionen",
+ "Correct the connection settings to open Platform pages in the browser.": "Rätta anslutningsinställningarna för att öppna plattformssidor i webbläsaren."
 }

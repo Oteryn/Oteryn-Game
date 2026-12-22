@@ -1083,5 +1083,6 @@
  "That item is not visible in inventory or an open container": "That item is not visible in inventory or an open container",
  "No current server target is available": "No current server target is available",
  "Item cooldown query unavailable; no action sent": "Item cooldown query unavailable; no action sent",
- "Item cooldown data unavailable in this session": "Item cooldown data unavailable in this session"
+ "Item cooldown data unavailable in this session": "Item cooldown data unavailable in this session",
+ "Correct the connection settings to open Platform pages in the browser.": "Correct the connection settings to open Platform pages in the browser."
 }

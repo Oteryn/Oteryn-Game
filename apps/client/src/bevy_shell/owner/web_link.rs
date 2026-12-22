@@ -19,7 +19,7 @@ impl HostOwner {
         }
     }
     fn web_link_failed(&mut self) {
-        let message = "Correct the connection settings to open Platform pages in the browser.";
+        let message = tr!("Correct the connection settings to open Platform pages in the browser.");
         // The login window is hidden in play.
         if let Some(play) = &self.play {
             play.link.local_persistence_notice(message.into());

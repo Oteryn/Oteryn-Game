@@ -1083,5 +1083,6 @@
  "That item is not visible in inventory or an open container": "Tego przedmiotu nie widać w ekwipunku ani w otwartym pojemniku",
  "No current server target is available": "Brak aktualnego celu z serwera",
  "Item cooldown query unavailable; no action sent": "Nie można odczytać czasu odnowienia przedmiotu; nie wysłano akcji",
- "Item cooldown data unavailable in this session": "Czas odnowienia przedmiotów jest niedostępny w tej sesji"
+ "Item cooldown data unavailable in this session": "Czas odnowienia przedmiotów jest niedostępny w tej sesji",
+ "Correct the connection settings to open Platform pages in the browser.": "Popraw ustawienia połączenia, aby otworzyć strony Platformy w przeglądarce."
 }

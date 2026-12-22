@@ -138,7 +138,7 @@ impl HostOwner {
             // A draft of an ended scope has no dialog to return to.
             if draft.scope == self.scope {
                 self.draft = Some(*draft);
-            } else {
+            } else if self.draft.is_none() {
                 self.settings.open = false;
             }
         }
