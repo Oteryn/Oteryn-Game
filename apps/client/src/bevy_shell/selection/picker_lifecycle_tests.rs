@@ -332,3 +332,25 @@ fn picker_uses_the_bundled_font_in_installed_client() -> Result<(), Box<dyn std:
     assert_eq!(app.world().resource::<Skin>().font, Handle::default());
     Ok(())
 }
+
+#[test]
+fn a_frame_without_a_request_keeps_the_outfit_choice() -> Result<(), Box<dyn std::error::Error>> {
+    let (bridge, _callback) = SelectionBridge::new();
+    let mut owner = HostOwner::new(None)?;
+    owner.selection = bridge;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .insert_non_send(owner)
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_systems(Startup, setup)
+        .add_systems(Update, (poll, project, keyboard).chain());
+    app.update();
+    // The picker's Refresh cancels the request before the next one arrives.
+    app.world_mut().resource_mut::<PickerState>().outfits = true;
+    app.update();
+    assert!(app.world().resource::<PickerState>().outfits);
+    Ok(())
+}

@@ -40,6 +40,24 @@ pub(super) fn resolve<'a>(
     (channels.next().is_some() && channels.next().is_none()).then_some(world)
 }
 
+/// Every World the directory names, for screens that show another World's name.
+#[cfg(bevy_shell)]
+pub(super) fn world_names(directory: &DirectorySnapshot) -> Vec<(String, String)> {
+    let mut worlds: Vec<_> = directory
+        .worlds
+        .iter()
+        .map(|world| {
+            (
+                world.world_ref.as_str().to_owned(),
+                world.display_name.as_str().to_owned(),
+            )
+        })
+        .filter(|(_, name)| !name.trim().is_empty())
+        .collect();
+    worlds.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    worlds
+}
+
 pub(super) async fn choose(
     directory: &DirectorySnapshot,
     config: &NativeLoginConfig,

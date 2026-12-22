@@ -75,6 +75,8 @@ pub(super) struct HostOwner {
     )>,
     forget_intent: Option<device_sign_out::PendingIntent>,
     device_sign_out: Option<tokio::sync::watch::Receiver<Option<bool>>>,
+    /// The toolbar asked for the boss slots while another boss request was pending.
+    pub(in crate::bevy_shell) boss_slots_due: bool,
     scope: Scope,
     pub phase: Phase,
     pub status: String,
@@ -126,6 +128,7 @@ impl HostOwner {
             web_link: None,
             forget_intent: None,
             device_sign_out: None,
+            boss_slots_due: false,
             scope: Scope {
                 character: None,
                 generation: 0,
@@ -157,6 +160,7 @@ impl HostOwner {
         self.selection.cancel();
         self.services.cancel();
         self.dialogs.clear();
+        self.boss_slots_due = false;
         self.scope = Scope {
             character,
             generation: self.scope.generation.saturating_add(1),
@@ -329,6 +333,7 @@ impl HostOwner {
         }
         self.poll_web_link();
         self.poll_device_sign_out();
+        self.poll_boss_slots();
         self.poll_retired_minimaps();
         let completion = self.settings.poll_background_save();
         if completion.replaced {
@@ -520,9 +525,11 @@ impl HostOwner {
         }
         match result {
             Ok((view, link)) => {
-                if self.install_play(view, link)
-                    && let Some(document) = bulletin
-                {
+                let installed = self.install_play(view, link);
+                if installed && let Some(entry) = &self.entry {
+                    self.selection.set_known_worlds(entry.world_names());
+                }
+                if installed && let Some(document) = bulletin {
                     match self.bulletin.replace(&document) {
                         Ok(()) => {
                             self.status.push_str("\n\n");

@@ -6,7 +6,7 @@ mod linux_tests;
 enum ForgetAction {
     CancelLogin,
     CancelPicker(u64),
-    SignOut { configured: bool },
+    SignOut,
     Options(Box<Draft>, bool),
 }
 
@@ -57,8 +57,8 @@ impl HostOwner {
     pub fn sign_out_device(&mut self) {
         if self.play.is_none() && self.forget_intent.is_none() {
             self.login.cancel_save();
-            let configured = self.configure_offline_forget();
-            self.queue_forget(ForgetAction::SignOut { configured });
+            self.configure_offline_forget();
+            self.queue_forget(ForgetAction::SignOut);
         }
     }
 
@@ -67,14 +67,13 @@ impl HostOwner {
         self.queue_forget(ForgetAction::Options(Box::new(draft), close));
     }
 
-    fn configure_offline_forget(&mut self) -> bool {
+    fn configure_offline_forget(&mut self) {
         if self.phase == Phase::Offline
             && let Ok(config) = self.login.form.settings.config()
             && let Some(entry) = &mut self.entry
         {
-            return entry.configure(config);
+            entry.configure(config);
         }
-        false
     }
 
     fn queue_forget(&mut self, action: ForgetAction) {
@@ -131,8 +130,17 @@ impl HostOwner {
     }
 
     fn forget_failed(&mut self, action: ForgetAction, error: String) {
+        // The login window hid itself on Cancel; the failure has to be seen.
+        if matches!(action, ForgetAction::CancelLogin) {
+            self.login.show();
+        }
         if let ForgetAction::Options(draft, _) = action {
-            self.draft = Some(*draft);
+            // A draft of an ended scope has no dialog to return to.
+            if draft.scope == self.scope {
+                self.draft = Some(*draft);
+            } else {
+                self.settings.open = false;
+            }
         }
         let message = format!("Could not record device sign-out: {error}");
         self.settings.feedback.clone_from(&message);
@@ -176,7 +184,25 @@ impl HostOwner {
             };
             if current && self.scope == intent.scope {
                 self.apply_forget(intent.action);
+            } else if let ForgetAction::Options(draft, _) = intent.action {
+                self.keep_opted_out_values(*draft);
             }
+        }
+    }
+
+    /// The session ended while the opt-out was written: the accepted edits still apply.
+    fn keep_opted_out_values(&mut self, draft: Draft) {
+        if self.phase == Phase::Closed {
+            return;
+        }
+        let mut edited = draft.values;
+        edited.miscellaneous.remember_device = false;
+        let mut values = self.settings.preferences.clone();
+        if edited.miscellaneous != draft.baseline.miscellaneous {
+            values.miscellaneous = edited.miscellaneous;
+        }
+        if values.rebase_edits(&draft.baseline, &edited).is_ok() {
+            self.settings.accept(values);
         }
     }
 
@@ -194,13 +220,13 @@ impl HostOwner {
                     entry.cancel_after_sign_out();
                 }
             }
-            ForgetAction::SignOut { configured } => {
+            ForgetAction::SignOut => {
                 if let Some(entry) = &mut self.entry {
                     entry.cancel_after_sign_out();
                 }
                 self.selection.cancel();
                 self.services.cancel();
-                self.login.form.feedback(if configured && self.device_sign_out.is_some() {
+                self.login.form.feedback(if self.device_sign_out.is_some() {
                     "Signing out this device…".into()
                 } else {
                     "Remember-device is off. Correct the connection settings to also forget this device on the Platform.".into()
@@ -877,4 +903,94 @@ impl HostOwner {
         assert!(self.forget_intent.is_some());
         self.finish_forget_intent();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_sign_out_during_sign_in_reports_the_started_revocation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let config = Reentry::device_test_config(folder.path().join("device"), "https://localhost:1")?;
+    let mut owner = HostOwner::new(None)?;
+    let entry = owner.entry.as_mut().ok_or("entry")?;
+    assert!(entry.configure(config));
+    entry.arm_cancel_fixture();
+    owner.phase = Phase::Entering;
+    owner.sign_out_device();
+    owner.finish_forget_intent();
+    assert!(
+        owner
+            .login
+            .form
+            .message()
+            .contains("Signing out this device")
+    );
+    owner.close();
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_sign_in_cancel_is_shown_in_the_login_window() -> Result<(), Box<dyn std::error::Error>>
+{
+    let folder = tempfile::tempdir()?;
+    let device = folder.path().join("device");
+    std::fs::create_dir_all(device.join("revoke.pending"))?;
+    let config = Reentry::device_test_config(device, "https://localhost:1")?;
+    let mut owner = HostOwner::new(None)?;
+    let entry = owner.entry.as_mut().ok_or("entry")?;
+    assert!(entry.configure(config));
+    entry.arm_cancel_fixture();
+    owner.cancel_login();
+    // The Cancel button hides the window after it asked for the cancel.
+    owner.login.visible = false;
+    owner.finish_forget_intent();
+    assert!(owner.login.visible);
+    assert!(owner.login.form.message().contains("Could not record"));
+    owner.close();
+    Ok(())
+}
+
+/// Opens Options, edits them with a device opt-out and ends the scope before the write finishes.
+#[cfg(test)]
+fn opt_out_across_a_scope_change(writable: bool) -> Result<HostOwner, Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let device = folder.path().join("device");
+    if !writable {
+        std::fs::create_dir_all(device.join("revoke.pending"))?;
+    }
+    let config = Reentry::device_test_config(device, "https://localhost:1")?;
+    let mut owner = HostOwner::new(Some(folder.path().join("preferences.json")))?;
+    assert!(owner.entry.as_mut().ok_or("entry")?.configure(config));
+    owner.settings.preferences.miscellaneous.remember_device = true;
+    owner.open_graphics();
+    owner.edit_preferences(|preferences| {
+        preferences.miscellaneous.remember_device = false;
+        preferences.graphics.fullscreen = true;
+    });
+    owner.apply(true);
+    owner.scope.generation += 1;
+    owner.finish_forget_intent();
+    Ok(owner)
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_opt_out_drops_the_draft_of_an_ended_scope() -> Result<(), Box<dyn std::error::Error>> {
+    let mut owner = opt_out_across_a_scope_change(false)?;
+    assert!(owner.draft.is_none());
+    assert!(!owner.settings.open);
+    owner.close();
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn options_edits_survive_a_session_that_ends_during_the_opt_out()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut owner = opt_out_across_a_scope_change(true)?;
+    assert!(owner.settings.preferences.graphics.fullscreen);
+    assert!(!owner.settings.preferences.miscellaneous.remember_device);
+    owner.close();
+    Ok(())
 }
