@@ -67,6 +67,31 @@ fn hydra() -> Value {
     })
 }
 
+/// One trade that is the whole quest, for an item that the player brings.
+fn billy() -> Value {
+    json!({
+        "schema": 1,
+        "quest": "oteryn:quest.small_health_potion",
+        "coverage": "journey",
+        "scope": "A valid trade for these tests.",
+        "start": [32040, 32212, -7],
+        "carries": [{"item": "oteryn:item.tibia.i3466", "quantity": 1}],
+        "steps": [
+            {"walk": [32050, 32206, -7], "reach": 1},
+            {
+                "talk": "yes",
+                "npc": "oteryn:npc.billy",
+                "after": [{"say": "pan", "reply": "Did you find a pan for me?"}],
+                "expect": "ok",
+                "reply": "Thanks.",
+                "takes": [{"item": "oteryn:item.tibia.i3466", "quantity": 1}],
+                "gives": [{"item": "oteryn:item.tibia.i7876", "quantity": 1}],
+            },
+        ],
+        "end": {"completes": true, "tracks": {}},
+    })
+}
+
 /// The quest ends when the player steps on one cell.
 fn island(last: Value) -> Value {
     json!({
@@ -143,6 +168,8 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
     rapier["end"]["completes"] = json!(true);
     check(&rapier, &facts, &items)?;
     check(&hydra(), &facts, &items)?;
+    check(&billy(), &facts, &items)?;
+    let opening = json!({"say": "pan", "reply": "Did you find a pan for me?"});
     check(&island(json!({"step": "west"})), &facts, &items)?;
     let finish = |reach: u16| island(json!({"walk": [32349, 32856, -7], "reach": reach}));
     check(&finish(0), &facts, &items)?;
@@ -208,6 +235,44 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
             1,
             "track of another quest",
             with(geomancer(), "/end/tracks", json!({SURVEY_TRACK: 1}))?,
+        ),
+        (
+            1,
+            "more words than one second takes",
+            with(
+                billy(),
+                "/steps/1/after",
+                json!([opening, opening, opening]),
+            )?,
+        ),
+        (
+            1,
+            "words before a talk left empty",
+            with(billy(), "/steps/1/after", json!([]))?,
+        ),
+        (
+            1,
+            "unknown carried item",
+            with(billy(), "/carries/0/item", json!("oteryn:item.tibia.none"))?,
+        ),
+        (
+            7,
+            "carried item that nothing asks for",
+            with(billy(), "/carries/0/item", json!("oteryn:item.tibia.i2853"))?,
+        ),
+        (
+            7,
+            "carried reward of the quest",
+            with(billy(), "/carries/0/item", json!("oteryn:item.tibia.i7876"))?,
+        ),
+        (
+            7,
+            "carried item with a state",
+            with(
+                billy(),
+                "/carries/0",
+                json!({"item": "oteryn:item.tibia.i3466", "quantity": 1, "text": "Mine."}),
+            )?,
         ),
         (2, "last step is a walk", without(geomancer(), 2)?),
         (2, "last walk only comes near the finish", finish(1)),

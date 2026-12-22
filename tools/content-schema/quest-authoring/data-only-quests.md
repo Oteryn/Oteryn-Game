@@ -93,6 +93,13 @@ Quest or one of its callbacks requires, and a Quest above level 1 needs it.
 - Nine step kinds: `step`, `walk`, `use`, `take`, `key`, `claim`, `talk`, `seed`, `travel`.
 - `{"take": [x, y, floor], "gives": [item]}` picks one item up from the map. A callback of the
   Quest must ask for that item, and from that place when it names one.
+- `"after": [{"say": ..., "reply": ...}]` on a `talk` says one or two opening words first, on
+  the same connection, so that the topic of the NPC is still open for the last words. An
+  opening word that writes state is refused: it needs its own step.
+- `"carries": [{"item": ..., "quantity": ...}]` in the header gives the Character items before
+  the start. A callback of the Quest must ask for each, and none may be part of its rewards.
+  `"takes": [items]` on a step states what leaves the backpack. An item that goes without it
+  fails the step.
 - The last step is a claim, a talk that expects `ok`, or a step, walk or use whose callback
   completes the Quest. The runner does it once more before and after a login, and the
   durable state must stay the same.
@@ -109,17 +116,20 @@ Quest or one of its callbacks requires, and a Quest above level 1 needs it.
 - A journey runs the entry of its Quest. A `reward_only` Quest has none when its source has
   only a way and claims, and any Quest has none when a reward completes it, if nothing else
   declares a track of it. Then the walk and its claims are the whole journey.
+- One step that writes all progress of the Quest and completes it needs no entry before it.
 - A Quest is premium when its definition or one of its callbacks is, and then the Character is.
 - Pilots: `geomancer` (journey), `windward_survey` (slice), `orc_shaman_quest` (a journey
   without an entry), `darashia_dragon_quest` (level 40), `hydra_egg_quest` (ends on a use, with
-  a map item), `rapier_quest` and `small_sapphire_quest` (the reward completes the Quest). The Rust test
+  a map item), `rapier_quest` and `small_sapphire_quest` (the reward completes the Quest) and
+  `small_health_potion` (a topic, with an item handed in). The Rust test
   `windward_survey_room` stays. Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then
   a PR with two documents and no `.rs` file.
 
 Limits of the runner:
 
 - A last step, walk or use that also moves the player elsewhere is refused.
-- Each `talk` opens its own connection, so a multi-turn topic is lost, and an NPC with several published cells is refused.
+- Each `talk` opens its own connection, so a topic lives only within one step. An NPC with several published cells is refused.
+- An outfit, addon or achievement reward is not checked, so it does not count as earned.
 - The repeat uses a new command; the original command is not replayed.
 - After login only claims beside the player are tried again.
 - After login the backpack is read from PostgreSQL, not from the client's inventory view.

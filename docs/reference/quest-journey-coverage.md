@@ -6,7 +6,7 @@ The 416 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 153 selected journeys, 96
+Server evidence covers 154 selected journeys, 95
 slices and 1 quests assigned to other lanes.
 The remaining 102 definitions have no linked server evidence in this census.
 A source hold describes definition data and may coexist with an admitted
@@ -286,7 +286,7 @@ the indexed Quest definitions.
 | `oteryn:quest.six_rubies_quest` | Six Rubies Quest | Journey | [`q6_journeys::six_rubies_hole_descent_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q6_journeys.rs#L5) | Thais hole descent to the ruby cave, small hole 6156 claimed once with six rubies, replay refused and reload checked. |
 | `oteryn:quest.skeleton_decoration_quest` | Skeleton Decoration Quest | Journey | [`skeleton_decoration_quest_journey::skeleton_decoration_quest_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/skeleton_decoration_quest_journey.rs#L6) | Premium entry, Tyrsung chamber, exact decoration claim and successor replay. |
 | `oteryn:quest.skull_of_ratha` | Skull of Ratha Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.small_health_potion` | Small Health Potion Quest | Slice | [`rookgaard_exchanges::billy_exchanges_a_pan_for_a_small_health_potion_and_refuses_without_one`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rookgaard_exchanges.rs#L4) | Staging covers Billy’s exchange and refusal when the player lacks the pan. The pan is prepared. |
+| `oteryn:quest.small_health_potion` | Small Health Potion Quest | Journey | [`small_health_potion.json`](../../tools/content-schema/quest-authoring/journeys/small_health_potion.json) | The player brings a pan to Billy, who takes it for the potion. That trade is the whole Quest. A second offer without a pan is refused. |
 | `oteryn:quest.soil_guardian_outfits_quest` | Soil Guardian Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.soul_war_quest` | Soul War Quest | Slice | [`srx3_soul_war_world_reward_entry::srx3_soul_war_actual_world_reward_entry_admits_completed_player_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srx3_soul_war_world_reward_entry.rs#L51) | Ordinary World movement admits a completed character without claiming a reward. Companion cases cover incomplete refusal, occupied return and holder contention. |
 | `oteryn:quest.spike_sword_quest` | Spike Sword Quest | Journey | [`q6_journeys::spike_sword_cave_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q6_journeys.rs#L10) | Walk through the pinned cave to the slain skeleton 6171, claim once, replay refused and reload checked. The cave entry is a floor transfer outside the data. |

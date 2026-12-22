@@ -9,10 +9,10 @@
 use super::classic_quest_native_fixtures as native;
 use super::fixture::{Harness, debug, id};
 use super::l6_paradox_native_fixtures::at;
-use super::qh_authored_cases_fixtures::framed_talk_with;
+use super::qh_authored_cases_fixtures::{Turn, framed_talk_turns};
 use super::quest_journey_document_fixtures::{
-    Action, DIRECTORY, Document, Facts, Gift, Step, Tracks, beside, enters, load, names, slice_of,
-    toward,
+    Action, DIRECTORY, Document, Facts, Gift, Opening, Step, Tracks, beside, enters, load, names,
+    slice_of, toward,
 };
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::content::world_reward_claims::bind_embedded_reward_claims;
@@ -25,7 +25,7 @@ use crate::map::view::placement_key;
 use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
 use oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log;
 use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
-use oteryn_gameplay_quests::quest::world_callbacks::{Position, legacy_world_claim};
+use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position, legacy_world_claim};
 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
 use oteryn_protocol_oteryn::quest_log::{
@@ -44,6 +44,9 @@ use std::time::Duration;
 const SELECTED: &str = "OTERYN_QUEST_JOURNEY";
 /// The occurrences below are taken by other seeding fixtures.
 const FIRST_SEED: u8 = 179;
+/// The item causes from here on are taken by no other fixture.
+const FIRST_CARRIED: u64 = 60_000;
+const STACK: i64 = 100;
 /// The one experience award that brings the Character to the level of the document.
 const LEVEL_AWARD: u8 = 178;
 
@@ -500,6 +503,7 @@ async fn play_through(
     durable_cast_state(owner, admitted).await?;
     let facts = Facts::load()?;
     let npcs = prepare(owner, admitted, document).await?;
+    carry(owner, admitted, h, document).await?;
     let claims = resolve_claims(owner, document, &facts)?;
     let mut entered = !document.journey || !facts.has_entry(&document.quest);
     let mut seeds = FIRST_SEED;
@@ -647,6 +651,73 @@ async fn prepare(
     Ok(keys.into_iter().map(str::to_owned).zip(actors).collect())
 }
 
+/// The items that the document states come through the mint and the transfer of the item
+/// owner, before the first step.
+async fn carry(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    document: &Document,
+) -> TestResult {
+    if document.carries.is_empty() {
+        return Ok(());
+    }
+    let before = State::read(h).await?;
+    let mut cause = FIRST_CARRIED;
+    for gift in &document.carries {
+        let mut left = gift.quantity;
+        while left > 0 {
+            let count = left.min(STACK);
+            let fence = owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(|()| "quest fence")?
+                .ok_or("quest fence absent")?;
+            super::quest_world_callbacks_fixtures::input_item(
+                owner,
+                fence.item_fence(),
+                &Offering {
+                    position: document.start,
+                    item: gift.item.clone(),
+                    count: u16::try_from(count)?,
+                },
+                cause,
+                true,
+            )
+            .await?;
+            cause += 1;
+            left -= count;
+        }
+    }
+    check_backpack(&before, &[], &document.carries, &State::read(h).await?)
+}
+
+/// The words of one talk on one connection, so that the topic of `after` is still open.
+async fn say(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    after: &[Opening],
+    text: &str,
+    expected: NpcIntentDisposition,
+    reply: Option<&String>,
+) -> TestResult {
+    let mut turns = after
+        .iter()
+        .map(|opening| Turn {
+            words: &opening.say,
+            disposition: NpcIntentDisposition::Ok,
+            line: Some(&opening.reply),
+        })
+        .collect::<Vec<_>>();
+    turns.push(Turn {
+        words: text,
+        disposition: expected,
+        line: reply.map(String::as_str),
+    });
+    framed_talk_turns(owner, admitted, Some(npc), true, &turns).await
+}
+
 async fn act(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -695,21 +766,13 @@ async fn act(
         }
         Action::Talk {
             npc,
+            after,
             text,
             expected,
             reply,
         } => {
             let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
-            framed_talk_with(
-                owner,
-                admitted,
-                Some(actor),
-                true,
-                text,
-                *expected,
-                Some(reply.as_str()),
-            )
-            .await?;
+            say(owner, admitted, actor, after, text, *expected, Some(reply)).await?;
         }
         Action::Seed(tracks) => {
             let values = tracks.clone().into_iter().collect::<Vec<_>>();
@@ -801,7 +864,39 @@ fn check_progress(
     Ok(new)
 }
 
-/// The backpack gains `gives`, and a claim adds exactly its own claim and mint.
+/// The backpack loses `takes` and gains `gives`, and nothing else.
+fn check_backpack(before: &State, takes: &[Gift], gives: &[Gift], after: &State) -> TestResult {
+    let mut expected = before.backpack()?;
+    for (gift, quantity) in tally(takes.to_vec()) {
+        let held = expected
+            .get_mut(&gift)
+            .filter(|held| **held >= quantity)
+            .ok_or_else(|| format!("the backpack never held {quantity} of {gift:?}"))?;
+        *held -= quantity;
+    }
+    expected.retain(|_, quantity| *quantity > 0);
+    for (gift, quantity) in tally(gives.to_vec()) {
+        *expected.entry(gift).or_default() += quantity;
+    }
+    let found = after.backpack()?;
+    if found == expected {
+        return Ok(());
+    }
+    let only = |left: &BTreeMap<Gift, i64>, right: &BTreeMap<Gift, i64>| {
+        left.iter()
+            .filter(|(gift, quantity)| right.get(*gift) != Some(*quantity))
+            .map(|(gift, quantity)| (gift.clone(), *quantity))
+            .collect::<Vec<_>>()
+    };
+    Err(format!(
+        "backpack: expected {:?}, got {:?}",
+        only(&expected, &found),
+        only(&found, &expected)
+    )
+    .into())
+}
+
+/// The backpack changes as the step states, and a claim adds exactly its own claim and mint.
 fn check_gains(
     step: &Step,
     claims: &Claims,
@@ -809,25 +904,7 @@ fn check_gains(
     before: &State,
     after: &State,
 ) -> TestResult {
-    let mut expected = before.backpack()?;
-    for (gift, quantity) in tally(step.gives.clone()) {
-        *expected.entry(gift).or_default() += quantity;
-    }
-    let found = after.backpack()?;
-    if found != expected {
-        let only = |left: &BTreeMap<Gift, i64>, right: &BTreeMap<Gift, i64>| {
-            left.iter()
-                .filter(|(gift, quantity)| right.get(*gift) != Some(*quantity))
-                .map(|(gift, quantity)| (gift.clone(), *quantity))
-                .collect::<Vec<_>>()
-        };
-        return Err(format!(
-            "backpack: expected {:?}, got {:?}",
-            only(&expected, &found),
-            only(&found, &expected)
-        )
-        .into());
-    }
+    check_backpack(before, &step.takes, &step.gives, after)?;
     let rows = added(&before.claims, &after.claims);
     let mints = added(&before.mints, &after.mints)
         .into_iter()
@@ -931,24 +1008,19 @@ async fn repeat_last(
             let disposition = native::use_object(owner, admitted, *cell, *ordinal).await?;
             same("answer", &disposition, &claim.refusal())
         }
-        Some(Action::Talk { npc, text, .. }) => {
+        Some(Action::Talk {
+            npc, after, text, ..
+        }) => {
             let callback = facts
                 .dialogue
                 .iter()
                 .find(|callback| receipts.iter().any(|new| new.transition == callback.key))
                 .ok_or("the last talk has no receipt")?;
             let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
-            framed_talk_with(
-                owner,
-                admitted,
-                Some(actor),
-                true,
-                text,
-                NpcIntentDisposition::Rejected,
-                // The source may refuse without a line.
-                callback.failure_reply.first().map(String::as_str),
-            )
-            .await
+            // The source may refuse without a line.
+            let line = callback.failure_reply.first();
+            let refusal = NpcIntentDisposition::Rejected;
+            say(owner, admitted, actor, after, text, refusal, line).await
         }
         // The caller compares the durable state, so an answer without a change is enough.
         Some(Action::Use(cell, ordinal, _)) => {
