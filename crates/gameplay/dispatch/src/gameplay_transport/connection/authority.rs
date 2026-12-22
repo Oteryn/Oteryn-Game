@@ -2510,6 +2510,11 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// True once when the session's last committed item use was a rune.
+    fn take_rune_cast(&self, _game_session_id: GameSessionId) -> bool {
+        false
+    }
+
     /// Settle the kills of a committed cast after its result left the connection. Logout still
     /// waits for the same ordered queue.
     fn settle_cast_rewards(&self, _game_session_id: GameSessionId) -> impl Future<Output = ()> {

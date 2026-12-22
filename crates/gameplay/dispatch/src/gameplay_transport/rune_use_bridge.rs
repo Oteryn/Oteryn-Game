@@ -838,6 +838,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             NativeCastDispatch::RuneRefused(disposition) => Some(outcome(disposition)),
             NativeCastDispatch::NotApplicable => Some(outcome(UseDisposition::NothingToUse)),
             NativeCastDispatch::Outcome(cast) => {
+                if cast.disposition == SpellCastDisposition::Cast {
+                    self.states.note_rune_cast(command.game_session_id);
+                }
                 let disposition = spell_disposition(cast.disposition);
                 Some(outcome(disposition))
             }
