@@ -81,7 +81,20 @@ pub(super) async fn current_gameplay_fence_in_transaction(
     session: crate::foundation::GameSessionId,
     reconnectable: bool,
 ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-    let current = match store.current_session_in_transaction(tx, session).await {
+    let current = store.current_session_in_transaction(tx, session).await;
+    gameplay_fence_from_session_result(tx, session, reconnectable, current).await
+}
+
+async fn gameplay_fence_from_session_result(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session: crate::foundation::GameSessionId,
+    reconnectable: bool,
+    current: std::result::Result<
+        GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        DurabilityError,
+    >,
+) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+    let current = match current {
         Ok(current) => current,
         Err(DurabilityError::Unavailable) => {
             let exists: bool = sqlx::query_scalar(
@@ -390,13 +403,23 @@ impl DurabilityRoot {
                         super::db::lock_admission_relations(&mut tx).await?;
                         tx
                     };
-                    let fence = current_gameplay_fence_in_transaction(
-                        &store,
-                        &mut tx,
-                        session,
-                        reconnectable,
-                    )
-                    .await;
+                    let fence = if observation {
+                        current_gameplay_fence_in_transaction(
+                            &store,
+                            &mut tx,
+                            session,
+                            reconnectable,
+                        )
+                        .await
+                    } else {
+                        // Only the explicit admission relation fence above authorizes
+                        // reusing the reconnect row from the origin receipt statement.
+                        let current = store
+                            .current_session_with_locked_origin_state(&mut tx, session)
+                            .await;
+                        gameplay_fence_from_session_result(&mut tx, session, reconnectable, current)
+                            .await
+                    };
                     if let Err(CharacterAuthorityError::Unavailable(error)) = fence {
                         return Err(error);
                     }
