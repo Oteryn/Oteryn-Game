@@ -148,6 +148,16 @@ async fn cast_through_cooldown(
 }
 
 async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
+    // Party spells need level 32.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_S13_CASTER_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    super::character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -163,34 +173,8 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
             party(client, Some(parties::PartyIntent::Leave)).await?;
         }
     }
-    let ranking = oteryn_dev_client::client_runtime::highscores::command(
-        oteryn_dev_client::client_runtime::highscores::wire::HighscoresQuery {
-            world: None,
-            details: false,
-            category: 1,
-            vocation: 0,
-            page: 1,
-            snapshot_id: 0,
-        },
-    )
-    .map_err(|e| format!("ranking input: {e:?}"))?;
-    let reply = caster
-        .session_mut()
-        .gated_command(ranking.capability, ranking.command_type, &ranking.payload)
-        .await?;
-    let page = oteryn_dev_client::client_runtime::highscores::wire::decode_highscores_result(
-        &reply.payload,
-    )
-    .map_err(|e| format!("ranking result: {e:?}"))?;
-    let own = page.own_row.ok_or("step=vocation no own ranking row")?;
-    let (words, slot) = match oteryn_gameplay_progression::wheel::base_vocation(&own.vocation) {
-        Some("knight") => ("utito mas sio", 0),
-        Some("paladin") => ("utamo mas sio", 1),
-        Some("sorcerer") => ("utori mas sio", 2),
-        Some("druid") => ("utura mas sio", 3),
-        Some("monk") => ("utevo mas sio", 4),
-        _ => return Err(format!("step=vocation {} has no party spell", own.vocation).into()),
-    };
+    // The prepared caster is a sorcerer.
+    let (words, slot) = ("utori mas sio", 2);
     let index = spell_index(words)?;
 
     // The party gate: the same spell cast while solo must not be cast.

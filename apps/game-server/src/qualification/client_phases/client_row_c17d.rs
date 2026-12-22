@@ -43,6 +43,16 @@ fn own(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // Challenge is a knight spell.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_C17D_CLIENT_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    super::character_prep::prepare_build(clients, 0, 100, "knight").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;

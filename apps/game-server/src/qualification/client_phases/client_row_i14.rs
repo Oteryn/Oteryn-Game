@@ -12,16 +12,18 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb4).await?;
     let index = provisioning::item_index()?;
     let meat = provisioning::item_reference(&index, 3577)?;
+    super::character_prep::declare_seeded("I14.client", "item-3577", "carried_food");
+    let mut client =
+        super::character_prep::connect_world_with_items(clients, 0xb4, &[(3577, 1)]).await?;
     let before = client.inventory().ok_or("I14 client inventory absent")?.clone();
     let handle = before
         .entries
         .iter()
         .find(|entry| entry.item_definition_ref == meat)
         .map(|entry| entry.handle)
-        .ok_or("I14 full journey left no server-issued meat")?;
+        .ok_or("I14 granted meat absent")?;
     client.take_events();
     let reply = client.use_item(handle).await?;
     if reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {

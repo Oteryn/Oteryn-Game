@@ -19,8 +19,56 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
+/// Admit the row character wearing the active Energy Ring, granting and equipping one
+/// when no earlier row left it on.
+pub(super) async fn wear_energy_ring(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let index = provisioning::item_index()?;
+    let ring = provisioning::item_reference(&index, 3051)?;
+    let active = provisioning::item_reference(&index, ACTIVE_ENERGY_RING)?;
+    let mut client = connect_world(clients, tag).await?;
+    let worn = |client: &oteryn_dev_client::DevClientSession| {
+        client.inventory().is_some_and(|view| {
+            view.equipment.iter().any(|row| {
+                row.slot == items::EquipmentSlot::Ring && row.item.item_definition_ref == active
+            })
+        })
+    };
+    if worn(&client) {
+        return Ok(client);
+    }
+    super::character_prep::declare_seeded("I05.client", "item-3051", "energy_ring_lifecycle");
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    drop(client);
+    let mut client =
+        super::character_prep::connect_world_with_items(clients, tag, &[(3051, 1)]).await?;
+    let handle = client
+        .inventory()
+        .and_then(|view| {
+            view.entries
+                .iter()
+                .chain(view.main_backpack.iter())
+                .find(|item| item.item_definition_ref == ring)
+        })
+        .map(|item| item.handle)
+        .ok_or("granted Energy Ring 3051 absent")?;
+    let moved = client
+        .move_item(&items::ItemMoveIntent {
+            source: handle,
+            destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring),
+        })
+        .await?;
+    if moved.outcome != items::ItemMoveOutcome::Moved || !worn(&client) {
+        return Err(format!("Energy Ring equip refused:{moved:?}").into());
+    }
+    client.take_events();
+    Ok(client)
+}
+
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb2).await?;
+    let mut client = wear_energy_ring(clients, 0xb2).await?;
     let active = provisioning::item_reference(&provisioning::item_index()?, ACTIVE_ENERGY_RING)?;
     let handle = client
         .inventory()
