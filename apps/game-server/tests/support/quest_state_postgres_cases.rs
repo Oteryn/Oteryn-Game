@@ -1516,8 +1516,7 @@ fn source_death_evidence(
             position,
             dealt_damage: true,
             protected_victory: None,
-            top_damage_character: rule
-                .top_damage_only
+            top_damage_character: (rule.top_damage_only || rule.top_damage_party)
                 .then_some(*fence.character_id.as_bytes()),
         }),
     })

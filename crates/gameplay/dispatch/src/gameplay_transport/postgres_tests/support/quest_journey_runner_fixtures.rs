@@ -969,7 +969,10 @@ fn check_gains(
         } else {
             Vec::new()
         };
-        same("reward mints", &mints, &own)?;
+        // One claim mints an item instance per gift; the backpack check compares the items.
+        let mut claimed = mints;
+        claimed.dedup();
+        same("reward mints", &claimed, &own)?;
         if let Some(row) = rows
             .iter()
             .find(|row| !receipts.iter().any(|new| new.transition == **row))
