@@ -435,9 +435,9 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
         assert_eq!(
             stored.resource_hud,
             crate::play::ResourceHudOptions {
-                combo: true,
-                values: false,
                 // Greyed out: the saved value is kept.
+                combo: false,
+                values: false,
                 soul: true,
                 stamina: true,
                 conditions: false,
@@ -761,6 +761,7 @@ fn options_without_a_display_are_disabled_and_keep_their_saved_value() -> TestRe
         "hud.status_compact",
         "hud.resource_soul",
         "hud.resource_stamina",
+        "hud.resource_combo",
     ] {
         let row = super::metadata::find(Page::Hud, id).ok_or(id)?;
         let owner = app.world().non_send::<HostOwner>();

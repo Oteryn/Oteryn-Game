@@ -64,18 +64,15 @@ impl PreferenceStore {
             .clone();
         let edited = preferences.clone();
         let replacing = self.replacing;
-        self.enqueue_newest(move |path| {
-            let result = (|| {
-                let mut previous = baseline
-                    .lock()
-                    .map_err(|error| io::Error::other(error.to_string()))?;
-                let active = Self::write_edits(&path, &previous, &edited, recover_malformed)?;
-                *previous = edited;
-                Ok(replacing.then_some(active))
-            })();
-            complete(result.is_ok());
-            result
-        })?;
+        let save = move |path: PathBuf| -> SaveResult {
+            let mut previous = baseline
+                .lock()
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            let active = Self::write_edits(&path, &previous, &edited, recover_malformed)?;
+            *previous = edited;
+            Ok(replacing.then_some(active))
+        };
+        self.enqueue_newest(save, complete)?;
         self.preferences = preferences;
         Ok(())
     }
@@ -138,23 +135,39 @@ impl PreferenceStore {
     fn enqueue_newest(
         &mut self,
         save: impl FnOnce(PathBuf) -> SaveResult + Send + 'static,
+        complete: impl FnOnce(bool) + Send + 'static,
     ) -> io::Result<()> {
         if self.queued < MAX_PENDING_WRITES {
-            return self.enqueue(save);
+            return self.enqueue(move |path| {
+                let result = save(path);
+                complete(result.is_ok());
+                result
+            });
         }
         let mut waiting = self
             .newest
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if waiting.replace(Box::new(save)).is_none() {
+        let first = waiting.is_none();
+        let mut completions = waiting.take().map_or_else(Vec::new, |(_, earlier)| earlier);
+        completions.push(Box::new(complete));
+        *waiting = Some((Box::new(save), completions));
+        drop(waiting);
+        if first {
             let newest = self.newest.clone();
-            drop(waiting);
             self.chain(move |path| {
-                let save = newest
+                let waiting = newest
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .take();
-                save.map_or(Ok(None), |save| save(path))
+                let Some((save, completions)) = waiting else {
+                    return Ok(None);
+                };
+                let result = save(path);
+                for complete in completions {
+                    complete(result.is_ok());
+                }
+                result
             });
         }
         Ok(())
@@ -285,6 +298,42 @@ fn a_busy_writer_keeps_the_newest_options_instead_of_refusing()
         std::thread::yield_now();
     }
     assert_eq!(PreferenceStore::read_transfer(&path)?.tooltip_delay_ms, 111);
+    Ok(())
+}
+
+#[cfg(all(test, bevy_shell))]
+#[test]
+fn a_superseded_waiting_save_still_reports_its_completion()
+-> Result<(), Box<dyn std::error::Error>> {
+    let pool = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+    let folder = tempfile::tempdir()?;
+    let mut settings = SettingsState::new(Some(folder.path().join("preferences.json")));
+    settings.use_background_preferences();
+    let (release, blocked) = tokio::sync::oneshot::channel::<()>();
+    let store = settings.store_for_test().ok_or("store")?;
+    store.save_task = Some(pool.spawn(async move {
+        let _ = blocked.await;
+        Vec::new()
+    }));
+    store.queued = MAX_PENDING_WRITES;
+    let mut preferences = store.preferences().clone();
+    preferences.tooltip_delay_ms = 123;
+    let (complete, mut saved) = tokio::sync::oneshot::channel();
+    store.apply_then(preferences.clone(), true, move |success| {
+        let _ = complete.send(success);
+    })?;
+    preferences.impact_records = [1, 2];
+    store.save_impact_records(preferences, true)?;
+    release.send(()).map_err(|()| "writer")?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while store.saving() {
+        store.poll_background_save();
+        if std::time::Instant::now() >= deadline {
+            return Err("writer did not finish".into());
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(saved.try_recv(), Ok(true));
     Ok(())
 }
 
