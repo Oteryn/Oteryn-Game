@@ -188,6 +188,7 @@ include!("client_row_w22a_mount.rs");
 include!("client_row_w22b_mount.rs");
 include!("client_row_w23_mount.rs");
 include!("client_row_w24_mount.rs");
+include!("client_row_w_panels_mount.rs");
 include!("client_row_w_use_mount.rs");
 include!("client_row_n07a_mount.rs");
 include!("client_row_n07b_mount.rs");
@@ -3646,6 +3647,27 @@ pub(super) async fn journeys(
             if e2e_row_selected(331) {
                 verdict::indexed("W19e.client", async {
                     client_row_w_use::run_w19e(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(332) {
+                verdict::indexed("W05d.client", async {
+                    client_row_w_panels::run_w05d(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(333) {
+                verdict::indexed("W08.client", async {
+                    client_row_w_panels::run_w08(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(334) {
+                verdict::indexed("W21.client", async {
+                    client_row_w_panels::run_w21(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
