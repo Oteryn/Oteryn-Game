@@ -275,7 +275,7 @@ async fn seed(
     key: &str,
     value: i64,
 ) -> TestResult {
-    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,GREATEST(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(key).bind(quest).bind(value).execute(&h.pool).await?;
     Ok(())
