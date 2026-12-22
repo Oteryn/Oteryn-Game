@@ -317,6 +317,7 @@ pub(super) async fn wait_for_spawn(
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     use oteryn_dev_client::EntityKind;
     let points = spawn_points(spawns, race);
+    let name = creature_sweep::display_name(race)?;
     let from = tile(client.world_spatial().actor_position)?;
     let approach = |at: TilePos| {
         world
@@ -341,17 +342,17 @@ pub(super) async fn wait_for_spawn(
                 .iter()
                 .find(|entity| {
                     entity.kind == EntityKind::Creature
-                        && tile(entity.position).is_ok_and(|position| {
-                            next_to(at, position)
-                                && points.iter().any(|(point, _)| *point == position)
-                        })
+                        && entity
+                            .display_name
+                            .is_some_and(|shown| shown.as_str() == Ok(name))
+                        && tile(entity.position).is_ok_and(|position| next_to(at, position))
                 })
                 .copied()
         }) {
             return Ok(target);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step=spawn-respawn race={race} no creature on an adjacent authored spawn before deadline").into());
+            return Err(format!("step=spawn-respawn race={race} no adjacent {name} before deadline").into());
         }
         for (point, _) in &points {
             if next_to(at, *point) && !searched.contains(point) {
@@ -818,17 +819,12 @@ async fn buy_talisman_from_hanna(
         ChannelId::decode(&clients.channel)?,
     )?;
     let from = tile(client.world_spatial().actor_position)?;
+    // NPCs wander and may stand behind a counter: `live_npc` closes to talk range.
     let near_hanna = |at: TilePos| {
-        hanna.placements.iter().any(|p| {
-            next_to(
-                at,
-                TilePos {
-                    x: p.x,
-                    y: p.y,
-                    floor: p.floor,
-                },
-            )
-        })
+        hanna
+            .placements
+            .iter()
+            .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
     };
     let path = route(world, from, near_hanna).ok_or("Hanna has no walking route")?;
     walk(client, world, &path).await?;
