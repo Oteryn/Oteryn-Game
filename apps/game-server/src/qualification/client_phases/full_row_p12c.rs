@@ -410,8 +410,9 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     let world = load_world(
         bytes,
         &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
+        // The process loads one bundle: the Open PvP World shares the baseline one.
+        WorldId::decode(&core.world)?,
+        ChannelId::decode(&core.channel)?,
     )?;
     let mut client = connect_p12c(clients, 0xca, 0).await.map_err(|error| {
         verdict::context(
