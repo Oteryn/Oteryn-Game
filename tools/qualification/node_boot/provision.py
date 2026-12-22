@@ -45,7 +45,7 @@ def _request(socket_path, line, limit):
 
 def profile_value(profile):
     if profile not in PROFILES and not re.fullmatch(r"p04-max-item-[1-9][0-9]{0,9}", profile):
-        raise argparse.ArgumentTypeError("invalid qualification profile")
+        raise ValueError("invalid qualification profile")
     return profile
 
 
