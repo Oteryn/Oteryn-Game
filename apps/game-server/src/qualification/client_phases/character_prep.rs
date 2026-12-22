@@ -214,7 +214,7 @@ pub(super) async fn seed_quest_track(
     Ok(())
 }
 
-fn nearby_start(
+pub(super) fn nearby_start(
     world: &BundleWorld,
     target: TilePos,
     matches: impl Fn(TilePos) -> bool,
