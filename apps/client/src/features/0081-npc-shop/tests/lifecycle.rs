@@ -298,6 +298,23 @@ async fn an_unsent_trade_stops_saying_pending() -> TestResult {
 }
 
 #[tokio::test]
+async fn an_unsent_look_or_sell_all_says_why() -> TestResult {
+    for entry in [Entry::Look, Entry::SellAll] {
+        let mut peer = ShopPeer::default();
+        let (link, mut commands, outbox) = setup(&peer);
+        entry.submit(&link);
+        outbox.push(vec![catalogue(8)]);
+        run(&outbox, &mut peer, commands.try_recv()?).await?;
+        assert!(peer.calls.is_empty());
+        assert_eq!(
+            link.npc_shop_panel().live.feedback,
+            "The shop quote changed. Check the new price before trading"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn npc_shop_raw_entries_reject_retired_quote_after_terminal_reply() -> TestResult {
     for (entry, side) in [
         (Entry::RawLook, Intent::Look as fn(_) -> _),

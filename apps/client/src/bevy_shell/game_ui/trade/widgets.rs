@@ -225,9 +225,19 @@ pub(super) fn build(
                 row,
                 action(Kind::Select(item.handle)),
                 &caption,
-                150.,
+                120.,
                 panel,
             );
+            // Grow around the icon instead of keeping the fixed button height.
+            commands.entity(select).try_insert(Node {
+                width: px(120.),
+                min_height: px(20.),
+                border: px(1.).all(),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            });
             let shown = Offer {
                 definition: item.item_definition_ref.get(),
                 count: item.count.get(),

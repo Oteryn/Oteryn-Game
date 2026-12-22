@@ -96,6 +96,8 @@ impl MarketPanel {
         }
         self.definition = definition;
         self.view = MarketView::Browse;
+        // The previous page belonged to another listing.
+        self.page = 0;
         self.rows.clear();
         self.selected_offer = None;
         if self.book_definition() != Some(definition) {

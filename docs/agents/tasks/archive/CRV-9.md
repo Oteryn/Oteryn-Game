@@ -26,6 +26,7 @@ owned_paths:
   - crates/client-ui/src/features/0060-player-trade/**
   - crates/client-ui/src/features/0063-market/**
   - crates/client-ui/src/features/0081-npc-shop/**
+  - crates/client-ui/src/features/0590-player-trade-artwork/**
   - docs/agents/tasks/archive/CRV-9.md
 ```
 
@@ -55,5 +56,8 @@ owned_paths:
   while queued and testing moved to GitHub CI on the combined CRV PR.
 
 ## Review and merge
+
+An independent review of `ff7cb50ab3` found no P0 or P1; its four P2 findings are fixed with tests (not
+run yet; CI of draft PR #4149).
 
 Lead: combine with the other CRV branches into one PR, run CI and the required review.

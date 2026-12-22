@@ -400,6 +400,9 @@ fn picker_rows_show_which_item_they_offer() -> TestResult {
     )]);
     app.update();
     let row = control(&mut app, Kind::Select(handle))?;
+    // The button grows around the icon and leaves room for "Open" in the sidebar.
+    let node = app.world().get::<Node>(row).ok_or("row node")?;
+    assert_eq!((node.width, node.height), (px(120.), Val::Auto));
     let has_artwork = app
         .world()
         .get::<Children>(row)
