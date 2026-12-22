@@ -14,6 +14,13 @@ pub struct GuildPremiumCandidate {
     pub accounts: Vec<[u8; 16]>,
 }
 
+impl GuildPremiumCandidate {
+    #[must_use]
+    pub fn guild(&self) -> GuildId {
+        self.guild
+    }
+}
+
 const PREMIUM_OBSERVATION_DAY_MS: i64 = 86_400_000;
 const PREMIUM_DEFICIT_GRACE_MS: i64 = 14 * PREMIUM_OBSERVATION_DAY_MS;
 

@@ -174,6 +174,7 @@ fn guild_world_job_cleanup_is_bounded_and_event_failure_rolls_back() -> TestResu
             world_id: fence()?.runtime_scope.world_id(),
             guild_id: gid(1),
         };
+        pay_out_bank(h, &authority, job.clone()).await?;
         event_failure::install(h, true).await?;
         assert!(
             h.root
