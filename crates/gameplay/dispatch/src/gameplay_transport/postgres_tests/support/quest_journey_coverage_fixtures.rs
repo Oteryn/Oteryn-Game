@@ -29,6 +29,12 @@ pub(super) fn coverage(check_vanished: bool) -> TestResult {
             "duplicate handwritten journey for {quest}"
         );
     }
+    // A `slice` document proves only a part of its quest.
+    let documented: BTreeSet<_> = super::quest_journey_document_fixtures::documents()?
+        .into_iter()
+        .filter(|document| document.journey)
+        .map(|document| document.quest)
+        .collect();
     let mut uncovered = BTreeSet::new();
     for (path, bytes) in compiled_quest_documents() {
         let shard: Value = serde_json::from_str(bytes)?;
@@ -40,7 +46,7 @@ pub(super) fn coverage(check_vanished: bool) -> TestResult {
                     bound.quest == quest && quest_integrity_journey_fixtures::can_play(bound)
                 }) || quest_data_journey_fixtures::plan(definition, quest, &catalogue, &chests)
                     .is_ok();
-            if !handwritten.remove(quest) && !generic {
+            if !handwritten.remove(quest) && !generic && !documented.contains(quest) {
                 uncovered.insert(format!("journey-uncovered\t{quest}\t{path}:1"));
             }
         }

@@ -448,7 +448,7 @@ async fn step(
     expect_step(owner, admitted, direction, StepDisposition::Moved).await
 }
 
-async fn expect_step(
+pub(super) async fn expect_step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     direction: StepDirection,
@@ -605,7 +605,7 @@ async fn keyed_door(
     use_carried_key(owner, admitted, h, position, number).await
 }
 
-async fn use_carried_key(
+pub(super) async fn use_carried_key(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
@@ -1976,7 +1976,7 @@ async fn assert_minted(h: &Harness, expected: &[&str]) -> TestResult {
     Ok(())
 }
 
-fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
+pub(super) fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
     use crate::content::{CollisionClass, LogicalCell};
     owner.movement_cells.index().lookup(
         owner.movement_cells.scope(),
