@@ -207,15 +207,20 @@ fn command(
 
 #[test]
 fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
-    rune_crosshair_uses_party_member_entity(false)
+    rune_crosshair_uses_party_member_entity(false, false)
 }
 
 #[test]
 fn rune_crosshair_uses_the_focused_party_member_on_enter() -> Result {
-    rune_crosshair_uses_party_member_entity(true)
+    rune_crosshair_uses_party_member_entity(true, false)
 }
 
-fn rune_crosshair_uses_party_member_entity(keyboard: bool) -> Result {
+#[test]
+fn rune_crosshair_uses_the_party_member_while_a_refresh_is_in_flight() -> Result {
+    rune_crosshair_uses_party_member_entity(false, true)
+}
+
+fn rune_crosshair_uses_party_member_entity(keyboard: bool, refreshing: bool) -> Result {
     use bevy::a11y::AccessibilityNode;
     use bevy::picking::{
         backend::HitData,
@@ -371,6 +376,12 @@ fn rune_crosshair_uses_party_member_entity(keyboard: bool) -> Result {
             .world_context_choose(&play.link, &menu, Action::UseRune)
     );
     assert!(play.link.use_with_armed());
+    if refreshing {
+        play.link
+            .party_request(oteryn_client_ui::party::Intent::Refresh);
+        command(&outbox, &mut commands)?;
+        app.update();
+    }
     if keyboard {
         use bevy::input::{
             ButtonState,
@@ -583,6 +594,7 @@ fn stale_revision_selection_pending_capability_and_top_modal_never_dispatch() ->
     Ok(())
 }
 mod context;
+mod refresh;
 
 #[test]
 fn party_combat_rows_show_wire_vitals_summons_and_reachable_filters() -> Result {
@@ -816,5 +828,103 @@ fn lane03_party_dock_names_all_active_spell_effects() -> Result {
             "{expected}"
         );
     }
+    Ok(())
+}
+
+fn control_entity(
+    app: &mut App,
+    kind: impl Fn(Kind) -> bool,
+) -> std::result::Result<Entity, Box<dyn std::error::Error>> {
+    Ok(app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find(|(_, control)| kind(control.kind))
+        .map(|(entity, _)| entity)
+        .ok_or("control")?)
+}
+
+#[test]
+fn a_changed_party_view_keeps_the_pressed_controls_and_their_members() -> Result {
+    let (mut app, mut commands, outbox) = app()?;
+    let leave = control_entity(&mut app, |kind| matches!(kind, Kind::Leave))?;
+    let member = control_entity(&mut app, |kind| matches!(kind, Kind::Member(2)))?;
+    let mut changed = state();
+    changed.members[1].name = "Renamed".into();
+    changed.members.reverse();
+    click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
+    command(&outbox, &mut commands)?;
+    publish(&outbox, &changed, party::PartyDisposition::Ok)?;
+    app.update();
+    assert_eq!(
+        control_entity(&mut app, |kind| matches!(kind, Kind::Leave))?,
+        leave
+    );
+    assert_eq!(
+        control_entity(&mut app, |kind| matches!(kind, Kind::Member(2)))?,
+        member
+    );
+    // The pick leaf inside a control is the control itself, so a rebuild cannot steal a click.
+    let mut inside = app
+        .world()
+        .get::<Children>(member)
+        .ok_or("member content")?
+        .to_vec();
+    while let Some(entity) = inside.pop() {
+        assert_eq!(
+            app.world().get::<bevy::picking::Pickable>(entity),
+            Some(&bevy::picking::Pickable::IGNORE)
+        );
+        if let Some(children) = app.world().get::<Children>(entity) {
+            inside.extend(children.to_vec());
+        }
+    }
+    app.world_mut().trigger(Activate { entity: member });
+    app.world_mut().trigger(Activate { entity: leave });
+    assert_eq!(
+        party::decode_party_intent(&command(&outbox, &mut commands)?.payload)
+            .map_err(|_| "intent")?,
+        party::PartyIntent::Leave
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_party_refusal_stays_through_the_periodic_refresh() -> Result {
+    let (mut app, mut commands, outbox) = app()?;
+    click(&mut app, |kind| matches!(kind, Kind::Leave))?;
+    command(&outbox, &mut commands)?;
+    publish(&outbox, &state(), party::PartyDisposition::NotLeader)?;
+    let panel = |app: &App| -> std::result::Result<PartyPanel, &'static str> {
+        let play = app.world().non_send::<HostOwner>().play.as_ref();
+        Ok(play.ok_or("play")?.link.party_panel())
+    };
+    let refusal = panel(&app)?.feedback;
+    assert_eq!(
+        refusal,
+        Some("The server refused: only the party leader can do that")
+    );
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs(1),
+    ));
+    app.world_mut()
+        .resource_mut::<Time<Virtual>>()
+        .set_max_delta(std::time::Duration::from_secs(2));
+    app.update();
+    app.update();
+    assert_eq!(
+        command(&outbox, &mut commands)?.kind,
+        party::COMMAND_TYPE_PARTY_QUERY
+    );
+    assert_eq!(panel(&app)?.feedback, refusal);
+    // Stop the clock, so the answered poll is not followed by the next one at once.
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::ZERO,
+    ));
+    publish(&outbox, &state(), party::PartyDisposition::Ok)?;
+    app.update();
+    assert_eq!(panel(&app)?.feedback, refusal);
+    assert!(panel(&app)?.pending.is_none());
     Ok(())
 }

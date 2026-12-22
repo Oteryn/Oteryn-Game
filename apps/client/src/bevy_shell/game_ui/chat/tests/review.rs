@@ -1,0 +1,377 @@
+use super::super::commands::{Tab, select};
+use super::super::*;
+use super::message_menu_fixture;
+use crate::combat_input::PlayCommand;
+use crate::play::{Outbox, PlayLink, feature_0007_chat::protocol::bevy_chat_fixture, play_channel};
+use bevy::{
+    ecs::system::RunSystemOnce,
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    },
+    input_focus::{FocusCause, InputFocus},
+    text::{EditableText, TextEdit},
+    ui::{ComputedNode, UiGlobalTransform},
+    ui_widgets::Activate,
+};
+use oteryn_client_ui::chat::{ChannelTab, ComposerMode};
+use oteryn_session::{ChatIntent, ChatLine, ChatRoomSet};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn fixture() -> TestResult<(App, UnboundedReceiver<PlayCommand>, Outbox)> {
+    let mut app = message_menu_fixture()?;
+    let (link, commands, outbox) = play_channel();
+    bevy_chat_fixture(&outbox, ChatRoomSet::default(), Vec::new());
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .link = link;
+    self::link(&app)?.open_chat();
+    app.update();
+    Ok((app, commands, outbox))
+}
+fn link(app: &App) -> TestResult<&PlayLink> {
+    let owner = app.world().non_send::<HostOwner>();
+    Ok(&owner.play.as_ref().ok_or("play")?.link)
+}
+fn field(app: &mut App, wanted: Field) -> TestResult<Entity> {
+    Ok(app
+        .world_mut()
+        .query::<(Entity, &Field)>()
+        .iter(app.world())
+        .find_map(|(entity, field)| (*field == wanted).then_some(entity))
+        .ok_or("field")?)
+}
+fn single<C: Component>(app: &mut App) -> TestResult<Entity> {
+    Ok(app
+        .world_mut()
+        .query_filtered::<Entity, With<C>>()
+        .single(app.world())?)
+}
+fn control(app: &mut App, wanted: impl Fn(&Action) -> bool) -> TestResult<Entity> {
+    Ok(app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| wanted(&control.action).then_some(entity))
+        .ok_or("control")?)
+}
+fn set_value(app: &mut App, entity: Entity, value: &str) -> TestResult {
+    app.world_mut()
+        .get_mut::<EditableText>(entity)
+        .ok_or("editor")?
+        .editor_mut()
+        .set_text(value);
+    Ok(())
+}
+fn press_enter(app: &mut App) {
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Enter,
+        logical_key: Key::Enter,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+}
+/// A scrollable node whose content is ten times its height.
+fn long_content(app: &mut App, entity: Entity, position: f32) {
+    app.world_mut().entity_mut(entity).insert((
+        ComputedNode {
+            size: Vec2::new(100., 100.),
+            content_size: Vec2::new(100., 1000.),
+            inverse_scale_factor: 1.,
+            ..default()
+        },
+        ScrollPosition(Vec2::new(0., position)),
+    ));
+}
+fn scrolled(app: &App, entity: Entity) -> TestResult<Vec2> {
+    Ok(app.world().get::<ScrollPosition>(entity).ok_or("scroll")?.0)
+}
+fn line(text: &str) -> ChatLine {
+    ChatLine::Private {
+        speaker_name: "Sender".into(),
+        text: text.into(),
+    }
+}
+
+#[test]
+fn private_button_with_an_empty_name_opens_nothing() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    link(&app)?.chat_channel_dialog_open();
+    link(&app)?.chat_channel_dialog_select(0);
+    app.update();
+    let button = control(&mut app, |action| matches!(action, Action::Conversation))?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    let panel = link(&app)?.chat_panel();
+    assert!(panel.console.dialog.open);
+    assert_eq!(panel.console.current, None);
+    Ok(())
+}
+
+#[test]
+fn a_reopened_channel_dialog_has_an_empty_name() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    link(&app)?.chat_channel_dialog_open();
+    app.update();
+    let name = field(&mut app, Field::Recipient)?;
+    set_value(&mut app, name, "Old name")?;
+    link(&app)?.chat_channel_dialog_cancel();
+    app.update();
+    link(&app)?.chat_channel_dialog_open();
+    app.update();
+    let editor = app.world().get::<EditableText>(name).ok_or("editor")?;
+    assert_eq!(editor.value(), "");
+    Ok(())
+}
+
+#[test]
+fn auto_mode_enter_with_an_edit_in_the_same_frame_still_sends() -> TestResult {
+    let (mut app, mut commands, _outbox) = fixture()?;
+    link(&app)?.chat_set_mode(ComposerMode::Auto);
+    app.update();
+    let editor = field(&mut app, Field::Message)?;
+    set_value(&mut app, editor, "pasted")?;
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(editor, FocusCause::Navigated);
+    app.update();
+    app.update();
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .queue_edit(TextEdit::Insert("!".into()));
+    press_enter(&mut app);
+    app.update();
+    // The edit is applied after the keyboard system has seen Enter.
+    app.world_mut()
+        .get_mut::<EditableText>(editor)
+        .ok_or("editor")?
+        .pending_edits
+        .clear();
+    app.update();
+    let sent = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+        PlayCommand::ChatComposer(intent, _) => Some(intent),
+        _ => None,
+    });
+    assert!(matches!(sent, Some(ChatIntent::Say { ref text, .. }) if text == "pasted"));
+    assert_eq!(app.world().resource::<InputFocus>().get(), None);
+    Ok(())
+}
+
+#[test]
+fn enter_after_clicking_a_transcript_row_focuses_the_input() -> TestResult {
+    let (mut app, _commands, outbox) = fixture()?;
+    bevy_chat_fixture(&outbox, ChatRoomSet::default(), vec![line("row")]);
+    app.update();
+    let row = *app
+        .world()
+        .resource::<ChatState>()
+        .row_entities
+        .last()
+        .ok_or("row")?;
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(row, FocusCause::Pressed);
+    press_enter(&mut app);
+    app.update();
+    let editor = field(&mut app, Field::Message)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(editor));
+    Ok(())
+}
+
+#[test]
+fn the_typing_indicator_stays_stopped_while_a_send_waits() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    crate::play::feature_0233_player_typing::protocol::bevy_typing_fixture(&outbox);
+    let editor = field(&mut app, Field::Message)?;
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(editor, FocusCause::Navigated);
+    set_value(&mut app, editor, "hello")?;
+    app.update();
+    while let Ok(command) = commands.try_recv() {
+        if let PlayCommand::PlayerTyping(command) = command {
+            crate::play::feature_0233_player_typing::protocol::bevy_typing_result(
+                &outbox,
+                command,
+                oteryn_session::CommandStatus::Accepted,
+            );
+        }
+    }
+    app.update();
+    // Past the start rate gate, so nothing but the fix holds a restart back.
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    press_enter(&mut app);
+    let mut typing = Vec::new();
+    for _ in 0..3 {
+        app.update();
+        while let Ok(command) = commands.try_recv() {
+            if let PlayCommand::PlayerTyping(command) = command {
+                typing.push(command.typing);
+                crate::play::feature_0233_player_typing::protocol::bevy_typing_result(
+                    &outbox,
+                    command,
+                    oteryn_session::CommandStatus::Accepted,
+                );
+            }
+        }
+    }
+    assert_eq!(typing, [false]);
+    Ok(())
+}
+
+#[test]
+fn switching_tabs_shows_the_end_of_the_new_tab() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    let history = single::<HistoryScroll>(&mut app)?;
+    long_content(&mut app, history, 0.);
+    link(&app)?.chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+    app.update();
+    assert!(scrolled(&app, history)?.y >= 900.);
+    Ok(())
+}
+
+#[test]
+fn the_mirrored_tab_follows_new_messages_and_scales_with_the_chat() -> TestResult {
+    let (mut app, _commands, outbox) = fixture()?;
+    assert!(link(&app)?.chat_console_mirror());
+    app.update();
+    let pane = single::<MirrorPane>(&mut app)?;
+    long_content(&mut app, pane, 900.);
+    bevy_chat_fixture(&outbox, ChatRoomSet::default(), vec![line("newest")]);
+    app.update();
+    assert!(scrolled(&app, pane)?.y > 900.);
+
+    let mut scale = crate::bevy_shell::gameplay_dialogs::scale::ModuleScale::default();
+    scale.set(
+        crate::bevy_shell::gameplay_dialogs::scale::Module::Chat,
+        1.5,
+    );
+    app.insert_resource(scale);
+    app.update();
+    let node = app.world().get::<Node>(pane).ok_or("pane")?;
+    assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5));
+    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5));
+    Ok(())
+}
+
+#[test]
+fn a_newly_selected_tab_is_scrolled_into_view() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    link(&app)?.chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+    app.update();
+    select(link(&app)?, &Tab::Fixed(ConsoleTab::All));
+    app.update();
+    let tab = Tab::Channel(ChannelTab::ServerLog);
+    select(link(&app)?, &tab);
+    app.update();
+    let strip = single::<Tabs>(&mut app)?;
+    let button = control(
+        &mut app,
+        |action| matches!(action, Action::Tab(held) if *held == tab),
+    )?;
+    for (entity, width, center) in [(strip, 100., 50.), (button, 60., 200.)] {
+        app.world_mut().entity_mut(entity).insert((
+            ComputedNode {
+                size: Vec2::new(width, 18.),
+                inverse_scale_factor: 1.,
+                ..default()
+            },
+            UiGlobalTransform::from_translation(Vec2::new(center, 0.)),
+        ));
+    }
+    app.update();
+    // The tab's right edge (230) comes to the strip's right edge (100).
+    assert_eq!(scrolled(&app, strip)?.x, 130.);
+    Ok(())
+}
+
+#[test]
+fn the_guild_tab_shows_the_message_of_the_day() -> TestResult {
+    let (mut app, _commands, _outbox) = fixture()?;
+    let mut panel = oteryn_client_ui::chat::ChatPanel {
+        selected: true,
+        open: true,
+        guild_selected: true,
+        guild: oteryn_session::GuildRoomState::Member {
+            guild_id: [1; 16],
+            rank: 1,
+            motd: "Hail".into(),
+        },
+        guild_motd_notice: Some("Hail".into()),
+        ..default()
+    };
+    panel.console.open_channel(ChannelTab::Guild);
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, skins: Res<Skins>| {
+            for row in widgets::transcript_rows(&panel) {
+                widgets::message_row(&mut commands, &skins, 1, &row);
+            }
+        })
+        .map_err(|error| format!("rows: {error:?}"))?;
+    assert!(
+        app.world_mut()
+            .query::<&EditableText>()
+            .iter(app.world())
+            .any(|text| text
+                .value()
+                .to_string()
+                .contains("Message of the Day: Hail"))
+    );
+    Ok(())
+}
+
+#[test]
+fn report_is_offered_only_when_a_report_can_open() -> TestResult {
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerButton, PointerId},
+    };
+    let (mut app, _commands, outbox) = fixture()?;
+    bevy_chat_fixture(&outbox, ChatRoomSet::default(), vec![line("row")]);
+    app.update();
+    let mut offered = |app: &mut App| -> TestResult<bool> {
+        let row = *app
+            .world()
+            .resource::<ChatState>()
+            .row_entities
+            .last()
+            .ok_or("row")?;
+        app.world_mut().trigger(PointerClick {
+            entity: row,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 100,
+                        height: 100,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.update();
+        let found = app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Report Sender");
+        Ok(found)
+    };
+    assert!(!offered(&mut app)?);
+    outbox.bevy_bug_report_selected();
+    assert!(offered(&mut app)?);
+    Ok(())
+}
