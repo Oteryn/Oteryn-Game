@@ -1,6 +1,6 @@
 # Oteryn Game: play in memory, one save per channel
 
-Status: **design, revision 3, pending third review. No code is allocated.** Date: 2026-12-22.
+Status: **design, revision 3, review clean at `7fed4b58` with three conditions, taken over in 8.1. A0 to A2 are allocated as one train after T10; C1 to C4 are not allocated.** Date: 2026-12-22.
 Revision 1 is `8f9d5af5419f24934e45eb902882debce955bd47`, revision 2 is `fb07ca60339381a80238870adc006e1a1f77a35a`; section 10 answers
 each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** C2 to C4 are an outline with open findings (8.3).
 Code read at `b64cc301c250634d44492bf682377bf4d3fe6888` (PR #4135). It does not change any contract until
@@ -588,8 +588,10 @@ C3 is not allocated until the runs of 2.2 were counted on recorded play and one 
 3. **The fence.** Today each step checks session and scope generation in the database. With the copy nobody checks them per step. In its place each channel makes **one read per
    second for all its characters**: the channel's ownership generation, and per character session state, equipment revision, PvP revision and, from A2, `external_revision`.
    A replaced owner stops the channel; an ended session is closed; a different revision drops that copy. So a missed update lasts at most about 1 s, and a replaced node
-   simulates at most about 1 s longer than today. It still cannot write anything, because every write checks the fence itself. If this read fails for 10 s the channel holds as in 3.2.
-4. **One way in.** `owner_copy.after_commit(character, change)` is called after **every** commit that names the character. The default change is *drop*: the next step or swing reads
+   simulates at most about 1 s longer than today. It still cannot write anything, because every write checks the fence itself. It is one statement on a **read
+   connection**, never on the shared write connection, and it never waits behind a login or a save. The age counts from the **start of the last read that succeeded**, so a slow read
+   counts like a failed one: at 10 s the channel holds as in 3.2.
+4. **One way in.** `owner_copy.after_commit(character, change)` is called after **every** commit that names the character, and also after a write whose **outcome is unknown**; that one always drops. The default change is *drop*: the next step or swing reads
    everything once, in one pass. A writer may instead give the new values with their revisions; the owner takes them only if the revision is the next one, otherwise it drops.
 5. **Two commits out of order.** A read notes the copy's drop counter before it starts. If the counter moved while it ran, its result is not used and it reads again. So an old
    read never overwrites a newer change.
@@ -606,7 +608,7 @@ C3 is not allocated until the runs of 2.2 were counted on recorded play and one 
 | Services on an online character | none may write these inputs: they need the session to have ended | rule 3 as a net |
 
 8. **Tests.** After warm-up a step, a refused step and a swing make **zero** passes on the write connection (`observe_passes`). For each row of the table: change it through its real writer while the
-   player moves; the next step or swing uses the new value. A commit between the start and the end of a read. A replaced node stops within the time of rule 3. Test 14 finds a writer that does not call rule 4.
+   player moves; the next step or swing uses the new value. A commit between the start and the end of a read. A write with an unknown outcome. A read of rule 3 that hangs. A replaced node stops within the time of rule 3. Test 14 finds a writer that does not call rule 4.
 9. **Before the code:** the inventory did not trace the step's field pass, the collision of a cask and the step-in effects. If one of them reads another table, it is added to rule 1 or stays a read, and
    the zero of rule 8 is then claimed only for steps without it.
 
@@ -621,7 +623,7 @@ C3 is not allocated until the runs of 2.2 were counted on recorded play and one 
    - the registration of the owning node has ended or was replaced.
 
    The check is deferred to the commit, so the order of statements inside a transaction does not matter. Bed sleep (`M/0149:250`) and rent (`M/4332:36,150`) set state 3
-   themselves, so they pass only with a release row; until they are changed as in 3.6 the trigger **records** them and does not refuse. It is switched to refuse in C1, after the whole test suite left no record.
+   themselves, so they pass only with a release row; until they are changed as in 3.6 the trigger **records** them and does not refuse. It is switched to refuse in C1, with its own review, after the whole test suite left no record.
 
 ### 8.2 C1 as it is to be built
 
