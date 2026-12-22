@@ -61,7 +61,7 @@ fn r4a4_rejects_invalid_death_entries() {
     for (json, expected) in cases {
         let error = load_registry(&[(FILE, &json)]).err();
         assert!(
-            error.is_some_and(|error| error.contains(expected)),
+            error.is_some_and(|error| error.starts_with(FILE) && error.contains(expected)),
             "{json}"
         );
     }
@@ -91,7 +91,7 @@ fn r4a4_rejects_death_entry_writers_claimed_by_shared_or_earlier_entries() -> Re
     for (json, expected) in cases {
         let error = load_registry(&[(FILE, &json)]).err();
         assert!(
-            error.is_some_and(|error| error.contains(expected)),
+            error.is_some_and(|error| error.starts_with(FILE) && error.contains(expected)),
             "{json}"
         );
     }
@@ -111,7 +111,9 @@ fn r4a4_rejects_death_entry_writers_claimed_by_shared_or_earlier_entries() -> Re
     for (json, expected) in cases {
         let error = load_registry(&[(FILE, ENTRY), ("r4_d02_fixture.json", &json)]).err();
         assert!(
-            error.is_some_and(|error| error.contains(expected)),
+            error.is_some_and(|error| {
+                error.starts_with("r4_d02_fixture.json") && error.contains(expected)
+            }),
             "{json}"
         );
     }

@@ -16,7 +16,7 @@ final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-22T00:00:00Z
+updated_at: 2026-12-22T02:21:00Z
 execution_policy: continuous_progress
 owned_paths:
   - crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
@@ -85,12 +85,14 @@ tracks, NPC offers, plain greetings, journals, authored bindings, claim sets, na
 counterparts, native deaths and native reward callbacks, each in an entry file. These
 still need Rust:
 
-- a new original definition shard: `ORIGINAL_SHARDS`
-  (`quest/authored_bindings/embedded.rs:10`), checked against its index;
+- a new original definition shard: `ORIGINAL_SHARDS` in
+  `quest/authored_bindings/embedded.rs`. More records in the existing shard need only
+  its `record_count` raised;
 - a new `DeathObjective` document: list in `quest/death_objectives.rs:279`;
 - standalone lowered state: one embedded `missions/quest-state.json`
   (`quest/loader.rs:30`);
-- supplemental NPC rules: list and program filter in `quest/npc_rules.rs:560`;
+- supplemental NPC rules: list and program filter in `quest/npc_rules.rs:560`. A
+  schema 2 rule file named `quest-authored-*` is found by the build;
 - a conditional greeting: selector in `npc/src/quest_greetings.rs:109`;
 - a native counterpart on a World row with only `oteryn-authored:` sources:
   `quest/world_callbacks/counterparts.rs:92` parses the row again in the donor mode,
@@ -131,6 +133,41 @@ still need Rust:
 Hand lists of existing Quests stay in place. Their order is a precedence, so they
 are not re-sorted here.
 
+## Step 2: one ownership check and file names in errors
+
+Base `3dc7c9cd74`. No row, field or order changes, so every definition hash must stay.
+
+1. `composed_capture_tests.rs` writes each active definition hash, before and after the
+   published mapping, and the ordered composed row keys, to compare two commits.
+2. Loader errors name the binding, NPC, reward, World, counterpart, claim set or native
+   death file. A repeated Quest or transition names both binding files.
+3. `refuse_shared_events` (`quest/authored_bindings/shared_events.rs`) compares every
+   binding row with the whole composed registry: shared events outside a reviewed pair
+   list, a shared mount or outfit, and one tool on one target definition.
+
+**Not enabled yet.** The boot call, `shared_event_pairs.txt` and the test that compares it
+go in one later commit, after the capture ran on a build machine and the list was read.
+About 113 lines are expected; far more means stop. A Quest PR never adds a line.
+
+Which Quests ship with only a test in Rust:
+
+| Quest shape | Only a Rust test? |
+|---|---|
+| World step or use, NPC accept and report, tracks, offer, plain greeting, per-stage journal | yes, both pilots |
+| Original Quest as a binding: NPC talk and carried use | yes, by design; definition in the existing original shard |
+| Imported Quest as a binding with existing stage kinds and donor or canonical sources | yes, if its shape passes the validators |
+| NPC rule programme, schema 2, `quest-authored-*` | yes, by design |
+| Repeated word or position in several stages of one Quest | yes in one binding record; no as entry rows |
+| Counter mission | yes for a small range, one text per value |
+| World stage with only `oteryn-authored:` sources inside a binding | no; make it a World entry |
+| World entry that shares a track with a binding | not traced |
+| Selected tool with a new effect or key | no, closed list in `dispatch` |
+| Personal guardian or area kill (`DeathObjective`) | no, the list is in Rust |
+| New World effect, conditional greeting, supplemental rule file, new precedence | no |
+| Changed definition of a published Quest | no, its predecessor pin is a save decision |
+
+"By design" was read in the code, not tried with a real Quest.
+
 ## Invariants and checks
 
 - Durable: characters store `definition_hash` per Quest and
@@ -165,7 +202,7 @@ the existing accessors, whose signatures do not change. `npc_talk` is read by
   (`reward_callbacks.rs:1486`, `authored_bindings.rs:699`). An entry for Neris Vale
   with topic 0 and `survey` loads beside Drift Watch; when both are eligible neither
   is selected (`accepts_npc_match`, `unique_eligible`). The gap existed before.
-  Step 2 closes it.
+  Step 2 has the check; it closes the gap when the boot calls it.
 - **BLOCKER for the first deploy that changes the served Content revision.** It is
   independent of step 5. Such a deploy strands existing Characters. The operator sets
   `readiness.content_revision` in `node.toml`; it is not derived from content. The boot
@@ -235,6 +272,8 @@ Backlog of the runner (Codex round 1, P2):
   and `npc_entry_pilot.txt` (`npc`) on the base, and `embedded_tracks.txt` (`quests`,
   2,781 lines: the last total, 2,789, less the eight tracks that the entries name).
 - Pending: the PostgreSQL journeys of both pilots on this head.
+- Step 2 was written without a compiler; only `cargo fmt` ran. Pending on a build machine:
+  the composed capture on both commits, the pair capture and the `quests` tests.
 - An entry-only Quest (World step-in, NPC accept and report with a new track, offer,
   greeting, journal) was traced through every whole-registry assertion in `quests`, `npc`
   and `dispatch`. Each takes its rows from the entry files or compares only named rows.
