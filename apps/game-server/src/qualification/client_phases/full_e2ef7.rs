@@ -1336,6 +1336,8 @@ async fn clock_journey(
             row.pass("fresh-admission");
         }
         let admitted_at = std::time::Instant::now();
+        // One session is kept for 90s of wall time; hourly deltas are further apart.
+        let reconnect_at = tokio::time::Instant::now() + Duration::from_secs(90);
         loop {
             // A completed journey's final logout is checked by run_packet.
             // Cancellation drops its uncertain connection and leaves logout unproven.
@@ -1349,6 +1351,7 @@ async fn clock_journey(
             if row.reconnect_due(admitted_at.elapsed(), accelerated) {
                 break;
             }
+            verdict::Harness::global().bounded_wait(reconnect_at, "world-clock-session");
             advance_qualification_time(qualification_step())?;
             epochs.record(qualification_offset())?;
             service_clock_advance(client, row, &mut epochs, started, accelerated).await?;
@@ -2758,6 +2761,9 @@ async fn light_journey(
         {
             advance_qualification_time(duration / u32::from(level))?;
             let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+            // On the real clock one decay level takes its whole share of the duration.
+            verdict::Harness::global()
+                .bounded_wait(deadline + duration / u32::from(level), "personal-light-decay");
             loop {
                 let accelerated = std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_some();
                 let result = if accelerated {
@@ -3896,6 +3902,7 @@ async fn release_when_unlocked_inner(
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + budget;
     loop {
+        verdict::Harness::global().bounded_wait(deadline, "logout-lock-wait");
         let reply = client.session_mut().logout().await?;
         match reply.result {
             Some(native::logout::LogoutResult::Accepted)
@@ -4816,6 +4823,7 @@ async fn pvp_journey(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
     loop {
+        verdict::Harness::global().bounded_wait(deadline, "pvp-lethal-respawn");
         pvp_poll(a, b).await?;
         a.take_events();
         b.take_events();
@@ -6127,6 +6135,7 @@ async fn pvp_walk(
 async fn pvp_release(client: &mut PvpClient, budget: Duration) -> TestResult {
     let deadline = tokio::time::Instant::now() + budget;
     loop {
+        verdict::Harness::global().bounded_wait(deadline, "pvp-release");
         let reply = client.logout().await?;
         let wait = match reply.result {
             Some(native::logout::LogoutResult::Accepted) => return Ok(()),
@@ -7035,6 +7044,7 @@ async fn forge_release_inner(client: &mut ForgeClient) -> TestResult {
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(920);
     loop {
+        verdict::Harness::global().bounded_wait(deadline, "forge-release");
         let reply = client.logout().await?;
         match reply.result {
             Some(native::logout::LogoutResult::Accepted) => return Ok(()),
