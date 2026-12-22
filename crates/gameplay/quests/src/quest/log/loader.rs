@@ -10,11 +10,8 @@ use super::source_texts::SourceTexts;
 
 #[path = "entry_journals.rs"]
 mod entry_journals;
-#[path = "expeditions.rs"]
-mod expeditions;
 use super::{
-    JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind,
-    QuestLogMission, QuestLogQuest,
+    QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest,
 };
 
 const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
@@ -85,72 +82,6 @@ struct Mission {
 /// Load the merged journal sources without adding tracks, writers or content pins.
 pub fn load_embedded_quest_log(lowered: &LoweredQuestState) -> Result<LoadedQuestLog, String> {
     parse(QUESTS, TEXTS, crate::r4_entries::R4_JOURNALS, lowered)
-}
-
-fn magic_sword_journal() -> QuestLogQuest {
-    use super::JournalText;
-
-    const CHOSEN: &str = "oteryn:quest-progress/chosen/magic_sword";
-    const AUTHORED: &str = "oteryn:quest-progress/authored/magic_sword_quest";
-    let mission = |name: &str, track: String, start_value, end_value, text: &str| QuestLogMission {
-        name: name.into(),
-        track,
-        start_value,
-        end_value,
-        journal: QuestJournal::Fixed(JournalText::Text(text.into())),
-    };
-    QuestLogQuest {
-        key: "oteryn:quest.authored.magic_sword_quest".into(),
-        title: "Magic Sword Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((format!("{CHOSEN}/stage"), 1)),
-        hide_when_completed: false,
-        missions: vec![
-            mission(
-                "Mintwallin Vault",
-                format!("{CHOSEN}/entry"),
-                1,
-                1,
-                "Find the southern Mintwallin vault entrance.",
-            ),
-            mission(
-                "Upper Chamber",
-                format!("{CHOSEN}/upper"),
-                0,
-                2,
-                "Defeat the two Demons in the upper chamber.",
-            ),
-            mission(
-                "Fire Corridor",
-                format!("{CHOSEN}/passage"),
-                1,
-                1,
-                "Descend through the western hole and open the fire corridor.",
-            ),
-            mission(
-                "Lower Vault",
-                format!("{CHOSEN}/lower"),
-                0,
-                4,
-                "Defeat the four Demons guarding the lower vault.",
-            ),
-            mission(
-                "Northern Chest",
-                format!("{AUTHORED}/s5"),
-                0,
-                1,
-                "Open the northern chest for the wand and first armour set.",
-            ),
-            mission(
-                "Southern Chest",
-                format!("{AUTHORED}/s6"),
-                0,
-                1,
-                "Open the southern chest for the sword and second armour set.",
-            ),
-        ],
-    }
 }
 
 fn parse(
@@ -337,66 +268,15 @@ fn parse(
     }
     entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
     entries.push(super::super::monk_shrines::journal());
-    entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
-    entries.push(super::super::kill_objectives::journal());
-    if let Some(journal) = annual_vintage_journal(lowered) {
-        entries.push(journal);
-    }
-    if let Some(journal) = asura_palace_journal(lowered) {
-        entries.push(journal);
-    }
-    if let Some(mut journal) = bewitched_journal(lowered) {
-        expeditions::append_bewitched_ingredients(lowered.catalogue(), &mut journal);
-        entries.push(journal);
-    }
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
-    }
-    if let Some(journal) = cook_quest_journal(lowered) {
-        entries.push(journal);
-    }
-    if let Some(journal) = pirate_torch_journal(lowered) {
-        entries.push(journal);
-    }
-    if lowered
-        .catalogue()
-        .track(super::super::fire_feathered_native::PERSONAL_COMPLETION)
-        .is_some()
-    {
-        entries.push(super::super::fire_feathered_native::journal());
-    }
-    entries.sort_by(|a, b| a.key.cmp(&b.key));
-    let carried = super::super::carried_demand::journal();
-    entries.retain(|entry| entry.key != carried.key);
-    entries.push(carried);
-    if let Some(journal) = cartography_journal(lowered)? {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
-    if let Some(journal) =
-        super::super::world_callbacks::event_minigames::orcsoberfest_journal(lowered.catalogue())
-    {
-        entries.push(journal);
-    }
-    if lowered
-        .catalogue()
-        .track("oteryn:quest-progress/chosen/magic_sword/entry")
-        .is_some()
-    {
-        entries.push(magic_sword_journal());
     }
     if let Some(journal) = braindeath_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
-    expeditions::append_iceberg(lowered.catalogue(), &mut entries);
-    super::civic::append(&mut entries)?;
     append_chest_journals(lowered.catalogue(), &mut entries)?;
-    if let Some(journal) = podzilla_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
     let journal = measuring_tibia_journal()?;
     if lowered
         .catalogue()
@@ -411,144 +291,6 @@ fn parse(
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
-    })
-}
-
-fn annual_vintage_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.authored.annual_autumn_vintage";
-    const START: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/s1";
-    const BATCH: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/batch";
-    let catalogue = lowered.catalogue();
-    catalogue
-        .track(START)
-        .filter(|track| track.quest == QUEST)?;
-    catalogue
-        .track(BATCH)
-        .filter(|track| track.quest == QUEST)?;
-    let mut steps = std::collections::BTreeMap::from([
-        (0, JournalText::Text("Gather ten winterberry bunches and show Emilie at least three to enter the cellar.".into())),
-        (10, JournalText::Text("Tread the berries in the cellar vat.".into())),
-        (11, JournalText::Text("Bring the finished vintage to Gruffy.".into())),
-        (12, JournalText::Text("Gruffy awarded your health and mana potions.".into())),
-    ]);
-    steps.extend((1..10).map(|count| {
-        (
-            count,
-            JournalText::Text(format!("Winterberry bunches in the mould: {count}/10.")),
-        )
-    }));
-    Some(QuestLogQuest {
-        key: QUEST.into(),
-        title: "Annual Autumn Vintage".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((START.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "The winterberry vintage".into(),
-            track: BATCH.into(),
-            start_value: 0,
-            end_value: 12,
-            journal: QuestJournal::PerStage(steps),
-        }],
-    })
-}
-
-fn asura_palace_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.authored.asura_palace_quest";
-    const START: &str = "oteryn:quest-progress/authored/asura_palace_quest/s1";
-    const BASE: &str = "oteryn:quest-progress/engenc/asura/";
-    let catalogue = lowered.catalogue();
-    let start = catalogue
-        .track(START)
-        .filter(|track| track.quest == QUEST)?;
-    let missions = [
-        ("Destroyer chamber", "s2/count", "Destroyers defeated"),
-        (
-            "Fire chamber",
-            "s3/count",
-            "Greater Fire Elementals defeated",
-        ),
-        (
-            "Energy chamber",
-            "s4/count",
-            "Greater Energy Elementals defeated",
-        ),
-        ("Hydra chamber", "hydra/count", "Hydras defeated"),
-        (
-            "The Flaming Orchid",
-            "orchid/count",
-            "Flaming Orchids defeated",
-        ),
-        (
-            "Palace treasure",
-            "orchid/ruby",
-            "Palace ruby chests opened",
-        ),
-    ]
-    .into_iter()
-    .map(|(name, suffix, objective)| {
-        let key = format!("{BASE}{suffix}");
-        let track = catalogue.track(&key).filter(|track| track.quest == QUEST)?;
-        Some(QuestLogMission {
-            name: name.into(),
-            track: key.clone(),
-            start_value: 0,
-            end_value: track.max,
-            journal: QuestJournal::Fixed(JournalText::Template(vec![
-                JournalPiece::Text(format!("{objective}: ")),
-                JournalPiece::Track(key),
-                JournalPiece::Text(format!("/{}.", track.max)),
-            ])),
-        })
-    })
-    .collect::<Option<Vec<_>>>()?;
-    Some(QuestLogQuest {
-        key: start.quest.clone(),
-        title: "Asura Palace Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((start.key.clone(), 1)),
-        hide_when_completed: false,
-        missions,
-    })
-}
-
-fn bewitched_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.authored.bewitched";
-    const START: &str = "oteryn:quest-progress/authored/bewitched/s1";
-    const DEFENSE: &str = "oteryn:quest-progress/authored/bewitched/defense";
-    let catalogue = lowered.catalogue();
-    catalogue
-        .track(START)
-        .filter(|track| track.quest == QUEST)?;
-    catalogue
-        .track(DEFENSE)
-        .filter(|track| track.quest == QUEST)?;
-    Some(QuestLogQuest {
-        key: QUEST.into(),
-        title: "Bewitched".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((START.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Finish the contribution".into(),
-            track: DEFENSE.into(),
-            start_value: 0,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (0, "Supply three spider fangs and three dry pieces of wood."),
-                    (1, "Repel the Bane Bringer in the cellar."),
-                    (2, "Return to the cauldron to finish your contribution."),
-                    (3, "You defended the cauldron and earned the reward."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
     })
 }
 
@@ -796,90 +538,6 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     })
 }
 
-fn cartography_journal(lowered: &LoweredQuestState) -> Result<Option<QuestLogQuest>, String> {
-    use super::super::world_callbacks;
-    use super::{JournalPiece, JournalText};
-    const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
-    const ASSIGNMENT: &str = "oteryn:quest-progress/cartography-101/assignment";
-    const COUNT: &str = "oteryn:quest-progress/cartography-101/surveyed";
-    let Some(count) = lowered.catalogue().track(COUNT) else {
-        return Ok(None);
-    };
-    let mut missions = vec![QuestLogMission {
-        name: "Guild survey".into(),
-        track: ASSIGNMENT.into(),
-        start_value: 1,
-        end_value: 2,
-        journal: QuestJournal::PerStage(
-            [
-                (
-                    1,
-                    JournalText::Template(vec![
-                        JournalPiece::Text(
-                            "Use your map near the listed landmarks. Survey progress: ".into(),
-                        ),
-                        JournalPiece::Percentage {
-                            track: COUNT.into(),
-                            total: count.max,
-                        },
-                        JournalPiece::Text(". Show the completed survey to Rotem Valos.".into()),
-                    ]),
-                ),
-                (
-                    2,
-                    JournalText::Text("Rotem Valos accepted your completed survey.".into()),
-                ),
-            ]
-            .into_iter()
-            .collect(),
-        ),
-    }];
-    for callback in world_callbacks::embedded_callbacks()?
-        .iter()
-        .filter(|c| c.quest == QUEST)
-    {
-        let name = callback
-            .key
-            .rsplit('/')
-            .next()
-            .ok_or("Cartography landmark name")?;
-        let track = format!("oteryn:quest-progress/cartography-101/{name}");
-        let at = callback
-            .selector
-            .position
-            .ok_or("Cartography landmark position")?;
-        missions.push(QuestLogMission {
-            name: name.replace('-', " "),
-            track,
-            start_value: 0,
-            end_value: 1,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        0,
-                        JournalText::Text(format!(
-                            "Use your map near ({}, {}, floor {}).",
-                            at.x, at.y, -at.floor
-                        )),
-                    ),
-                    (1, JournalText::Text("Charted.".into())),
-                ]
-                .into_iter()
-                .collect(),
-            ),
-        });
-    }
-    Ok(Some(QuestLogQuest {
-        key: QUEST.into(),
-        title: "Cartography 101 Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((ASSIGNMENT.into(), 1)),
-        hide_when_completed: false,
-        missions,
-    }))
-}
-
 fn nightmare_isles_journal(
     lowered: &LoweredQuestState,
     quest: &str,
@@ -954,39 +612,6 @@ fn native_mission(
                 .map(|(value, text)| (*value, super::JournalText::Text((*text).into())))
                 .collect(),
         ),
-    })
-}
-
-fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::super::podzilla::{QUEST, TRACK};
-
-    // The expedition advances this one journey track to its last stage after the passage.
-    let end_value = lowered.catalogue().track(TRACK)?.max;
-    Some(QuestLogQuest {
-        key: QUEST.into(),
-        title: "Podzilla Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((TRACK.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "The Rise of Podzilla".into(),
-            track: TRACK.into(),
-            start_value: 1,
-            end_value,
-            journal: QuestJournal::PerStage(
-                (1..=end_value)
-                    .map(|stage| {
-                        let text = if stage == 1 {
-                            "Speak to Captain Seahorse about Gunther at the Edron ship."
-                        } else {
-                            "Captain Seahorse arranged passage to Podzilla."
-                        };
-                        (stage, JournalText::Text(text.into()))
-                    })
-                    .collect(),
-            ),
-        }],
     })
 }
 
@@ -1189,62 +814,6 @@ fn cartography_survey_counts_each_landmark_once_and_requires_full_report() -> Re
     Ok(())
 }
 
-fn pirate_torch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.authored.a_pirate_s_death_to_me";
-    const START: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1";
-    const VOYAGE: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage";
-    const CAPTURES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures";
-    const PIRATES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates";
-    const RATS: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats";
-    let catalogue = lowered.catalogue();
-    for key in [START, VOYAGE, CAPTURES, PIRATES, RATS] {
-        catalogue.track(key).filter(|track| track.quest == QUEST)?;
-    }
-    let progress = |name: &str, key: &str, count| QuestLogMission {
-        name: name.into(),
-        track: key.into(),
-        start_value: 0,
-        end_value: count,
-        journal: QuestJournal::Fixed(JournalText::Template(vec![
-            JournalPiece::Track(key.into()),
-            JournalPiece::Text(format!("/{count}.")),
-        ])),
-    };
-    Some(QuestLogQuest {
-        key: QUEST.into(),
-        title: "A Pirate's Death to Me".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((START.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![
-            QuestLogMission {
-                name: "The Torch voyage".into(),
-                track: VOYAGE.into(),
-                start_value: 0,
-                end_value: 6,
-                journal: QuestJournal::PerStage(
-                    [
-                        (0, "Ask Smaralda to join the crew and take her Scum Bag."),
-                        (1, "Catch five Spectral Scum near the lighthouse and report to Smaralda."),
-                        (2, "Use Smaralda's crystal ball to board the ship."),
-                        (3, "Inspect the upper deck."),
-                        (4, "Go below deck."),
-                        (5, "Defeat the pirates and clear the rats with the Ghost Duster. Then report to Smaralda."),
-                        (6, "Smaralda rewarded you for clearing the lower deck."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            progress("Spectral Scum captured", CAPTURES, 5),
-            progress("Lower deck pirates defeated", PIRATES, 3),
-            progress("Ghost Rats dismissed", RATS, 3),
-        ],
-    })
-}
-
 fn braindeath_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     use super::JournalText;
     let key = "oteryn:quest.authored.braindeath_quest";
@@ -1290,69 +859,6 @@ fn braindeath_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                     (1, "Open the right coffin after defeating the Braindeath."),
                     (3, "You opened the right coffin and took its reward."),
                 ]),
-            },
-        ],
-    })
-}
-
-fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.authored.20_years_a_cook_quest";
-    const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
-    const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
-    const BULLWRECK: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
-    for key in [STORY, ESSENCES, BULLWRECK] {
-        lowered
-            .catalogue()
-            .track(key)
-            .filter(|track| track.quest == QUEST)?;
-    }
-    Some(QuestLogQuest {
-        key: QUEST.into(),
-        title: "20 Years a Cook Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((STORY.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![
-            QuestLogMission {
-                name: "The Draccoon’s assignment".into(),
-                track: STORY.into(),
-                start_value: 1,
-                end_value: 7,
-                journal: QuestJournal::PerStage(
-                    [
-                        (1, "Enter the Draccoon’s hideout through the ominous trashcan in Venore."),
-                        (2, "Find what remains of Ratha in his Kazordoon chamber."),
-                        (3, "Tell the Draccoon what happened to Ratha."),
-                        (4, "Use the harp and fill the spirit container. Store three spirit essences."),
-                        (5, "Lead Fryclops to the catapult basket and cut the rope with his axe."),
-                        (6, "Redirect the Bulltaur invasion with the Teleport Controller and report to the Draccoon."),
-                        (7, "You are the Draccoon’s herald. You can enter the Bulltaur Lair and Nimmersatt’s Breeding Ground."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "Spirit essences recovered".into(),
-                track: ESSENCES.into(),
-                start_value: 0,
-                end_value: 3,
-                journal: QuestJournal::Fixed(JournalText::Template(vec![
-                    JournalPiece::Track(ESSENCES.into()),
-                    JournalPiece::Text("/3 spirit essences stored.".into()),
-                ])),
-            },
-            QuestLogMission {
-                name: "Bullwreck".into(),
-                track: BULLWRECK.into(),
-                start_value: 1,
-                end_value: 1,
-                journal: QuestJournal::Fixed(JournalText::Text(
-                    "You redirected the Bulltaur invasion to the bonelord necropolis. Report to the Draccoon."
-                        .into(),
-                )),
             },
         ],
     })

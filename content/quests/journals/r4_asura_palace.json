@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.asura_palace_quest",
+      "title": "Asura Palace Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/authored/asura_palace_quest/s1",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Destroyer chamber",
+          "track": "oteryn:quest-progress/engenc/asura/s2/count",
+          "start_value": 0,
+          "end_value": 2,
+          "pieces": [
+            {
+              "text": "Destroyers defeated: "
+            },
+            {
+              "track": "oteryn:quest-progress/engenc/asura/s2/count"
+            },
+            {
+              "text": "/2."
+            }
+          ]
+        },
+        {
+          "name": "Fire chamber",
+          "track": "oteryn:quest-progress/engenc/asura/s3/count",
+          "start_value": 0,
+          "end_value": 2,
+          "pieces": [
+            {
+              "text": "Greater Fire Elementals defeated: "
+            },
+            {
+              "track": "oteryn:quest-progress/engenc/asura/s3/count"
+            },
+            {
+              "text": "/2."
+            }
+          ]
+        },
+        {
+          "name": "Energy chamber",
+          "track": "oteryn:quest-progress/engenc/asura/s4/count",
+          "start_value": 0,
+          "end_value": 2,
+          "pieces": [
+            {
+              "text": "Greater Energy Elementals defeated: "
+            },
+            {
+              "track": "oteryn:quest-progress/engenc/asura/s4/count"
+            },
+            {
+              "text": "/2."
+            }
+          ]
+        },
+        {
+          "name": "Hydra chamber",
+          "track": "oteryn:quest-progress/engenc/asura/hydra/count",
+          "start_value": 0,
+          "end_value": 3,
+          "pieces": [
+            {
+              "text": "Hydras defeated: "
+            },
+            {
+              "track": "oteryn:quest-progress/engenc/asura/hydra/count"
+            },
+            {
+              "text": "/3."
+            }
+          ]
+        },
+        {
+          "name": "The Flaming Orchid",
+          "track": "oteryn:quest-progress/engenc/asura/orchid/count",
+          "start_value": 0,
+          "end_value": 1,
+          "pieces": [
+            {
+              "text": "Flaming Orchids defeated: "
+            },
+            {
+              "track": "oteryn:quest-progress/engenc/asura/orchid/count"
+            },
+            {
+              "text": "/1."
+            }
+          ]
+        },
+        {
+          "name": "Palace treasure",
+          "track": "oteryn:quest-progress/engenc/asura/orchid/ruby",
+          "start_value": 0,
+          "end_value": 1,
+          "pieces": [
+            {
+              "text": "Palace ruby chests opened: "
+            },
+            {
+              "track": "oteryn:quest-progress/engenc/asura/orchid/ruby"
+            },
+            {
+              "text": "/1."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
