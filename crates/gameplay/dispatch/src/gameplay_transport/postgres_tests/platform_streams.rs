@@ -11,6 +11,12 @@ const MUTE_STREAM: [u8; 16] = [
     0x01, 0x90, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 0xb1,
 ];
 
+fn stream_id(last: u8) -> [u8; 16] {
+    let mut id = MUTE_STREAM;
+    id[15] = last;
+    id
+}
+
 fn uuid16(bytes: Vec<u8>) -> Result<[u8; 16], &'static str> {
     bytes.try_into().map_err(|_| "uuid")
 }
@@ -53,10 +59,13 @@ fn platform_stream_pages_advance_their_cursor_once_and_project_idempotently() ->
             ends_at_ms: Some(2_000),
             revoked: false,
         };
-        let unknown = SanctionDecision { account_id: foreign, character_id: None, kind: 6, ends_at_ms: None, ..mute.clone() };
-        let first = StreamPage::Sanctions(vec![mute.clone(), unknown]);
+        // Account-wide records apply to an account Game has never seen; a Character record needs its account.
+        let suspended = SanctionDecision { sanction_stream_id: stream_id(0xb2), account_id: foreign, character_id: None, kind: 4, ends_at_ms: None, ..mute.clone() };
+        let warned = SanctionDecision { sanction_stream_id: stream_id(0xb3), kind: 6, ..suspended.clone() };
+        let misplaced = SanctionDecision { sanction_stream_id: stream_id(0xb4), account_id: foreign, ..mute.clone() };
+        let first = StreamPage::Sanctions(vec![mute.clone(), suspended.clone(), warned, misplaced]);
         let s1 = Some("s:1".to_owned());
-        assert_eq!(root.apply_platform_stream_page(None, first.clone(), s1.clone()).await.map_err(debug)?, counts(1, 0, 0, 1));
+        assert_eq!(root.apply_platform_stream_page(None, first.clone(), s1.clone()).await.map_err(debug)?, counts(3, 0, 0, 1));
         // A second puller that read the old cursor loses: nothing of its page is kept.
         assert_eq!(root.apply_platform_stream_page(None, first, Some("s:x".into())).await.map_err(debug)?, PageOutcome::Superseded);
         assert_eq!(root.platform_stream_cursor(PlatformStream::Sanctions).await.map_err(debug)?, s1);
@@ -72,13 +81,18 @@ fn platform_stream_pages_advance_their_cursor_once_and_project_idempotently() ->
         assert_eq!(root.platform_stream_cursor(PlatformStream::Sanctions).await.map_err(debug)?, s3.clone());
         // An empty page without a cursor keeps it.
         assert_eq!(root.apply_platform_stream_page(s3.clone(), StreamPage::Sanctions(Vec::new()), None).await.map_err(debug)?, counts(0, 0, 0, 0));
-        assert_eq!(root.platform_stream_cursor(PlatformStream::Sanctions).await.map_err(debug)?, s3);
+        assert_eq!(root.platform_stream_cursor(PlatformStream::Sanctions).await.map_err(debug)?, s3.clone());
         let stored: (i64, bool, String) = sqlx::query_as("SELECT decision_revision,revoked,reason_text FROM game_account_sanction_projections WHERE sanction_stream_id='01900000-0000-7000-8000-0000000000b1'")
             .fetch_one(&h.pool).await?;
         assert_eq!(stored, (2, true, "Insulting".to_owned()));
-        let foreign_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_sanction_projections WHERE account_id=encode($1,'hex')::uuid")
+        let restored = SanctionDecision { decision_revision: 2, revoked: true, ..suspended.clone() };
+        assert_eq!(root.apply_platform_stream_page(s3.clone(), StreamPage::Sanctions(vec![suspended, restored]), None).await.map_err(debug)?, counts(1, 1, 0, 0));
+        let foreign_rows: Vec<(i16, i64, bool, bool)> = sqlx::query_as("SELECT kind,decision_revision,revoked,character_id IS NULL FROM game_account_sanction_projections WHERE account_id=encode($1,'hex')::uuid ORDER BY kind")
+            .bind(foreign.as_slice()).fetch_all(&h.pool).await?;
+        assert_eq!(foreign_rows, [(4, 2, true, true), (6, 1, false, true)]);
+        let seen: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_account_guards WHERE account_id=encode($1,'hex')::uuid)")
             .bind(foreign.as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(foreign_rows, 0);
+        assert!(!seen, "a sanction does not make the account known");
 
         // Loyalty ranks by Platform's points; a higher revision may lower them.
         let snapshot = LoyaltySnapshot { account_id: account, spent_premium_days: 400, loyalty_points: 410, platform_revision: 3 };

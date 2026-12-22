@@ -82,10 +82,12 @@ refused page leaves the cursor at the last fully projected page. Because every p
 idempotent by revision, Platform may redeliver items, deliver an older revision after a newer
 one, or be replayed from `after: null`.
 
-An item whose account has no Game Character, or whose Character is not a Character of that
-account, is skipped and counted; it never blocks the stream. An account that gets its first Game
-Character later shows Platform's values from the next revision Platform streams for it, or after
-the stream is replayed from `null`.
+A sanction with `character_id: null` is projected for every account, also one that Game has never
+seen, so it is already there when the account gets its first Game Character. A sanction whose
+Character is not a Character of its account, and a loyalty snapshot of an account that Game has
+never seen, are skipped and counted; they never block the stream. Such an account or Character
+shows Platform's values from the next revision Platform streams for it, or after the stream is
+replayed from `null`.
 
 ## Sanction stream
 

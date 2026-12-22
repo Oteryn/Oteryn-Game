@@ -48,6 +48,14 @@ pub struct SanctionDecision {
     pub revoked: bool,
 }
 
+impl SanctionDecision {
+    /// An account-wide decision also counts before Game first sees the account: Platform streams
+    /// it once, so a skipped one would be missing when the account later enters Game.
+    fn needs_known_subject(&self) -> bool {
+        self.character_id.is_some()
+    }
+}
+
 /// One account loyalty snapshot revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoyaltySnapshot {
@@ -103,7 +111,8 @@ pub struct PageCounts {
     pub applied: u32,
     pub replayed: u32,
     pub stale: u32,
-    /// Records naming an account without a Game Character, or a Character outside the account.
+    /// Sanctions naming a Character outside the account, and loyalty snapshots of an account
+    /// without a Game Character.
     pub skipped: u32,
 }
 
@@ -287,8 +296,9 @@ impl DurabilityRoot {
                     match &page {
                         StreamPage::Sanctions(items) => {
                             for item in items {
-                                if !known(&mut tx, &item.account_id, item.character_id.as_ref())
-                                    .await?
+                                if item.needs_known_subject()
+                                    && !known(&mut tx, &item.account_id, item.character_id.as_ref())
+                                        .await?
                                 {
                                     counts.skipped = counts.skipped.saturating_add(1);
                                     continue;
@@ -369,5 +379,25 @@ mod tests {
         );
         assert_eq!(PlatformStream::Sanctions.key(), 1);
         Ok(())
+    }
+
+    #[test]
+    fn only_character_sanctions_need_a_subject_game_has_seen() {
+        let decision = |kind, character_id| SanctionDecision {
+            sanction_stream_id: [1; 16],
+            decision_revision: 1,
+            account_id: [2; 16],
+            character_id,
+            kind,
+            reason_code: 9,
+            reason_text: "Insulting".into(),
+            starts_at_ms: 1_000,
+            ends_at_ms: None,
+            revoked: false,
+        };
+        assert!(!decision(4, None).needs_known_subject());
+        assert!(!decision(6, None).needs_known_subject());
+        assert!(decision(3, Some([3; 16])).needs_known_subject());
+        assert!(decision(6, Some([3; 16])).needs_known_subject());
     }
 }
