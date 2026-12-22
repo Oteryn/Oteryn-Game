@@ -28,7 +28,6 @@ pub(super) struct PartyDock;
 #[derive(Clone)]
 pub(in crate::bevy_shell) struct Target {
     generation: u64,
-    tile: TileCoord,
     entity: EntityRef,
     name: Option<String>,
     snapshot: PartyPanel,
@@ -43,7 +42,7 @@ impl Target {
 }
 fn invite_allowed(panel: &PartyPanel) -> bool {
     panel.selected
-        && panel.pending.is_none()
+        && !panel.busy()
         && panel
             .state
             .as_ref()
@@ -69,7 +68,6 @@ pub(in crate::bevy_shell) fn context(owner: &HostOwner, tile: TileCoord) -> Opti
     let (entity, name) = play.view.party_context_target(tile)?;
     Some(Target {
         generation: owner.generation(),
-        tile,
         entity,
         name,
         snapshot,
@@ -82,13 +80,7 @@ pub(in crate::bevy_shell) fn invite(owner: &HostOwner, target: &Target) -> bool 
     let Some(play) = &owner.play else {
         return false;
     };
-    if play.view.party_target(target.tile) != Some(target.entity) {
-        return false;
-    }
-    play.link.party_action_bound(
-        &target.snapshot,
-        PartyViewAction::Request(Intent::Invite(target.entity)),
-    )
+    play.view.party_invite(&play.link, target.entity)
 }
 #[derive(Resource, Default)]
 struct State {
@@ -107,7 +99,7 @@ struct Control {
     serial: u64,
     kind: Kind,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Close,
     Refresh,
@@ -136,6 +128,7 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     docks: Query<Entity, With<PartyDock>>,
+    controls: Query<(Entity, &Control)>,
     mut state: ResMut<State>,
     mut focus: ResMut<bevy::input_focus::InputFocus>,
     (time, mut artwork, mut images): (Res<Time>, ResMut<combat::Artwork>, ResMut<Assets<Image>>),
@@ -157,8 +150,7 @@ fn project(
                 && shown.selected
                 && shown.pending.is_none()
             {
-                play.link
-                    .party_action_bound(shown, PartyViewAction::Request(Intent::Refresh));
+                play.link.party_poll();
                 panel = Some(play.link.party_panel());
             }
         }
@@ -176,7 +168,7 @@ fn project(
         _ => Vec::new(),
     };
     if state.generation == owner.generation()
-        && state.snapshot == panel
+        && displayed(state.snapshot.as_ref()) == displayed(panel.as_ref())
         && state.outgoing == outgoing
     {
         return;
@@ -196,6 +188,15 @@ fn project(
             state.rename_pending = false;
         }
     }
+    // A control outlives the rebuild under its identity, so a press held across a refresh
+    // still releases on the same action and member.
+    let mut kept = Vec::new();
+    if state.generation == owner.generation() {
+        for (entity, control) in &controls {
+            commands.entity(entity).remove::<ChildOf>();
+            kept.push((control.kind, entity));
+        }
+    }
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
     }
@@ -204,6 +205,9 @@ fn project(
     state.snapshot = panel;
     state.outgoing = outgoing;
     let (Some(panel), Ok(dock)) = (&state.snapshot, docks.single()) else {
+        for (_, entity) in kept {
+            commands.entity(entity).despawn();
+        }
         return;
     };
     let portraits = artwork.images(panel, &mut images);
@@ -215,7 +219,11 @@ fn project(
         panel,
         &state.outgoing,
         &portraits,
+        &mut kept,
     );
+    for (_, entity) in kept {
+        commands.entity(entity).despawn();
+    }
     if panel.selected {
         let rename = *state
             .rename
@@ -223,6 +231,15 @@ fn project(
         commands.entity(root).add_child(rename.row);
     }
     state.root = Some(root);
+}
+/// What the dock shows of a view: a roster query in flight and its arrival time change nothing.
+fn displayed(panel: Option<&PartyPanel>) -> Option<PartyPanel> {
+    let mut panel = panel?.clone();
+    panel.received_at = None;
+    if !panel.busy() {
+        panel.pending = None;
+    }
+    Some(panel)
 }
 fn member_click(
     mut event: On<PointerClick>,

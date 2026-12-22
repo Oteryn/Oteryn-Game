@@ -23,6 +23,7 @@ pub(super) struct Awaiting {
     generation: u64,
     send: crate::play::feature_0007_chat::input::ChatSubmission,
     submitted: String,
+    drafts: u64,
 }
 
 fn editing(text: &EditableText) -> bool {
@@ -91,6 +92,7 @@ fn perform(
                 generation: pending.generation,
                 send,
                 submitted,
+                drafts: state.drafts,
             });
             true
         }
@@ -168,11 +170,18 @@ pub(super) fn finish_history(
     if !accepted {
         return;
     }
-    if let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
-        && !editing(&text)
-        && text.value() == awaiting.submitted.as_str()
+    if state.drafts == awaiting.drafts
+        && let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
     {
-        set_text(&mut text, &awaiting.send.retained);
+        if editing(&text) {
+            state.awaiting = Some(awaiting);
+            return;
+        }
+        // What was typed after the sent text is the next draft, to the same recipient.
+        let typed = text.value().to_string();
+        if let Some(rest) = typed.strip_prefix(awaiting.submitted.as_str()) {
+            set_text(&mut text, &format!("{}{rest}", awaiting.send.retained));
+        }
     }
     state.history.sent(awaiting.submitted);
 }

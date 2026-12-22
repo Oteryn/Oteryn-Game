@@ -19,7 +19,7 @@ pub(crate) enum PartyViewAction {
 fn same_party_view(panel: &PartyPanel, expected: &PartyPanel) -> bool {
     panel.selected
         && expected.selected
-        && panel.pending.is_none()
+        && !panel.busy()
         && panel.state == expected.state
         && panel.own_character_name == expected.own_character_name
         && panel.chat_selected == expected.chat_selected
@@ -71,6 +71,10 @@ impl PlayLink {
                 return true;
             }
             PartyViewAction::Request(intent) => {
+                // A roster query already in flight is the refresh that was asked for.
+                if intent == Intent::Refresh && panel.pending.is_some() {
+                    return true;
+                }
                 if matches!(intent, Intent::Kick | Intent::PassLeadership)
                     && panel.selected_member != expected.selected_member
                     || matches!(intent, Intent::Join)
@@ -111,13 +115,24 @@ impl crate::play::PlayView {
         let Some(action) = mailbox.world_context.targeting_action() else {
             return false;
         };
-        if !mailbox.party.open || !same_party_view(&mailbox.party, expected) {
-            return true;
-        }
-        let row = expected
+        // The clicked member by identity, at its current entity: a refresh never swallows
+        // the use or moves it to another member.
+        let clicked = expected
             .state
             .as_ref()
-            .and_then(|state| state.members.iter().find(|member| member.handle == handle))
+            .and_then(|state| state.members.iter().find(|member| member.handle == handle));
+        let row = mailbox
+            .party
+            .state
+            .as_ref()
+            .filter(|_| mailbox.party.selected && mailbox.party.open)
+            .zip(clicked)
+            .and_then(|(state, clicked)| {
+                state
+                    .members
+                    .iter()
+                    .find(|member| member.handle == handle && member.name == clicked.name)
+            })
             .and_then(|member| member.list.iter().find(|row| !row.summon));
         if let Some(row) = row
             && self.context_creature_position(row.entity).is_some()
@@ -135,6 +150,41 @@ impl crate::play::PlayView {
                 .set_feedback(tr!("Target changed").into(), std::time::Instant::now());
         }
         true
+    }
+
+    /// Invite the exact player chosen from the context menu, wherever it now stands. A refused
+    /// choice is said on screen.
+    pub(crate) fn party_invite(&self, link: &PlayLink, entity: oteryn_session::EntityRef) -> bool {
+        use oteryn_client_ui::party::Intent;
+
+        let visible = self.entities.iter().any(|entry| {
+            entry.entity == entity
+                && entry.kind == oteryn_session::EntityKind::Player
+                && entry.position.floor == self.floor
+        });
+        let panel = link.party_panel();
+        let refusal = if !visible {
+            tr!("Target changed")
+        } else if !panel.selected {
+            tr!("Parties are unavailable in this session")
+        } else if panel.busy() {
+            tr!("Waiting for the server")
+        } else if panel
+            .state
+            .as_ref()
+            .is_none_or(|state| !state.members.is_empty() && !panel.is_leader())
+        {
+            tr!("Only the party leader can manage another member")
+        } else if link.party_action_bound(&panel, PartyViewAction::Request(Intent::Invite(entity)))
+        {
+            return true;
+        } else {
+            tr!("Target changed")
+        };
+        lock(&link.mailbox)
+            .world_context
+            .set_feedback(refusal.into(), std::time::Instant::now());
+        false
     }
 
     /// Resolve the party icon's generation against the currently drawn player.
