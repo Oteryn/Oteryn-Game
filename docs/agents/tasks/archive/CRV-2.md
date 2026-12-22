@@ -14,13 +14,22 @@ migration: no
 created_at: 2026-12-22
 updated_at: 2026-12-22
 owned_paths:
-  - crates/client-ui/**
-  - apps/client/src/bevy_shell/game_ui/**
+  - apps/client/src/bevy_shell/game_ui/feature_dialogs/tests/house_access.rs
+  - apps/client/src/bevy_shell/game_ui/feature_dialogs/tests/house_access/**
+  - apps/client/src/bevy_shell/game_ui/houses.rs
+  - apps/client/src/bevy_shell/game_ui/market/**
+  - apps/client/src/bevy_shell/game_ui/store.rs
+  - apps/client/src/bevy_shell/game_ui/store/**
+  - apps/client/src/bevy_shell/game_ui/wheel/tests.rs
   - apps/client/src/features/0010-analyser/**
   - apps/client/src/features/0049-house/**
   - apps/client/src/features/0063-market/**
   - apps/client/src/features/0081-npc-shop/**
   - apps/client/src/features/0148-wheel-allocation/**
+  - crates/client-ui/src/components/localization/locales/**
+  - crates/client-ui/src/features/0049-house/**
+  - crates/client-ui/src/features/0063-market/**
+  - crates/client-ui/src/features/0148-wheel-allocation/**
   - docs/agents/tasks/archive/CRV-2.md
 ```
 
@@ -37,9 +46,10 @@ owned_paths:
 
 ## Open gaps
 
-- `apps/client/src/features/0195-weapon-proficiency/tests/options_forget.rs`: tests fail in parallel
-  runs on the base commit too (4 of 4 runs); two of them use the same character names in one global
-  receipt store. Not changed here.
+- Without the party interval capability a price update still clears the party rows, as before.
+- The access-list save takes its house from the same chosen row as a bid; it has no payload test here.
+- `apps/client/src/features/0195-weapon-proficiency/tests/options_forget.rs`: fails on the base
+  commit too, in 4 of 4 filtered runs; likely parallel tests sharing one receipt store. Not changed.
 
 ## Validation
 
