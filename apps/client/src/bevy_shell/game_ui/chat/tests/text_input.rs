@@ -442,3 +442,34 @@ fn composer_history_uses_its_own_reply_when_a_text_hotkey_also_completes() -> Te
     }
     Ok(())
 }
+
+#[test]
+fn text_typed_while_a_send_is_in_flight_stays_as_the_next_draft() -> TestResult {
+    // A `*Name*` prefix stays for the next message to the same recipient.
+    for (draft, next) in [("hell", "x"), ("*Bryn* hi", "*Bryn* x")] {
+        let (mut app, editor, mut commands) = app()?;
+        super::super::set_text(
+            app.world_mut()
+                .get_mut::<EditableText>(editor)
+                .as_deref_mut()
+                .ok_or("editor")?,
+            draft,
+        );
+        app.update();
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        app.update();
+        let sent = composer_sent(&mut commands).ok_or("composer send")?;
+        key(
+            &mut app,
+            KeyCode::KeyX,
+            Key::Character("x".into()),
+            Some("x"),
+        );
+        app.update();
+        super::answer_composer(&app, &sent, oteryn_session::ChatDisposition::Ok)?;
+        app.update();
+        let held = app.world().get::<EditableText>(editor).ok_or("editor")?;
+        assert_eq!(held.value(), next, "{draft}");
+    }
+    Ok(())
+}
