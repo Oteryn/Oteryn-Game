@@ -6857,6 +6857,9 @@ const FORGE_ACTIONS: &[&str] = &[
 
 async fn forge_row(clients: &SeamClients<'_>) {
     let mut row = JourneyRow::new("P19", FORGE_ACTIONS);
+    // An earlier row may still be releasing this character. A failure is printed
+    // there and fails the admission below.
+    let _ = release_unless_blocked(clients, 0).await;
     let watch = row.actions.watch();
     let mut connection = None;
     let result = async {
