@@ -2,10 +2,8 @@ use super::*;
 pub(super) async fn imbue(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     use oteryn_dev_client::{client_runtime::imbue, client_ui::imbue as ui};
     if !client.selected_capabilities().contains(&68) {
-        evidence(
-            "mechanic=imbue skipped=capability_68_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
-        );
-        return Ok(());
+        // The bundle World offers this capability and the client supports it.
+        return Err("needed: capability 68 selected on the bundle World".into());
     }
     let items = client
         .inventory()

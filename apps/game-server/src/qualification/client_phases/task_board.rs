@@ -2,10 +2,8 @@ use super::*;
 pub(super) async fn task_board(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     use oteryn_dev_client::{client_runtime::task_board, client_ui::task_board as ui};
     if !client.selected_capabilities().contains(&72) {
-        evidence(
-            "mechanic=task_board skipped=capability_72_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
-        );
-        return Ok(());
+        // The bundle World offers this capability and the client supports it.
+        return Err("needed: capability 72 selected on the bundle World".into());
     }
     let mut panel = ui::TaskBoardPanel {
         selected: true,
@@ -20,16 +18,12 @@ pub(super) async fn task_board(client: &mut oteryn_dev_client::DevClientSession)
     let request = ui::weekly_request(&mut panel, Some(0)).ok_or("weekly start")?;
     let reply = task_board::send_full(client.session_mut(), &request).await?;
     if reply.refusal != 0 {
-        let reason = if reply.refusal == 3 {
-            "character_below_weekly_minimum_level_8"
-        } else {
-            "weekly_owner_refused_start"
-        };
-        evidence(&format!(
-            "mechanic=task_board skipped={reason} refusal={} source=crates/gameplay/quests/src/quest/task_board_full.rs:620",
+        // Refusal 3 is the level 8 minimum (task_board_full.rs).
+        return Err(format!(
+            "needed: weekly task start accepted; refusal={}",
             reply.refusal
-        ));
-        return Ok(());
+        )
+        .into());
     }
     ui::apply_weekly(&mut panel, reply);
     let request = ui::weekly_request(&mut panel, None).ok_or("weekly current query")?;

@@ -2,10 +2,8 @@ use super::*;
 pub(super) async fn vip(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     use oteryn_dev_client::{client_runtime::vip, client_ui::vip as ui};
     if !client.selected_capabilities().contains(&43) {
-        evidence(
-            "mechanic=vip skipped=capability_43_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
-        );
-        return Ok(());
+        // The bundle World offers this capability and the client supports it.
+        return Err("needed: capability 43 selected on the bundle World".into());
     }
     let mut panel = ui::VipPanel {
         selected: true,
@@ -34,12 +32,6 @@ pub(super) async fn add(
     let command = ui::request(&mut panel, ui::Intent::Add(name.to_owned())).ok_or("VIP add")?;
     let reply = vip::send(client.session_mut(), &command).await?;
     ui::apply_result(&mut panel, &reply);
-    if reply.result.code == 9 {
-        evidence(
-            "mechanic=vip skipped=write_service_unavailable_code_9_root_or_presence_relay source=crates/gameplay/dispatch/src/gameplay_transport/vip.rs:111",
-        );
-        return Ok(());
-    }
     if reply.result.code != 1 {
         return Err(format!("VIP add refused: {:?}", reply.result).into());
     }
