@@ -99,7 +99,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let before_bread = quantity(&client, bread)?;
     let snapshot = client
         .session_mut()
-        .gated_snapshot(item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+        .admission_snapshot(item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
         .ok_or("I11 inventory snapshot absent")?
         .clone();
     let source = client

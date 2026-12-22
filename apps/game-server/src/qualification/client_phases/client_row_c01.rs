@@ -16,7 +16,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xc1).await?;
     let snapshot = client
         .session_mut()
-        .gated_snapshot(attack::STATE_DOMAIN_ACTOR_COMBAT_STATE)
+        .admission_snapshot(attack::STATE_DOMAIN_ACTOR_COMBAT_STATE)
         .ok_or("domain-10 combat snapshot absent")?
         .clone();
     client.take_events();
