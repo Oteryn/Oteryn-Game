@@ -799,8 +799,7 @@ where
             Err(
                 ObservationError::HolderBusy
                 | ObservationError::Changed { .. }
-                | ObservationError::RespawnPending
-                | ObservationError::ObjectLookUnavailable,
+                | ObservationError::RespawnPending,
             ) => return Ok(()),
             Err(ObservationError::Unavailable) => {
                 operator_event(&format!("event=visibility_refresh_refused step={step}"));
@@ -1155,12 +1154,7 @@ where
         // The discarded candidate consumed no appearance, visibility or item cursor.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        // An unpinned object look is a content gap of one creature, not a lost observer.
-        Err(
-            ObservationError::Changed { .. }
-            | ObservationError::RespawnPending
-            | ObservationError::ObjectLookUnavailable,
-        ) => {}
+        Err(ObservationError::Changed { .. } | ObservationError::RespawnPending) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";

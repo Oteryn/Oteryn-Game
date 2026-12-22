@@ -124,7 +124,7 @@ struct ProjectionOwner<'o, 'a, 'f, 's> {
     baseline: WorldSpatialObservation,
     channel: ChannelEntities,
     live_visibility: Cell<bool>,
-    object_look_refused: Cell<bool>,
+    object_look_skipped: Cell<bool>,
     clock_ms: Cell<u64>,
     item_offset: Cell<i32>,
     arm: Cell<bool>,
@@ -239,7 +239,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         } else {
             observation.await
         };
-        match result {
+        match &result {
             Err(ObservationError::HolderBusy) => {
                 self.busy.set(self.busy.get() + 1);
                 // Change the source before another refresh can stage it, so
@@ -251,8 +251,11 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
                 | ObservationError::Changed { .. }
                 | ObservationError::RespawnPending,
             ) => self.unavailable.set(self.unavailable.get() + 1),
-            Err(ObservationError::ObjectLookUnavailable) => self.object_look_refused.set(true),
-            Ok(_) => {}
+            Ok(observation) => {
+                if !observation.skipped.is_empty() {
+                    self.object_look_skipped.set(true);
+                }
+            }
         }
         result
     }
@@ -340,7 +343,7 @@ fn scenario(case: Case) -> TestResult {
                 .await
                 .ok_or("channel")?,
             live_visibility: Cell::new(false),
-            object_look_refused: Cell::new(false),
+            object_look_skipped: Cell::new(false),
             clock_ms: Cell::new(0),
             item_offset: Cell::new(0),
             arm: Cell::new(matches!(case, Case::FirstRefreshDeadline)),
@@ -849,7 +852,7 @@ async fn observe_object_look(
     }
     assert_eq!(sequence, if pinned { 3 } else { 1 });
     assert_eq!(mapped, pinned);
-    assert_eq!(projection.object_look_refused.get(), !pinned);
+    assert_eq!(projection.object_look_skipped.get(), !pinned);
     expect_rejected_step(client, sequence).await
 }
 
