@@ -152,11 +152,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=logout observed=refused".into());
     }
-    let fresh = connect_world(clients, 0xb1).await?;
+    let mut fresh = connect_world(clients, 0xb1).await?;
     let after_relog = fresh
         .inventory()
         .cloned()
         .ok_or("step=fresh-admission observed=no-inventory")?;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut fresh).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
 
     // Only the expected channel-scope refusal can establish the absent admission route. All six
     // mechanic commands above have reached the native server before this decision is made.

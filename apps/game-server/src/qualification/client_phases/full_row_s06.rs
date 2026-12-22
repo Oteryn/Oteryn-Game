@@ -758,7 +758,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut fresh = connect_world(clients, 0xb7).await?;
     let persisted = snapshot(&mut fresh)?;
     let persisted_binding = own_binding(&fresh, &persisted)?;
-    if fresh.join_snapshot().game_session_id == previous
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut fresh).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
+    if fresh_session == previous
         || persisted.catalogue.selected.as_ref().map(|s| &s.selection) != Some(&mounted)
         || !persisted.catalogue.mounts.contains(&mount)
         || persisted.catalogue.root_revision != committed
