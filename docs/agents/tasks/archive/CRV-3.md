@@ -19,6 +19,12 @@ owned_paths:
   - apps/client/src/bevy_shell/game_ui/hud/**
   - apps/client/src/bevy_shell/input*
   - apps/client/src/bevy_shell/controls.rs
+  - apps/client/src/bevy_shell/game_ui/depot*
+  - apps/client/src/features/0004-item-view-move/protocol.rs
+  - apps/client/src/features/0014-container-tree/input/bulk_exchange.rs
+  - apps/client/src/features/0064-target-move/input.rs
+  - apps/client/src/features/local-reference-preferences/{control_input,custom_dispatch}.rs
+  - apps/client/src/features/local-reference-preferences/tests/custom_hotkeys.rs
   - apps/client/src/features/local-spell-action-bar/**
   - apps/client/src/features/0064-target-move/tests/**
   - apps/client/src/features/0082-creature-push/**
@@ -41,16 +47,30 @@ owned_paths:
 - A floor change, teleport or creature push ends the click walk.
 - A world click followed by a mouse move in the same frame still acts.
 
-The test `t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls` now delivers two
-single steps instead of one two-tile jump, which now ends the walk as a teleport does. Its
-assertions are unchanged.
+The test `t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls` keeps its two-tile
+jump and its assertions; it now states that the jump arrived with step motion (two merged steps).
+
+Round 2 (independent review and small findings):
+
+- A press or touch on a window in another UI stack partition no longer reaches the world.
+- A mouse release over a panel no longer leaves the button in the next spell chord.
+- Two steps that arrive as one update no longer end the click walk; a one-tile relocation does.
+- A clicked battle list row does not keep keyboard focus.
+- A refused action bar press raises a notice; a second multiaction press is deferred, not dropped.
+- Item slot counts cover carried stacks only; ground containers are not counted.
+- A plain bound parameter spell is sent with the parameter command; an aim button applies to the
+  drafted spell; a refused hotkey equip is reported.
+- A move clears the older container refusal; Escape works after an amount button; depot and container
+  windows keep typed text and scroll offsets; move-contents offers no nested destination and names
+  the others.
 
 ## Open gaps
 
-- Two steps that arrive as one update also end the click walk.
+- Auto-insert skips a spell the editor already assigned, but the observed spell set is not persisted
+  (needs a persisted archive format change).
 - A swapped slot whose cast index the catalog cannot name stays without a saved spell.
-- Battle list rows keep pointer focus, so Space or Enter after a click on a row can activate it
-  again. Keeping the row across list changes makes that focus last longer than before.
+- Permission and equipment pending flags in `play/mailbox/activity_scope.rs` are outside this group.
+- A container name lookup can share the player inspect reply slot (needs a separate reply slot).
 - The item menu does not show separate Ctrl or Shift variants of its rows.
 
 ## Validation
@@ -69,7 +89,11 @@ Builds ran on the owner's PC from the pushed branch, one at a time.
   this change: the minimap test `review_empty_window_preserves_older_unseen_cache_cell` found the
   cache busy and passes in the focused run; the proficiency refused-logout test fails in parallel
   runs on the base too.
-- The full tests and clippy of the merged branches are run by the lead.
+- Round 2, on the owner's PC at `fa00b2a598`: with the sources of `108c17d53c` under the new tests,
+  17 failed and 1 passed (`hotkey_use_with_crosshair_arms_mode`). The green phase did not compile, and
+  the later fixes were never built. No round 2 test has been run green; the equip notice assertion
+  and the compile fixes made after that run are checked by CI only.
+- The full tests and clippy run on GitHub CI for the combined package.
 - `tools/agents/validate_governance.py`, `python3 -m unittest discover -s tools/agents/tests` and
   `tools/contracts/registry_fragments.py` pass.
 

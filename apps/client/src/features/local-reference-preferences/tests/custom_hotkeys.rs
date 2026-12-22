@@ -219,7 +219,7 @@ fn hotkey_use_with_crosshair_arms_mode()
     });
     #[cfg(bevy_shell)]
     assert!(
-        !crate::play::mailbox::lock(&link.mailbox)
+        crate::play::mailbox::lock(&link.mailbox)
             .window_notices
             .iter()
             .any(|notice| notice.text.contains("refused the equip"))

@@ -356,16 +356,20 @@ fn activate_inner(
     read_items: bool,
 ) -> bool {
     // Nothing draws `spell_bar.feedback`: what this press reports goes to the notices.
+    #[cfg(bevy_shell)]
     let before = std::mem::take(&mut mailbox.spell_bar.feedback);
     let handled = activate_slot(mailbox, commands, slot, read_items);
-    let feedback = mailbox.spell_bar.feedback.clone();
-    if feedback.is_empty() {
-        mailbox.spell_bar.feedback = before;
-    } else {
-        mailbox.window_notice(
-            crate::play::feature_local_text_messages::view::NoticeKind::System,
-            feedback,
-        );
+    #[cfg(bevy_shell)]
+    {
+        let feedback = mailbox.spell_bar.feedback.clone();
+        if feedback.is_empty() {
+            mailbox.spell_bar.feedback = before;
+        } else {
+            mailbox.window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                feedback,
+            );
+        }
     }
     handled
 }
