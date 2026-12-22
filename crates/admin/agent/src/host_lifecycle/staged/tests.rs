@@ -1,4 +1,5 @@
 use super::*;
+use crate::host_lifecycle::tests::files;
 use std::{
     fs,
     os::unix::fs::{MetadataExt as _, PermissionsExt, symlink},
@@ -15,9 +16,9 @@ struct Fixture {
 impl Fixture {
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let root = std::env::temp_dir().join(format!("adm-stage-{}", Uuid::now_v7()));
-        fs::create_dir(&root)?;
-        fs::create_dir(root.join("activation"))?;
-        fs::create_dir(root.join("releases"))?;
+        files::create_dir(&root)?;
+        files::create_dir(root.join("activation"))?;
+        files::create_dir(root.join("releases"))?;
         let directory = Dir::open_ambient_dir(&root, ambient_authority())?;
         let store = StagedReleases::open_at(&directory, fs::metadata(&root)?.uid())
             .map_err(|error| format!("{error:?}"))?;
@@ -28,8 +29,8 @@ impl Fixture {
         let package = digest(&Sha256::digest(manifest)).map_err(|error| format!("{error:?}"))?;
         let name = package.as_str().to_owned();
         let release = self.root.join("releases").join(name);
-        fs::create_dir(&release)?;
-        fs::write(release.join(MANIFEST), manifest)?;
+        files::create_dir(&release)?;
+        files::write(release.join(MANIFEST), manifest)?;
         Ok((package, release))
     }
 
@@ -37,8 +38,8 @@ impl Fixture {
         let binary = digest(&Sha256::digest(bytes)).map_err(|error| format!("{error:?}"))?;
         let binary = binary.as_str().to_owned();
         let (package, release) = self.package(&format!("{binary}  {GAME_BINARY}\n"))?;
-        fs::create_dir(release.join("bin"))?;
-        fs::write(release.join(GAME_BINARY), bytes)?;
+        files::create_dir(release.join("bin"))?;
+        files::write(release.join(GAME_BINARY), bytes)?;
         fs::set_permissions(release.join(GAME_BINARY), fs::Permissions::from_mode(0o755))?;
         Ok((package, release))
     }
@@ -110,7 +111,7 @@ fn tampered_package_stops_before_switch_and_leaves_the_old_build_selected()
         .store
         .switch(None, &old, None, deadline())
         .map_err(|e| format!("{e:?}"))?;
-    fs::write(staged.join(GAME_BINARY), b"changed game data")?;
+    files::write(staged.join(GAME_BINARY), b"changed game data")?;
     assert!(matches!(
         fixture.store.switch(Some(&old), &new, None, deadline()),
         Err(SwitchError::NotIssued(StagedError::DigestMismatch))
@@ -134,10 +135,10 @@ fn a_release_that_the_service_cannot_read_is_refused() -> Result<(), Box<dyn std
         fixture.package(&format!("{manifest}{}  world/data\n", data.as_str()))?;
     drop(package);
     for name in ["bin", "world"] {
-        fs::create_dir(staged.join(name))?;
+        files::create_dir(staged.join(name))?;
     }
-    fs::write(staged.join(GAME_BINARY), b"staged game build")?;
-    fs::write(staged.join("world/data"), b"data")?;
+    files::write(staged.join(GAME_BINARY), b"staged game build")?;
+    files::write(staged.join("world/data"), b"data")?;
     let set =
         |path: &str, mode| fs::set_permissions(staged.join(path), fs::Permissions::from_mode(mode));
     set(GAME_BINARY, 0o755)?;
@@ -195,14 +196,14 @@ fn a_paired_configuration_is_verified_under_the_switch_lock()
         .root
         .join("nodespecs")
         .join(nodespec.current.as_str());
-    fs::create_dir_all(&staged)?;
+    files::create_dir_all(&staged)?;
     let staging = Dir::open_ambient_dir(fixture.root.join("nodespecs"), ambient_authority())?;
     let switch = || {
         let paired = Some((&staging, &nodespec));
         fixture.store.switch(Some(&old), &new, paired, deadline())
     };
     // The configuration changed after it was staged.
-    fs::write(staged.join("node.toml"), b"changed")?;
+    files::write(staged.join("node.toml"), b"changed")?;
     assert!(matches!(
         switch(),
         Err(SwitchError::NotIssued(StagedError::DigestMismatch))
@@ -212,7 +213,7 @@ fn a_paired_configuration_is_verified_under_the_switch_lock()
         fixture.store.current().map_err(|e| format!("{e:?}"))?,
         Some(old.clone())
     );
-    fs::write(staged.join("node.toml"), b"two")?;
+    files::write(staged.join("node.toml"), b"two")?;
     // The service account can no longer read it.
     for (path, closed, open) in [
         (staged.clone(), 0o700, 0o755),
@@ -242,7 +243,7 @@ fn stage_refuses_traversal_symlinks_and_unlisted_entries() -> Result<(), Box<dyn
     ));
 
     let (package, staged) = fixture.stage(b"staged game")?;
-    fs::write(staged.join("unlisted"), b"unmanifested")?;
+    files::write(staged.join("unlisted"), b"unmanifested")?;
     assert!(matches!(
         fixture.store.verify(&package, deadline()),
         Err(StagedError::UnsafeLayout)
