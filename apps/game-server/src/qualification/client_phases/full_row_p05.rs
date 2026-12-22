@@ -881,7 +881,27 @@ async fn buy_talisman_from_hanna(
     Ok(())
 }
 
+/// Hanna's Bounty Talisman costs 5,000 gold, which the row budget cannot earn.
+async fn seed_talisman_price(clients: &SeamClients<'_>) -> TestResult {
+    character_prep::declare_seeded(
+        "P05.full",
+        "5000-carried-gold",
+        "the row budget cannot earn the Bounty Talisman price",
+    );
+    let mut seed = connect_character(clients, 0xd4, 0).await?;
+    character_prep::grant_items(&seed, &[(3035, 50)]).await?;
+    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
+    seed_talisman_price(clients)
+        .await
+        .map_err(|error| StepFailure {
+            step: 3,
+            observed: format!("talisman-price-fixture-{error}"),
+            source: Some(error),
+        })?;
     let mut client = connect_character(clients, 0xd5, 0).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         StepFailure {
