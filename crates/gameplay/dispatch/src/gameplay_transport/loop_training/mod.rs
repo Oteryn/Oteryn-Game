@@ -185,26 +185,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         }
-        let build = match self
+        let (build, stamina) = match self
             .root
-            .read_character_build_state(self.character, item.character_id)
+            .read_training_admission_projection(self.character, item.character_id)
             .await
         {
             Ok(value) => value,
             Err(error) => {
-                retain_entry_refusal("loop_training_build", format_args!("{error:?}"));
-                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-                return;
-            }
-        };
-        let stamina = match self
-            .root
-            .read_hunting_stamina(self.character, item.character_id)
-            .await
-        {
-            Ok(value) => value,
-            Err(error) => {
-                retain_entry_refusal("loop_training_stamina", format_args!("{error:?}"));
+                retain_entry_refusal("loop_training_projection", format_args!("{error:?}"));
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
                 return;
             }
