@@ -459,9 +459,9 @@ struct Seen {
     corpse: bool,
     panel: Option<bool>,
 }
-/// A container or corpse that opens, or the inventory panel that is shown again, opens a closed
-/// Containers widget; only the change does, so its close button stays in force.
-fn reveal_containers(owner: &HostOwner, state: &mut SidebarWidgets, seen: &mut Seen) {
+/// Whether a container or corpse has opened, or the inventory panel is shown again. Such a change
+/// opens a closed Containers widget; only the change does, so its close button stays in force.
+fn containers_revealed(owner: &HostOwner, seen: &mut Seen) -> bool {
     let (views, corpse) = owner.play.as_ref().map_or_else(Default::default, |play| {
         let containers = play.link.container_panel();
         let views = containers.views.iter().flat_map(|views| &views.views);
@@ -471,17 +471,15 @@ fn reveal_containers(owner: &HostOwner, state: &mut SidebarWidgets, seen: &mut S
         )
     });
     let panel = owner.settings.preferences.panel_visible("inventory");
-    if views.iter().any(|id| !seen.views.contains(id))
+    let revealed = views.iter().any(|id| !seen.views.contains(id))
         || corpse && !seen.corpse
-        || panel && seen.panel == Some(false)
-    {
-        state.set_open(Widget::Containers, true);
-    }
+        || panel && seen.panel == Some(false);
     *seen = Seen {
         views,
         corpse,
         panel: Some(panel),
     };
+    revealed
 }
 
 /// Applies the widget state: open and minimised widgets, content heights, the order of every
@@ -512,7 +510,10 @@ fn project(
         entry.open = true;
         entry.minimised = false;
     }
-    reveal_containers(&owner, &mut state, &mut seen);
+    // A mutable access marks the dock layout changed, so it happens only on a reveal.
+    if containers_revealed(&owner, &mut seen) {
+        state.set_open(Widget::Containers, true);
+    }
     for (frame, mut node) in &mut nodes.p0() {
         let display = if shown(&owner, &state, frame.0) {
             Display::Flex
