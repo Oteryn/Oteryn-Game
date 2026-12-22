@@ -96,6 +96,10 @@ fn parse<'a>(documents: &[(&'a str, &str)]) -> Result<Events<'a>, String> {
 }
 
 fn events() -> Result<&'static Events<'static>, String> {
+    #[cfg(test)]
+    if let Some(error) = tests::refusal() {
+        return Err(error);
+    }
     static EVENTS: OnceLock<Result<Events<'static>, String>> = OnceLock::new();
     EVENTS
         .get_or_init(|| parse(R4_PERSONAL_EVENTS))

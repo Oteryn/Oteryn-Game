@@ -342,6 +342,15 @@ fn journal_entry_replaces_only_an_unbound_source_journal_on_request() -> Result<
         .unwrap_or_default();
     assert!(error.contains("duplicate journal"), "{error}");
 
+    // A row that replaces nothing keeps a stale claim about the source.
+    let error = append(&[(NAME, &replacing)], &state, &mut Vec::new())
+        .err()
+        .unwrap_or_default();
+    assert!(
+        error.starts_with(NAME) && error.contains("no source journal to replace"),
+        "{error}"
+    );
+
     // A journal with a start or a mission is never taken over.
     let mut bound = Vec::new();
     append(&[(NAME, &document().to_string())], &state, &mut bound)?;
@@ -356,16 +365,13 @@ fn journal_entry_replaces_only_an_unbound_source_journal_on_request() -> Result<
 fn embedded_journal_entries_load() -> Result<(), String> {
     let state = crate::quest::loader::load_embedded_quest_state("entry-journals")
         .map_err(|error| format!("{error:?}"))?;
-    let mut journals = Vec::new();
-    append(
-        crate::r4_entries::R4_JOURNALS,
-        state.catalogue(),
-        &mut journals,
-    )?;
+    // The rows that replace a source journal need the source journals of the real load.
+    let log = super::super::load_embedded_quest_log(&state)?.content;
     for key in [
         "oteryn:quest.authored.quarry_survey",
         "oteryn:quest.authored.windward_survey",
     ] {
+        let journals = log.active().quests();
         assert!(journals.iter().any(|journal| journal.key == key), "{key}");
     }
     Ok(())

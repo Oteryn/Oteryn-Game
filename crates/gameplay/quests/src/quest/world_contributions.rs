@@ -72,6 +72,10 @@ fn parse<'a>(documents: &[(&'a str, &str)]) -> Result<Rows<'a>, String> {
 }
 
 fn rows() -> Result<&'static Rows<'static>, String> {
+    #[cfg(test)]
+    if let Some(error) = tests::refusal() {
+        return Err(error);
+    }
     static ROWS: OnceLock<Result<Rows<'static>, String>> = OnceLock::new();
     ROWS.get_or_init(|| parse(R4_WORLD_CONTRIBUTIONS))
         .as_ref()

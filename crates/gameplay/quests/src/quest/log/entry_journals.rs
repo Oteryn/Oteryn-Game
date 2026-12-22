@@ -103,6 +103,7 @@ pub(super) fn append(
             return Err(format!("{name}: journal schema"));
         }
         for row in document.journals {
+            let source = journals.len();
             if row.replaces_source {
                 journals.retain(|journal| {
                     journal.key != row.key
@@ -112,6 +113,9 @@ pub(super) fn append(
             }
             if journals.iter().any(|journal| journal.key == row.key) {
                 return Err(format!("{name}: duplicate journal {}", row.key));
+            }
+            if row.replaces_source && journals.len() == source {
+                return Err(format!("{name}: no source journal to replace: {}", row.key));
             }
             let start = admitted(state, &row.start.track, &row.key)
                 .map_err(|error| format!("{name}: {error}"))?;

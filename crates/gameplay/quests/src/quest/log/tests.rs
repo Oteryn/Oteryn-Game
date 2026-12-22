@@ -676,6 +676,164 @@ fn bewitched_journal_shows_the_cauldron_defence_and_reward() -> Result<(), Strin
     Ok(())
 }
 
+/// Entry files repeat ranges, goals, places and ranks that a rule or a content row owns.
+#[test]
+fn journal_entries_keep_the_ranges_and_values_of_their_owners() -> Result<(), String> {
+    use crate::quest::{bewitched, kill_objectives, podzilla, world_callbacks};
+    use std::collections::BTreeSet;
+
+    const ASURA: &str = "oteryn:quest.authored.asura_palace_quest";
+    const CARTOGRAPHY: &str = "oteryn:quest.authored.cartography_101_quest";
+    const SURVEYED: &str = "oteryn:quest-progress/cartography-101/surveyed";
+    const ICEBERG: &str = "oteryn:quest.authored.chakoya_iceberg_mini_world_change";
+
+    fn shown(text: &JournalText) -> String {
+        match text {
+            JournalText::Text(text) => text.clone(),
+            JournalText::Template(pieces) => pieces
+                .iter()
+                .map(|piece| match piece {
+                    JournalPiece::Text(text) => text.clone(),
+                    JournalPiece::Track(track) | JournalPiece::TrackerCounter(track) => {
+                        format!("<{track}>")
+                    }
+                    JournalPiece::Percentage { track, total } => format!("<{track}%{total}>"),
+                })
+                .collect(),
+        }
+    }
+
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let declared = |track: &str| {
+        lowered
+            .catalogue()
+            .track(track)
+            .ok_or_else(|| format!("unknown track {track}"))
+    };
+    let election =
+        oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("civic election")?;
+
+    // Quest, track, first and last value of the mission, and the words its owner fixes per value.
+    let mut rows = Vec::new();
+    for counter in [
+        "s2/count",
+        "s3/count",
+        "s4/count",
+        "hydra/count",
+        "orchid/count",
+        "orchid/ruby",
+    ] {
+        let track = format!("oteryn:quest-progress/engenc/asura/{counter}");
+        let goal = declared(&track)?.max;
+        let words = vec![(goal, format!(": <{track}>/{goal}."))];
+        rows.push((ASURA, track, 0, goal, words));
+    }
+    let assignment = "oteryn:quest-progress/cartography-101/assignment";
+    let survey = format!("<{SURVEYED}%{}>", declared(SURVEYED)?.max);
+    rows.push((
+        CARTOGRAPHY,
+        assignment.to_owned(),
+        1,
+        declared(assignment)?.max,
+        vec![(1, survey)],
+    ));
+    for landmark in world_callbacks::embedded_callbacks()?
+        .iter()
+        .filter(|callback| callback.quest == CARTOGRAPHY)
+    {
+        let (_, name) = landmark.key.rsplit_once('/').ok_or("landmark name")?;
+        let at = landmark.selector.position.ok_or("landmark position")?;
+        rows.push((
+            CARTOGRAPHY,
+            format!("oteryn:quest-progress/cartography-101/{name}"),
+            0,
+            1,
+            vec![(0, format!("({}, {}, floor {}).", at.x, at.y, -at.floor))],
+        ));
+    }
+    rows.push((
+        kill_objectives::QUEST,
+        kill_objectives::PHASE.to_owned(),
+        0,
+        declared(kill_objectives::PHASE)?.max,
+        Vec::new(),
+    ));
+    for (track, goal) in kill_objectives::OBJECTIVES
+        .iter()
+        .filter_map(|objective| objective.counter)
+    {
+        rows.push((kill_objectives::QUEST, track.into(), 1, goal, Vec::new()));
+    }
+    for step in ["s1", "s2", "s3", "s4"] {
+        let track =
+            format!("oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/{step}");
+        let (first, last) = (declared(&track)?.initial, declared(&track)?.max);
+        rows.push((ICEBERG, track, first, last, Vec::new()));
+    }
+    let defence = "oteryn:quest-progress/authored/bewitched/defense";
+    let last = declared(defence)?.max;
+    rows.push((bewitched::QUEST, defence.into(), 0, last, Vec::new()));
+    for track in [bewitched::SPIDER_FANGS, bewitched::DRY_WOOD] {
+        let goal = declared(track)?.max;
+        rows.push((bewitched::QUEST, track.into(), goal, goal, Vec::new()));
+    }
+    let last = declared(podzilla::TRACK)?.max;
+    rows.push((podzilla::QUEST, podzilla::TRACK.into(), 1, last, Vec::new()));
+    let mut ranks = Vec::new();
+    let mut current = "Unranked";
+    for (stage, rank) in (0..).zip(&election.ranks) {
+        ranks.push((
+            stage,
+            format!(
+                "{current}. Votes cast: <{}>. Cast {} votes in total and ask Marvin for \
+                 promotion to {}.",
+                election.spent_track, rank.threshold, rank.title
+            ),
+        ));
+        current = &rank.title;
+    }
+    let last = i64::try_from(ranks.len()).map_err(|error| error.to_string())?;
+    ranks.push((last, format!("You have earned the rank of {current}.")));
+    rows.push((
+        election.quest.as_str(),
+        election.rank_track.clone(),
+        0,
+        last,
+        ranks,
+    ));
+
+    let log = loader::load_embedded_quest_log(&lowered)?.content;
+    let journals = log.active().quests();
+    let quests: BTreeSet<_> = rows.iter().map(|row| row.0).collect();
+    let missions: usize = journals
+        .iter()
+        .filter(|journal| quests.contains(journal.key.as_str()))
+        .map(|journal| journal.missions.len())
+        .sum();
+    assert_eq!((quests.len(), missions), (7, rows.len()));
+    for (quest, track, first, last, owned) in rows {
+        let mission = journals
+            .iter()
+            .find(|journal| journal.key == quest)
+            .and_then(|journal| journal.missions.iter().find(|row| row.track == track))
+            .ok_or_else(|| format!("{quest}: no mission on {track}"))?;
+        assert_eq!(
+            (mission.start_value, mission.end_value),
+            (first, last),
+            "{track}"
+        );
+        for value in first..=last {
+            assert!(mission.journal.entry(value).is_some(), "{track} {value}");
+        }
+        for (value, words) in owned {
+            let text = mission.journal.entry(value).map(shown).unwrap_or_default();
+            assert!(text.contains(&words), "{track} {value}: {text}");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn annual_vintage_journal_advances_through_the_vat_and_gruffy() -> Result<(), String> {
     const QUEST: &str = "oteryn:quest.authored.annual_autumn_vintage";

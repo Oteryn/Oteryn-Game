@@ -132,3 +132,37 @@ fn every_contributing_callback_has_its_row() -> Result<(), String> {
     assert_eq!(contributing, rows);
     Ok(())
 }
+
+thread_local! {
+    /// Stands in for the parse error of a shipped document, on this test's thread only.
+    static REFUSAL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn refusal() -> Option<String> {
+    REFUSAL.with_borrow(Clone::clone)
+}
+
+/// The empty revision fails the lowering, so only a check ahead of it names the document.
+#[test]
+fn an_invalid_document_refuses_both_quest_loads_before_lowering() -> Result<(), String> {
+    use crate::quest::{
+        authored_bindings::Bindings,
+        loader::{
+            QuestLoadError, load_embedded_quest_state, load_embedded_quest_state_with_bindings,
+        },
+    };
+
+    let refused = parse(&[(NAME, "{}")]).err().ok_or("accepted {}")?;
+    assert!(refused.starts_with(NAME), "{refused}");
+    let bindings = Bindings::parse_documents(&[])?;
+    REFUSAL.set(Some(refused.clone()));
+    let errors = [
+        load_embedded_quest_state("").err(),
+        load_embedded_quest_state_with_bindings("", &bindings).err(),
+    ];
+    REFUSAL.set(None);
+    for error in errors {
+        assert_eq!(error, Some(QuestLoadError::Json(refused.clone())));
+    }
+    Ok(())
+}
