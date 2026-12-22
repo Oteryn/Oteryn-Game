@@ -942,6 +942,16 @@
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
     },
     {
+      "event": "pvp_refresh_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A refresh of the live combat locks refused definitively. stage names the fixed check: stored_state, session_not_current, house_actor, house_fence, character_lease, channel_fence or connection_generation. No identifiers."
+    },
+    {
       "event": "qualification_logout_release",
       "level": "warn",
       "span": false,

@@ -260,7 +260,16 @@ fn ranged_scenario(
 fn due_ranged_shot_leaves_positions_available_during_session_read() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-shot-contention", || {
         ranged_scenario_with_due_shot(
-            3350, 1, true, 100, false, false, None, (3447, false, None), false, false,
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
             Some(DueShot::WaitForShotRead),
         )
     })
@@ -1020,13 +1029,17 @@ fn ranged_scenario_with_due_shot(
                     let shot = owner.drain_auto_attacks_at(now);
                     let observe = async {
                         reading.await?;
-                        assert!(runtime.try_lock().is_ok(), "the projectile read holds the Channel");
+                        assert!(
+                            runtime.try_lock().is_ok(),
+                            "the projectile read holds the Channel"
+                        );
                         resume.send(()).map_err(|()| "shot read cancelled")?;
                         Ok::<(), Box<dyn std::error::Error>>(())
                     };
-                    let (_, observed) = tokio::time::timeout(
-                        Duration::from_secs(5), async { tokio::join!(shot, observe) },
-                    ).await?;
+                    let (_, observed) = tokio::time::timeout(Duration::from_secs(5), async {
+                        tokio::join!(shot, observe)
+                    })
+                    .await?;
                     observed?;
                 }
                 DueShot::SoulWindow => {
@@ -1034,6 +1047,13 @@ fn ranged_scenario_with_due_shot(
                         let runtime = runtime.lock().await;
                         let mut states = owner.states.spell_states.lock().await;
                         let caster = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+                        // A window opens only below the maximum soul.
+                        let mut rest = caster.bed_rest_snapshot(now.get());
+                        rest[0] = rest[0].checked_sub(10).ok_or("caster soul")?;
+                        rest[1] = 0;
+                        caster
+                            .restore_bed_rest(rest, now.get())
+                            .ok_or("caster rest")?;
                         caster.change_soul_window(
                             SoulWindowChange::Open {
                                 seconds: 240,

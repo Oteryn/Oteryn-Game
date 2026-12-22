@@ -206,16 +206,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         CharacterProgressionError::Unavailable(error) => error,
-                        _ => DurabilityError::CommitRejected,
+                        _ => refresh_refused("stored_state"),
                     })
             })
             .await?
-            .ok_or(DurabilityError::CommitRejected)?;
+            .ok_or_else(|| refresh_refused("session_not_current"))?;
         drop(budget);
         let runtime = self.runtime.lock().await;
         if house_scope {
             let Ok(house) = runtime.house_actor_state(actor, session) else {
-                return Err(DurabilityError::CommitRejected);
+                return Err(refresh_refused("house_actor"));
             };
             if fence.game_session_id != session
                 || house.scope != fence.runtime_scope
@@ -223,12 +223,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || house.lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || house.lease.generation() != fence.character_lease_generation
             {
-                return Err(DurabilityError::CommitRejected);
+                return Err(refresh_refused("house_fence"));
             }
         } else {
             let lease = runtime
                 .bound_attacker_lease(actor, session)
-                .map_err(|_| DurabilityError::CommitRejected)?;
+                .map_err(|_| refresh_refused("character_lease"))?;
             let binding = runtime.binding();
             if runtime.player_control_facts(actor, session).is_err()
                 || binding.runtime_scope() != fence.runtime_scope
@@ -236,7 +236,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || lease.generation() != fence.character_lease_generation
             {
-                return Err(DurabilityError::CommitRejected);
+                return Err(refresh_refused("channel_fence"));
             }
         }
         let mut states = self.states.spell_states.lock().await;
@@ -244,7 +244,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || predecessor_generation != fence.connection_generation.get()
             || !states.current_cooldown_transport(actor, session, predecessor_generation)
         {
-            return Err(DurabilityError::CommitRejected);
+            return Err(refresh_refused("connection_generation"));
         }
         states.pvp_locks.retain(|(a, s, _)| {
             runtime.player_control_facts(*a, *s).is_ok()
@@ -284,6 +284,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 }
+
+/// Names the check that refused a combat-lock refresh; every caller sees one shared refusal.
+fn refresh_refused(stage: &'static str) -> crate::durability::DurabilityError {
+    crate::gameplay_transport::operator_event(&format!("event=pvp_refresh_refused stage={stage}"));
+    crate::durability::DurabilityError::CommitRejected
+}
+
 pub(in crate::gameplay_transport) struct PvpBlocker<'a> {
     pub inner: &'a dyn crate::map::floor::CellBlocker,
     pub cells: &'a crate::content::NativeEntryMovementCells,

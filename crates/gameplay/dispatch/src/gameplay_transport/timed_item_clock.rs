@@ -180,7 +180,11 @@ impl ClockCheckpointError {
                 super::report_checkout_failure(&error);
             }
             Self::Equipment(EquipmentError::Rejected(stage)) => {
-                super::operator_event(&format!("event=equipment_clock_refused stage={stage}"))
+                // The operator line ends a value at the first space.
+                super::operator_event(&format!(
+                    "event=equipment_clock_refused stage={}",
+                    stage.replace(' ', "_")
+                ))
             }
             Self::Timed(error) => {
                 super::operator_event(&format!("event=equipment_clock_refused error={error}"))
