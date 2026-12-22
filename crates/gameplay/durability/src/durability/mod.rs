@@ -65,6 +65,7 @@ pub mod inspection;
 pub mod inventory_capacity;
 pub mod item_rotate;
 pub mod journal;
+pub mod login_reads;
 pub mod mail_text_policy;
 #[allow(dead_code)]
 pub mod native_world_items;

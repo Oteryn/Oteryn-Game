@@ -711,6 +711,27 @@ impl AdmissionGuardStore {
             .await
     }
 
+    /// One guard as committed now, without the relation lock: an in-flight publication is not
+    /// waited for. Never the input of a durable write, which loads the guard under the lock.
+    pub async fn observe(
+        &self,
+        key: AdmissionAuthorityGuardKeyV1,
+    ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
+        let store = (*self).clone();
+        self.backend
+            .run_read(move |connection, deadline| {
+                Box::pin(async move {
+                    let mut transaction =
+                        super::admission_journal::begin_pass_observation(connection, deadline)
+                            .await?;
+                    let row = store.load_locked(&mut transaction, &key).await?;
+                    super::admission_journal::commit_pass_read(transaction, deadline).await?;
+                    Ok(row)
+                })
+            })
+            .await
+    }
+
     async fn guard_projection_locked(
         &self,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,

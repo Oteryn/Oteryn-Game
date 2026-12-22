@@ -60,6 +60,13 @@ pub struct DatabaseConfig {
     /// Stable logical slot in the database's durability holder namespace. Required: every
     /// root sharing one database (node, ops, projection ops) needs its own slot.
     pub holder_slot: i32,
+    /// Connections for reads beside the write holder; zero keeps every read on the holder.
+    #[serde(default = "default_read_connections")]
+    pub read_connections: u32,
+}
+
+const fn default_read_connections() -> u32 {
+    6
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -623,6 +630,9 @@ fn check_database(database: &DatabaseConfig) -> Result<(), ConfigError> {
     }
     if !absolute(&database.root_ca_file) {
         return reject("database.root_ca_file");
+    }
+    if database.read_connections > crate::durability::MAX_READ_CONNECTIONS {
+        return reject("database.read_connections");
     }
     Ok(())
 }
@@ -1555,6 +1565,24 @@ installed_at = 1790000000
 authorization_file = "/var/lib/oteryn-ops/launch-node-a.json"
 s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
 "#;
+
+    #[test]
+    fn read_connections_default_can_be_switched_off_and_are_bounded() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.read_connections)
+        };
+        assert_eq!(parse(""), Ok(6));
+        assert_eq!(parse("read_connections = 0"), Ok(0));
+        assert_eq!(parse("read_connections = 32"), Ok(32));
+        assert_eq!(
+            parse("read_connections = 33"),
+            Err(ConfigError {
+                key: "database.read_connections"
+            })
+        );
+        assert!(parse("read_connections = -1").is_err());
+    }
 
     #[test]
     fn audit_collector_defaults_and_rejects_bad_values() {

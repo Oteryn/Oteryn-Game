@@ -142,6 +142,15 @@ On a slot’s first fenced rollout, stop the old unfenced binary and drain its
 PostgreSQL sessions before starting the replacement. Set PostgreSQL
 `max_prepared_transactions` to `0` for this database server.
 
+### Durability read connections
+
+`database.read_connections` (optional, default `6`, at most `32`) is the number of
+connections a node opens for login reads beside its one write connection and its one
+receipt-publisher connection. PostgreSQL `max_connections` must leave room for them for
+every node on the server. `0` sends every read through the write connection again; it is
+the way back if the read connections cause trouble. A binary from before this setting
+refuses a configuration file that contains it, so remove the line before going back to one.
+
 ## Health check
 
 `supervisor.sh health` waits up to 120 s for the process to stay alive and the log to show `awaiting_assignment` or `readiness ready=true`. `awaiting_assignment` is a reported state, not a failure.

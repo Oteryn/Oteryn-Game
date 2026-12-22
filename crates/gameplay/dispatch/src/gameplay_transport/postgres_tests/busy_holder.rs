@@ -13,7 +13,7 @@ use std::time::Duration;
 
 #[test]
 fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestResult {
-    committed_actor_enters_after_busy_holder(false)
+    committed_actor_enters_after_busy_holder(false, 0)
 }
 
 #[test]
@@ -21,15 +21,24 @@ fn g17_first_entry_uses_the_final_partial_holder_window_postgres() -> TestResult
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    committed_actor_enters_after_busy_holder(true)
+    committed_actor_enters_after_busy_holder(true, 0)
 }
 
-fn committed_actor_enters_after_busy_holder(final_window: bool) -> TestResult {
+#[test]
+fn a_committed_actor_enters_with_its_reads_on_read_connections_postgres() -> TestResult {
+    committed_actor_enters_after_busy_holder(false, 2)
+}
+
+fn committed_actor_enters_after_busy_holder(
+    final_window: bool,
+    read_connections: u32,
+) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-busy-holder", move || {
         run(async move |admin| {
-            let h =
+            let mut h =
                 Harness::create_with_admission_seed(admin, "first_entry_busy_holder", false, false)
                     .await?;
+            h.root = h.root.clone().with_test_read_connections(read_connections);
             let request = prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h

@@ -425,35 +425,44 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        let character = *character_id.as_bytes();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let Some(before) =
-                        read_current_character_in_transaction(&mut tx, character).await?
-                    else {
-                        return Ok(Err(CharacterProgressionError::AuthorityRejected));
-                    };
-                    let build = read_current_build_state(&mut tx, character_id).await?;
-                    let progression = read_current_progression(&mut tx, character_id).await?;
-                    let Some(after) =
-                        read_current_character_in_transaction(&mut tx, character).await?
+                    let Some(inputs) =
+                        read_cast_inputs_in_transaction(&mut tx, character_id).await?
                     else {
                         return Ok(Err(CharacterProgressionError::AuthorityRejected));
                     };
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(CharacterCastInputs {
-                        before,
-                        build,
-                        progression,
-                        after,
-                    }))
+                    Ok(Ok(inputs))
                 })
             })
             .await?
     }
+}
+
+/// `None` when the Character has no live root.
+pub(in crate::durability) async fn read_cast_inputs_in_transaction(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<Option<CharacterCastInputs>, DurabilityError> {
+    let character = *character_id.as_bytes();
+    let Some(before) = read_current_character_in_transaction(tx, character).await? else {
+        return Ok(None);
+    };
+    let build = read_current_build_state(tx, character_id).await?;
+    let progression = read_current_progression(tx, character_id).await?;
+    let Some(after) = read_current_character_in_transaction(tx, character).await? else {
+        return Ok(None);
+    };
+    Ok(Some(CharacterCastInputs {
+        before,
+        build,
+        progression,
+        after,
+    }))
 }
 
 async fn read_current_build_state(

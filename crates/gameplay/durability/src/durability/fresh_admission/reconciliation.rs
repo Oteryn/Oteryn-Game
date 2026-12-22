@@ -55,20 +55,11 @@ impl FreshAdmissionStore {
         let store = self.clone();
         let original = original.clone();
         let backend = self.guards.backend.clone();
-        let issued = backend.try_issue_root()?;
         backend
-            .run_pass(issued, move |holder, deadline| {
+            .run_read(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = match deadline {
-                        Some(deadline) => {
-                            super::db::begin_observation_transaction(holder, deadline).await?
-                        }
-                        None => sqlx::Connection::begin_with(
-                            &mut **holder,
-                            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
-                        )
-                        .await?,
-                    };
+                    let mut tx =
+                        super::admission_journal::begin_pass_observation(holder, deadline).await?;
                     let current = match store.reconcile_locked(&mut tx, &original).await? {
                         FreshReconciliation::Committed(snapshot) => Some(snapshot.current_session),
                         FreshReconciliation::Absent

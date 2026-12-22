@@ -1,0 +1,201 @@
+//! Read connections beside the one write holder (stage 2 of the parallel durability design,
+//! `docs/architecture/reviews/OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2026-12-22.md` chapter 4).
+//!
+//! A pooled read takes no lock and never decides a write: a writer proves its own facts again
+//! under its own locks. With zero read connections every read runs on the write holder.
+
+use super::{
+    DB_PASS_DEADLINE, DurabilityRoot, HOLDER_IDLE_TIMEOUT, HOLDER_MAX_LIFETIME,
+    ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, holder_deadline, holder_wait_forbidden,
+    note_checkout_refusal, pass_issuance_deadline,
+};
+use crate::durability::{DurabilityError, HolderBusy};
+use sqlx::pool::PoolConnection;
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, Postgres};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
+use tokio::time::Instant as TokioInstant;
+
+/// The most read connections one root may be configured with.
+pub const MAX_READ_CONNECTIONS: u32 = 32;
+
+/// Upper bound per read connection. It equals the whole budget the accepted decision gives a
+/// root with one connection, so it holds without a measurement of its own.
+const READ_CONNECTION_RESIDENT_BYTES: usize = ROOT_TOTAL_RESIDENT_BYTES;
+
+/// The resident budget of the read connections, separate from the write holder's.
+struct ReadBudget(RootResidentLedger);
+
+impl sqlx::postgres::ResourceBudget for ReadBudget {
+    fn try_reserve(&self, bytes: usize) -> Result<(), sqlx::postgres::BudgetError> {
+        self.0
+            .try_reserve(bytes)
+            .map_err(|_| sqlx::postgres::BudgetError::Unavailable)
+    }
+
+    fn release(&self, bytes: usize) {
+        self.0.release(bytes);
+    }
+}
+
+pub(super) struct ReadPool {
+    connections: u32,
+    pool: OnceLock<Option<PgPool>>,
+}
+
+impl ReadPool {
+    pub(super) fn new(connections: u32) -> Self {
+        Self {
+            connections: connections.min(MAX_READ_CONNECTIONS),
+            pool: OnceLock::new(),
+        }
+    }
+
+    /// Close the pool and keep a late reader from opening one that teardown missed.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) async fn close(&self) {
+        if let Some(pool) = self.pool.get_or_init(|| None) {
+            pool.close().await;
+        }
+    }
+}
+
+impl DurabilityRoot {
+    /// Whether pooled reads leave the write holder free on this root.
+    pub(in crate::durability) fn has_read_connections(&self) -> bool {
+        self.read_pool.connections > 0
+    }
+
+    /// The pool of read connections, or `None` when this root is configured without one.
+    pub(super) fn read_pool(&self) -> Result<Option<&PgPool>, DurabilityError> {
+        let connections = self.read_pool.connections;
+        if connections == 0 {
+            return Ok(None);
+        }
+        let runtime = match self.runtime.handle() {
+            Some(handle) => handle.clone(),
+            None => {
+                tokio::runtime::Handle::try_current().map_err(|_| DurabilityError::RootNotReady)?
+            }
+        };
+        self.read_pool
+            .pool
+            .get_or_init(|| {
+                let limit = usize::try_from(connections)
+                    .ok()?
+                    .checked_mul(READ_CONNECTION_RESIDENT_BYTES)?;
+                let options = self
+                    .pool
+                    .connect_options()
+                    .as_ref()
+                    .clone()
+                    .oteryn_wp3_resource_budget(Arc::new(ReadBudget(RootResidentLedger::new(
+                        limit,
+                    ))))
+                    // A transaction opened here without a mode of its own cannot write either.
+                    .options([("default_transaction_read_only", "on")]);
+                let (pool, maintenance) = PgPoolOptions::new()
+                    .max_connections(connections)
+                    .min_connections(0)
+                    .acquire_timeout(DB_PASS_DEADLINE)
+                    .idle_timeout(HOLDER_IDLE_TIMEOUT)
+                    .max_lifetime(HOLDER_MAX_LIFETIME)
+                    .connect_lazy_with_oteryn_wp3_runtime(options, &runtime);
+                (maintenance
+                    == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>(
+                    ))
+                .then_some(pool)
+            })
+            .as_ref()
+            .map(Some)
+            .ok_or(DurabilityError::RootNotReady)
+    }
+
+    /// Run one advisory read on a read connection, or on the write holder when the root has no
+    /// read connections. `operation` opens its own `begin_observation_transaction`; `context`
+    /// is the caller's, so a failed read can still name its step.
+    #[track_caller]
+    pub(in crate::durability) fn run_pooled_read<'r, T, C, F>(
+        &'r self,
+        context: &'r mut C,
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + 'r
+    where
+        T: Send + 'r,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'r,
+    {
+        let caller = std::panic::Location::caller();
+        async move {
+            let Some(pool) = self.read_pool()? else {
+                return self
+                    .try_issue_semantic_pass_at(caller)?
+                    .run_with_context(context, operation)
+                    .await;
+            };
+            let mut connection = self.checkout_read_connection(pool).await?;
+            // The answer of an earlier COMMIT may have been lost while this read waited.
+            self.require_settled_writes()?;
+            let deadline = self.semantic_deadline()?;
+            let result =
+                tokio::time::timeout_at(deadline, operation(&mut connection, deadline, context))
+                    .await
+                    .unwrap_or(Err(DurabilityError::RootPassDeadlineExceeded));
+            if matches!(
+                result,
+                Err(DurabilityError::RootPassDeadlineExceeded
+                    | DurabilityError::CommitOutcomeUnknown)
+            ) {
+                connection.close_on_drop();
+            }
+            result
+        }
+    }
+
+    /// A read taken while the outcome of a write is unknown could show the state before a
+    /// write that did commit, so it is refused until the holder is idle or replaced.
+    fn require_settled_writes(&self) -> Result<(), DurabilityError> {
+        if self.recovery.writes_settled() {
+            return Ok(());
+        }
+        self.request_ready();
+        note_checkout_refusal();
+        Err(DurabilityError::HolderBusy(HolderBusy(())))
+    }
+
+    /// Waits in arrival order for a read connection. A caller that must not wait while it holds
+    /// a lane or another guard gets only a connection that is idle now.
+    async fn checkout_read_connection(
+        &self,
+        pool: &PgPool,
+    ) -> Result<PoolConnection<Postgres>, DurabilityError> {
+        self.require_settled_writes()?;
+        let now = TokioInstant::now();
+        let deadline = [holder_deadline(), pass_issuance_deadline()]
+            .into_iter()
+            .flatten()
+            .fold(now + DB_PASS_DEADLINE, TokioInstant::min);
+        let connection = if holder_wait_forbidden() || deadline <= now {
+            pool.try_acquire()
+        } else {
+            match tokio::time::timeout_at(deadline, pool.acquire()).await {
+                Ok(Ok(connection)) => Some(connection),
+                Ok(Err(sqlx::Error::PoolTimedOut)) | Err(_) => None,
+                Ok(Err(error)) => return Err(error.into()),
+            }
+        };
+        connection.ok_or_else(|| {
+            note_checkout_refusal();
+            DurabilityError::HolderBusy(HolderBusy(()))
+        })
+    }
+}
