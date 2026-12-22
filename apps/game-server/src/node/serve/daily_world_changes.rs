@@ -1134,7 +1134,11 @@ pub(crate) mod tests {
                         // Separate native runtime: the spawn owner drives its own Tokio clock.
                         std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
                             exercise_fungus_snapshot(snapshot);
-                            exercise_grimvale_snapshot(snapshot);
+                            // Spirit Grounds adds its own rolled homes; this case counts Grimvale's.
+                            exercise_grimvale_snapshot(DailyWorldChanges {
+                                spirit_grounds: None,
+                                ..snapshot
+                            });
                             exercise_fury_snapshot(snapshot).map_err(|error| error.to_string())
                         })?.join().map_err(|_| "QWORLD physical owner thread failed")??;
                     }

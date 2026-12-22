@@ -270,6 +270,7 @@ async fn managed_grants(admin: &str) -> TestResult {
             BedSleepOutcome::Denied
         );
         assert_eq!(footprint(&h).await?, (1, 0, 0, "1".into()));
+        admit_owner(&h).await?;
         let mut acl_tx = h.pool.begin().await?;
         sqlx::query(
             "INSERT INTO game_house_management_receipts(game_session_id,command_id,character_id,
@@ -299,6 +300,7 @@ async fn managed_grants(admin: &str) -> TestResult {
             .execute(&mut *acl_tx)
             .await?;
         acl_tx.commit().await?;
+        dismiss_owner(&h).await?;
         let grants: Vec<String> = sqlx::query_scalar(
             "SELECT list_key FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid
                  AND house_key=$2 AND character_id=encode($3,'hex')::uuid",
@@ -317,6 +319,40 @@ async fn managed_grants(admin: &str) -> TestResult {
         drop(seal);
         h.cleanup().await?;
     }
+    Ok(())
+}
+
+/// The new owner's Active session and its current lease: only an admitted owner can edit the ACL.
+/// Both Characters share an account, so the sleeper's session is closed until `dismiss_owner`.
+async fn admit_owner(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3 WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(id(61).as_slice()).execute(&mut *tx).await?;
+    let sessions = sqlx::query("INSERT INTO game_durability_reconnect_sessions OVERRIDING USER VALUE SELECT (jsonb_populate_record(NULL::game_durability_reconnect_sessions,to_jsonb(s)||jsonb_build_object('game_session_id',encode($1,'hex')::uuid,'character_id',encode($2,'hex')::uuid,'session_state',2))).* FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($3,'hex')::uuid")
+        .bind(id(69).as_slice()).bind(id(67).as_slice()).bind(id(61).as_slice())
+        .execute(&mut *tx).await?.rows_affected();
+    let guards = sqlx::query("INSERT INTO game_durability_admission_character_guards SELECT (jsonb_populate_record(NULL::game_durability_admission_character_guards,to_jsonb(g)||jsonb_build_object('character_id',encode($1,'hex')::uuid,'holder_game_session_id',encode($2,'hex')::uuid,'eligible',true,'lease_generation',s.character_lease_generation))).* FROM game_durability_admission_character_guards g JOIN game_durability_reconnect_sessions s ON s.game_session_id=encode($2,'hex')::uuid WHERE g.character_id=encode($3,'hex')::uuid")
+        .bind(id(67).as_slice()).bind(id(69).as_slice()).bind(id(CHARACTER).as_slice())
+        .execute(&mut *tx).await?.rows_affected();
+    assert_eq!((sessions, guards), (1, 1));
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The owner logs out and the sleeper's session is current again.
+async fn dismiss_owner(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for (session, state) in [(69, 3_i16), (61, 1)] {
+        sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=$1 WHERE game_session_id=encode($2,'hex')::uuid")
+            .bind(state).bind(id(session).as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

@@ -25,6 +25,21 @@ fn house_spell_acl_runtime_role_edit_and_ownership_revision_fence_postgres() -> 
         .map_err(Into::into)
 }
 
+/// The harness opens a reconnectable session. A House management receipt
+/// needs the current holder's connected one.
+pub(super) async fn activate_session(h: &Harness) -> TestResult {
+    sqlx::query("INSERT INTO game_durability_fresh_admission_receipts SELECT '\\x01'::bytea || decode(repeat('00',32),'hex'),game_session_id,account_id,character_id,world_id,runtime_scope_channel_id,character_lease_generation,scope_ownership_generation,1,current_transport_ref,1,'{}',1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(id(50).as_slice())
+        .execute(&h.pool)
+        .await?;
+    let connected = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2,control_loss_epoch=NULL,original_grace_deadline=NULL,predecessor_generation=NULL,fresh_replay_key='\\x01'::bytea || decode(repeat('00',32),'hex') WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(id(50).as_slice())
+        .execute(&h.pool)
+        .await?;
+    assert_eq!(connected.rows_affected(), 1);
+    Ok(())
+}
+
 async fn run_case(admin: String) -> TestResult {
     let started = std::time::Instant::now();
     let h = Harness::create(admin, "house_spell_acl_runtime", true).await?;
@@ -34,6 +49,7 @@ async fn run_case(admin: String) -> TestResult {
         .bind(id(41).as_slice())
         .execute(&h.pool)
         .await?;
+    activate_session(&h).await?;
     let grants: (bool, bool, bool, bool) = sqlx::query_as("SELECT has_table_privilege('oteryn_game_runtime','game_house_ownership','SELECT'),has_table_privilege('oteryn_game_runtime','game_house_ownership','UPDATE'),(has_table_privilege('oteryn_game_runtime','game_house_acl_entries','INSERT') AND has_table_privilege('oteryn_game_runtime','game_house_acl_entries','DELETE')),has_table_privilege('oteryn_game_runtime','game_house_editors','UPDATE')").fetch_one(&h.pool).await?;
     assert_eq!(grants, (true, false, true, true));
     {
@@ -177,6 +193,7 @@ fn lock_order_case(editor: bool) -> TestResult {
                         .bind(id(41).as_slice())
                         .execute(&h.pool)
                         .await?;
+                    activate_session(&h).await?;
                     let result = if editor {
                         editor_order(&h).await
                     } else {
@@ -334,6 +351,7 @@ fn house_spell_acl_rejects_wildcard_without_consuming_editor() -> TestResult {
                         .bind(id(41).as_slice())
                         .execute(&h.pool)
                         .await?;
+                    activate_session(&h).await?;
                     {
                         let seal = h.recovery.seal_current().map_err(debug)?;
                         let recovery = h

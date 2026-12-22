@@ -501,6 +501,9 @@ fn house_rent_arrears_after_reacquisition_creates_new_eviction() -> TestResult {
                     .bind(HOUSE).execute(&mut *tx).await?;
                 tx.commit().await?;
                 seed_reacquired_house_history(&h).await?;
+                // A new tenure starts its own warning period; this one has already run out.
+                sqlx::query("UPDATE game_house_rent_state s SET grace_ownership_generation=p.ownership_generation FROM game_house_properties p WHERE (p.world_id,p.house_key)=(s.world_id,s.house_key) AND p.house_key=$1")
+                    .bind(HOUSE).execute(&h.pool).await?;
 
                 let seal = h.recovery.seal_current().map_err(debug)?;
                 let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;

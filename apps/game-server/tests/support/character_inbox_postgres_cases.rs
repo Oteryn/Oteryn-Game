@@ -784,6 +784,9 @@ fn inbox_rows_are_immutable_and_no_other_writer_touches_them() -> TestResult {
                 // I17a/I17b (0592): read-only EXISTS proof that a managed source
                 // sits in the owner's Inbox Gold Pouch; it never writes Inbox rows.
                 "game_equipment_nested_removal_guard",
+                // GUILD-BANK (3775): SELECT-only proof of a transfer receipt letter
+                // minted straight into its recipient's Inbox.
+                "game_guild_bank_receipt_mint_proven",
                 // HIRELING: unlinks only a consumed lamp, proven by this transaction's
                 // native item-use receipt; the Inbox delete guard still rejects other rows.
                 "game_hireling_inbox_lamp_unlink",
@@ -837,6 +840,7 @@ fn inbox_rows_are_immutable_and_no_other_writer_touches_them() -> TestResult {
             "game_admin_item_compensation_complete",
             "game_admin_world_placement_blocked",
             "game_daily_reward_pick_guard",
+            "game_guild_bank_receipt_mint_proven",
             "game_house_container_coin_pouch_destination",
             "game_house_disposition_native_removal_proven",
             "game_house_disposition_native_removal_proven_before_t135",

@@ -318,6 +318,138 @@ fn character_services_v2_backoff_never_delays_v1_and_grows_independently()
         })
 }
 
+/// Lists `script` pages of rename commands in order, then stays empty.
+struct ScriptedPeer {
+    script: std::vec::IntoIter<Result<usize, Failure>>,
+    next: usize,
+    log: Arc<Mutex<Vec<String>>>,
+    done: Arc<Notify>,
+}
+impl CommandSource for ScriptedPeer {
+    async fn exchange(&mut self, op: Operation, _: &str) -> Result<Vec<u8>, Failure> {
+        tokio::task::yield_now().await;
+        match op {
+            Operation::ListPendingCharacterCommandsV1 => {
+                Ok(br#"{"contract_version":1,"pending":[]}"#.to_vec())
+            }
+            Operation::ListPendingCharacterCommandsV2 => {
+                let page = match self.script.next() {
+                    Some(page) => page,
+                    None => {
+                        self.done.notify_one();
+                        Ok(0)
+                    }
+                };
+                let mut log = self.log.lock().map_err(|_| Failure::Unavailable)?;
+                let count = match page {
+                    Ok(count) => count,
+                    Err(failure) => {
+                        log.push("failed".into());
+                        return Err(failure);
+                    }
+                };
+                log.push(format!("listed {count}"));
+                let pending: Vec<_> = (self.next..self.next + count)
+                    .map(|n| {
+                        serde_json::json!({
+                            "command": "RenameCharacter",
+                            "operation_id": format!("0192a000-0000-7000-8000-{n:012x}"),
+                            "source_revision": n.to_string(),
+                        })
+                    })
+                    .collect();
+                self.next += count;
+                serde_json::to_vec(&serde_json::json!({"contract_version": 2, "pending": pending}))
+                    .map_err(|_| Failure::InvalidResponse)
+            }
+            _ => Ok(b"{}".to_vec()),
+        }
+    }
+}
+struct LoggingDecider(Arc<Mutex<Vec<String>>>);
+impl LoggingDecider {
+    fn push(&self, line: &str) {
+        if let Ok(mut log) = self.0.lock()
+            && log.last().map(String::as_str) != Some(line)
+        {
+            log.push(line.into());
+        }
+    }
+}
+impl Decider for LoggingDecider {
+    async fn decide(&mut self, _: &str, _: &str, _: Input<'_>) -> Decision {
+        Decision::Transient
+    }
+    async fn decide_services(&mut self, _: &str, _: &str, _: u64, _: Input<'_>) -> Decision {
+        self.push("decided");
+        Decision::Transient
+    }
+    async fn maintain_services(&mut self) {
+        self.push("maintained");
+    }
+}
+fn maintenance_log(
+    script: Vec<Result<usize, Failure>>,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let done = Arc::new(Notify::new());
+            let consumer = Consumer::new(
+                Clock::default(),
+                ScriptedPeer {
+                    script: script.into_iter(),
+                    next: 1,
+                    log: log.clone(),
+                    done: done.clone(),
+                },
+                LoggingDecider(log.clone()),
+                "oteryn:character-authority:primary".into(),
+                |_| {},
+            )
+            .with_services(true);
+            tokio::select! {
+                biased;
+                () = done.notified() => {}
+                () = consumer.run() => return Err("consumer ended".into()),
+            }
+            let log = log.lock().map_err(|_| "log poisoned")?;
+            Ok(log.clone())
+        })
+}
+
+#[test]
+fn deletion_finalization_waits_for_the_listed_commands() -> Result<(), Box<dyn std::error::Error>> {
+    let log = maintenance_log(vec![Ok(1)])?;
+    assert_eq!(log[..3], ["listed 1", "decided", "maintained"]);
+    Ok(())
+}
+
+#[test]
+fn deletion_finalization_waits_again_after_a_failed_listing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let full = MAX_ENTRIES;
+    let mut script = vec![Ok(0), Err(Failure::RateLimited)];
+    script.extend((0..SERVICES_CATCH_UP_PAGES).map(|_| Ok(full)));
+    let log = maintenance_log(script)?;
+    let maintained: Vec<_> = log
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| *line == "maintained")
+        .map(|(at, _)| {
+            log[..at]
+                .iter()
+                .filter(|line| line.starts_with("listed"))
+                .count()
+        })
+        .collect();
+    // Once after the empty page, then only when the catch-up allowance is used.
+    assert_eq!(maintained[..2], [1, 1 + SERVICES_CATCH_UP_PAGES]);
+    Ok(())
+}
+
 mod paid_world_receipts {
     use super::*;
     use crate::character_services_v2::PublishCharacterCommandReceiptV2;

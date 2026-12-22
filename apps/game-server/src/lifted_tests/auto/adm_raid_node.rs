@@ -197,7 +197,7 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
     register(h, &preview_delivery).await?;
     let receipt = completed(dispatch_fixture(h, &authority, preview_delivery).await?)?;
     let digest = receipt.preview.ok_or("preview result missing")?.digest;
-    assert!(h.root.due_raid_firings(channel).await?.is_empty());
+    assert!(due_firings(h, channel).await?.is_empty());
 
     let approved_at: String = sqlx::query_scalar(NOW).fetch_one(&h.pool).await?;
     let mut execute = preview.clone();
@@ -248,7 +248,7 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
         }
     ));
     if schedule {
-        assert!(h.root.due_raid_firings(channel).await?.is_empty());
+        assert!(due_firings(h, channel).await?.is_empty());
         let params: RaidScheduleParams = serde_json::from_value(execute.request.params.clone())?;
         let provisioned: bool = sqlx::query_scalar(
             "SELECT game_admin_provision_stage_authority($1::text::uuid,1,$2,$3,1,$4::text::timestamptz)",
@@ -259,7 +259,9 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
             "SELECT greatest($1::bigint-floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint,0)",
         ).bind(i64::try_from(params.scheduled_at_ms)?).fetch_one(&h.pool).await?;
         tokio::time::sleep(std::time::Duration::from_millis(u64::try_from(remaining)?)).await;
+        h.root.await_ready().await?;
         tick_schedule_fixture(h, &authority).await?;
+        h.root.await_ready().await?;
         tick_schedule_fixture(h, &authority).await?;
         let receipts: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM admin_effect_stage_decisions WHERE stage_id=$1::text::uuid AND state='committed'",
@@ -270,7 +272,7 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
             execute.request.admin_operation_id
         );
     }
-    let firings = h.root.due_raid_firings(channel).await?;
+    let firings = due_firings(h, channel).await?;
     assert_eq!(firings.len(), 1);
     assert_eq!(firings[0].1, key);
     if schedule {
@@ -287,6 +289,15 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
         );
     }
     Ok(())
+}
+
+/// A refused dispatch can retire its holder, so wait for the root to rearm first.
+async fn due_firings(
+    h: &Harness,
+    channel: ChannelId,
+) -> TestResult<Vec<([u8; 16], ProductionKey)>> {
+    h.root.await_ready().await?;
+    Ok(h.root.due_raid_firings(channel).await?)
 }
 
 pub(super) fn completed(reply: Reply) -> TestResult<Box<NodeReceipt>> {

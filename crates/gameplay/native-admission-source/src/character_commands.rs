@@ -797,6 +797,9 @@ impl Cursor {
 /// The consumer loop (§4.1): list, read, decide, publish, one exchange at a time.
 #[path = "character_services_consumer.rs"]
 mod services;
+/// Full V2 pages read before finalization may run without a short page.
+const SERVICES_CATCH_UP_PAGES: usize = 8;
+
 pub struct Consumer<C, S, D> {
     services_enabled: bool,
     services_wire: bool,
@@ -840,6 +843,8 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
     pub async fn run(mut self) {
         let mut backoff = [POLL; 2];
         let mut due = [self.clock.elapsed(); 2];
+        // V2 pages processed since the start or the last failed one.
+        let mut services_pages = 0;
         loop {
             self.next_wire();
             let wire = usize::from(self.services_wire);
@@ -850,9 +855,6 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                     self.clock.sleep(next.saturating_sub(now)).await;
                 }
                 continue;
-            }
-            if self.services_wire {
-                self.decider.maintain_services().await;
             }
             let after = self.cursor.next_request(self.clock.elapsed());
             let Ok(body) = self.list_body(after.as_ref()) else {
@@ -877,6 +879,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                         failure.label(),
                         started,
                     );
+                    if self.services_wire {
+                        services_pages = 0;
+                    }
                     backoff[wire] = if failure.backs_off() {
                         backoff[wire].saturating_mul(2).clamp(POLL, MAX_BACKOFF)
                     } else {
@@ -910,6 +915,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 }
             }
             if throttled {
+                if self.services_wire {
+                    services_pages = 0;
+                }
                 backoff[wire] = backoff[wire].saturating_mul(2).clamp(POLL, MAX_BACKOFF);
                 if self.services_enabled {
                     due[wire] = self.clock.elapsed().saturating_add(backoff[wire]);
@@ -920,6 +928,18 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             }
             backoff[wire] = POLL;
             let short = entries.len() < MAX_ENTRIES;
+            if self.services_wire {
+                // Finalization must not outrun a cancel already waiting at the
+                // Platform, but a long backlog may delay it only this far.
+                services_pages = if short {
+                    SERVICES_CATCH_UP_PAGES
+                } else {
+                    SERVICES_CATCH_UP_PAGES.min(services_pages + 1)
+                };
+                if services_pages == SERVICES_CATCH_UP_PAGES {
+                    self.decider.maintain_services().await;
+                }
+            }
             self.cursor.advance(&entries);
             if self.services_enabled {
                 due[wire] =
