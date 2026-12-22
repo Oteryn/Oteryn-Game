@@ -125,6 +125,7 @@ include!("client_row_p09_mount.rs");
 include!("client_row_p10_mount.rs");
 include!("client_row_p11_mount.rs");
 include!("client_row_p12a_mount.rs");
+include!("client_row_p12b_mount.rs");
 include!("client_row_p12c_mount.rs");
 include!("client_row_p13_mount.rs");
 include!("client_row_p14_mount.rs");
@@ -135,6 +136,7 @@ include!("client_row_p18_mount.rs");
 include!("client_row_p19_mount.rs");
 include!("client_row_p20_mount.rs");
 include!("client_row_p21_mount.rs");
+include!("client_row_p22_mount.rs");
 include!("client_row_p23c_mount.rs");
 include!("client_row_s01_mount.rs");
 include!("client_row_s02_mount.rs");
@@ -3520,6 +3522,41 @@ pub(super) async fn journeys(
             if e2e_row_selected(314) {
                 verdict::indexed("I19.client", async {
                     client_row_i18::run_packet(clients, client_row_i18::Row::Recipes).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(315) {
+                verdict::indexed("P12b.client", async {
+                    client_row_p12b::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(316) {
+                verdict::indexed("P22a.client", async {
+                    client_row_p22::run_packet(clients, client_row_p22::Row::Membership).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(317) {
+                verdict::indexed("P22b.client", async {
+                    client_row_p22::run_packet(clients, client_row_p22::Row::KillGate).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(318) {
+                verdict::indexed("P22c.client", async {
+                    client_row_p22::run_packet(clients, client_row_p22::Row::Persistence).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(319) {
+                verdict::indexed("P22d.client", async {
+                    client_row_p22::run_packet(clients, client_row_p22::Row::LiveRefresh).await;
                     release_row_characters(clients).await
                 })
                 .await;

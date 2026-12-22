@@ -10,3 +10,7 @@ pub use view::{bestiary_rows, panel_text, tracker_rows, tracker_selection};
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/e2e_p22.rs"]
+mod e2e_p22;
