@@ -45,6 +45,8 @@ owned_paths:
 - Details typed for one product are cleared when another product is selected.
 - Buttons that would do nothing are disabled: the payment switch of a product that tokens cannot
   buy, and Store, history and gift buttons while a Store or gift request runs.
+- A balance read keeps the chosen token payment; when tokens no longer pay, nothing is selected.
+- A Store closed during the name lookup reads its products again.
 - A purchase result leaves the window with the player's next choice, and a background read keeps an
   earlier message.
 - A new purchase that cannot be retained was never sent and is released. A sent purchase stays
@@ -70,7 +72,7 @@ owned_paths:
 ## Validation
 
 - `cargo fmt --all --check`: clean.
-- Not run before the push: none of the 27 `crv10_` tests was seen red or green, and nothing was
+- Not run before the push: none of the 31 `crv10_` tests was seen red or green, and nothing was
   compiled. The queued local run was ended when the owner moved all tests to GitHub CI. The commits
   are split into tests first and fixes second, so a red run is still possible on the first one.
 

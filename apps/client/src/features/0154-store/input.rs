@@ -97,6 +97,7 @@ impl PlayLink {
             if store.browser.search
                 == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
             {
+                store.browser.recent = store.home_supported;
                 store.browser.category = "featured".into();
                 store.browser.search.clear();
             }

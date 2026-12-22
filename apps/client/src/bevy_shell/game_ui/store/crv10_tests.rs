@@ -540,9 +540,15 @@ fn crv10_store_checkout_during_a_request_reads_the_balance_afterwards() -> Resul
     query(&mut rx)?;
     finish_checkout(link(&app)?)?;
     // The worker reaches the busy Store before the running request is answered.
-    std::thread::sleep(Duration::from_millis(200));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !link(&app)?.store_panel().balance_refresh {
+        if Instant::now() >= deadline {
+            return Err("the finished checkout never reached the busy Store".into());
+        }
+        std::thread::yield_now();
+    }
     accept(&outbox, &page(250))?;
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(5);
     let refresh = loop {
         app.update();
         match rx.try_recv() {
@@ -611,5 +617,118 @@ fn crv10_store_purchase_settles_after_an_abandoned_inbox_read() -> ResultTest {
         panel.purchase.map(|purchase| purchase.code),
         Some(wire::StorePurchaseCode::Accepted)
     );
+    Ok(())
+}
+
+/// Tokens were chosen, so a balance read must never turn the next purchase into coins.
+#[test]
+fn crv10_store_balance_read_keeps_the_token_payment() -> ResultTest {
+    const OFFER: &str = "store:outfit:field-surgeon";
+    for (category, payable) in [("cosmetics.outfits", true), ("featured", false)] {
+        let (mut app, mut rx, outbox) = specialized_store(true, OFFER, "cosmetics.outfits")?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .confirm_store_purchase = false;
+        assert_eq!(command(&mut rx)?.command_type, 6187);
+        reply(
+            &outbox,
+            250_u64.to_le_bytes().to_vec(),
+            CommandStatus::Accepted,
+        );
+        app.update();
+        click(&mut app, Kind::TokenPayment)?;
+        link(&app)?.store_reload_page();
+        query(&mut rx)?;
+        let mut again = stock(240, vec![product(OFFER, "Field Surgeon", 100)]);
+        again.products[0].category = category.into();
+        accept(&outbox, &again)?;
+        app.update();
+        if payable {
+            click(&mut app, Kind::Buy)?;
+            let sent = command(&mut rx)?;
+            assert_eq!(sent.command_type, wire::cosmetic_tokens::PURCHASE);
+        } else {
+            assert!(link(&app)?.store_panel().catalogue.is_none());
+            assert_ne!(enabled(&mut app, Kind::Buy), Some(true));
+        }
+        assert!(rx.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn crv10_store_cancelled_purchase_does_not_show_the_old_result() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    for repeat in [false, true] {
+        if repeat {
+            click(&mut app, Kind::Product(0))?;
+            click(&mut app, Kind::Buy)?;
+            click(&mut app, Kind::Cancel)?;
+            assert!(!text(&mut app).contains("Purchase completed."));
+        }
+        let bought = buy(&mut app, &mut rx)?;
+        settle(
+            &outbox,
+            bought.purchase_request_id,
+            wire::StorePurchaseCode::Accepted,
+        )?;
+        app.update();
+        query(&mut rx)?;
+        accept(&outbox, &page(250))?;
+        app.update();
+        assert!(text(&mut app).contains("Purchase completed."));
+    }
+    Ok(())
+}
+
+/// The name offer, selected from the start on a Store that checks names.
+fn name_store(shown: &browse::Page) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+    let (play, mut rx, outbox) = play_channel();
+    outbox.bevy_store_name_initialize();
+    play.store_set_open(true);
+    query(&mut rx)?;
+    accept(&outbox, shown)?;
+    Ok((store_app(App::new(), play)?, rx, outbox))
+}
+
+#[test]
+fn crv10_store_name_change_does_not_take_over_the_gift_recipient() -> ResultTest {
+    let mut shown = name_page();
+    shown.products.remove(0);
+    let (mut app, _rx, _outbox) = name_store(&shown)?;
+    click(&mut app, Kind::Gift)?;
+    edit(&mut app, 0, "Recipient Name");
+    edit(&mut app, 1, "1");
+    click(&mut app, Kind::NameChange)?;
+    let kept = fields(&app);
+    assert_eq!([&kept[0], &kept[1], &kept[2]], ["", "", ""]);
+    Ok(())
+}
+
+#[test]
+fn crv10_store_closed_during_the_name_lookup_reopens_with_products() -> ResultTest {
+    let (mut app, mut rx, outbox) = name_store(&page(250))?;
+    click(&mut app, Kind::NameChange)?;
+    assert_eq!(query(&mut rx)?.search, wire::CHARACTER_NAME_CHANGE_OFFER);
+    link(&app)?.store_set_open(false);
+    app.update();
+    link(&app)?.store_set_open(true);
+    app.update();
+    assert!(rx.try_recv().is_err(), "the lookup is still running");
+    accept(&outbox, &name_page())?;
+    assert!(link(&app)?.store_panel().catalogue.is_none());
+    app.update();
+    let products = query(&mut rx)?;
+    assert_eq!(
+        (products.category.as_str(), products.search.as_str()),
+        ("featured", "")
+    );
+    accept(&outbox, &page(250))?;
+    app.update();
+    assert!(text(&mut app).contains("Test product"));
+    assert!(!text(&mut app).contains("Character Name Change (other)"));
+    assert!(rx.try_recv().is_err());
     Ok(())
 }
