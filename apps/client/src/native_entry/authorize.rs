@@ -125,12 +125,34 @@ pub(super) async fn authorize(
         .map(|target| target.pair.clone())
         .or_else(|| queued.clone());
     let mut quick = !config.require_character_picker;
+    // Quick login enters the last World and Channel again, instead of the topology chooser.
+    let mut saved = (quick && previous.is_none() && config.select_topology.is_some())
+        .then(|| {
+            config.device_sessions.saved_topology(
+                config
+                    .session_options
+                    .unwrap_or_else(|| session_options(config.preference_path.as_deref())),
+            )
+        })
+        .flatten();
+    // True until the character is chosen for a restored World and Channel.
+    let mut restored = false;
     'authorize: loop {
         let directory = directory_client
             .fetch_directory(cancellation.clone())
             .await
             .map_err(topology::refusal)?;
-        let pair = topology::choose(&directory, config, previous.as_ref(), &cancellation).await?;
+        if let Some(saved) = saved.take() {
+            if topology::resolve(&directory, &saved).is_some() {
+                previous = Some(saved);
+                restored = true;
+            } else {
+                // The last Channel is gone: the normal choosers.
+                quick = false;
+            }
+        }
+        let mut pair =
+            topology::choose(&directory, config, previous.as_ref(), &cancellation).await?;
         previous = Some(pair.clone());
 
         check_cancel(&cancellation)?;
@@ -224,6 +246,17 @@ pub(super) async fn authorize(
             } else {
                 ""
             };
+            let quick_choice = device
+                .as_ref()
+                .filter(|_| quick && pinned.is_none())
+                .and_then(|attempt| attempt.quick_selection(&rows));
+            if std::mem::take(&mut restored) && quick_choice.is_none() {
+                // The last character cannot be chosen: the normal choosers, on this sign-in.
+                quick = false;
+                pair = topology::choose(&directory, config, None, &cancellation).await?;
+                previous = Some(pair.clone());
+                continue;
+            }
             if !empty && rows.is_empty() {
                 return Err(if explicit_id.is_empty() {
                     GameplayEntryError::CharacterWorldMismatch
@@ -244,11 +277,7 @@ pub(super) async fn authorize(
                         channel_id: None,
                     }
                 }
-            } else if quick
-                && let Some(selection) = device
-                    .as_ref()
-                    .and_then(|attempt| attempt.quick_selection(&rows))
-            {
+            } else if let Some(selection) = quick_choice {
                 selection
             } else {
                 config.training_queue.clear();
@@ -326,7 +355,7 @@ pub(super) async fn authorize(
                         return Err(rejected(PublicClass::RetryLogin));
                     };
                     if let Some(attempt) = &device {
-                        attempt.remember_selection(&character_id, Some(&pair.channel_id));
+                        attempt.remember_selection(&character_id, Some(&pair));
                     }
                     return Ok(Authorized {
                         ticket,
