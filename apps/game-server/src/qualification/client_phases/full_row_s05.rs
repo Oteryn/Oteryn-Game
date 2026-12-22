@@ -221,10 +221,9 @@ async fn attempt_transfer(
         )
         .await?;
     let observed = format!("status={:?},payload={:?}", reply.status, reply.payload);
-    let accepted = matches!(
-        reply.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) && house_transfer::decode_house_transfer_ack(&reply.payload).is_ok();
+    // Every request carries a new command id, so a replayed result is not this transfer.
+    let accepted = reply.status == CommandStatus::Accepted
+        && house_transfer::decode_house_transfer_ack(&reply.payload).is_ok();
     Ok((accepted, observed))
 }
 
@@ -341,11 +340,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.fail("acl-conflict", format!("{stale_reply},disposition={stale_d}"));
     }
 
+    let house_id = full_row_c10::authored_houses()?
+        .into_iter()
+        .find(|(_, key, _)| *key == private.house)
+        .map(|(id, _, _)| id)
+        .ok_or("selected House has no authored engine id")?;
     let (entered, enter_reply) = attempt_transfer(&mut client, &private.house, false).await?;
-    if entered {
-        row.pass("entry", client.world_spatial().actor_position);
+    let inside = tile(client.world_spatial().actor_position)?;
+    if entered && world.facts().house_id(inside) == Some(house_id) {
+        row.pass("entry", inside);
     } else {
-        row.fail("entry", enter_reply);
+        row.fail("entry", format!("{enter_reply},position={inside:?}"));
     }
     let (exited, exit_reply) = attempt_transfer(&mut client, &private.house, true).await?;
     if entered && exited && tile(client.world_spatial().actor_position)? == at {
@@ -397,6 +402,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.fail("cancel-move-out", format!("{cancel_reply},disposition={cancel_d},row={cancelled_row:?}"));
     }
 
+    let old_session = client.join_snapshot().game_session_id;
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         row.fail("fresh-admission-state", format!("logout={logout:?}"));
@@ -404,9 +410,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     drop(client);
     let mut fresh = connect_character(clients, 0xb6, 1).await?;
+    let new_session = fresh.join_snapshot().game_session_id != old_session;
     let persisted = query(&mut fresh, world_bytes).await?;
     let persisted = persisted.iter().find(|candidate| candidate.house == private.house);
+    // The state must also hold this row's own writes, not only be unchanged.
     if let (Some(before), Some(after)) = (cancelled_row, persisted)
+        && new_session
+        && acl_revision > current.acl_revision
+        && after.acl_revision == acl_revision
+        && (after.owned || after.maximum == Some(maximum))
         && before.owned == after.owned
         && before.maximum == after.maximum
         && before.acl_revision == after.acl_revision
