@@ -1,3 +1,5 @@
+// Wire tests: these cases send raw frames, not Session or a panel. The client path of this
+// feature is covered by i18a (browse panel over Session).
 use super::super::fixture::{Harness, debug};
 use super::TestResult;
 use super::support::{self, Case, count};
@@ -5,7 +7,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_protocol_oteryn::{self as protocol, browse_field as wire};
 
 #[test]
-fn client_e2e_browse_field() -> TestResult {
+fn wire_browse_field() -> TestResult {
     support::scenario(Case::BrowseField)
 }
 

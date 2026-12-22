@@ -8,12 +8,12 @@ use super::super::{Dependencies, TestResult, prepare_current_session};
 use super::support;
 use crate::foundation::{ChannelContentPin, MovementLocalPosition, WorldId};
 use crate::gameplay_transport::{
-    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
-    connection::FirstEntryOutcome,
+    capabilities::SelectedCapabilities,
+    connection::{FirstEntryOutcome, FreshAdmissionAuthority},
 };
 use oteryn_client_runtime::tutorial_notices::{self, Notice};
 use oteryn_gameplay_quests::tutorial::HOLE_TEXT;
-use oteryn_session::{SessionEvent, StepDirection, StepDisposition};
+use oteryn_session::{SessionError, SessionEvent, StepDirection, StepDisposition};
 
 #[test]
 fn client_e2e_add0031_hole_refusal_and_forcefield_hint_follow_durable_progress() -> TestResult {
@@ -58,7 +58,7 @@ fn client_e2e_add0031_hole_refusal_and_forcefield_hint_follow_durable_progress()
         );
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[13, 31])
+            SelectedCapabilities::select(owner.offered_capabilities(), &[13, 31])
                 .ok_or("tutorial capabilities")?;
         assert!(admitted.continuity.selected_capabilities.contains(31));
         let progress = async || -> TestResult<(i64, i16, bool, bool)> {
@@ -79,8 +79,8 @@ fn client_e2e_add0031_hole_refusal_and_forcefield_hint_follow_durable_progress()
             assert_eq!(progress().await?, before);
 
             // Stage the Portal arrival through the movement owner, as in the vocation
-            // dispatch fixture. The production reconciliation decides which hint to push.
-            let landing = {
+            // dispatch fixture: this entry room has no walkable Newhaven cells.
+            {
                 let mut runtime = deps.runtime.lock().await;
                 let mut movement = runtime.borrow_movement_position();
                 let mut at = movement.read(deps.actor).map_err(debug)?;
@@ -94,19 +94,12 @@ fn client_e2e_add0031_hole_refusal_and_forcefield_hint_follow_durable_progress()
                         .commit_cardinal(at, MovementLocalPosition { y, ..at.position() })
                         .map_err(debug)?;
                 }
-                at.position()
-            };
-            let fence = owner
-                .current_quest_fence(admitted.game_session_id)
-                .await
-                .map_err(|()| "tutorial fence")?
-                .ok_or("tutorial fence")?;
-            owner
-                .reconcile_tutorial_position(fence, landing)
-                .await
-                .map_err(|()| "forcefield transition")?;
-            // A command gives the connection an opportunity to publish the queued notice.
-            session.step(StepDirection::East).await?;
+            }
+            assert_eq!(progress().await?, before);
+            // The served step reconciles the tutorial position itself (the test does not),
+            // and the arrival cell is outside the room, so the step does not move.
+            let forcefield = session.step(StepDirection::East).await?;
+            assert_ne!(forcefield.disposition, StepDisposition::Moved);
             assert_eq!(
                 notice(&mut session).await?,
                 Notice::Tutorial("Tutorial: choose your vocation to begin your adventure.".into())
@@ -123,8 +116,19 @@ fn client_e2e_add0031_hole_refusal_and_forcefield_hint_follow_durable_progress()
 }
 
 async fn notice(session: &mut support::Client) -> TestResult<Notice> {
+    let deadline = tokio::time::Instant::now() + support::WAIT;
+    const TIMED_OUT: &str = "timed out waiting for the tutorial notice";
     loop {
-        for event in session.wait_for_events(support::WAIT).await? {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(TIMED_OUT.into());
+        }
+        let events = match session.wait_for_events(remaining).await {
+            Ok(events) => events,
+            Err(SessionError::Timeout("pushed domain event")) => return Err(TIMED_OUT.into()),
+            Err(error) => return Err(error.into()),
+        };
+        for event in events {
             if let SessionEvent::TutorialNotice(delta) = event {
                 return Ok(tutorial_notices::tutorial(delta.value));
             }

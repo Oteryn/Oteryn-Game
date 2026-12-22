@@ -1,9 +1,10 @@
 use super::super::{TestResult, client_e2e_runtime as support};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
-    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+    capabilities::SelectedCapabilities,
     condition_status as condition_offer,
     connection::{AdmittedSession, FreshAdmissionAuthority},
+    world_required_capabilities::offered_for_scope,
 };
 use oteryn_client_runtime::{
     condition_status, raw_feature,
@@ -33,7 +34,7 @@ pub(super) async fn exercise(
     ];
     // This native entry fixture has no bundle map, so its base offer omits condition status.
     let offered = condition_offer::offered(
-        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        offered_for_scope(true, owner.active_generation),
         owner.condition_status_available(),
     );
     admitted.continuity.selected_capabilities =

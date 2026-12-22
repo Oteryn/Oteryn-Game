@@ -1,9 +1,8 @@
 use super::super::{
     TestResult, client_e2e_combat_wait as combat_wait, client_e2e_runtime as support,
 };
-use crate::gameplay_transport::capabilities::{
-    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
-};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::world_required_capabilities::offered_for_scope;
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::world_interaction::{Action, Command, Target, send};
 use oteryn_gameplay_progression::regeneration::FOOD_TICK_MS;
@@ -55,7 +54,7 @@ pub(super) async fn exercise(
         CAPABILITY_ITEM_USE_V1,
     ];
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+        SelectedCapabilities::select(offered_for_scope(true, owner.active_generation), supported)
             .ok_or("food use capabilities")?;
     assert_eq!(
         admitted.continuity.selected_capabilities.as_slice(),

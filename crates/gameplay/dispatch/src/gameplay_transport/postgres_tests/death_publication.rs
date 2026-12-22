@@ -1,9 +1,9 @@
 //! P12c.client: the live connection sees the lethal vitals before its temple respawn.
 use super::full_world_support::{TestResult, world_scenario};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
 use crate::gameplay_transport::connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted};
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use crate::gameplay_transport::world_required_capabilities::offered_for_scope;
 use oteryn_protocol_oteryn::actor_spell::{
     CAPABILITY_DEATH_OCCURRENCE_V1, STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals_delta,
 };
@@ -170,9 +170,11 @@ fn scenario_with_client(
             if with_occurrence {
                 supported.push(CAPABILITY_DEATH_OCCURRENCE_V1);
             }
-            admitted.continuity.selected_capabilities =
-                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
-                    .ok_or("capability selection")?;
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                offered_for_scope(true, owner.active_generation),
+                &supported,
+            )
+            .ok_or("capability selection")?;
             assert_eq!(
                 admitted.continuity.selected_capabilities.as_slice(),
                 supported

@@ -703,11 +703,7 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_loop_training(&mut admitted).await;
         }
-        let mut offers = if matches!(case, Case::S04b | Case::S04c | Case::S14a | Case::S19) {
-            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES.to_vec()
-        } else {
-            owner.offered_capabilities().to_vec()
-        };
+        let mut offers = owner.offered_capabilities().to_vec();
         offers =
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
         if matches!(case, Case::S06) {
@@ -1203,7 +1199,8 @@ pub(super) async fn wait_for_session_events(
         }
         Ok::<_, oteryn_session::SessionError>(())
     })
-    .await??;
+    .await
+    .map_err(|_| "timed out waiting for the expected session state")??;
     Ok(())
 }
 
@@ -1230,16 +1227,11 @@ pub(super) async fn wait_views(
     client: &mut Client,
     ready: impl Fn(&runtime::container_tree::ContainerViews) -> bool,
 ) -> TestResult<runtime::container_tree::ContainerViews> {
-    loop {
-        if let Some(views) = client.container_views()
-            && ready(views)
-        {
-            return Ok(views.clone());
-        }
-        client
-            .wait_for_events(std::time::Duration::from_secs(5))
-            .await?;
-    }
+    super::super::client_e2e_combat_wait::for_client_state(client, "container views", |client| {
+        client.container_views().is_some_and(&ready)
+    })
+    .await?;
+    Ok(client.container_views().cloned().ok_or("container views")?)
 }
 
 pub(super) async fn move_for_player(
@@ -1309,14 +1301,10 @@ pub(super) async fn wait_inventory(
     client: &mut Client,
     ready: impl Fn(&runtime::inventory::CharacterInventory) -> bool,
 ) -> TestResult {
-    loop {
-        if client.inventory().is_some_and(&ready) {
-            return Ok(());
-        }
-        client
-            .wait_for_events(std::time::Duration::from_secs(5))
-            .await?;
-    }
+    super::super::client_e2e_combat_wait::for_client_state(client, "character inventory", |client| {
+        client.inventory().is_some_and(&ready)
+    })
+    .await
 }
 
 pub(super) async fn reward_bag_case(
@@ -1574,11 +1562,21 @@ pub(super) async fn npc_line(
         runtime::npc_shop::NpcIntentDisposition::Ok,
         "{input}"
     );
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(25);
+    let timed_out = || format!("timed out waiting for the NPC conversation reply to {input}");
     loop {
-        for event in client
-            .wait_for_events(std::time::Duration::from_secs(5))
-            .await?
-        {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(timed_out().into());
+        }
+        let events = match client.wait_for_events(remaining).await {
+            Ok(events) => events,
+            Err(oteryn_session::SessionError::Timeout("pushed domain event")) => {
+                return Err(timed_out().into());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        for event in events {
             if let oteryn_session::SessionEvent::NpcConversation(update) = event {
                 panel.apply(update.value);
                 return Ok(());
@@ -1624,14 +1622,10 @@ pub(super) async fn wait_vitals(
     client: &mut Client,
     ready: impl Fn(&oteryn_session::ActorVitals) -> bool,
 ) -> TestResult {
-    loop {
-        if client.actor_vitals().is_some_and(&ready) {
-            return Ok(());
-        }
-        client
-            .wait_for_events(std::time::Duration::from_secs(5))
-            .await?;
-    }
+    super::super::client_e2e_combat_wait::for_client_state(client, "actor vitals", |client| {
+        client.actor_vitals().is_some_and(&ready)
+    })
+    .await
 }
 
 pub(super) async fn tracker_add(

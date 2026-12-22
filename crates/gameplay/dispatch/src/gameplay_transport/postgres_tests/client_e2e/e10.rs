@@ -1,4 +1,4 @@
-use super::super::fixture::{Harness, id};
+use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::support::{self, Case, count, runtime, send_command, with_step_peer};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
@@ -70,6 +70,26 @@ pub(super) async fn exercise(
         assert_eq!(count(h, REQUESTS).await?, 1);
         assert_eq!(count(h, "SELECT count(*) FROM store_delivery_receipts").await?, 1);
         assert_eq!(count(h, "SELECT count(*) FROM game_store_purchase_history WHERE offer_key='store:exercise-sword' AND price=25").await?, 1);
+        // The 25-coin debit shows in a refreshed catalogue and in the Platform wallet.
+        panel.catalogue = None;
+        let command = catalogue(&mut panel).ok_or("catalogue refresh")?;
+        apply_result(&mut panel, &send_command(&mut client, &command).await?);
+        assert!(panel_text(&panel).contains("Balance: 35 Oteryn Coins"));
+        let wallet = owner
+            .store
+            .as_ref()
+            .ok_or("store")?
+            .lock()
+            .await
+            .balance(&super::super::store_fixtures::uuid(&id(40)))
+            .await
+            .map_err(debug)?;
+        let coins: Vec<_> = wallet
+            .balances
+            .iter()
+            .map(|balance| (balance.currency.as_str(), balance.available.as_str()))
+            .collect();
+        assert_eq!(coins, [("COINS", "35")]);
         Ok(())
     }).await
 }
