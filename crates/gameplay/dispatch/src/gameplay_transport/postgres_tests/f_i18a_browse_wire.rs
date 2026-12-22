@@ -215,13 +215,6 @@ mod wire {
                     assert!(admitted.continuity.item_view.view_commands.admit(now));
                 }
             }
-            Case::Backpack => {
-                admitted
-                    .item_fence
-                    .as_mut()
-                    .ok_or("active item fence")?
-                    .character_lease_generation += 1;
-            }
             _ => {}
         }
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -278,6 +271,17 @@ mod wire {
                     None
                 }
                 Case::Backpack => {
+                    // The join reads the carried inventory under the same fence, so
+                    // the lease moves only once the snapshot is through.
+                    let changed = sqlx::query(
+                        "UPDATE game_durability_reconnect_sessions
+                         SET character_lease_generation = character_lease_generation + 1
+                         WHERE game_session_id = encode($1, 'hex')::uuid",
+                    )
+                    .bind(admitted.game_session_id.as_bytes().as_slice())
+                    .execute(&harness.pool)
+                    .await?;
+                    assert_eq!(changed.rows_affected(), 1);
                     for id in 1..=2 {
                         send(&mut client, id, &open).await?;
                         outcome(
@@ -658,9 +662,8 @@ mod wire {
         let views = views(client).await?;
         assert_eq!(views.views.len(), 1);
         let view = &views.views[0];
-        // Crystal 201189f8 src/items/containers/container.cpp:61-77 iterates
-        // the item vector (excluding terrain) and pushes each eligible item
-        // to the front. The authored bag precedes the later ground coin.
+        // `browse_rules::display_order` lists the lowest item first, as Tibia
+        // Global does. The authored bag lies below the later ground coin.
         assert_eq!(view.browse.ok_or("mixed tile")?.total, 2);
         let actual: Vec<_> = view
             .entries
@@ -669,7 +672,7 @@ mod wire {
             .collect();
         assert_eq!(
             actual,
-            [(coin.item_definition_ref, 7), (bag.item_definition_ref, 1)]
+            [(bag.item_definition_ref, 1), (coin.item_definition_ref, 7)]
         );
         Ok(())
     }

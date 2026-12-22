@@ -227,6 +227,7 @@ async fn scenario(admin: String, direction: StepDirection, south_blocked: bool, 
     let mut owner = deps.owner(&harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
+    deps.bind_current_lease(&owner).await?;
     deps.initialize(&owner).await;
     let fence = owner
         .current_quest_fence(session)

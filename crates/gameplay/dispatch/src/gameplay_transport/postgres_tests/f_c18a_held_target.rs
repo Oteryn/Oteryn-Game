@@ -805,8 +805,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         if case == Case::Replay {
             assert_eq!(runtime.live_creature_health(hit), None);
         } else {
-            // The fixed cast occurrence against an unmodified Rat lands at the lower bound.
-            assert_eq!(runtime.live_creature_health(hit), Some(HEALTH - 2));
+            // The draw is keyed by the content source digest and the fixed cast occurrence. For
+            // this content it is the lower bound, 2; the Rat's 0.12 % mitigation truncates it to 1.
+            assert_eq!(runtime.live_creature_health(hit), Some(HEALTH - 1));
         }
         assert_eq!(runtime.live_creature_health(untouched), Some(HEALTH));
         assert_eq!(

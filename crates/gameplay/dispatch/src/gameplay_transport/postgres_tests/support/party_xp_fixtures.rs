@@ -953,7 +953,7 @@ async fn scenario(
                         );
                         u64::from_be_bytes(hash[..8].try_into().expect("hash"))
                     };
-                    value(0) % 4 == u64::from(kind - 1) && value(1) % 9 == 8
+                    value(0) % 4 == u64::from(kind - 1) && value(1) % 10 == 9
                 })
                 .ok_or("prey entropy")?;
             sqlx::query("UPDATE game_prey_decision_root SET secret=$1")

@@ -122,6 +122,7 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
         h,
         steps: Cell::new(0),
         exiva_calls: Cell::new(0),
+        commands: Default::default(),
     };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -192,9 +193,15 @@ struct Probe<'a, A> {
     h: &'a Harness,
     steps: Cell<usize>,
     exiva_calls: Cell<usize>,
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
 impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for Probe<'_, A> {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.commands)
+    }
     async fn admit(
         &self,
         _: FreshAdmissionAttempt<'_>,
@@ -515,6 +522,7 @@ async fn check_busy_add_name(
         h,
         steps: Cell::new(0),
         exiva_calls: Cell::new(0),
+        commands: Default::default(),
     };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -538,13 +546,13 @@ async fn check_busy_add_name(
             return Err("semantic pass".into());
         };
         let mut held = Some(pass);
-        for _ in 0..2 {
+        for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
             client.write_u32(add_name.len() as u32).await?;
             client.write_all(&add_name).await?;
             let frame = read_message(&mut client, MessageType::CommandResult).await?;
             let result = decode_command_result(decode_wire_envelope(&frame)?.payload())?;
             assert_eq!(result.command_id, admitted.continuity.next_command_id);
-            assert_eq!(result.status, CommandStatus::Rejected);
+            assert_eq!(result.status, status);
             assert_eq!(result.payload, COMMAND_BUSY_REFUSAL);
             if let Some(pass) = held.take() {
                 pass.run(|_, _| Box::pin(async { Ok(()) })).await?;

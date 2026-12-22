@@ -96,6 +96,7 @@ fn plain_logout_during_monster_profile_cycle_completes() -> TestResult {
         owner.movement_cells = deps.room.movement_cells().into();
         owner.clock_origin -= std::time::Duration::from_secs(10);
         deps.initialize(&owner).await;
+        deps.bind_current_lease(&owner).await?;
         track(&owner, &deps)?;
         let mut admitted = deps.admitted;
         let store = FreshAdmissionStore::from_root(harness.root.clone());
@@ -131,12 +132,16 @@ fn plain_logout_during_monster_profile_cycle_completes() -> TestResult {
         }
         assert!(!harness.root.is_ready());
         assert!(deps.runtime.try_lock().is_err());
-        let mut logout = pin!(async {
-            owner.note_activity_input(admitted).await?;
-            Ok::<_, crate::durability::DurabilityError>(
-                owner.logout_activity_command(admitted, 1).await,
-            )
-        });
+        // The connection is its own holder owner: it must not inherit the no-wait scope of
+        // the profile pass that this task also polls.
+        let mut logout = pin!(crate::durability::DurabilityRoot::with_holder_owner(
+            async {
+                owner.note_activity_input(admitted).await?;
+                Ok::<_, crate::durability::DurabilityError>(
+                    owner.logout_activity_command(admitted, 1).await,
+                )
+            }
+        ));
         assert!(
             poll_fn(|cx| Poll::Ready(logout.as_mut().poll(cx)))
                 .await
@@ -170,6 +175,7 @@ fn logout_release_not_blocked_by_scope_assignment() -> TestResult {
         let deps = Dependencies::new()?;
         let owner = deps.owner(harness, &authority);
         deps.initialize(&owner).await;
+        deps.bind_current_lease(&owner).await?;
         deps.runtime
             .lock()
             .await

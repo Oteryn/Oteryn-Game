@@ -876,15 +876,19 @@ async fn insert_ledger(
     Ok(inserted.rows_affected())
 }
 
+/// The claim keys conflict by constraint; the identity registry (4155) raises
+/// the same unique-violation code itself, which carries no constraint name.
+pub(crate) fn identity_conflict(db: &dyn sqlx::error::DatabaseError) -> bool {
+    db.code().as_deref() == Some("23505")
+        && matches!(
+            db.constraint(),
+            None | Some("admin_command_claims_pkey" | "admin_command_claims_request_id_key")
+        )
+}
+
 fn ack_error(error: sqlx::Error) -> E {
     match error {
-        sqlx::Error::Database(ref db)
-            if db.code().as_deref() == Some("23505")
-                && matches!(
-                    db.constraint(),
-                    Some("admin_command_claims_pkey" | "admin_command_claims_request_id_key")
-                ) =>
-        {
+        sqlx::Error::Database(ref db) if identity_conflict(db.as_ref()) => {
             E::AdmIdempotencyConflict
         }
         sqlx::Error::Database(ref db)

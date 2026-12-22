@@ -85,7 +85,7 @@ fn bindings() -> TestResult<Bindings> {
         "players":[{"from":ENTRY,"to":LANDING}],
         "monsters":[{"position":BOSS,"creature":RAT},{"position":ADD,"creature":RAT}],
         "room_min":LANDING,"room_max":ADD,
-        "personal_exit":{"after_ms":600000,"destination":EXIT}
+        "return_after_ms":600000,"return_position":EXIT
     });
     let stages = quest["stages"].as_array_mut().ok_or("stages")?;
     stages[0] =

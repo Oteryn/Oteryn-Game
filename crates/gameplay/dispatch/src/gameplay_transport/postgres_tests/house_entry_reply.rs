@@ -104,11 +104,13 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
     let entry = crate::gameplay_transport::house_query::entrance(HOUSE).ok_or("house entrance")?;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async {
+    // The connection keeps its own holder place, as it does in its own task: a lane-held
+    // read that refuses to wait must not refuse the assertions beside it.
+    let serving = crate::durability::DurabilityRoot::with_holder_owner(async {
         let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
         drop(server);
         Ok(end)
-    };
+    });
     let commands = async {
         read_message(&mut client, MessageType::SnapshotCommit).await?;
         let held = if is_owner {

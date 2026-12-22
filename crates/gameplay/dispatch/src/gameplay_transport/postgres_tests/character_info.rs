@@ -318,10 +318,20 @@ fn dispatch_scenario() -> TestResult {
                 .await
                 .map_err(debug)?
         );
+        // The wire selection requalifies an exploration title and refuses the stale row.
         assert_eq!(
             exchange(&owner, &mut admitted, 15, 113, &[3, 3]).await?.0,
-            CommandStatus::Accepted
+            CommandStatus::Rejected
         );
+        h.root
+            .select_character_title(
+                &authority,
+                &h.node,
+                admitted.item_fence.ok_or("current fence")?,
+                Some(CharacterTitle::Globetrotter),
+            )
+            .await
+            .map_err(debug)?;
         let (status, payload) = exchange(&owner, &mut admitted, 16, 113, &[0, 0, 0, 1]).await?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(

@@ -52,7 +52,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let seal = h.recovery.seal_current().map_err(fixture::debug)?;
     let authority = h.root.open_character_authority(&seal).await.map_err(fixture::debug)?;
     let year = 2025;
-    let at_ms: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM make_timestamptz($1,$2,$3,6,1,0,'Europe/Berlin'))*1000)::bigint")
+    let at_ms: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM make_timestamptz($1,$2,$3,10,1,0,'Europe/Berlin'))*1000)::bigint")
         .bind(year).bind(i32::from(season.month)).bind(i32::from(season.first_day))
         .fetch_one(&h.pool).await?;
     let phase = season.phases.first().ok_or("opening phase")?;

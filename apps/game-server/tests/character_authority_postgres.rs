@@ -1,4 +1,6 @@
 #![allow(clippy::expect_used)]
+// A wire case nests the whole connection future; its layout is deeper than the default 128.
+#![recursion_limit = "256"]
 // Dedicated PostgreSQL target for WP5 #414 Character authority. Ordinary
 // workspace runs skip when the routed PostgreSQL service is absent; only
 // configured PostgreSQL 18.6 runs count as qualification evidence.

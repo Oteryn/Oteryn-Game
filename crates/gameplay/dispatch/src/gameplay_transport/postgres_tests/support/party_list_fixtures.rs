@@ -16,6 +16,7 @@ pub(super) async fn check(
         crate::foundation::ExactActorRef,
         crate::foundation::GameSessionId,
     )],
+    mut continuity: SessionContinuity,
 ) -> TestResult {
     let (actor, session) = players[0];
     let fence = owner
@@ -23,7 +24,6 @@ pub(super) async fn check(
         .await
         .map_err(debug)?
         .ok_or("party list fence")?;
-    let mut continuity = SessionContinuity::FRESH;
     continuity.connection_generation = fence.connection_generation.get();
     continuity.selected_capabilities = SelectedCapabilities::select(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,

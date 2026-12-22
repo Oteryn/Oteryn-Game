@@ -1135,16 +1135,16 @@ async fn resume_lost_wrap(
     };
     assert_custody(h, key, in_house).await?;
     h.root.await_ready().await?;
+    if committed {
+        // The management receipt needs the session while it is still active.
+        edit_wrap_guest_list(h, &admitted, command + 1, request.acl_revision).await?;
+    }
     assert_eq!(
         owner
             .lose_control(admitted, std::time::Duration::ZERO, None)
             .await,
         ControlLossResult::Recorded
     );
-
-    if committed {
-        edit_wrap_guest_list(h, &admitted, command + 1, request.acl_revision).await?;
-    }
     if committed || matches!(fault, WrapFault::CommitAckLost) {
         let armed = Arc::new(AtomicBool::new(true));
         assert_eq!(

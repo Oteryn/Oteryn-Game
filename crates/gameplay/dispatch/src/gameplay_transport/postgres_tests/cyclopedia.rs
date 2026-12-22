@@ -1123,8 +1123,6 @@ async fn verify_stale_donation(
     };
     let before = donation_state().await?;
     let mut stale = *admitted;
-    let fence = stale.item_fence.as_mut().ok_or("fence")?;
-    fence.character_lease_generation += 1;
     let command_id = stale.continuity.next_command_id;
     let result_sequence = stale.continuity.server_sequence + 1;
     let expected = oteryn_protocol_oteryn::encode_command_result(
@@ -1135,8 +1133,15 @@ async fn verify_stale_donation(
         &[],
     )
     .map_err(debug)?;
-    let rejected =
-        support::exchange_frame(owner, &mut stale, command_id, 73, &request(4, 1)).await?;
+    let rejected = support::exchange_frame_with_moved_lease(
+        owner,
+        &mut stale,
+        command_id,
+        73,
+        &request(4, 1),
+        &h.pool,
+    )
+    .await?;
     assert_eq!(rejected, expected, "the stale lease gets a wire rejection");
     assert_eq!(
         stale.continuity.server_sequence, result_sequence,

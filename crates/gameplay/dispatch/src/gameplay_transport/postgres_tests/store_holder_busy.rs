@@ -296,10 +296,8 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
         );
         assert_eq!(ledger.debits, [25]);
     } else {
-        assert_eq!(
-            first,
-            (CommandStatus::Rejected, COMMAND_BUSY_REFUSAL.to_vec())
-        );
+        // A Store refusal before the write has no payload; the connection adds its own detail.
+        assert_eq!(first, (CommandStatus::Rejected, Vec::new()));
         assert_eq!(
             (ledger.lock().map_err(debug)?.purchases, journals),
             (0, (0, 0))

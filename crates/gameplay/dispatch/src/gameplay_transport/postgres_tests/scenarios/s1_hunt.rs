@@ -108,7 +108,7 @@ fn scenario() -> TestResult {
                     bytes.copy_from_slice(&hash[..8]);
                     u64::from_be_bytes(bytes)
                 };
-                draw(0) % 4 == 2 && draw(1) % 9 == 8
+                draw(0) % 4 == 2 && draw(1) % 10 == 9
             })
             .ok_or("prey entropy")?;
         sqlx::query("UPDATE game_prey_decision_root SET secret=$1")

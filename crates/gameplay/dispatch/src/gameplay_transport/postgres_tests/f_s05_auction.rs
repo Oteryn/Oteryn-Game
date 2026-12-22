@@ -413,8 +413,9 @@ fn scenario(case: Case) -> TestResult {
                 assert_eq!(raise?, (CommandStatus::Accepted,
                     wire::encode_house_result(wire::HouseDisposition::Ok, 0)));
                 let award = match award {
-                    Err(HouseOwnershipError::Unavailable(crate::durability::DurabilityError::HolderBusy(_))
-                        | HouseOwnershipError::NotPremium) => {
+                    // A gate read that loses the holder leaves the election unresolved, never Free.
+                    Err(HouseOwnershipError::Unavailable(crate::durability::DurabilityError::HolderBusy(_)
+                        | crate::durability::DurabilityError::Unavailable)) => {
                         let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(500);
                         crate::durability::with_holder_deadline(deadline,
                             h.root.house_settlement(&authority, &h.node, &gate, election)).await
