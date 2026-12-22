@@ -80,7 +80,9 @@ impl Stepper for Peer {
     }
     async fn guild(&mut self, command: &GuildCommand) -> Result<GuildReply, SessionError> {
         match command {
-            GuildCommand::GuestRooms => Err(SessionError::SessionUnusable),
+            GuildCommand::GuestRooms | GuildCommand::GuestEdit { .. } => {
+                Err(SessionError::SessionUnusable)
+            }
             GuildCommand::Activity(query) => {
                 let bytes = activity::encode_activity_query(query)
                     .map_err(|_| SessionError::SessionUnusable)?;

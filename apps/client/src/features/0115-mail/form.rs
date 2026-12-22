@@ -359,6 +359,7 @@ impl crate::play::Outbox {
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.guild;
         panel.pending = false;
+        panel.by_name = true;
         panel.own = Some(guild::GuildSummary {
             guild: [1; 16],
             name: "Own".into(),
