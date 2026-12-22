@@ -392,7 +392,7 @@ async fn wildcards(
     }
     let settled: (i16, i64, i64, i64) = sqlx::query_as(
         "SELECT balance,(SELECT count(*) FROM game_account_prey_wildcard_entries WHERE kind='STORE'),
-                (SELECT count(*) FROM store_delivery_receipts),(SELECT count(*) FROM store_receipt_outbox)
+                (SELECT count(*) FROM game_store_service_decisions),(SELECT count(*) FROM game_store_service_receipts)
          FROM game_account_prey_wildcards",
     ).fetch_one(&h.pool).await?;
     assert_eq!(settled, (50, 4, 4, 4));
@@ -428,7 +428,7 @@ async fn unbound_hold(
             .is_ok_and(|result| result.code == wire::StorePurchaseCode::Accepted);
     assert!(!accepted, "a lost Platform answer is never reported as accepted");
     let hold: (bool, i64, i64) = sqlx::query_as(
-        "SELECT p.operation_id IS NULL,(SELECT count(*) FROM store_delivery_receipts),
+        "SELECT p.operation_id IS NULL,(SELECT count(*) FROM game_store_service_decisions),
                 (SELECT count(*) FROM game_account_prey_wildcard_entries)
          FROM game_store_service_purchases p WHERE p.purchase_id=encode($1,'hex')::uuid",
     )
@@ -447,8 +447,8 @@ async fn unbound_hold(
     let result = wire::decode_purchase_result(&bytes).map_err(debug)?;
     assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
     let settled: (bool, i16, i64, i64) = sqlx::query_as(
-        "SELECT p.operation_id IS NOT NULL,w.balance,(SELECT count(*) FROM store_delivery_receipts),
-                (SELECT count(*) FROM store_receipt_outbox)
+        "SELECT p.operation_id IS NOT NULL,w.balance,(SELECT count(*) FROM game_store_service_decisions),
+                (SELECT count(*) FROM game_store_service_receipts)
          FROM game_store_service_purchases p CROSS JOIN game_account_prey_wildcards w
          WHERE p.purchase_id=encode($1,'hex')::uuid",
     )
@@ -478,7 +478,7 @@ async fn xp_boost(
     assert_eq!(active.code, OfferUnavailable);
     assert_visible_xp_tier(owner, admitted, None).await?;
     let settled: (i16, i16, i64) = sqlx::query_as(
-        "SELECT b.remaining_minutes,p.amount,(SELECT count(*) FROM store_receipt_outbox)
+        "SELECT b.remaining_minutes,p.amount,(SELECT count(*) FROM game_store_service_receipts)
          FROM game_store_hunting_xp_boosts b JOIN game_store_service_purchases p USING(operation_id)"
     ).fetch_one(&h.pool).await?;
     assert_eq!(settled, (60, 1, 1));

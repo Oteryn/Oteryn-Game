@@ -554,7 +554,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
 
         if matches!(case, Case::Blessing) {
             super::journal_inventory::runtime_role(owner.root).await?;
-            store_blessing_holdings(&owner, &mut admitted, &ledger).await?;
+            store_blessing_holdings(&owner, &mut admitted, &ledger, &harness.pool).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1435,7 +1435,8 @@ fn fulfilled_store_blessing_copy_is_visible_through_holdings() -> TestResult {
 async fn store_blessing_holdings(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
-    ledger: &SyncMutex<Ledger>,
+    ledger: &Arc<SyncMutex<Ledger>>,
+    pool: &sqlx::PgPool,
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::OfferedCapability;
     use oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::{
@@ -1467,7 +1468,36 @@ async fn store_blessing_holdings(
         assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
     }
     assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+    // A blessing is a SERVICE unit. Its decision holds the receipt, so the outbox of
+    // the other units sends nothing for it.
     super::store_fixtures::publish_pending_receipts(owner).await?;
+    assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM store_delivery_receipts),
+                    (SELECT count(*) FROM store_receipt_outbox WHERE acknowledged_at IS NULL),
+                    (SELECT count(*) FROM game_store_service_receipts),
+                    (SELECT count(*) FROM game_store_service_receipts WHERE acknowledged_at IS NULL)",
+        ).fetch_one(pool).await
+    };
+    assert_eq!(held().await?, (1, 0, 1, 1), "the lost acknowledgement keeps the receipt pending");
+    let client = StoreClient::new(
+        Box::new(FakePlatform(ledger.clone())), "oteryn-game/store-consumer".into(),
+    );
+    let acknowledged = async {
+        while held().await? != (1, 0, 1, 0) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        Ok::<_, sqlx::Error>(())
+    };
+    tokio::select! {
+        () = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client) => {
+            return Err("Store worker exited".into());
+        }
+        result = tokio::time::timeout(std::time::Duration::from_secs(10), acknowledged) => {
+            result.map_err(|_| "the worker did not republish the delivery")??;
+        }
+    }
     {
         let ledger = ledger.lock().expect("ledger");
         assert_eq!(ledger.purchases, 1);
