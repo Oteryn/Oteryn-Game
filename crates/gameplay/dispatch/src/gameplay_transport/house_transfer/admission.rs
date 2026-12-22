@@ -476,7 +476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
         .ok_or(Unavailable)?;
-        crate::gameplay_transport::hireling::recall_lost_houses(self)
+        crate::gameplay_transport::hireling::recall_lost_houses(self, &retry)
             .await
             .ok_or(Unavailable)?;
         crate::gameplay_transport::hireling::refresh(

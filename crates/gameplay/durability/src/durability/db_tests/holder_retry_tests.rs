@@ -1198,3 +1198,21 @@ fn deadline_wrappers_keep_the_operation_off_the_callers_stack() {
     let bytes = std::mem::size_of_val(&nested);
     assert!(bytes < 1024, "nested wrappers hold {bytes} bytes");
 }
+
+#[test]
+fn a_refused_attempt_repeats_only_after_completed_reads() {
+    let used = |acquired, commits, read_commits| super::HolderUse {
+        acquired,
+        commits,
+        read_commits,
+        refused_last: true,
+    };
+    assert!(used(0, 0, 0).only_read());
+    assert!(used(2, 2, 2).only_read());
+    // A pass without a commit (an error or a rollback) is not proof of a read.
+    assert!(!used(1, 0, 0).only_read());
+    // One of the commits was a write.
+    assert!(!used(2, 2, 1).only_read());
+    // One pass committed a read and then a write.
+    assert!(!used(1, 2, 1).only_read());
+}

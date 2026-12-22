@@ -734,7 +734,8 @@ fn ground_projection_waits_for_a_busy_holder_postgres() -> TestResult {
             let busy = |error: &crate::durability::DurabilityError| {
                 crate::gameplay_transport::checkout_outcome(error)
             };
-            let read = crate::gameplay_transport::loop_move::projection_read(
+            let read = crate::gameplay_transport::loop_move::foreground_projection_read(
+                &h.root,
                 || h.root.read_item_loop_ground_for_scope(fence.runtime_scope),
                 busy,
             );

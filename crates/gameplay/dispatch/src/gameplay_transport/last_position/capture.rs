@@ -21,9 +21,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(());
         }
-        let revision = self
-            .root
-            .read_current_character(self.character, character)
+        let revision = super::AdmissionRetryBudget::for_root(&destination, self.root)
+            .retry_command_guard(async || {
+                self.root
+                    .read_current_character(self.character, character)
+                    .await
+            })
             .await
             .ok()?
             .revision;

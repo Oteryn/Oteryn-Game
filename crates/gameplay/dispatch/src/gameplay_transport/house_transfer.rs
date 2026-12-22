@@ -663,8 +663,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // remaining clocks and pending authority are never reset or retargeted.
         spells.commit_house_transfer_views(&runtime, &mut attack, views)?;
         drop((clocks, attack, spells, runtime, lane));
-        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(destination)
+        // The transfer is durable from here: a busy holder is waited for, because an unknown
+        // outcome would end the connection of a character that already moved.
+        let settle = super::AdmissionRetryBudget::for_root(&destination, self.root);
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let (current, _) = settle
+            .retry_command_guard(async || store.current_session_at(destination).await)
             .await
             .ok()?;
         let mut checkpoint = saved_position;
@@ -718,7 +722,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if !intent.exit {
-            super::hireling::recall_lost_houses(self).await?;
+            super::hireling::recall_lost_houses(self, &settle).await?;
             super::hireling::refresh(
                 self,
                 actor,
@@ -1516,7 +1520,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(Unavailable)?;
             self.restore_house_admission_views(&admitted, Some(recovered.source))
                 .await?;
-            super::hireling::recall_lost_houses(self)
+            super::hireling::recall_lost_houses(self, &retry)
                 .await
                 .ok_or(Unavailable)?;
             super::hireling::refresh(

@@ -124,12 +124,22 @@ tokio::task_local! {
     static HOLDER_USE: std::cell::Cell<HolderUse>;
 }
 
-/// What one command attempt did with the holder: whether it ever had it, and whether its
-/// latest request for it was refused.
+/// What one command attempt did with the holder: how often it had it, how many commits it sent
+/// and how many of those ended a read, and whether its latest request for it was refused.
 #[derive(Clone, Copy, Default)]
 struct HolderUse {
-    acquired: bool,
+    acquired: u32,
+    commits: u32,
+    read_commits: u32,
     refused_last: bool,
+}
+
+impl HolderUse {
+    /// Every pass of the attempt ended as a completed read, so it changed nothing durable.
+    /// A pass with any other end (an error, a rollback, a plain commit) is not proof.
+    fn only_read(self) -> bool {
+        self.acquired == self.read_commits && self.commits == self.read_commits
+    }
 }
 
 pub(super) use holder_queue::NoHolderWait;
@@ -160,20 +170,27 @@ pub fn track_holder_use<F: Future>(future: F) -> impl Future<Output = F::Output>
 }
 
 /// The refusal that ended a tracked attempt: its latest holder request was refused. An attempt
-/// that had the holder before may have issued a write, so it counts only when `read_only`.
+/// that had the holder before may have issued a write, so it counts only when `read_only` or
+/// when every earlier pass is proven to have ended as a read.
 pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBusy> {
     HOLDER_USE
         .try_with(std::cell::Cell::get)
-        .is_ok_and(|used| used.refused_last && (read_only || !used.acquired))
+        .is_ok_and(|used| used.refused_last && (read_only || used.only_read()))
         .then_some(super::HolderBusy(()))
 }
 
 fn note_holder_use(acquired: bool) {
+    update_holder_use(|used| {
+        used.acquired = used.acquired.saturating_add(u32::from(acquired));
+        used.refused_last = !acquired;
+    });
+}
+
+fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
     let _ = HOLDER_USE.try_with(|used| {
-        used.set(HolderUse {
-            acquired: used.get().acquired || acquired,
-            refused_last: !acquired,
-        });
+        let mut next = used.get();
+        update(&mut next);
+        used.set(next);
     });
 }
 
@@ -3386,6 +3403,7 @@ pub(super) async fn commit_semantic_read(
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
     commit_holder_transaction(transaction, deadline).await?;
+    update_holder_use(|used| used.read_commits = used.read_commits.saturating_add(1));
     Ok(())
 }
 
@@ -3604,6 +3622,7 @@ where
             DurabilityError::RootPassDeadlineExceeded,
         ));
     }
+    update_holder_use(|used| used.commits = used.commits.saturating_add(1));
     // Enter the potentially sent phase before polling the first COMMIT write.
     tokio::time::timeout_at(deadline, send())
         .await
