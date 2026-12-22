@@ -188,6 +188,7 @@ include!("client_row_w22a_mount.rs");
 include!("client_row_w22b_mount.rs");
 include!("client_row_w23_mount.rs");
 include!("client_row_w24_mount.rs");
+include!("client_row_w_world_mount.rs");
 include!("client_row_w_npc_mount.rs");
 include!("client_row_w_panels_mount.rs");
 include!("client_row_w_use_mount.rs");
@@ -3691,6 +3692,27 @@ pub(super) async fn journeys(
                     async |fixture| client_row_w_npc::run_w15c(clients, fixture).await,
                 )
                 .await?;
+            }
+            if e2e_row_selected(337) {
+                verdict::indexed("W06.client", async {
+                    client_row_w_world::run_w06(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(338) {
+                verdict::indexed("W09.client", async {
+                    client_row_w_world::run_w09(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(339) {
+                verdict::indexed("W18.client", async {
+                    client_row_w_world::run_w18(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
         }
         for index in 0..clients.accounts.len() {

@@ -122,7 +122,7 @@ async fn say(
 }
 
 /// `inv <handle:appearance:definition:count:subtype;...> <panel text>`
-fn record_inventory(log: &mut String, panel: &InventoryPanel) {
+pub(super) fn record_inventory(log: &mut String, panel: &InventoryPanel) {
     let rows: String = panel
         .rows()
         .iter()

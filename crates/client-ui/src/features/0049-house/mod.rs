@@ -14,3 +14,7 @@ pub use view::{HouseOrder, browser_text, matches_filters, ownership_text, panel_
 mod ownership_date;
 
 pub use ownership_date::{format as format_ownership_date, parse as parse_ownership_date};
+
+#[cfg(test)]
+#[path = "tests/e2e_w18.rs"]
+mod e2e_w18;
