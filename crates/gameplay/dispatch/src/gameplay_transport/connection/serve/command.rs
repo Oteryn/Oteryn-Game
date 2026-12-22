@@ -1148,7 +1148,7 @@ where
 
     let activity_at = admission.activity_at;
     let gameplay_activity =
-        super::super::gameplay_idle::meaningful(command, &session.selected_capabilities.to_vec());
+        super::super::gameplay_idle::meaningful(command, &session.selected_capabilities);
     // Unknown command types and malformed payloads have no effect. The result payload
     // belongs to the command type, so an unregistered type gets none. USE_INTENT (command
     // type 2, USE-WIRE-V1 #162 5868482467) is dispatched under the same FND-02 CommandId
@@ -1706,7 +1706,7 @@ where
         && session
             .selected_capabilities
             .command_selected(command.command_type)
-        && is_read_request(command, &session.selected_capabilities.to_vec())
+        && is_read_request(command, &session.selected_capabilities)
     {
         dispatch = Dispatch::Reply(
             crate::foundation::CommandStatus::Rejected,
@@ -1740,7 +1740,7 @@ where
 
 // Classify the request without invoking its owner. Mutating variants of a
 // shared command type keep their existing refusal.
-fn is_read_request(command: wire::ClientCommandView<'_>, selected: &[u32]) -> bool {
+fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
     let payload = command.payload;
     match command.command_type {
         wire::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
@@ -1851,7 +1851,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &[u32]) -> bo
                 | wire::container_tree::ContainerViewIntent::Up { .. })
         ),
         wire::depot::COMMAND_TYPE_DEPOT_INTENT => {
-            wire::depot::decode_depot_request(payload, selected)
+            wire::depot::decode_depot_request(payload, &selected.to_vec())
                 .is_ok_and(|request| request.intent.action == wire::depot::DepotAction::Browse)
         }
         wire::timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT => {
@@ -1884,7 +1884,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &[u32]) -> bo
         }
         wire::npc_shop::COMMAND_TYPE_NPC_SHOP => wire::npc_shop::decode_npc_shop_intent_for(
             payload,
-            selected.contains(&wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
+            selected.contains(wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
         )
         .is_ok_and(|(intent, _)| intent.action == wire::npc_shop::NpcShopAction::Look),
         wire::inspection::COMMAND_TYPE_INSPECTION => wire::inspection::decode_request(payload)

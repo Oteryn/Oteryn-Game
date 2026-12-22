@@ -177,6 +177,11 @@ const _: () = {
         assert!((BUNDLE_WORLD_OFFERED_CAPABILITIES[index].id as usize) < SELECTABLE_IDS);
         index += 1;
     }
+    let mut index = 0;
+    while index < PRODUCTION_OFFERED_CAPABILITIES.len() {
+        assert!((PRODUCTION_OFFERED_CAPABILITIES[index].id as usize) < SELECTABLE_IDS);
+        index += 1;
+    }
 };
 
 /// One GameSession's selected capabilities, each offered by the server at fresh admission.

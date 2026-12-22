@@ -941,7 +941,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                         | oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                 )
-                && super::super::gameplay_idle::meaningful(command, &selected.to_vec());
+                && super::super::gameplay_idle::meaningful(command, &selected);
             if recovering && replayed.is_none() && replay.is_none() {
                 drop(permit.take());
             }
