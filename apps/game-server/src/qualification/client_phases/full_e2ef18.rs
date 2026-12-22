@@ -240,7 +240,8 @@ async fn approach_rat(
         let here = client.world_spatial().actor_position;
         if let Some(target) = client.world_entities().and_then(|entities| {
             entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
+                // The experience award is read as a Rat's, so no other creature counts.
+                creature_sweep::creature_named(entry, "rat")
                     && entry.position.floor == here.floor
                     && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
             })
@@ -419,7 +420,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=automatic-spell-learning observed=no-learned-level-{}-spell need=catalog-delta", reached.stats.level).into());
     }
-    row.pass("automatic-spell-learning", if eligible.is_empty() { format!("no-unlock-at-level-{} next-required-level={next:?}", reached.stats.level) } else { format!("new-level-spells={eligible:?}") });
+    // A level that unlocks nothing observes no learning, so the action stays unproven.
+    if eligible.is_empty() {
+        evidence(&format!("E2EF18_GAP C14 needed: a level-up that unlocks a spell; level={} next-required-level={next:?}", reached.stats.level));
+    } else {
+        row.pass("automatic-spell-learning", format!("new-level-spells={eligible:?}"));
+    }
 
     ordinary_logout(&mut client).await?;
     drop(client);

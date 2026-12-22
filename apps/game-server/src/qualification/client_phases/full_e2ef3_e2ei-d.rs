@@ -247,10 +247,11 @@ pub(super) async fn buy_from_lubo(
             return Err(format!("Lubo {text}: {response:?}").into());
         }
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1),
+    )
+    .await??;
     let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("Lubo trade window: {error:?}"))?;
     let (offer_index, offer) = window

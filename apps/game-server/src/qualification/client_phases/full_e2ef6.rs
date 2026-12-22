@@ -737,6 +737,7 @@ async fn resting_bonuses(
         let mut next_stamina_read = started;
         let mut stamina = stamina_before;
         let stamina_after = loop {
+            verdict::Harness::global().bounded_wait(deadline, "p10-resting-bonus");
             client.service_liveness(Duration::from_millis(50)).await?;
             for event in client.take_events() {
                 if let SessionEvent::ActorVitals(delta) = event {
@@ -812,6 +813,7 @@ async fn resting_bonuses(
         let mut observed_stamina = outside_stamina;
         let until = tokio::time::Instant::now() + Duration::from_secs(370);
         while tokio::time::Instant::now() < until {
+            verdict::Harness::global().bounded_wait(until, "p10-outside-sample");
             client.service_liveness(Duration::from_millis(100)).await?;
             for event in client.take_events() {
                 if let SessionEvent::ActorVitals(delta) = event {
@@ -858,6 +860,7 @@ async fn resting_bonuses(
         let interval = if promoted { 15 } else { 120 };
         let deadline = tokio::time::Instant::now() + Duration::from_secs(interval + 10);
         loop {
+            verdict::Harness::global().bounded_wait(deadline, "p10-reentry-soul");
             client.service_liveness(Duration::from_millis(50)).await?;
             client.take_events();
             let soul = client.actor_vitals().ok_or("P10 reentry soul frame missing")?.soul;
@@ -1700,6 +1703,7 @@ async fn earn_death_prerequisites(
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     loop {
+        verdict::Harness::global().bounded_wait(deadline, "rat-hunt-prerequisite");
         let build = progress(client).await?;
         let owned = npc_sweep::balances(client).await?;
         let money = owned.carried_gold.saturating_add(owned.bank_gold);
@@ -1885,6 +1889,7 @@ async fn observed_death(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;
     loop {
+        verdict::Harness::global().bounded_wait(deadline, "native-death-respawn");
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
             if let SessionEvent::ActorVitals(delta) = event {
@@ -2707,6 +2712,7 @@ async fn observed_pvp_death(
     let mut player_hit = false;
     let mut last_attack = String::new();
     loop {
+        verdict::Harness::global().bounded_wait(deadline, "pvp-death");
         let attack = attacker.session_mut().attack_target(Some(&target)).await?;
         last_attack.clear();
         last_attack.push_str(&format!("{attack:?}"));

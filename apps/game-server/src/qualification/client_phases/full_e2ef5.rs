@@ -556,6 +556,7 @@ async fn illusion(
     let active_reference = own_reference(client)?;
     appearance_sequence = 0;
     while own_reference(client)? == active_reference || appearance_sequence == 0 {
+        verdict::Harness::global().bounded_wait(expiry_deadline, "c17c-illusion-expiry");
         if tokio::time::Instant::now() >= expiry_deadline {
             return Err("C17c illusion never expired on real server clock".into());
         }
@@ -3847,6 +3848,7 @@ async fn companion_owner_death(
         let mut left = BTreeSet::new();
         let mut sequence = 0;
         loop {
+            verdict::Harness::global().bounded_wait(until, "companion-owner-death");
             client.service_liveness(Duration::from_millis(25)).await?;
             observer.service_liveness(Duration::from_millis(25)).await?;
             for event in client.take_events() {
@@ -4815,7 +4817,9 @@ async fn tile_items(
     let active_reference = own_reference(client)?;
     appearance_sequence = 0;
     while own_reference(client)? == active_reference || appearance_sequence == 0 {
-        if tokio::time::Instant::now() >= started + duration + Duration::from_secs(10) {
+        let expiry = started + duration + Duration::from_secs(10);
+        verdict::Harness::global().bounded_wait(expiry, "c16d-illusion-expiry");
+        if tokio::time::Instant::now() >= expiry {
             return Err("C16d Chameleon did not expire on real server clock".into());
         }
         pump(client, &mut appearance_sequence, &mut messages).await?;

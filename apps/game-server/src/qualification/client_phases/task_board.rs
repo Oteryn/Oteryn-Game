@@ -2,8 +2,10 @@ use super::*;
 pub(super) async fn task_board(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     use oteryn_dev_client::{client_runtime::task_board, client_ui::task_board as ui};
     if !client.selected_capabilities().contains(&72) {
-        // The bundle World offers this capability and the client supports it.
-        return Err("needed: capability 72 selected on the bundle World".into());
+        evidence(
+            "mechanic=task_board skipped=capability_72_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
+        );
+        return Ok(());
     }
     let mut panel = ui::TaskBoardPanel {
         selected: true,

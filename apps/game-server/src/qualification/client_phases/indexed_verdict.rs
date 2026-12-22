@@ -188,12 +188,8 @@ impl Harness {
     /// A condition/timer with its own existing deadline is not a stalled row.
     /// This never changes that deadline or the enclosing journey's wall budget.
     pub(crate) fn bounded_wait(&self, until: tokio::time::Instant, phase: &'static str) {
-        if let Some(watch) = self
-            .active()
-            .as_ref()
-            // Legacy rows share the same bounded fixture release before admission.
-            .filter(|watch| watch.scenario.is_some() || phase == "fixture-release")
-        {
+        // Indexed and legacy rows alike: the caller's own deadline bounds the wait.
+        if let Some(watch) = self.active().as_ref() {
             let mut state = watch.state();
             state.phase = phase;
             state.last = tokio::time::Instant::now();

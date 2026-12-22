@@ -3642,10 +3642,21 @@ pub(super) async fn journeys(
             if blocked_by.is_some() {
                 client_dev_client::keep_going(&mut results, $mechanic, blocked_by, Ok(()));
             } else {
-                let operation: TestResult = $operation.await;
+                // The core has no watchdog, and probes keep resetting a read's deadline.
+                let deadline = Duration::from_secs(600);
+                let bounded = Box::pin(async {
+                    let result: TestResult = $operation.await;
+                    result
+                });
+                let (operation, cancelled): (TestResult, bool) =
+                    match tokio::time::timeout(deadline, bounded).await {
+                        Ok(result) => (result, false),
+                        Err(_) => (Err("mechanic exceeded its 600s deadline".into()), true),
+                    };
                 let failed =
                     client_dev_client::keep_going(&mut results, $mechanic, None, operation);
-                if failed && !client.session_mut().is_usable() {
+                // A cancelled command may still answer on this session.
+                if failed && (cancelled || !client.session_mut().is_usable()) {
                     blocked_by = Some($mechanic);
                 }
             }
@@ -3653,7 +3664,17 @@ pub(super) async fn journeys(
     }
     core_mechanic!("guild", client_guild::guild(&mut client));
     core_mechanic!("party", client_party::party(&mut client));
+    // The modules skip in the entry room, which offers none of these. The bundle
+    // World offers them and the client supports them, so the core requires them.
+    let offered = client.selected_capabilities().to_vec();
+    let needs = |capability: u32| -> TestResult {
+        if offered.contains(&capability) {
+            return Ok(());
+        }
+        Err(format!("needed: capability {capability} selected on the bundle World").into())
+    };
     core_mechanic!("vip", async {
+        needs(43)?;
         let mut connection = sqlx::PgConnection::connect(clients.url).await?;
         let buddy: String = sqlx::query_scalar(
             "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -3663,14 +3684,23 @@ pub(super) async fn journeys(
         .await?;
         client_vip::add(&mut client, &buddy).await
     });
-    core_mechanic!(
-        "player_trade",
-        client_player_trade::pair(&mut client, clients)
-    );
+    core_mechanic!("player_trade", async {
+        needs(60)?;
+        client_player_trade::pair(&mut client, clients).await
+    });
     core_mechanic!("prey", client_prey::prey(&mut client));
-    core_mechanic!("task_board", client_task_board::task_board(&mut client));
-    core_mechanic!("imbue", client_imbue::imbue(&mut client));
-    core_mechanic!("hireling", client_hireling::hireling(&mut client));
+    core_mechanic!("task_board", async {
+        needs(72)?;
+        client_task_board::task_board(&mut client).await
+    });
+    core_mechanic!("imbue", async {
+        needs(68)?;
+        client_imbue::imbue(&mut client).await
+    });
+    core_mechanic!("hireling", async {
+        needs(165)?;
+        client_hireling::hireling(&mut client).await
+    });
     core_mechanic!(
         "browse_field",
         client_browse_field::browse_field(&mut client)
@@ -3683,8 +3713,14 @@ pub(super) async fn journeys(
         walk(&mut client, world, &path).await?;
         client_depot_search::depot_search(&mut client).await
     });
-    core_mechanic!("stash", client_stash::stash(&mut client));
-    core_mechanic!("market", client_market::market(&mut client));
+    core_mechanic!("stash", async {
+        needs(62)?;
+        client_stash::stash(&mut client).await
+    });
+    core_mechanic!("market", async {
+        needs(63)?;
+        client_market::market(&mut client).await
+    });
     core_mechanic!(
         "npc_shop",
         shop_journey(&mut client, world, &metadata.npcs, clients)

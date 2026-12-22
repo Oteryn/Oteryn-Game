@@ -119,7 +119,11 @@ async fn exchange(
     }
     ui::apply_result(&mut panel, &reply);
     // Each peer consumes the other writer's unsolicited state before sending its next command.
-    partner.session_mut().read_gated_delta(26, 1).await?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        partner.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     let command = ui::request(
         &mut other_panel,
         ui::Intent::Offer {
@@ -133,7 +137,11 @@ async fn exchange(
         return Err(format!("trade counter: {:?} reply={reply:?}", reply.result).into());
     }
     ui::apply_result(&mut other_panel, &reply);
-    let delta = client.session_mut().read_gated_delta(26, 1).await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     panel.state = Some(
         decode_trade_update(&delta.payload, client.selected_capabilities())
             .map_err(|error| format!("trade update: {error:?}"))?,
@@ -144,7 +152,11 @@ async fn exchange(
         return Err(format!("trade accept: {:?} reply={reply:?}", reply.result).into());
     }
     ui::apply_result(&mut panel, &reply);
-    let delta = partner.session_mut().read_gated_delta(26, 1).await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        partner.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     other_panel.state = Some(
         decode_trade_update(&delta.payload, partner.selected_capabilities())
             .map_err(|error| format!("trade counter update: {error:?}"))?,
@@ -157,7 +169,11 @@ async fn exchange(
     }
     ui::apply_result(&mut other_panel, &reply);
     // The initiator receives the completion state and both receive inventory deltas.
-    client.session_mut().read_gated_delta(26, 1).await?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client.inventory() == Some(&before) || partner.inventory() == Some(&counter_before) {
         if tokio::time::Instant::now() >= deadline {
@@ -166,18 +182,42 @@ async fn exchange(
         client.service_liveness(Duration::from_millis(20)).await?;
         partner.service_liveness(Duration::from_millis(20)).await?;
     }
-    if client.inventory().is_none_or(|inventory| {
-        !inventory
+    // Exact units per definition: both offers can name the same one, so presence proves nothing.
+    let units = |inventory: &oteryn_dev_client::CharacterInventory,
+                 of: &oteryn_protocol_oteryn::item_view::ItemEntry|
+     -> u64 {
+        inventory
             .entries
             .iter()
-            .any(|entry| entry.item_definition_ref == counter.item_definition_ref)
-    }) || partner.inventory().is_none_or(|inventory| {
-        !inventory
-            .entries
-            .iter()
-            .any(|entry| entry.item_definition_ref == item.item_definition_ref)
-    }) {
-        return Err("completed trade inventories lack exchanged definitions".into());
+            .filter(|entry| entry.item_definition_ref == of.item_definition_ref)
+            .map(|entry| u64::from(entry.count.get()))
+            .sum()
+    };
+    let after = client.inventory().ok_or("trade own inventory after")?;
+    let counter_after = partner
+        .inventory()
+        .ok_or("trade counter inventory after")?;
+    for (side, was, is, given, taken) in [
+        ("own", &before, after, &item, &counter),
+        ("partner", &counter_before, counter_after, &counter, &item),
+    ] {
+        for of in [given, taken] {
+            let mut expected = units(was, of);
+            if of.item_definition_ref == given.item_definition_ref {
+                expected = expected.saturating_sub(u64::from(given.count.get()));
+            }
+            if of.item_definition_ref == taken.item_definition_ref {
+                expected += u64::from(taken.count.get());
+            }
+            if units(is, of) != expected {
+                return Err(format!(
+                    "completed trade {side} units of {} are {}, expected {expected}",
+                    of.item_definition_ref,
+                    units(is, of)
+                )
+                .into());
+            }
+        }
     }
     evidence(
         "mechanic=player_trade completion=committed both_inventories=changed exchanged_definitions=present",
