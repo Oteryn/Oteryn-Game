@@ -1,10 +1,13 @@
 # Oteryn Game: play in memory, one save per channel
 
-Status: **design, pending review. No code is allocated.** Date: 2026-12-22.
+Status: **design, revision 2, pending second review. No code is allocated.** Date: 2026-12-22.
+Revision 1 is `8f9d5af5419f24934e45eb902882debce955bd47`; section 10 answers each point of its review.
 Code read at `b64cc301c250634d44492bf682377bf4d3fe6888` (PR #4135). It does not change any contract until
 the amendments in section 6 are accepted. It covers parts A (play does not wait for the database) and
 C (saving in batches). Part B (locks, connections, simultaneous logins) belongs to the capacity design;
-its section numbers are cited as "cap".
+its section numbers are cited as "cap". It is
+`docs/architecture/reviews/OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2026-12-22.md` at
+`04b6c8bf75e1be03b54f7f35f19f7aa911cf88f9` on branch `claude/happy-davinci-ijz3wy-capgame`; it is not on staging.
 
 Evidence labels: **[R]** read in the code for this document, **[I]** reported by a read-only inventory and
 not read again, **[E]** estimate, nothing measured. Paths: `GT` = `crates/gameplay/dispatch/src/gameplay_transport`,
@@ -24,7 +27,7 @@ The design in five sentences:
 1. Every kind of row is in exactly one class: **owned** by the channel and kept in memory, **shared** and
    never decided from memory, or **notified** (section 1). A row nobody classified counts as shared.
 2. What happens to owned rows is applied in memory, answered at once and put in **one ordered list per
-   channel**; about every 5 s the list is written in order, in one transaction.
+   channel**; about every 5 s the list is written in order, in a few transactions one after the other.
 3. An action on a shared row first has the waiting list saved, then commits itself, and answers after that commit.
 4. When the oldest unsaved action is 10 s old, the channel stops play until the database answers.
 5. Because everything unsaved in a channel is saved in order and lost in order, a crash moves the whole
@@ -38,7 +41,7 @@ to *different* moments, which is how items get duplicated or lost between them. 
 
 | Action | Database work before the answer | |
 |---|---|---|
-| Step | movement equipment is read per step; no commit | [I] |
+| Step | no commit, but **at least 8 read passes on the write connection** (PvP lock 1, speed 2 or 3, equipment 3, special movement 2), one more for a step through a field, that one while the runtime is held | counted in code by the capacity session at `05079be9`, not measured |
 | Melee swing | weapon facts when due; the bounty talisman is read per attacking session in every drain, before the runtime lock | [R] `GT/attack/drain.rs` |
 | Ranged shot with ammunition | commit per shot, awaited while the runtime and the spell states are borrowed mutably, so the channel's runtime is held for the whole commit | [R] `drain.rs:808`, `attack/ranged/commit.rs:3-80` |
 | Spell, rune | commit; the reply then also waits for the reward of the kills it caused | [R] `composed_admission/spells.rs:349` |
@@ -101,13 +104,13 @@ list of the channel is saved before it (section 2.4).
 | Guild staff removal | guild rows | notified |
 | Staff confiscation and compensation | refused while online [I] | unchanged. "Online" ends only after the last save (3.5) |
 | Staff outfit correction | goes through the live channel already [I] | unchanged |
-| Staff kick, ban, character rescue; bazaar transfer; activity handoff; arena end; house transfer; **house rent and eviction; bed sleep; offline world administration** | **ends the session** by SQL (`session_state = 3`) or by a disconnect row. Found by search [R]: `node/admin_socket.rs:1613`, `DU/activity_handoff/entry.rs:545`, `DU/arena_match/terminal.rs:61`, `DU/house_transfer.rs:293`, `M/0149:250`, `M/3673:949`, `M/4331:37,111`, `M/4332:36,150` (older house rent versions replaced). The ordinary release is `DU/fresh_admission/offline_terminal.rs:36` | must first ask the owner to save and release (3.6) |
+| Staff kick, ban, character rescue; bazaar transfer; activity handoff; arena end; house transfer; **house rent and eviction; bed sleep; offline world administration** | **ends the session** by SQL (`session_state = 3`) or by a disconnect row. Found by search [R]: `node/admin_socket.rs:1613`, `DU/activity_handoff/entry.rs:545`, `DU/arena_match/terminal.rs:61`, `DU/house_transfer.rs:293`, `M/0149:250`, `M/3673:949`, `M/4331:37,111`, `M/4332:36,150` (older house rent versions replaced). The ordinary release is `DU/fresh_admission/offline_terminal.rs:36` | must first ask the owner to save and release (3.6). Also found by the review: `DU/core_modules.rs:755-770`, `DU/fresh_admission/retired_holder_release.rs`, `DU/house_scope_handoff.rs:1227` |
 | Staff views and tools that read owned rows, bazaar valuation | reads | show the last save, up to 10 s old, and say so. If the reader **decides** from it (bazaar valuation), it needs the save request of 3.6 as well |
 | Ground decay, field expiry, timed item expiry, imbuement clock, server-save sweep of the ground, world reset | item and ground rows | these run inside the node today [R for the owner sweep, `GT/source_item_cycle.rs`]. They become entries in the channel list. Until one is converted it runs as a commit-first action, so the list is saved first |
 
-**Not traced, to be closed before the stage that needs it:** how a second login takes over a session, and account closure
-(both before A2, a search found no single place); the premium evidence caller, auction settlement,
-the prey reset caller, forge, party and guild commits in detail, and boss reward expiry (before C3); and a full
+**Not traced, to be closed before the stage that needs it:** whether every second login goes through `DU/core_modules.rs:755-770`, and account closure
+(both before A2; the trigger of 3.6 shows what is missed); the premium evidence caller, auction settlement,
+the prey reset caller, forge, party and guild commits in detail, and boss reward expiry (before C3; until then they are commit-first by default); and a full
 check of triggers that write owned rows from outside writers. The item tables alone have over 100 trigger
 statements in the migrations. [R, counted, old replaced ones included]
 
@@ -117,7 +120,10 @@ statements in the migrations. [R, counted, old replaced ones included]
 
 One list per channel, or per instance, held by the runtime owner. An entry carries: its number in the list,
 the command and session that caused it, its transaction and event ids, the ids of new items, the characters,
-items and tiles it touches, and what to write. New ids are made in the node. For transaction ids that is already so in many actions
+items, containers and tiles it touches, and what to write. It also carries **the values as they were right after this action**
+(XP, HP, stack size, revision), because a save may end at any entry and must then write the values of that moment, not of now.
+**All effects of one action are one entry**: a scroll and the XP it gives, an item and the quest state it changes, a kill with its
+XP, charm and task points. They are saved together or not at all. New ids are made in the node. For transaction ids that is already so in many actions
 (`operator_files::uuid_v7`) [R]; some let SQL make them (for example `GT/equipment_combat_charges.rs:149`) [R] and have to
 change when they are converted. **Looted items get their
 id in SQL** (`DU/item_mint.rs:850`) [R]. In stage C3 the node must make it when the monster dies, otherwise an item that is not saved has no name.
@@ -140,44 +146,80 @@ wants a receipt and proof for each item transaction. So it depends on the kind:
 |---|---|
 | XP, skills, HP, conditions, counters, position | one statement per table for all characters of the batch, with the end value and the expected old revision |
 | Ammunition, runes, potions, food, charges | all uses of **one stack** in the batch become one consumption with one transaction id, the total, and the list of commands it covers; one statement for all stacks |
-| Moves, equip, loot, floor, quest items | one transaction record for **each** action, as DUR-03 asks, but written in **waves** (below) |
+| Moves, equip, loot, floor, quest items | one transaction record for **each** action, as DUR-03 asks, many actions per statement, in **runs** (below) |
 
 A stack's group of uses ends when any other entry touches the same stack, so order is kept.
 
-**Waves.** One after the other is also too slow for item moves. 200 players with 0.3 moves per second give 60 per second;
-with 15 statements and 4 more for a savepoint that is about 1,100 statements per second [E], more than one connection does
-even at 1 ms, and today a statement takes 3 to 5 ms (cap 2). So the item entries of a batch are split into waves: an entry
-goes into the first wave after all earlier entries that share an item, a stack, a container, a slot or a tile with it. Inside a wave
-nothing is touched twice, so all its entries can be written together, one statement per table. 300 moves in 5 s then need the
-statements of a few waves, not 300 times 19. How many waves real play needs has to be counted before C3 is allocated. This needs
-new SQL for item writes; the rules and the evidence per action stay.
+**Runs.** The list is cut into pieces that follow each other without a gap. Each piece is **its own PostgreSQL transaction with its own
+number** (2.3). A run ends before an entry that would touch something this run has touched already. So inside one run every item, stack, container and
+row occurs once, and the run can be written with one statement per table. The state after each run is a prefix of the list, so a crash
+between two runs is as harmless as one between two batches.
 
-**The item guards must see an item once at a time.** Several checks run at commit and assume that a physical
-transaction holds one action per item. Two examples in `M/0011` [R]: a ground placement needs an item whose
-`last_transaction_id` is still empty, so "dropped by a monster, then picked up" in one transaction would fail;
-the ground removal proof compares with the item's *last* transaction, so two moves of one item would fail.
-Therefore each wave runs as: `SAVEPOINT`, its statements, `SET CONSTRAINTS ALL IMMEDIATE`, `SET CONSTRAINTS
-ALL DEFERRED`, release. This checks each wave by itself, as strictly as today. If a wave fails, it is rolled back and its entries
-are written one by one, so the error names its entry.
-The checks identify a transaction by `created_xact_id`, and `pg_current_xact_id()` stays the same inside
-savepoints. [E: to be proven by the first test of stage C3. Later migrations replaced some of these functions;
-all of them have to be read then. A table keyed by physical transaction would need its key changed.]
+Revision 1 wanted savepoints and "waves" that sorted independent entries together. Both were wrong. A row written inside a savepoint carries
+another `xmin` than the transaction, and several proofs compare it. And a wave takes entries out of order, so a state between
+two waves is not a prefix: half of an agreed swap over the floor could be saved. **A batch transaction uses no savepoint and calls no SQL function
+with an `EXCEPTION` block around its writes**, which would open a hidden one; a test checks this.
+
+**When a run ends.** The existing checks ask "is there a proof in this physical transaction?". They stay exactly as strict as
+today only if a second action cannot lend its proof. Therefore each kind of action has a written set of **keys**, and an equal key ends the run:
+
+| Check in the database | Key |
+|---|---|
+| Item change, mint, container entry, ground place (`M/0011`, `M/0128:540-568`: any loop line of this item in this transaction switches the older proofs off) | the item |
+| One change of the equipment row per action (`M/3769:116-127`) | the character's equipment row |
+| Contents, order and capacity of a container; the order on a tile (`M/0034:11-20`) | the direct container; the tile or corpse |
+| A proof through the character root or a character row (`M/0179:95-108`, `M/0009:50-135`) | the character root |
+| Quest rewards and callbacks proven by `xmin` (`M/0999:88`, `1003:96`, `1300:555-566`, `3804:43`, `4255:24`), world tally (`M/4101:57,106`) | the character's quest state; the world tally is shared, so commit first |
+| **One per transaction for everybody:** container sort (`M/0299:18`, `UNIQUE(created_xact_id)`), timed and charge writes (`M/0058:99-105`) | the whole run |
+
+**A kind of action without a written key set is a run of one.** That is today's transaction with today's guards. A forgotten guard therefore makes
+a kind slow only if its key set is written wrongly; for that, test 4 removes each receipt in a run that contains a second action.
+A kind gets a key set only after the final body of its guards was read in a **migrated database**, because later migrations replaced many of them.
+All guards that use `xmin` are listed in 10.1.
+
+**How values and uses go into a run.** XP: the rewards of one character in the run become one receipt with the list of all rewards it covers and one
+step of the character revision, because `M/0009` accepts only revision + 1 with one receipt per revision. Each reward keeps its own unique
+occurrence id in a new child table, so it cannot be paid twice. A level-up closes the group. HP, conditions and position: the value after the run's last entry
+of that character. Stack uses: the total within this run.
+
+**How many runs.** Simulated, not measured: 200 players, 0.3 item actions and 1.2 stack uses per second each, 5 s, about 1,500 entries.
+
+| Keys | All 200 equally active | 60 of 200 do everything |
+|---|---|---|
+| the whole character is one key | 52 runs | 93 |
+| two item actions of one character always collide, uses do not | 18 | 33 |
+| they collide in 3 of 10 cases | 10 | 17 |
+
+With some 25 statements per run and today's 3 to 5 ms per statement, 18 to 33 runs need 1.4 to 4.1 s of every 5 s on one connection [E]. **That is too
+much for one shared write connection.** So C3 needs one of these first, decided by measurement: a run sent in **one round trip** (one SQL function that takes
+the run as arrays, which leaves mainly the commit and the row work), or the several write connections of cap 5. C1 has no item actions and needs
+one or two runs per batch.
 
 ### 2.3 The transaction
 
-1. Locks in the order of cap 5.3, all characters of the batch sorted.
-2. Checks: current node registration (`prove_current_incarnation`), channel generation, session generation of
-   each character.
-3. Channel row: `UPDATE ... SET batch_seq = n WHERE generation = g AND batch_seq = n - 1`. One new table with
-   one row per channel.
+A save is a row of runs; each is one transaction:
+
+1. Channel row first: `UPDATE ... SET batch_seq = n WHERE generation = g AND batch_seq = n - 1`. One new table with one row per channel. If the
+   global order of cap 5.3 puts it elsewhere, it goes there, but always **before any `COMMIT` can be sent**.
+2. Locks in the order of cap 5.3, all characters of the run sorted.
+3. Checks: current node registration (`prove_current_incarnation`), channel generation, and for each character that its **session, lease and scope
+   generation** are those of the entries and the session is not ended.
 4. The entries. Outbox rows in the same transaction; nothing is sent out before the commit.
 5. Number-ordered feeds last, with the feed lock of cap 5.7.
 
-Batches of one channel never overlap. **Unknown result:** read `batch_seq`. `n` means committed, `n - 1` means
-send the same batch again. While it is unknown nothing newer of this channel is written.
+**A short reconnect** raises only the connection generation; session, lease and scope stay. Today's check compares it too
+(`DU/character_progression.rs:522-545`) and would refuse entries made before the reconnect. The run therefore does not compare it. The new connection takes
+over the same memory. Receipts keep the generation under which the command came. The command itself was checked against the current connection when it was applied.
 
-**Size.** A batch may be cut anywhere in the list, because every prefix of the list is a correct state. It is
-cut so that one transaction takes at most about 100 ms [E], and the rest follows at once. This matters while
+**A revoked session that is not ended can still be saved** (`security_revoked` with state 1 or 2). It accepts no new input. This is what 3.6 needs.
+
+Runs of one channel never overlap. **Unknown result:** the text, ids and times of the run stay as they were sent. On a new connection the channel row is read
+with `FOR UPDATE`. The old backend holds that row from step 1 until its end, so this read waits for a commit that is still under way instead of
+seeing the old value. `n` means committed. `n - 1` means send the same run again. If that send updates 0 rows, read again; a number that is neither means the right to write is lost
+(3.3). While it is unknown nothing newer of this channel is written.
+
+**Size.** A run may also end earlier than the keys demand, because every prefix of the list is a correct state. It is
+ended so that one transaction takes at most about 100 ms [E], and the rest follows at once. Other work may use the connection between two runs. This matters while
 there is one write connection: a long batch would block logins.
 
 **Connection.** The batch uses the shared write connection, with the gate taken shared and its characters named
@@ -185,13 +227,20 @@ there is one write connection: a long batch would block logins.
 
 ### 2.4 Commit-first actions and actions not converted yet
 
-1. Check in memory and reserve what it needs (DUR-03 7.1). No other action can use reserved things.
-2. Save the list up to here, as a normal batch, and wait for its result. An empty list needs nothing.
+1. Check in memory and **freeze everything the action may read or change**: each character it involves with all of its owned rows, its whole container tree,
+   and every tile or corpse it touches. From here until step 4 no action of anybody changes these; others see "busy" or wait.
+   Only HP, conditions, cooldowns and position go on, unless the action reads them. XP for a frozen character, and its death, wait until step 4.
+2. Save the list up to here, as normal runs, and wait for the result. An empty list needs nothing. **If an entry that touched something frozen was dropped (3.4), the
+   action ends here** with "try again".
 3. Run the action in its own transaction, with its own locks and gate mode: alone while it is not converted (cap 5.2),
    shared afterwards.
-4. After the commit, update memory, release the reservation, answer. A refusal only releases the reservation.
+4. After the commit, update memory, lift the freeze, answer. A refusal only lifts the freeze.
 
-New entries that other players add between 2 and 3 cannot touch the reserved things. If the node dies between 2 and 3, the list is
+Reserving only the item that the player named is not enough. An NPC payment looks at **all** coins of the backpack in the database
+(`DU/item_fee_burn.rs:1012-1026`) [R] and may burn a stack that, in memory, was dropped meanwhile and lies in another player's bag. A converted action may freeze less: it
+gets exact item ids and revisions from memory, and its SQL refuses anything else.
+
+New entries of others between 2 and 3 cannot touch what is frozen. If the node dies between 2 and 3, the list is
 saved and the action did not happen. That is a correct state.
 
 **Why not in one transaction.** The batch takes `ROW EXCLUSIVE` and then characters, places and items. An unconverted action then asks for
@@ -203,9 +252,15 @@ not converted runs today's SQL after the save, and memory reads the rows it chan
 
 **Exempt actions.** Saving first is the rule. A short written list names exceptions, and a test fails if an exempt action reads a waiting
 value. In C1 the list waits only with XP, skills, counters and position, which cannot pass to another character. Exempt there are: potion, rune,
-ammunition, move, equip, floor and loot. Not exempt is everything that decides from these values: a level requirement, a reward for kills, a
-death. For a kill in C1 this means: the loot is committed as today, the XP a few seconds later. A crash between them loses XP, not items, and the
-loot cannot be made twice because it is bound to that death. From C2 on, no item action is exempt.
+ammunition, floor and loot moves, and moves within the own backpack. **Not exempt is everything that decides from these values:**
+
+- equip and swap: they read the stored level and vocation (`DU/character_equipment.rs:1172-1184`) [R];
+- pickup and loot into the backpack **while a level change of that character waits**: the capacity comes from the stored level (`DU/item_loop_move.rs:12-14`) [R];
+- potions, runes and food with a level or magic level requirement, **while such a change waits**;
+- a scroll or item that gives XP, a reward for kills, a death.
+
+Because a level-up starts an early save anyway (section 4), "while it waits" is short. For a kill in C1 this means: the loot is committed as today, the XP a few seconds later.
+A crash between them loses XP, not items, and the loot cannot be made twice because it is bound to that death. From C2 on, no item action is exempt.
 
 ## 3. Failure rules
 
@@ -232,7 +287,8 @@ DUR-02 section 7.
 ### 3.2 Hold: an outage longer than 10 s
 
 The channel stands still. This is how the loss stays at 10 s although the outage lasts minutes: during the hold
-nothing happens that could be lost.
+nothing happens that could be lost. A commit-first action is stopped as well: one that has not started its own transaction ends with "try again"; one
+with an unknown result is settled first, before the hold is lifted.
 
 - **Stopped:** damage, monsters, spells, item use, moves of items, steps, decay, conditions, cooldowns and every
   other timer. Nobody can die.
@@ -263,9 +319,10 @@ A brief outage under 10 s is not noticed, except by commit-first actions, which 
 A temporary error (deadlock, serialisation, lost connection) repeats the whole batch with the same number.
 A refusal that will repeat:
 
-1. Writing the failed wave one by one names the entry. A joint statement that fails is repeated per character to find it.
-2. Dropped are this entry and all **later** entries that depend on it, directly or through another: same item, same
-   stack, same tile position, a container of it, or a value it created. Earlier entries stay valid.
+1. The failed run is repeated as two halves, the earlier first, and so on, until a run of one entry fails. That names it. This costs about ten extra transactions for a
+   run of 500 [E]; test 9 measures it with a full list. The clock of 3.1 goes on meanwhile.
+2. Dropped are this entry and **every later entry of every character it touched**, and every later entry that shares an item, stack, container, tile, corpse or value
+   with a dropped one, and so on until nothing is added. Earlier entries stay valid.
 3. Everything else is committed. One bad row never stops a channel.
 4. All characters touched by a dropped entry are disconnected and loaded from the database; touched tiles are read
    again. **A session never continues after a rollback**, also not within the 60 s grace: the client has seen more than
@@ -273,9 +330,10 @@ A refusal that will repeat:
 5. An alarm with the entry, never silent. It is always a bug of ours, because memory allowed it. Three in ten minutes
    (proposal) close the channel for new sessions.
 
-XP, HP, position and other single values of a touched character stay as they were, also if a dropped potion or scroll had
-changed them. They cannot be passed on, and the character is loaded again anyway. Items, stacks and gold are always removed together with all
-that depends on them. So after a dropped entry the database is the list **without a closed group**, no longer a pure prefix. This happens only here.
+Point 2 is wide on purpose. Revision 1 kept XP and other values of the character although the item that paid for them was dropped; that can make value. With
+the wide rule a dropped scroll takes its XP, and a dropped quest item its quest state and points, with it, and nobody has to find out which later action needed
+the new level. For the touched characters it is like a crash, at most 10 s. After it the database is the list **without a closed group**, no longer
+a pure prefix. This happens only here.
 
 ### 3.5 Logout, channel change, planned restart
 
@@ -293,11 +351,29 @@ A kick, a ban, a second login or a bazaar sale must not take saved-looking thing
 dealt with them. A player could also use it on purpose: die, log in elsewhere, be alive again. So there are two cases:
 
 - **The owner of the channel is alive:** the request goes to it ("save and release this session"). It does 3.5 and confirms
-  by the release in the database. The requester waits up to 10 s. No answer: a ban stays recorded and blocks the next login; the
-  other requests fail and can be repeated.
+  by the release in the database. The requester waits up to 10 s. No answer: the request fails and can be repeated.
 - **The owner is dead or replaced:** its registration is replaced first, then the session ends. This loses up to 10 s, as in 3.3.
 
-No code may end a session of a living owner by SQL alone. If it happens anyway, the batch's session check refuses the
+**A ban or a security revocation cuts the connection at once** (coordinator, 2026-12-22). It does not wait for the save. In one transaction it is
+recorded, blocks the next login and marks the session `security_revoked`; the node then takes no further input from it and closes the connection. Only
+saving and releasing the character may take up to 10 s more. The entries made before the cut are saved, also for the sake of others who dealt with that
+player. Such writers exist already: `node/admin_socket.rs:1230`, `admin_socket/gpo_3.rs:518`, `node/world_admission.rs:159`,
+`DU/platform_streams/security_revocation.rs:213` [R]. They only mark; the release follows from the owner.
+
+**Requests made inside SQL.** House rent ends sessions in a function that holds the property locks (`M/4332:36,150`) [R]. Waiting for the owner there can
+deadlock, because the owner's save may need the same rows. So it becomes three steps: record the eviction as due and commit; ask the owners and wait, with no
+lock held; a second transaction checks that the sessions are released and finishes the eviction. If one is not released in time, the eviction stays due and
+the worker comes back. The other SQL enders of 1.4 (`M/0149:250`, `M/3673:949`, `M/4331:37,111`) follow the same pattern.
+
+**Two more enders.** `DU/core_modules.rs:755-770` ends the predecessor session when a newer scope owner authorises a stale one; the new state is a bound parameter, so a text
+search for `session_state = 3` does not find it [R]. If the predecessor's owner is still alive, it must be asked first.
+`DU/fresh_admission/retired_holder_release.rs` releases sessions only of holders proven to be ended, under a sealed world reset [R]: that is the
+second case above and stays.
+
+**The database enforces it.** From A2 a trigger on the session table records every end of a session that has neither a release by its owner nor a replaced owner
+behind it. From C1 it refuses. It sees bound parameters and SQL functions alike, which a source check cannot.
+
+No code may end a session of a living owner by SQL alone. If it happens anyway (before C1), the run's session check refuses the
 entries of that character, and 3.4 applies. That is safe against duplication, but takes up to 10 s from others too, so it counts
 as a bug.
 
@@ -329,12 +405,13 @@ So a thing that left the channel, or that became money, can never belong to a mo
 ## 5. Why nothing is duplicated
 
 1. An owned item can only be used by the one channel that owns it, and only through memory under one lock.
-2. Its unsaved history is in one ordered list. What is in the database is a prefix of that list; the one exception (3.4) removes an action
+2. Its unsaved history is in one ordered list. What is in the database is a prefix of that list, also between two runs; the one exception (3.4) removes an action
    together with everything that depends on it.
 3. Every way out of the channel (trade, market, mail, depot, house, logout, channel change) commits only after everything
    before it is saved. So nothing outside can depend on something that may still be lost.
-4. Shared rows are never decided from memory.
-5. A batch number is used once, a transaction id is used once, and a replaced owner cannot write.
+4. Shared rows are never decided from memory. While such an action runs, everything of the channel that its SQL could read is saved and frozen.
+5. Each run is checked by the same database guards as a single action today, because no two entries in it share a key.
+6. A run number is used once, a transaction id is used once, and a replaced owner cannot write.
 
 ## 6. Amendments (pending on acceptance)
 
@@ -350,8 +427,8 @@ The DUR files are not edited on this branch.
 >
 > All of the following are required:
 > (a) every mutation of the class is recorded in one total order per runtime scope, and the durable state of the scope is always
-> a prefix of that order. Only a mutation that the durable owner refuses permanently may be left out, together with every later mutation that depends
-> on it for an item, stack or currency; every session it touched is then ended and reloaded;
+> a prefix of that order. The order may be committed in several consecutive PostgreSQL transactions. Only a mutation that the durable owner refuses permanently may be left out,
+> together with every later mutation of each Character it touched and every later mutation that depends on one left out; every session touched is then ended and reloaded;
 > (b) the age of the oldest applied mutation without a known commit never exceeds 10 seconds while simulation advances. At this
 > limit the scope stops simulation until the commit is known;
 > (c) an unplanned loss of the owning process or its authority may lose only a suffix of that order, for the scope as a whole;
@@ -359,8 +436,9 @@ The DUR files are not edited on this branch.
 > (d) a mutation that is not channel-batched and depends on, or touches, state of the scope commits in the same transaction as
 > the outstanding prefix or after it. An exemption is named by the owning contract and limited to outstanding values that cannot leave their Character;
 > (e) logout, scope change and planned shutdown commit the outstanding order completely before authority is released;
-> (f) within a batch each logical transaction keeps its own identity, receipt, audit and outbox evidence, and evidence is published
-> only after the commit.
+> (f) each logical transaction keeps its own identity, receipt, audit and outbox evidence, evidence is published only after the commit, and
+> no proof of one logical transaction may satisfy a guard for another in the same physical transaction;
+> (g) all effects of one command, including progression paid for by an item, are committed together or not at all.
 >
 > Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
 > imbuing, NPC dice and any other operation in which value is paid for a random result. A class that no accepted contract
@@ -387,7 +465,30 @@ without change."
 **§9.1, add:** "The same applies to a channel-batched pickup. A pickup by another character is ordered after the drop, and both are
 durable or lost together."
 
-FND-03 and the generation fences are not changed. ADR-0009 needs one sentence that points to DUR-02 §6.1.
+**§15, amendment TIMED-RT-1b, replace** "A physical transaction carries at most one timed write (`DUR03-RL-01-TIMED`)" **by:** "A *logical* transaction carries at most
+one timed write (`DUR03-RL-01-TIMED`). A physical transaction may carry several only for channel-batched mutations, at most one per item." This needs a new version of the
+guard of `M/0058` that compares `transaction_id` instead of the physical transaction and still requires different items. It is a condition for C2.
+
+**§40, add:** "For a channel-batched mutation the reply to the player is a *runtime result*, not `success acknowledged` in the sense of this section. The
+implication holds from the commit of its batch. A receipt, an audit record, an outbox event and any answer to another service are given only after that commit."
+
+
+### 6.3 ADR-0009 §11
+
+The list of critical durable operations names inventory and equipment changes, pickup, drop and loot, one-time rewards, durable death consequences and item transformations.
+They stay on the list. **Add after it:** "An operation that DUR-02 §6.1 declares channel-batched is atomic, idempotent and recoverable in this sense from the commit of its batch.
+Before that it may be lost, but only as part of one common suffix of its Channel or Instance and never beyond 10 seconds of simulation. No crash may leave an
+item present in two locations or in none."
+
+### 6.4 FND-03
+
+FND-03 has no state in which a scope keeps its authority but does not simulate. `Degraded` (§16.8) lets local simulation go on, `Checkpointing` (§16.10) is a planned
+cut. **Add §16.8.1 `Held`:** "The scope keeps its current ownership generation, but an owning contract forbids simulation until a durable commit is known. No
+simulation input is executed and no timer advances; commands that were already reserved get one terminal result (§15.2), new ones are rejected with backpressure (§15.1).
+Control, fencing, chat without durable effect and the pending commit are served. New admissions are refused. It ends with the known commit, with
+`Fenced`, or with planned shutdown." §12.4 stays: no database work in the mutation lane.
+
+The generation fences are not changed.
 
 ## 7. Tests
 
@@ -397,21 +498,24 @@ prefix of the list, and that all characters and the ground are at the same prefi
 
 | # | Test |
 |---|---|
-| 1 | **Kill between any two steps.** Points: after memory applied, before the reply, after the reply, after the list is cut, after the transaction starts, after the locks, after each entry, before the commit, after the commit before the node knows, after memory is marked saved. Run for each action kind |
+| 1 | **Kill between any two steps.** Points: after memory applied, before the reply, after the reply, after the list is cut, after the transaction starts, after the locks, after each statement, before the commit, after the commit before the node knows, **between two runs of one save**, after memory is marked saved. XP, HP and stacks are those of the last saved entry, not newer. Run for each action kind |
 | 2 | **Exchange over the floor.** A drops, B picks up, B drops something else, A picks it up; kill at every point of 1; also with an early save caused by B alone |
 | 3 | Same, B then sells, trades, mails, stores in the depot, puts in a house, logs out, changes channel. Each time with a kill before and after that commit |
-| 4 | Mint, pick up, move twice, stack, consume, all in one batch: item guards accept it, and each is refused when its receipt is removed |
-| 5 | Batch with unknown result, while a commit-first action waits and a new action is applied. Both outcomes: committed and not |
-| 6 | The same batch sent twice; the same command sent again before and after the save, and after a reconnect |
+| 4 | Mint, pick up, move twice, stack, consume, all in one save: accepted, as several runs. Then for **each** kind with a key set: a run with this action and a second one with other keys, the receipt or proof line of one removed, once at the first and once at the last place, also in a **later** run for an item that moved in an earlier one: refused each time |
+| 4a | Two entries with an equal key never share a run; a kind without a key set is alone; a run transaction contains no savepoint and no hidden one (all rows of the run have the `xmin` of its transaction) |
+| 4b | 200 characters each use a charged item in the same second: all in one run after the new guard, two writes of one item refused |
+| 5 | Run with unknown result, while a commit-first action waits and a new action is applied. Outcomes: committed; not committed; **old backend still committing when the node asks**; second send updates 0 rows |
+| 5a | NPC payment while the payer's coins are dropped and picked up by somebody else at every point of 2.4; the save before it drops an entry of the payer: no payment |
+| 6 | The same batch sent twice; the same command sent again before and after the save, and after a reconnect; **entries made before a short reconnect are saved after it** |
 | 6a | A slow database (each statement delayed) with many item actions: the brake comes on, the channel does not reach the hold, nothing is lost |
 | 7 | Database stops for 3, 9, 12 and 90 s: no simulation after 10 s, nobody dies in the hold, timers continue, players disconnected after the limit, everything saved afterwards; a kill during the hold loses at most 10 s |
 | 8 | A second node takes over while entries are unsaved: the old one writes nothing more, answers nothing more |
-| 9 | One bad entry at the start, middle and end of a batch: exactly it and its dependants are missing, the others are saved, touched sessions are reloaded |
+| 9 | One bad entry at the start, middle and end of a batch: exactly the closed group of 3.4 is missing, among it a scroll with its XP and a quest item with its state; the others are saved, touched sessions are reloaded; time measured with a full list |
 | 10 | Store blessing, XP boost, refund during unsaved play and at the moment of a death: one consistent result in both orders |
-| 11 | Kick, ban, second login, bazaar sale and house transfer with unsaved entries: nothing lost with a living owner |
+| 11 | Kick, ban, second login, bazaar sale and house transfer with unsaved entries: nothing lost with a living owner. After a ban no input of that player is accepted from the moment of its commit, and the connection closes without waiting for the save. House rent with the owner saving at the same time: no deadlock |
 | 12 | Planned restart with full lists; planned restart with a dead database is refused |
 | 13 | Random sequences of all actions by several characters with kills at random points, compared with a simple model |
-| 14 | Source check: each table has a class; nobody outside the list writes an owned table; no session is ended by SQL alone |
+| 14 | Source check: each table has a class; nobody outside the list writes an owned table; every writer of the equipment row and slots updates the copy of A1. Database check (trigger of 3.6), run with the whole test suite: no session of a living owner is ended without its release, also with bound parameters and inside SQL functions |
 
 ## 8. Stages
 
@@ -431,7 +535,22 @@ The switch makes the action commit-first again. It works in a running version, b
 without the list may only start after a planned restart with everything saved. **No version older than A2 may run next to a node with C1 or
 later**, because it ends sessions without asking.
 
-New migrations: A2 one, C1 one, C2 one (receipt with a command list), C3 only if test 4 finds a guard that needs it. Numbers come from the coordinator.
+**What A0 has to keep.** After the guards were released and the commit is back, the shot is checked again: shooter alive, same session, target alive and in reach, the shooter's trade
+and freeze state. If the ammunition is paid and the target is gone or dead, the shot counts as fired and does no damage; nothing is given back. The same rule is written for a spell with a
+reagent and for a rune. Two shots of one shooter never overlap. Kill rewards leave the reply, but keep their order of deaths and the logout handshake of `GT/kill_reward.rs:1-14`:
+a logout still waits until the rewards of that player are settled. The capacity session confirmed that a cast also waits for a connection while the guards are held
+(`GT/native_combat_cast.rs`, about line 3164) [counted in code].
+
+**What A1 has to cover.** Step: PvP lock, speed, movement equipment, special movement, field effect. Swing: weapon and talisman. Acceptance: after warm-up a step, a refused step and a swing
+make **zero** passes on the write connection, measured with `observe_passes` (on `-capgame`, not on staging). A1 alone is safe only if every writer of the equipment row or slots updates the
+copy in its commit. These are, by search [R], in `DU/`: `character_atelier/custody.rs`, `character_equipment.rs`, `consume_transform.rs`, `consume_transform/cake.rs`, `dawnport_departure.rs`,
+`item_fee_burn/atelier.rs`, `item_loop_move/floor_transform/expiry.rs`, `item_timed_state.rs`, `item_use.rs`, `npc_trade/shop_options.rs`, `player_death_items.rs`,
+`quest_state/native_kills/outfit.rs`, `quest_world_callback.rs`, `spell_item_temporal.rs`, `spell_item_transaction.rs`, `starter_grant.rs`, `starter_grant/newhaven.rs`;
+and SQL functions in `M/0095`, `M/0621` and `M/4153` (which version is current is to be checked). The copy carries the row's revision, one function applies it,
+and test 14 fails for a writer that does not return the new revision. Until a writer does, the copy of that character is dropped after its commit and read again.
+
+New migrations: A2 one (with the session trigger), C1 two (channel row; XP receipt with a list of rewards), C2 two (receipt with a command list; timed guard by logical transaction), C3 one or none (the run
+function, if chosen). Container sort needs none: it stays a run of one. Numbers come from the coordinator.
 
 **Go or stop after each stage.** Before C1, C2 and C3 the statement time and statements per action are taken from the capacity stage 0 ledger
 and compared with the estimates of 2.2. C1 ends with 200 characters hunting in one channel: batch time, the longest time that logins waited for a
@@ -439,7 +558,7 @@ batch, age of the oldest entry.
 
 **C2 and C3 probably have to be released together.** With C2 alone every move or loot saves the waiting ammunition first: at 60 moves per second up to 60
 small extra commits per second in one channel [E]. C2 may be built and reviewed first, but is switched on alone only if a measurement shows that it helps.
-C3 is not allocated until the waves of 2.2 were counted on recorded play.
+C3 is not allocated until the runs of 2.2 were counted on recorded play and one of its two ways to write a run fast enough was measured.
 
 ## 9. Open points
 
@@ -447,8 +566,44 @@ For the owner, all have a proposal and none blocks A0 to A2: 60 s until disconne
 
 For the review:
 
-1. Is the wave method of 2.2 enough for **all** item guards of later migrations?
-2. The list of random actions (1.3) and the writers not traced (1.4).
+1. The final text of every guard after all migrations. It needs a migrated database and is read before each kind gets its key set (2.2). Until then the kind is a run of one.
+2. The list of random actions (1.3) and the writers not traced (1.4): premium, auction, prey, forge, party, guild. By default they are commit-first, so an unread one is slow, not wrong.
 3. Instances (boss rooms, arena) have their own list. A handoff between channel and instance follows 3.5 and may therefore take one commit longer.
 4. Memory: about 1 KB per entry [E]; at 200 players and 1.5 actions per second for 10 s about 3 MB per channel.
-5. Nothing here is measured. The capacity session has been asked for the statement ledger.
+5. Nothing here is measured. The number of runs is simulated, the read passes are counted in code. The ledger of the capacity session waits for its first run with PostgreSQL.
+
+## 10. Answers to the first review
+
+"Fixed" means: changed in this document. No finding was rejected.
+
+| Point | Answer | Where |
+|---|---|---|
+| **B1** savepoints change `xmin` | Fixed. No savepoints at all; each run is an own transaction, so these guards need no change | 2.2, test 4a, 10.1 |
+| **B2** one action per physical transaction | Fixed. Container sort stays a run of one. The timed guard gets a new version keyed by logical transaction, as a condition for C2; DUR-03 §15 is amended. The other `UNIQUE(created_xact_id)` tables (guild `M/0132:60,97`, staff `M/4135:199,222`) and `(loss_id, created_xact_id)` (`M/3645:291`) belong to commit-first actions | 2.2, 6.2, 8 |
+| **B3** a loop line switches older proofs off | Fixed without touching the guard: an item occurs once per run, so the line belongs to the only action on it. Matching the item's `last_transaction_id` was considered; it would replace a widely used guard and is not needed. Test 4 removes the receipt in a later run too | 2.2, test 4 |
+| **B4** new entries between saving and the action | Fixed. Everything the action's SQL can read is frozen, not only the named item; the action ends if the save dropped something it touches | 2.4, test 5a |
+| **I1** connection generation after a short reconnect | Fixed. Session, lease and scope are compared, not the connection | 2.3, test 6 |
+| **I2** old backend still committing | Fixed. Read with `FOR UPDATE`; 0 rows means read again; the run stays frozen | 2.3, test 5 |
+| **I3** dropping an entry can create value | Fixed. All effects of an action are one entry, and all later entries of a touched character go too | 2.1, 3.4, test 9 |
+| **I4** equip and pickup read the level | Fixed. Equip is not exempt; pickup and level-bound items are not while a level change waits | 2.4 |
+| **I5** key needs the equipment row | Fixed. Own key | 2.2 |
+| **I6** XP accepts only revision + 1 | Fixed. One receipt per run and character, with a list of rewards; one migration in C1 | 2.2, 8 |
+| **I7** ADR-0009 §11, DUR-03 §40, FND-03 | Fixed. Text for all three | 6.2, 6.3, 6.4 |
+| **I8** missed session enders | Fixed. Added; the check moves into the database, so it sees bound parameters | 1.4, 3.6, test 14 |
+| **I9** house rent waits with locks held | Fixed. Record, commit, ask and wait, finish | 3.6, test 11 |
+| A0: check again after the guards; order of kill rewards | Fixed | 8 |
+| A1: all equipment writers | Fixed, listed; the search covered direct statements, not dynamic SQL | 8 |
+| Hold must stop commit-first actions | Fixed | 3.2 |
+| One by one may be slow | Changed to halves; measured in test 9 | 3.4 |
+| Final guard bodies; random actions; premium, auction, prey, forge, party, guild | **Not settled.** Each has a safe default until it is read | 9 |
+| Ban and revocation cut at once | Taken over as decided | 3.6, test 11 |
+| Branch and SHA of the capacity design | Added | top |
+
+**Found while answering:** the number of runs is higher than hoped (2.2). Without a faster way to send a run, or more write connections, C3 does not reach
+its goal with 200 active players in one channel. C1 and C2 do not depend on it.
+
+### 10.1 Guards that use `xmin`
+
+Found by search in `M` at `b64cc301` [R; which ones are the current version is not checked]: 0023:122, 0031:114, 0072:137, 0179:103-105, 0223:24, 0745:137, 0999:88, 1003:96, 1300:563,762, 1315:71, 1357:496,537,610,
+1423:646,648,962,964, 2858:42, 3436:12, 3643:77, 3651:295, 3661:289, 3673:521, 3689:267, 3692:994, 3694:148, 3703:19, 3804:43, 4101:57,106, 4119:98-277, 4227:75-114, 4255:24, 5204:196.
+All keep working, because a run has no savepoint. A kind that relies on one of them needs its key before it may share a run.
