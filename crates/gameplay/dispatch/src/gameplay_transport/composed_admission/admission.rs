@@ -1,5 +1,6 @@
 use super::super::capabilities::SelectedCapabilities;
 use super::*;
+use crate::durability::fresh_admission_composition::ObservedFreshAdmission;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
@@ -99,17 +100,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (request, reservation, mut source) = loop {
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
-            if let Err(error) = self
+            let composed = match self
                 .evidence
-                .refresh_fresh_admission(
-                    self.root,
-                    self.holder,
-                    &subject.account_id,
-                    &subject.signing_key_id,
-                )
+                .compose_fresh_admission(self.root, self.character, self.holder, &subject)
                 .await
             {
-                if error.holder_busy() {
+                Ok(composed) => composed,
+                Err(error) if error.holder_busy() => {
                     let started =
                         evidence_holder_wait.get_or_insert_with(tokio::time::Instant::now);
                     if !budget.retries_holder_until_deadline().await {
@@ -117,47 +114,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             waited: started.elapsed(),
                         });
                     }
-                } else {
+                    continue;
+                }
+                Err(_) => {
                     evidence_holder_wait = None;
                     if !budget.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);
                     }
+                    continue;
                 }
-                continue;
-            }
+            };
             evidence_holder_wait = None;
-            let now = unix_seconds().ok_or(Unavailable)?;
-            match self
-                .root
-                .publish_fresh_admission_sources(self.character, self.holder, &subject, now)
-                .await
-            {
-                Ok(
-                    GuardPublicationDisposition::Applied | GuardPublicationDisposition::Existing,
-                ) => {}
-                Ok(GuardPublicationDisposition::Stale | GuardPublicationDisposition::Conflict) => {
-                    if !budget.retries_stale().await {
-                        return Err(Unavailable);
-                    }
-                    continue;
-                }
-                Err(_) => {
-                    if !budget.retries_unavailable(Unavailable).await {
-                        return Err(Unavailable);
-                    }
-                    continue;
-                }
-            }
-            let Ok(composition) = self
-                .root
-                .compose_fresh_admission(self.character, self.holder, &subject)
-                .await
-            else {
-                if !budget.retries_unavailable(Unavailable).await {
+            let ObservedFreshAdmission::Composed(composition) = composed else {
+                if !budget.retries_stale().await {
                     return Err(Unavailable);
                 }
                 continue;
             };
+            let composition = *composition;
+            let now = unix_seconds().ok_or(Unavailable)?;
             let facts = verify_fresh_grant_durability_v1(
                 token,
                 now,

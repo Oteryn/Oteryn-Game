@@ -146,3 +146,21 @@ slice". Account security belongs to one account and is still read for each login
 - The five-second source age does not change. The composition and the commit check it on the stored
   observation. A revocation can be seen up to the reuse age later than with a read per login, which stays
   inside the five seconds.
+
+## 10. Account evidence in one pass — amendment 2026-12-22
+
+The owner approved this on 2026-12-22 (decision 4 in chapter 9 of
+`OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2026-12-22.md`). It replaces, for the **fresh account and fresh
+signing-trust reads**, the rule that each retained pipeline persists its exact publication binding before
+submission and holds one of the two pending slots until reconciliation.
+
+- The account answer is accepted, the guards that lag are published and the composition is read in one
+  PostgreSQL transaction. The shared trust read is accepted in a transaction of its own.
+- No slot is written first. A commit with an unknown result needs no retained binding: accepting the same
+  answer again changes nothing, and an older revision never replaces a newer one.
+- An account answer is kept when its login cannot go on, so a refusal is never lost: it is then accepted alone.
+- The slot table `NSRC-PENDING-PUBLICATION` describes stays. New publications do not use it. At start a node
+  resolves the slots that an earlier release left.
+- Reads of one account run one after another, from the exchange to the acceptance. A login waits at most
+  1,000 milliseconds (`NSRC-QUEUE-WAIT`) for its own account. Logins of other accounts do not wait for it.
+- Source age, provenance, custody fence and the durable floors do not change.

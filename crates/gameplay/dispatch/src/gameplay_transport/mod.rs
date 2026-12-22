@@ -316,9 +316,7 @@ use crate::achievement_catalogue::AccountAchievementsRequest;
 use crate::content::NativeEntryMovementCells;
 use crate::domain;
 use crate::durability::DurabilityRoot;
-use crate::durability::admission_authority_guards::{
-    AdmissionGuardStore, GuardPublicationDisposition,
-};
+use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };

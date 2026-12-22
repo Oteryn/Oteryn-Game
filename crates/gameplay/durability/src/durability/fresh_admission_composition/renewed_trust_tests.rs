@@ -71,13 +71,22 @@ fn trust_observation(trust: Trust<'_>) -> TestResult<SourceObservation> {
 }
 
 fn account_observation(account: &str, revision: u64, now: i64) -> TestResult<SourceObservation> {
+    account_answer(account, revision, now, true)
+}
+
+fn account_answer(
+    account: &str,
+    revision: u64,
+    now: i64,
+    allowed: bool,
+) -> TestResult<SourceObservation> {
     let decision = format!("account-{revision}");
     let body = serde_json::json!({
         "version": 1, "operation": "ReadAccountSecurityV1", "result": "observed",
         "source_authority": SOURCE, "source_revision": revision.to_string(),
         "decision_identity": decision, "source_observed_at": now.to_string(),
         "clock_uncertainty_seconds": "0", "account_id": account,
-        "purpose": "platform_security", "scope": "fresh_admission", "allowed": true,
+        "purpose": "platform_security", "scope": "fresh_admission", "allowed": allowed,
         "minimum_valid_generation": "1",
     });
     Ok(SourceObservation {
@@ -216,6 +225,51 @@ impl Login {
             composition,
             request,
         })
+    }
+
+    /// Accept the account answer, publish and compose in one pass.
+    async fn compose_observed(
+        &self,
+        key_id: &str,
+        answer: SourceObservation,
+    ) -> TestResult<Result<ObservedFreshAdmission>> {
+        let seal = self.h.recovery.seal_current().map_err(debug)?;
+        let authority = self
+            .h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let now = clock(&self.h.pool).await?;
+        Ok(self
+            .h
+            .root
+            .compose_observed_fresh_admission(
+                &authority,
+                &self.h.node,
+                &self.subject(key_id)?,
+                answer,
+                now,
+            )
+            .await)
+    }
+
+    /// Revision and answer of the stored account floor.
+    async fn account_floor(&self) -> TestResult<Option<(String, bool)>> {
+        let row: Option<(String, Vec<u8>)> = sqlx::query_as(
+            "SELECT source_revision::text, semantic_facts \
+             FROM game_durability_native_source_floors \
+             WHERE floor_subject = $1 AND signing_key_id IS NULL",
+        )
+        .bind(format!("account:{}", canonical_uuid(&id(40))))
+        .fetch_optional(&self.h.pool)
+        .await?;
+        row.map(|(revision, facts)| {
+            let facts: serde_json::Value = serde_json::from_slice(&facts)?;
+            let allowed = facts["allowed"].as_bool().ok_or("no account answer")?;
+            Ok((revision, allowed))
+        })
+        .transpose()
     }
 
     fn request(
@@ -610,6 +664,71 @@ fn search_for_an_unknown_key_uses_the_index_over_a_long_history() -> TestResult 
         let refused = login.prepare("key-unknown", 1).await;
         assert!(refused.is_err(), "an unknown key was composed");
         login.prepare(NEW_KEY, 2).await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn login_composed_in_one_pass_commits_and_an_exact_replay_changes_nothing() -> TestResult {
+    run("one_pass", async |login: &Login| {
+        let now = clock(&login.h.pool).await?;
+        login.accept(login.trusted(OLD_KEY, 10, now)).await?;
+        let subject = login.subject(OLD_KEY)?;
+        let answer = account_observation(&subject.account_id, 1, now)?;
+        let ObservedFreshAdmission::Composed(first) =
+            login.compose_observed(OLD_KEY, answer.clone()).await??
+        else {
+            return Err("the guards were not published".into());
+        };
+        // The same answer again, as after a commit with an unknown result.
+        let ObservedFreshAdmission::Composed(again) =
+            login.compose_observed(OLD_KEY, answer).await??
+        else {
+            return Err("the replay was not composed".into());
+        };
+        assert_eq!(first, again);
+        assert_eq!(login.account_floor().await?, Some(("1".into(), true)));
+
+        let request = login.request(&first, &subject, now)?;
+        let outcome = login
+            .commit(&Prepared {
+                composition: *first,
+                request,
+            })
+            .await?;
+        assert!(
+            matches!(outcome, FreshAdmissionDurableOutcomeV1::Committed(_)),
+            "{outcome:?}"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn account_refusal_is_kept_when_its_login_cannot_be_composed() -> TestResult {
+    run("one_pass_refused", async |login: &Login| {
+        let now = clock(&login.h.pool).await?;
+        login.accept(login.trusted(OLD_KEY, 10, now)).await?;
+        let prepared = login.prepare(OLD_KEY, 1).await?;
+        let account = login.subject(OLD_KEY)?.account_id;
+
+        // No trust is stored for this key, so nothing is composed.
+        let refused = account_answer(&account, 2, now, false)?;
+        assert!(login.compose_observed(NEW_KEY, refused).await?.is_err());
+        assert_eq!(login.account_floor().await?, Some(("2".into(), false)));
+        login
+            .assert_refused(&prepared, "the account was refused after the composition")
+            .await?;
+
+        // An older answer that arrives late does not bring the account back.
+        let late = account_observation(&account, 1, now)?;
+        let _ = login.compose_observed(OLD_KEY, late).await?;
+        assert_eq!(login.account_floor().await?, Some(("2".into(), false)));
+
+        // The answer of another operation is not an account answer.
+        let trust = trust_observation(login.trusted(NEW_KEY, 11, now))?;
+        assert!(login.compose_observed(NEW_KEY, trust).await?.is_err());
+        assert_eq!(login.guard(NEW_KEY).await?, None);
         Ok(())
     })
 }
