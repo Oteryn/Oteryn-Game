@@ -17,6 +17,7 @@ from node_boot_test_support import read_runner, ready_log
 
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_provisioning_diagnostics import LogoutDiagnosticsTests, ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
+from test_row_fixtures import RowFixtureTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
     ControlSocketPeerTests,
     FailureSummaryTests,
@@ -835,7 +836,7 @@ C20D_ACCOUNT=c20d; E03_CLIENT_ACCOUNT=e03; I08_ACCOUNT=i08; C20B_ACCOUNT=c20b; I
 W02_ACCOUNT=w02; W03_ACCOUNT=w03; W13_ACCOUNT=w13; W23_ACCOUNT=w23; W15D_ACCOUNT=w15d; W21_ACCOUNT=w21
 C11_ACCOUNT_ID=c11; P04_ACCOUNT_ID=p04; P04_399_ACCOUNT_ID=p04399; P04_400_ACCOUNT_ID=p04400
 C05_EXIVA_ACCOUNT=c05exiva; C05_TARGET_ACCOUNT=c05target; C06_CASTER_ACCOUNT=c06caster
-E2EF5_CASTER_ACCOUNT=e2ef5caster; C17D_ACCOUNT=c17d; C20A_ACCOUNT=c20a
+E2EF5_CASTER_ACCOUNT=e2ef5caster; C17D_ACCOUNT=c17d; C20A_ACCOUNT=c20a; P10_ACCOUNT=p10; W09_ACCOUNT=w09; W15C_ACCOUNT=w15c
 C06_PEER_ACCOUNT=c06peer; C12_MONK_ACCOUNT=c12monk; G13_MONK_ACCOUNT=g13monk; WORK=$PWD
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()

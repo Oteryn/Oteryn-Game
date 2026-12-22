@@ -416,7 +416,7 @@ else
 fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
   seed_mp_accounts
-  # I07.full uses the second core account. P19 and W15c use the packet pair.
+  # I07.full uses the second core account. P19 uses the packet pair.
   # Seed these disposable accounts at the Platform snapshot authority before admission.
   platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
   [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
@@ -429,13 +429,15 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
     -v core_second="$SECOND_ACCOUNT_ID" -v packet_first="$PACKET_ACCOUNT_ID" \
     -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" -v c12_monk="$C12_MONK_ACCOUNT" \
     -v light="$LIGHT_ACCOUNT_ID" -v e2ef5_caster="$E2EF5_CASTER_ACCOUNT" -v c17d="$C17D_ACCOUNT" \
-    -v c20a="$C20A_ACCOUNT" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
+    -v c20a="$C20A_ACCOUNT" -v p10="$P10_ACCOUNT" \
+    -v w09="$W09_ACCOUNT" -v w15c="$W15C_ACCOUNT" -v p04_400="$P04_400_ACCOUNT_ID" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
     SELECT DISTINCT account_id FROM (VALUES
         (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid), (:'c12_monk'::uuid),
         (:'light'::uuid), (:'e2ef5_caster'::uuid), (:'c17d'::uuid),
-        (:'c20a'::uuid), (:'pvp_caster'::uuid)
+        (:'c20a'::uuid), (:'p10'::uuid),
+        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'pvp_caster'::uuid)
     ) AS selected(account_id)
     RETURNING account_id
 ), grants AS (

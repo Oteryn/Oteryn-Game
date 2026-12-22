@@ -986,20 +986,15 @@ async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -
     let session = uuid_text(initial.join_snapshot().game_session_id.as_bytes());
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
-        session.clone(),
+        session,
         "--profile",
         profile.to_owned(),
     )
     .await?;
     if leader {
-        for (id, count) in [(WEAPON_ID, 1), (POTION_ID, 20)] {
-            request_fixture_control_at(
-                "NODE_BOOT_CONTROL_SOCKET",
-                session.clone(),
-                "--profile",
-                format!("item-{id}-{count}"),
-            )
-            .await?;
+        let items = [(WEAPON_ID, 1), (POTION_ID, 20)];
+        character_prep::grant_items(&initial, &items).await?;
+        for (id, count) in items {
             evidence(&format!(
                 "FIXTURE_P11 character={} item={id} count={count}",
                 uuid_text(&clients.characters[index])

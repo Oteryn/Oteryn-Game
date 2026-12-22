@@ -11,6 +11,12 @@ use crate::qualification_wild_spawn as wild_spawn;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
+/// P11 corridor leader: a level 1000 Knight who also holds `P11_LEADER_SWORD_SKILL`.
+#[cfg(feature = "qualification-spawn")]
+const P11_LEADER_PROFILE: &str = "p11-corridor-knight";
+#[cfg(feature = "qualification-spawn")]
+const P11_LEADER_SWORD_SKILL: u16 = 350;
+
 pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
 pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
     soul_war::MINIMUM_LEVEL
@@ -92,6 +98,22 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "c05-exiva" => Some(("sorcerer", 8, true)),
         "c12-monk-augment" => Some(("monk", 80, true)),
         "c16c-sorcerer" | "g23" => Some(("sorcerer", 100, false)),
+        #[cfg(feature = "qualification-spawn")]
+        "c20a" => Some(("sorcerer", 8, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p01-sorcerer" => Some(("sorcerer", 80, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-master-399" => Some(("sorcerer", 399, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-master-400" => Some(("sorcerer", 400, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-task-board" => Some(("knight", 650, true)),
+        #[cfg(feature = "qualification-spawn")]
+        P11_LEADER_PROFILE => Some(("knight", 1000, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p22d-sorcerer" => Some(("sorcerer", 150, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "w09-aid-audit" => Some(("sorcerer", 300, true)),
         "w10-primal" => Some(("knight", 1000, false)),
         #[cfg(feature = "qualification-spawn")]
         "q_w13" => Some(("knight", crate::qualification_w13::W13_HUNTER_LEVEL, true)),
@@ -1067,13 +1089,28 @@ async fn prepare_build(
     )
     .await?;
     #[cfg(feature = "qualification-spawn")]
-    if profile == "q_w13" {
-        crate::qualification_w13::prepare_w13_sword_skill(
+    if profile == P11_LEADER_PROFILE {
+        crate::qualification_w13::prepare_sword_skill(
             root,
             authority,
             proof,
             &current,
             content_revision,
+            P11_LEADER_SWORD_SKILL,
+            fixture_occurrence(character.as_bytes(), profile, b"sword-skill"),
+            deadline,
+        )
+        .await?;
+    }
+    #[cfg(feature = "qualification-spawn")]
+    if profile == "q_w13" {
+        crate::qualification_w13::prepare_sword_skill(
+            root,
+            authority,
+            proof,
+            &current,
+            content_revision,
+            crate::qualification_w13::W13_SWORD_SKILL,
             fixture_occurrence(character.as_bytes(), profile, b"sword-skill"),
             deadline,
         )
@@ -1113,6 +1150,9 @@ async fn prepare_build(
         &funded_gear
     } else if profile == "gem-use" {
         &GEM_USE_GEAR
+    } else if matches!(profile, "c20a" | "w09-aid-audit") {
+        // These rows assert the exact starter custody, so the build adds no Item.
+        &[]
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
     } else {

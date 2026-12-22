@@ -842,19 +842,9 @@ async fn observe_positive_delivery(
     let banker = metadata.npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.naji")
         .ok_or("P04 Market fee requires the authored Thais banker Naji")?;
     let session = client.join_snapshot().game_session_id;
-    for profile in ["premium", "item-3031-20"] {
-        evidence(&format!("FIXTURE row=P04.client profile={profile} purpose=market-inbox-precondition"));
-        request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(session.as_bytes()),
-            "--profile", profile.to_owned()).await?;
-    }
-    evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 phase=carried"));
-    let session = client.join_snapshot().game_session_id;
-    request_fixture_control_at(
-        "NODE_BOOT_CONTROL_SOCKET",
-        uuid_text(session.as_bytes()),
-        "--profile",
-        format!("item-{item}-1"),
-    ).await?;
+    // One request: the node gives every `items:` request of a session the same command ids.
+    evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 gold=20 phase=carried"));
+    character_prep::grant_items(&client, &[(3031, 20), (item, 1)]).await?;
     logout_released(&mut client, database).await?;
     drop(client);
     let mut client = connect_character_once(scope, 0x28, 0).await?;
@@ -918,8 +908,7 @@ async fn observe_positive_delivery(
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
     evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 phase=second_stow"));
     // This is a new admission relative to the original mint.
-    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(stow_session.as_bytes()),
-        "--profile", format!("item-{item}-1")).await?;
+    character_prep::grant_items(&client, &[(item, 1)]).await?;
     logout_released(&mut client, database).await?;
     drop(client);
     let mut second = connect_character_once(scope, 0x2a, 0).await?;
@@ -1240,14 +1229,6 @@ async fn verify_boundary(
     let catalogue = (case.level == 400)
         .then(MasterCatalogue::load)
         .transpose()?;
-    if catalogue.is_some() {
-        request_fixture_control_at(
-            "NODE_BOOT_CONTROL_SOCKET",
-            uuid_text(session.as_bytes()),
-            "--profile",
-            "p04-master-pool".to_owned(),
-        ).await?;
-    }
     let board_before_start = durable_board(database, character).await?;
     let (start, frame) = send(&mut client, 5, 3, case.files[1]).await?;
     verify_start(&initial, &start, case.level)?;

@@ -32,7 +32,8 @@ const PORT_HOPE: TilePos = TilePos {
     floor: -6,
 };
 const FARE: u64 = 160;
-const PROFILE: &str = "w15c-sorcerer";
+// The existing level 8 Sorcerer build gives the state this row asserts.
+const PROFILE: &str = "c05-exiva";
 const LEVEL: u32 = 8;
 const NPC: &str = "oteryn:npc.grizzly_adams";
 const REFUSALS: [&str; 2] = [
