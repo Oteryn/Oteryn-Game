@@ -205,7 +205,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     capture("w15b-inventory-before.bin", &before_payload);
     capture("w15b-inventory-after.bin", &after_payload);
     capture("w15b-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("claim={} before={before_units} after={after_units}", chest.claim))
 }
 

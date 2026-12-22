@@ -161,7 +161,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         "w22a-expected.txt",
         format!("before={}\nafter={}\ntable={table}\n", listed(&before.entries), listed(&after.entries)).as_bytes(),
     );
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("before={} after={}", listed(&before.entries), listed(&after.entries)))
 }
 

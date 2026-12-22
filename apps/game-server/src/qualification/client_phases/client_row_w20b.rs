@@ -123,7 +123,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .as_bytes(),
     );
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("light={}:{}", light.0, light.1))
 }
 

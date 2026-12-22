@@ -200,6 +200,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             ),
         )?;
     }
-    let _ = observer.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut observer).await?;
     Ok(())
 }

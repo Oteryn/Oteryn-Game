@@ -99,7 +99,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     capture("w24-outside.bin", &outside_payload);
     capture("w24-city.bin", &entry_payload);
     capture("w24-expected.txt", format!("outside=0\ncity={city_cue}\n").as_bytes());
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("outside=0 city={city_cue}"))
 }
 
