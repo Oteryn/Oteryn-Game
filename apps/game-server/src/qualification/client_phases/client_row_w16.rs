@@ -4,7 +4,7 @@
 //! payloads (`Session::read_gated_delta`) that the session replay consumes
 //! (`crates/session/src/tests/e2e_w16.rs`).
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
 
 const NPC: &str = "oteryn:npc.wayland_smythers";
@@ -109,6 +109,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         y: i32::from(placement.y),
         floor: -i16::from(placement.floor),
     };
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
     let mut client = connect_world(clients, 0x89).await?;
     let walk = client.session_mut().target_walk(target).await?;
     if walk.status != CommandStatus::Accepted {
@@ -125,15 +132,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .find(|entry| entry.kind == EntityKind::Npc && entry.position == target)
-        })
-        .map(|entry| entry.entity)
-        .ok_or("W16 client capture: Wayland Smythers not visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     let mut expected = String::new();
     let mut failure = None;
     for step in STEPS {

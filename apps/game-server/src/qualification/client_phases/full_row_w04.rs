@@ -114,14 +114,43 @@ async fn query(client: &mut DevClientSession) -> TestResult<RaidScheduleState> {
         .map_err(|error| format!("raid query observed=malformed-state:{error:?}").into())
 }
 
-fn take_raid_notice(client: &mut DevClientSession) -> Option<ServerMessage> {
+/// The raid whose lifecycle this row follows.
+const RAID: &str = "raid:badger";
+
+/// Every announcement the catalogue authors for [`RAID`].
+fn authored_announcements() -> TestResult<std::collections::BTreeSet<String>> {
+    let catalogue = oteryn_gameplay_encounter_rules::raid::RaidCatalogue::embedded()
+        .map_err(|error| format!("raid catalogue: {error:?}"))?;
+    let raid = catalogue
+        .records()
+        .iter()
+        .find(|raid| raid.key == RAID)
+        .ok_or("the raid catalogue lacks the row's raid")?;
+    Ok(raid
+        .variants
+        .iter()
+        .flat_map(|variant| &variant.announcements)
+        .map(|announcement| announcement.text.clone())
+        .collect())
+}
+
+fn take_raid_notice(
+    client: &mut DevClientSession,
+    authored: &std::collections::BTreeSet<String>,
+) -> Option<ServerMessage> {
     client
         .take_events()
         .into_iter()
         .find_map(|event| match event {
             oteryn_dev_client::SessionEvent::ServerMessage(delta) => match delta.value {
-                message @ (ServerMessage::Warning(_) | ServerMessage::Advance(_)) => Some(message),
-                ServerMessage::StatusText(_)
+                ServerMessage::Warning(ref text) | ServerMessage::Advance(ref text)
+                    if authored.contains(text) =>
+                {
+                    Some(delta.value)
+                }
+                ServerMessage::Warning(_)
+                | ServerMessage::Advance(_)
+                | ServerMessage::StatusText(_)
                 | ServerMessage::BossDefeated(_)
                 | ServerMessage::PartyLoot(_) | ServerMessage::LeaderMonsterKilled { .. } => None,
             },
@@ -159,6 +188,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("malformed-refusal", "status=Rejected state=unchanged");
 
+    let authored = authored_announcements()?;
     client.take_events();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
@@ -166,7 +196,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut running = None;
     let mut spawned = None;
     let completed = loop {
-        if let Some(notice) = take_raid_notice(&mut client) {
+        if let Some(notice) = take_raid_notice(&mut client, &authored) {
             noticed = true;
             if !row.passed.contains("announcement") {
                 row.pass("announcement", &format!("delta={notice:?}"));
@@ -174,7 +204,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }
         let state = query(&mut client).await?;
         if state.running && running.is_none() {
-            if state.raid_key != "raid:badger" {
+            if state.raid_key != RAID {
                 return Err(
                     format!("step=schedule-fired observed=unexpected-key:{state:?}").into(),
                 );
@@ -201,7 +231,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 )
                 .into());
             };
-            if state.raid_key != "raid:badger"
+            if state.raid_key != RAID
                 || state.committed_steps < spawned.committed_steps
                 || state.active_creatures < spawned.active_creatures
             {
@@ -245,7 +275,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("fresh-admission", &format!("state={restored:?}"));
     if !noticed {
-        return Err("step=announcement observed=no-warning-or-advance-delta server-needed=scheduled-raid-with-announcement".into());
+        return Err(format!(
+            "step=announcement observed=no-authored-notice authored={} server-needed=scheduled-raid-with-announcement",
+            authored.len()
+        )
+        .into());
     }
     Ok(())
 }

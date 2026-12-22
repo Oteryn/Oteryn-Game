@@ -98,11 +98,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0xc1).await?;
     let first_session = client.join_snapshot().game_session_id;
-    travel_to_spawn(
+    full_row_w22a::travel_to_named_spawn(
         &mut client,
         world,
         &metadata.spawns,
         "oteryn:creature.poison_spider",
+        "Poison Spider",
     )
     .await?;
     row.pass(
@@ -157,7 +158,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=lethal-attack-and-respawn observed=no-world-map-capability source=apps/game-server/src/qualification/client_phases/death.rs:7".into());
     }
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.poison_spider")
+    full_row_w22a::travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.poison_spider", "Poison Spider")
         .await?;
     verdict::Harness::global().bounded_wait(
         tokio::time::Instant::now() + Duration::from_secs(180),

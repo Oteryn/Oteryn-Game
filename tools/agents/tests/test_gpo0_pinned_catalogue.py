@@ -25,6 +25,7 @@ class Gpo0PinnedCatalogueTests(unittest.TestCase):
             "gpo-3": "character.session.disconnect",
             "gpo-5": "character.rescue.teleport",
             "gpo-7": "character.rename.staff",
+            "README": "sanction.namelock",
         }
         for profile, operation in sorted(profiles.items()):
             with self.subTest(profile=profile, operation=operation):

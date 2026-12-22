@@ -27,6 +27,8 @@ MANIFEST = "SHA256SUMS"
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_ENTRIES = 4096
 MAX_BYTES = 4 * 1024 * 1024 * 1024
+# MAX_FILE_BYTES of crates/world-bundle/src/bundle.rs.
+MAX_BUNDLE_BYTES = 1024 * 1024 * 1024
 PATH_PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 # The value rules of crates/admin/agent/src/host_lifecycle/configuration.rs.
 TOKEN = re.compile(r"[A-Za-z0-9._:-]{1,128}")
@@ -41,11 +43,21 @@ def file_sha256(path):
 
 def bundle_digest(path):
     """The digest in the last 32 bytes, recomputed as `digest_of` in crates/world-bundle."""
-    data = path.read_bytes()
-    version = 8 if data[4:6] == b"\x08\x00" else 9
-    domain = f"OTERYN_WORLD_BUNDLE/v{version}\0".encode()
-    digest = hashlib.sha256(domain + data[:-32]).digest()
-    if digest != data[-32:]:
+    with open(path, "rb") as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > MAX_BUNDLE_BYTES:
+            raise ValueError("the World bundle is larger than the node reads")
+        header = source.read(6)
+        source.seek(0)
+        version = 8 if header[4:] == b"\x08\x00" else 9
+        state = hashlib.sha256(f"OTERYN_WORLD_BUNDLE/v{version}\0".encode())
+        left = size - 32
+        while left > 0 and (chunk := source.read(min(left, 1024 * 1024))):
+            state.update(chunk)
+            left -= len(chunk)
+        trailer = source.read(33)
+    digest = state.digest()
+    if left != 0 or digest != trailer:
         raise ValueError("the World bundle is damaged or has another format")
     return digest.hex()
 
@@ -98,10 +110,15 @@ def seal(release):
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
             raise ValueError(f"{name} is not a regular file or directory")
         if path.is_dir():
+            if not any(path.iterdir()):
+                raise ValueError(f"{name} is an empty directory, which no manifest line covers")
             path.chmod(0o755)
             continue
+        status = path.stat()
+        if status.st_nlink != 1:
+            raise ValueError(f"{name} has another hard link")
         path.chmod(0o755 if parts[0] == "bin" else 0o644)
-        size += path.stat().st_size
+        size += status.st_size
         files.append(name)
     lines = [f"{file_sha256(release / name)}  {name}\n" for name in sorted(files)]
     manifest = "".join(lines).encode()
@@ -125,6 +142,9 @@ def stage(server_binary, world_bundle, content_revision, destination, world_pin=
             (release / directory).mkdir(parents=True)
         shutil.copyfile(server_binary, release / "bin/oteryn-game-server")
         bundle = release / "world/world.otbundle"
+        # Refuse an oversized file before it is copied. The copy is what gets checked.
+        if os.path.getsize(world_bundle) > MAX_BUNDLE_BYTES:
+            raise ValueError("the World bundle is larger than the node reads")
         shutil.copyfile(world_bundle, bundle)
         if bundle_digest(bundle) != pin["digest"]:
             raise ValueError("the World bundle is not the pinned one")

@@ -1,0 +1,18 @@
+[
+  {
+    "mechanic": "0801-guild-by-name",
+    "kind": "handlers",
+    "id": "0801-guild-by-name-handler",
+    "status": "unsupported",
+    "commands": [],
+    "direction": "client_to_server",
+    "reason": "By-name guild actions native client consumer pending.",
+    "not_applicable": {
+      "state": "The actions change guild invitations and guest access that other mechanics own.",
+      "protocol": "The actions extend GUILD_INTENT and the CHAT_INTENT guild guest extension.",
+      "view": "The guild window and guild chat tab already show invitations and guests.",
+      "input": "The guild chat menu will submit the by-name invite, exclude and revoke actions.",
+      "settings": "The extension has no separate settings."
+    }
+  }
+]

@@ -72,9 +72,24 @@ impl Row {
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W03_ACCOUNT",
+        async |clients, fixture| report(clients, fixture).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
+    character_prep::declare_seeded(
+        "W03.full",
+        "level-1000-knight,royal-axe,faceless-bane-placement,reward-chest-placement",
+        "Earn one boss reward and collect it at an authored chest within the row budget",
+    );
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients, fixture))).await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err("step=journey observed=timeout need=reachable-eligible-boss-and-reward-chest".into()),
@@ -109,7 +124,12 @@ fn earned_group<'a>(
     })
 }
 
-async fn approach_chest(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+async fn approach_chest(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
     const CHEST: &str = "oteryn:item.tibia.i19250";
     const OWNER: &str = "crates/gameplay/dispatch/src/gameplay_transport/boss_rewards/physical.rs:10";
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -124,21 +144,30 @@ async fn approach_chest(client: &mut DevClientSession, clients: &SeamClients<'_>
         }
         Ok(())
     })?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| {
+    let beside = |at: TilePos| {
         placements.iter().any(|chest| {
             at.floor == chest.floor && at.x.abs_diff(chest.x).max(at.y.abs_diff(chest.y)) <= 1
         })
-    }).ok_or_else(|| format!("step=walk-to-reward-chest observed=no-route from={from:?} authored={} need={CHEST} source={OWNER}", placements.len()))?;
+    };
+    let start = placements
+        .iter()
+        .find_map(|&chest| character_prep::placement_start(world, chest, beside))
+        .ok_or_else(|| format!("step=walk-to-reward-chest observed=no-fixture-approach authored={} need={CHEST} source={OWNER}", placements.len()))?;
+    fixture.relocate(clients, client, start, "reward-chest").await?;
+    let path = route(world, start, beside)
+        .ok_or("step=walk-to-reward-chest observed=no-route-from-fixture-start")?;
     walk(client, world, &path).await
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_character(clients, 0xf8, 0).await?;
+async fn journey(
+    row: &mut Row,
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) -> TestResult {
+    let mut client = client_row_w10::provision_boss_knight(clients, 1).await?;
+    let world = super::full_row_w02::lever_world(clients)?;
     let prior = open(&mut client).await?;
-    super::full_row_w02::defeat_faceless_bane(&mut client, clients).await?;
+    super::full_row_w02::defeat_faceless_bane(clients, fixture, &mut client, world).await?;
     let before = open(&mut client).await?;
     let mut repeated_collection = None;
     let group = earned_group(&prior, &before).ok_or_else(|| format!(
@@ -146,7 +175,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         before.entries.len()
     ))?;
     let death = group.death;
-    approach_chest(&mut client, clients).await?;
+    approach_chest(clients, fixture, &mut client, world).await?;
     {
         row.pass("open-after-player-boss-kill", (&group.boss_key, group.death));
         if group.expires_at_unix_ms.saturating_sub(group.minted_at_unix_ms)
@@ -277,7 +306,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={logout:?}").into());
     }
-    let mut fresh = connect_character(clients, 0xf9, 0).await?;
+    let mut fresh = connect_world(clients, 0xf9).await?;
     let after = open(&mut fresh).await?;
     if repeated_collection.is_some() && !after.entries.iter().eq(before.entries.iter().filter(|group| group.death != death)) {
         return Err("step=fresh-admission observed=collected-death-retained-or-uncollected-group-changed".into());
@@ -295,7 +324,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=expiry-refusal observed=death:{death:?},collect:{collect_reply:?},repeat:{repeated:?},fresh-server-now:{},expiry:{}; need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/dispatch/src/gameplay_transport/boss_rewards.rs:49", after.now, group.expires_at_unix_ms).into());
     }
     Err(format!(
-        "step=collect-all-inventory-delta observed={collect_reply:?};need=ordinary-walkable-route-to-authored-reward-chest"
+        "step=collect-all-inventory-delta observed={collect_reply:?};need=reward-collected-at-authored-reward-chest"
     )
     .into())
 }

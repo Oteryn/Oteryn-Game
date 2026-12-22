@@ -632,6 +632,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    character_prep::declare_seeded(
+        "W18.full",
+        "settled-house-owner,open-house-auctions,podium-stock,entrance-placement",
+        "The journey observes an owned house and two open auctions, not how they were bought",
+    );
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(45), verdict::observe(journey(clients))).await;
     let failure = match result {

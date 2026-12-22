@@ -26,6 +26,8 @@ mod mp;
 #[path = "quest_sweep.rs"]
 mod quest_sweep;
 pub(in crate::qualification) use mp::legacy_d150;
+#[path = "npc_lookup.rs"]
+mod npc_lookup;
 #[path = "npc_sweep.rs"]
 mod npc_sweep;
 
@@ -1385,20 +1387,10 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(14) {
-                character_prep::indexed_with_position_restore(
-                    "W23.full",
-                    clients,
-                    1,
-                    async |fixture| full_row_w23::run_packet(clients, fixture).await,
-                )
-                .await;
+                full_row_w23::run_packet("W23.full", clients).await;
             }
             if e2e_row_selected(15) {
-                verdict::indexed("W15d.full", async {
-                    full_row_w15d::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w15d::run_packet("W15d.full", clients).await;
             }
             if e2e_row_selected(16) {
                 character_prep::indexed_with_position_restore(
@@ -1457,11 +1449,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(24) {
-                verdict::indexed("W03.full", async {
-                    full_row_w03::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w03::run_packet("W03.full", clients).await;
             }
             if e2e_row_selected(25) {
                 verdict::indexed("W01a.full", async {
@@ -1538,11 +1526,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(35) {
-                verdict::indexed("W13.full", async {
-                    full_row_w13::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w13::run_packet("W13.full", clients).await;
             }
             if e2e_row_selected(36) {
                 // Requires current Premium.
@@ -1569,13 +1553,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(39) {
-                character_prep::indexed_with_position_restore(
-                    "W02.full",
-                    clients,
-                    1,
-                    async |fixture| full_row_w02::run_packet(clients, fixture).await,
-                )
-                .await;
+                full_row_w02::run_packet("W02.full", clients).await;
             }
             if e2e_row_selected(40) {
                 verdict::indexed("W01c.full", async {
@@ -3448,11 +3426,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(303) {
-                verdict::indexed("W21.full", async {
-                    full_row_w21::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w21::run_packet("W21.full", clients).await;
             }
             if e2e_row_selected(304) {
                 verdict::indexed("G37.full", async {

@@ -185,7 +185,36 @@ async fn write_released_position(
     Ok(())
 }
 
-fn nearby_start(
+/// Set one quest track of a released character. Rows declare it as seeded and never use it for
+/// the state they are to prove.
+pub(super) async fn seed_quest_track(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+    track: &str,
+    value: i64,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    quest_sweep::write_track(
+        &mut tx,
+        &clients.characters[index],
+        &quest_sweep::SeedRow {
+            quest: quest.to_owned(),
+            track: track.to_owned(),
+            value,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) fn nearby_start(
     world: &BundleWorld,
     target: TilePos,
     matches: impl Fn(TilePos) -> bool,
@@ -398,6 +427,44 @@ pub(super) async fn indexed_with_position_restore(
         },
         async |fixture| fixture.restore(clients).await,
     )
+    .await;
+}
+
+/// Run a row that changes its character for good (level, home town, boss cooldown) as a
+/// dedicated bootstrap character in slot 1, so the shared character keeps its state.
+/// No other row uses that character, so its position is not restored: a restore that a
+/// lingering session refuses would stop every later row.
+pub(super) async fn indexed_with_dedicated_character(
+    row: &'static str,
+    clients: &SeamClients<'_>,
+    account_env: &str,
+    run: impl AsyncFnOnce(&SeamClients<'_>, &mut PositionFixture),
+) {
+    let slots = match dedicated_character(clients, account_env).await {
+        Ok(identity) => identity.replace_slot(clients, 1),
+        Err(error) => Err(error),
+    };
+    let (accounts, characters) = match slots {
+        Ok(slots) => slots,
+        Err(error) => {
+            verdict::indexed(row, async { Err(error) }).await;
+            return;
+        }
+    };
+    let scoped = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let mut fixture = PositionFixture {
+        row,
+        index: 1,
+        origin: None,
+    };
+    verdict::indexed(row, async {
+        run(&scoped, &mut fixture).await;
+        release_row_characters(&scoped).await
+    })
     .await;
 }
 

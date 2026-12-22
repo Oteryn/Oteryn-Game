@@ -16,7 +16,7 @@
 //! vendor content, reachable authored terrain, or a server frame is reported
 //! only after the preceding real player actions have been attempted.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::npc_service as npc;
 use oteryn_protocol_oteryn::world_map::{MapOrigin, MapTile};
 use oteryn_protocol_oteryn::world_object::*;
@@ -186,23 +186,7 @@ async fn buy(
             continue;
         };
         walk(client, world, &path).await?;
-        let actor = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == EntityKind::Npc
-                        && vendor.placements.iter().any(|p| {
-                            entity.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entry| entry.entity)
-            .ok_or_else(|| format!("step=vendor-{slug} observed=actor-not-visible"))?;
+        let actor = npc_lookup::live_npc(client, world, vendor).await?;
         for text in ["hi", "trade"] {
             let reply = shop::talk(
                 client.session_mut(),

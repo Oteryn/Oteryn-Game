@@ -222,6 +222,7 @@ async fn buy(
         .iter()
         .filter(|n| sellers.contains(&n.key))
         .filter_map(|n| {
+            // Reachable at two tiles, the seller stays in talk range while it wanders.
             let approach = npc::TALK_RANGE_TILES - if n.key == "oteryn:npc.xodet" { 2 } else { 0 };
             rat_followup_route(world, here, |at| {
                 n.placements.iter().any(|p| {
@@ -234,36 +235,7 @@ async fn buy(
         .min_by_key(|(_, p)| p.len())
         .ok_or_else(|| format!("reachable-seller-absent:item={id}"))?;
     walk_town_actions(client, world, &path).await?;
-    let player = client.world_spatial().actor_position;
-    let actor = client
-        .world_entities()
-        .and_then(|view| {
-            let mut candidates = view.iter().filter(|entity| {
-                entity.kind == EntityKind::Npc
-                    && entity.position.floor == player.floor
-                    && distance(entity.position, player) <= npc::TALK_RANGE_TILES
-                    && seller.placements.iter().any(|p| {
-                        let home = ActorPosition {
-                            x: i32::from(p.x),
-                            y: i32::from(p.y),
-                            floor: -i16::from(p.floor),
-                        };
-                        seller_position_matches(&seller.key, home, entity.position)
-                            && (seller.key != "oteryn:npc.xodet"
-                                || entity.display_name.is_none_or(|name| {
-                                    name.as_str().is_ok_and(|name| name == "Xodet")
-                                }))
-                    })
-            });
-            let candidate = candidates.next()?;
-            candidates.next().is_none().then_some(candidate.entity)
-        })
-        .ok_or_else(|| {
-            format!(
-                "need=unique-visible-seller-within-talk-range;seller={}",
-                seller.key
-            )
-        })?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(
             client.session_mut(),
@@ -316,11 +288,6 @@ async fn buy(
 
 fn distance(a: ActorPosition, b: ActorPosition) -> u32 {
     a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
-}
-
-fn seller_position_matches(key: &str, home: ActorPosition, position: ActorPosition) -> bool {
-    position.floor == home.floor
-        && (position == home || (key == "oteryn:npc.xodet" && distance(home, position) <= 2))
 }
 
 pub(super) fn frame_follows_result(frame: u64, result: u64) -> bool {
@@ -806,26 +773,6 @@ mod tests {
 #[test]
 fn c02_wand_and_rod_use_their_own_mana_costs() {
     assert_eq!((WAND_MANA, ROD_MANA), (1, 2));
-}
-
-#[test]
-fn c02_xodet_may_wander_on_his_authored_floor() {
-    let home = ActorPosition {
-        x: 33196,
-        y: 32817,
-        floor: 7,
-    };
-    let moved = ActorPosition {
-        x: home.x + 2,
-        ..home
-    };
-    assert!(seller_position_matches("oteryn:npc.xodet", home, moved));
-    assert!(!seller_position_matches("oteryn:npc.other", home, moved));
-    assert!(!seller_position_matches(
-        "oteryn:npc.xodet",
-        home,
-        ActorPosition { floor: 8, ..moved }
-    ));
 }
 
 #[test]

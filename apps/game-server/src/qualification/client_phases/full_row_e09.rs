@@ -13,7 +13,7 @@
 //! 6. Logout normally and compare both exact Inbox counts after a fresh admission.
 //!    Every admission of this row carries a Platform-issued grant.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind};
+use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{depot_search, item_view, mail, npc_service};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -266,22 +266,7 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Some(actor) = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == EntityKind::Npc
-                        && npc.placements.iter().any(|p| {
-                            entity.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entity| entity.entity)
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
         else {
             continue;
         };

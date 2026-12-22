@@ -364,9 +364,19 @@ changes a WorldId or a ChannelId.
   `game-auth:native-route:publish`. The operator copies them into the manifest, and from there into
   `node.toml [readiness].route_revision`. Republishing an unchanged descriptor keeps the revision.
   Any descriptor change advances the version and requires a Game redeploy with the new value.
-- The remaining tokens are Game-chosen and bind to the deployed build, so a build change visibly
-  moves them:
-  - `ruleset_revision` and `content_revision`: `game.<12-hex Game commit>`.
+- The remaining tokens are Game-chosen:
+  - `ruleset_revision` and `content_revision` are stable and not tied to a build (changed
+    2026-12-22; before, they were `game.<12-hex Game commit>`). Saved characters are bound to them,
+    and the server refuses or stops state saved under another value, so a value that moves with
+    every build strands existing characters.
+    - An environment keeps the tokens it already runs. The root owner reads them with
+      `ops character active-interpretation` and fills the manifest placeholders from that answer.
+    - They change only when the meaning of saved data changes. The owner decides that, on the
+      coordinator's proposal, and an audited rebind of the existing characters must exist first.
+      There is no such rebind yet.
+    - `deploy-ops.sh issue` compares all four manifest tokens with the interpretation active in the
+      database and issues nothing when they differ or cannot be read. A database with no active
+      interpretation passes.
   - The character interpretation needs all four tokens. The manifest pins them in
     `[interpretation]`:
     - `profile_revision = "profile.1"`;
@@ -377,7 +387,11 @@ changes a WorldId or a ChannelId.
     `ops character interpretation --profile --ruleset --content --starter` takes exactly these
     four. Every Platform `game-auth:character-bootstrap-intent:issue` passes the same four as
     `--profile-revision`, `--ruleset-revision`, `--content-revision` and
-    `--starter-template-revision`. Profile and starter advance by hand when their inputs change.
+    `--starter-template-revision`. The operator types these four values into every bootstrap intent,
+    always the manifest's own. Platform checks only their format, not whether they equal Game's
+    values, and at login copies `ruleset_revision` and `content_revision` from Game's runtime status
+    report. `profile_revision` follows the same rule as the other two. The starter advances by hand
+    when its inputs change: configuring a new one registers the replaced one for assigned Worlds.
   - `map_revision`: `map.<first 16 hex of the map file SHA-256>`.
   - `runtime_observation_revision`, `world_policy_revision` and `offer_revision`: `obs.1`, `wp.1`
     and `offer.1`. These advance by hand when their inputs change.

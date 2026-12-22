@@ -490,16 +490,42 @@ async fn spawn_journey(
         at == stand
     })
     .ok_or("no legitimate return route to rat spawn")?;
-    walk_town_actions(client, world, &back).await?;
-    progress.begin("replacement-delta");
-    wait_until(
-        client,
-        tokio::time::Instant::now() + Duration::from_secs(10),
-        |client| visible_new_rat_at(client, spawn, &previous_rats).is_some(),
-    )
+    // The replacement starts chasing as soon as it sees the returning player, so
+    // its authored tile is read from the delta that brings it into interest.
+    let mut replacement = None;
+    town_actions::walk_town_actions_observed(client, world, &back, None, |event| {
+        if replacement.is_none()
+            && let SessionEvent::WorldSpatialEntities(delta) = event
+        {
+            replacement = rat_at(
+                delta
+                    .value
+                    .enter
+                    .iter()
+                    .filter(|entry| !previous_rats.contains(&entry.entity))
+                    .copied(),
+                spawn,
+            );
+        }
+    })
     .await?;
-    let replacement =
-        visible_new_rat_at(client, spawn, &previous_rats).ok_or("replacement disappeared")?;
+    progress.begin("replacement-delta");
+    if replacement.is_none() {
+        wait_until(
+            client,
+            tokio::time::Instant::now() + Duration::from_secs(10),
+            |client| visible_new_rat_at(client, spawn, &previous_rats).is_some(),
+        )
+        .await?;
+        replacement = visible_new_rat_at(client, spawn, &previous_rats);
+    }
+    let replacement = replacement
+        .filter(|entity| {
+            client
+                .world_entities()
+                .is_some_and(|entities| entities.get(entity).is_some())
+        })
+        .ok_or("replacement disappeared")?;
     progress.pass("replacement-delta", replacement);
     Ok((stand, target, replacement))
 }

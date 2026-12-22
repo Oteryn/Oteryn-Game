@@ -11,10 +11,25 @@ use oteryn_protocol_oteryn::boss_difficulty as difficulty;
 use oteryn_protocol_oteryn::boss_encounter as encounter;
 use sqlx::types::Json;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W21_ACCOUNT",
+        async |clients, fixture| report(clients, fixture).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
+    character_prep::declare_seeded(
+        "W21.full",
+        "level-1000-knight,royal-axe,boss-lever-placement",
+        "Enter and win a level-gated difficulty room within the row budget",
+    );
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients, fixture)))
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
@@ -80,14 +95,14 @@ struct Room {
     boss: String,
     creature: String,
     maximum: u16,
-    path: Vec<StepDirection>,
+    start: TilePos,
+    levers: Vec<TilePos>,
 }
 
 async fn published_room(
     clients: &SeamClients<'_>,
     database: &mut sqlx::PgConnection,
     world: &BundleWorld,
-    from: TilePos,
 ) -> TestResult<Room> {
     let rows = sqlx::query_as::<_, (String, String, i16, Json<Vec<LeverCell>>)>(
         "SELECT boss_key, boss_creature_key, minimum_players, lever_positions \
@@ -120,17 +135,21 @@ async fn published_room(
                 })
             })
             .collect::<TestResult<Vec<_>>>()?;
-        if let Some(path) = route(world, from, |at| levers.contains(&at)) {
+        let start = levers.iter().find_map(|&lever| {
+            character_prep::placement_start(world, lever, |at| levers.contains(&at))
+        });
+        if let Some(start) = start {
             return Ok(Room {
                 boss,
                 creature,
                 maximum,
-                path,
+                start,
+                levers,
             });
         }
     }
     if has_profile {
-        Err("step=lever-route observed=no-reachable-solo-lever-for-published-profile".into())
+        Err("step=lever-route observed=no-approach-to-a-solo-lever-for-published-profile".into())
     } else {
         Err("step=room-publication observed=no-accepted-difficulty-profile-in-world".into())
     }
@@ -229,7 +248,25 @@ async fn fight(
     }
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) -> TestResult {
+    let world = load_world(
+        std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
+        &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let room = published_room(clients, &mut database, world).await?;
+    let mut knight = client_row_w10::provision_boss_knight(clients, 1).await?;
+    fixture
+        .relocate(clients, &mut knight, room.start, "difficulty-boss-lever")
+        .await?;
+    full_e2ef5::player_logout(&mut knight).await?;
+    drop(knight);
+    wait_character_released(clients, 1).await?;
     let mut client =
         connect_world_with_capability(clients, 0xd1, difficulty::CAPABILITY_BOSS_DIFFICULTY_V1)
             .await?;
@@ -239,16 +276,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=admission observed=boss-difficulty-capability-not-selected".into());
     }
-    let world = load_world(
-        std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
-        &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let room = published_room(clients, &mut database, world, from).await?;
-    walk(&mut client, world, &room.path).await?;
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        room.levers.contains(&at)
+    })
+    .ok_or("step=lever-route observed=no-route-from-fixture-start")?;
+    walk(&mut client, world, &path).await?;
     let origin = client.join_snapshot().game_session_id;
 
     let mut panel = BossDifficultyPanel {
@@ -347,11 +379,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=return observed=wrong-channel".into());
     }
     let returned = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
+    full_row_p05::logout_after_combat(&mut client).await?;
     drop(client);
 
     let mut fresh = connect_world(clients, 0xd2).await?;

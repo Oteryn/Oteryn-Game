@@ -145,6 +145,7 @@ expected guild `revision` (`STALE_REVISION` on mismatch).
 | `found {name}` | any Character | in no guild (`ALREADY_IN_GUILD`); not junior (`JUNIOR`); Account holds no position (`ACCOUNT_HAS_POSITION`); name valid, ≤ 29 letters (`NAME_INVALID`); `name_key` free in the World (`NAME_TAKEN`); Premium once activated (`NOT_PREMIUM`) | guild `FORMING`, deadline +3 d, default ranks, founder level 1, leadership row |
 | `invite {character}` | level 1 or 2 | target of the same World and not a member of this guild (`NOT_ALLOWED`); under the target root lock, the target's expired rows (≤ 50) are deleted first, then limits GI-06 are counted (`INVITATION_LIMIT`), so an expired row never blocks a new invitation (GUILD-0 §3.2) | invitation, expiry +30 d (`GUILD0-RL-07`) |
 | `revoke_invite {character}` | level 1 or 2 | an invitation exists (`NOT_INVITED`) | invitation deleted |
+| `revoke_invite_by_name {name}` | level 1 or 2 | capability 801; as `revoke_invite`, an unknown name is `NOT_INVITED` | as `revoke_invite` |
 | `accept {guild}` | invited Character | in no guild; invitation present and unexpired (`NOT_INVITED`); `GUILD_FULL`; state and deadline gates | joins at the lowest level; all its invitations deleted (≤ 50) |
 | `decline {guild}` | invited Character | an invitation exists (`NOT_INVITED`) | its invitation deleted |
 | `leave` | member, not level 1 | member (`NOT_ALLOWED`) | membership and, for level 2, the leadership row removed |

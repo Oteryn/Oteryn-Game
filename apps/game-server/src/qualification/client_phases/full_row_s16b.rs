@@ -177,12 +177,7 @@ async fn approach(
         npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
     }).ok_or("step approach: no legitimate walking route to Oressa")?;
     walk_town_actions(client, world, &path).await?;
-    client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == EntityKind::Npc && npc.placements.iter().any(|p| {
-            entry.position.x == i32::from(p.x) && entry.position.y == i32::from(p.y)
-                && entry.position.floor == -i16::from(p.floor)
-        })
-    })).map(|entry| entry.entity).ok_or_else(|| "step approach: Oressa actor not visible after walking".into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 pub(super) async fn earn_level_eight(
