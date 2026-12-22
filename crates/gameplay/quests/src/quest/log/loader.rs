@@ -91,7 +91,6 @@ fn parse(
     let mut entries = Vec::new();
     let mut exclusions = Vec::new();
     let mut sea_serpent_missions = Vec::new();
-    let playable = super::playable_journals::entries();
     for quest in document.quests {
         let source = quest
             .identity
@@ -100,10 +99,6 @@ fn parse(
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
-        if let Some(journal) = playable.iter().find(|journal| journal.key == key) {
-            entries.push(journal.clone());
-            continue;
-        }
         if key == super::super::crystal_warlord::QUEST
             && lowered.catalogue().definition_hash(&key).is_some()
         {
@@ -255,8 +250,9 @@ fn parse(
     {
         entries.push(journal);
     }
-    entry_journals::append(journals, lowered.catalogue(), &mut entries)?;
-    let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
+    let rules =
+        entry_journals::append(journals, lowered.catalogue(), &mut entries, &mut exclusions)?;
+    let catalogue = QuestLogCatalogue::with_rules(lowered.catalogue(), entries, rules)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),

@@ -5,6 +5,14 @@ const QUEST: &str = "oteryn:quest.authored.entry_test";
 const TRACK: &str = "oteryn:quest-progress/entry-test/stage";
 const NAME: &str = "r4_entry_test.json";
 
+fn append(
+    documents: &[(&str, &str)],
+    state: &QuestStateCatalogue,
+    journals: &mut Vec<QuestLogQuest>,
+) -> Result<(), String> {
+    super::append(documents, state, journals, &mut Vec::new()).map(|_| ())
+}
+
 fn state() -> Result<QuestStateCatalogue, String> {
     let track = |key: &str, quest: &str| QuestTrack {
         key: key.into(),
@@ -201,6 +209,9 @@ fn invalid_journal_texts_are_refused_with_their_file_name() -> Result<(), String
             "InvalidMission",
         ),
         (json!({"text": "Look.", "end_value": 3}), "outside track"),
+        (json!({"text": "Look.", "done_from": 0}), "done_from"),
+        (json!({"text": "Look.", "done_from": 2}), "done_from"),
+        (json!({"text": "Look.", "done_from": null}), "invalid type"),
         (
             json!({"stages": [{"value": 1, "blank": true}, {"value": 2, "blank": true}]}),
             "no journal text",
@@ -448,6 +459,73 @@ fn journal_entry_that_misstates_what_it_replaces_is_refused() -> Result<(), Stri
         &[],
         "duplicate journal",
     );
+    Ok(())
+}
+
+#[test]
+fn journal_entry_shows_a_part_of_its_parent_quest() -> Result<(), String> {
+    const PART: &str = "oteryn:quest.authored.entry_part";
+    let state = state()?;
+    let excluded = |mission: Option<&str>| QuestLogExclusion {
+        quest: PART.into(),
+        mission: mission.map(Into::into),
+        reason: "no admitted progress track",
+    };
+    let mut part = document();
+    let row = part.pointer_mut("/journals/0").ok_or("journal")?;
+    row["key"] = json!(PART);
+    row["parent_quest"] = json!(QUEST);
+    row["replaces_source"] = json!(true);
+    row["missions"][0]["done_from"] = json!(1);
+
+    // The part has no track of its own, so the source journal is excluded and has no definition.
+    let mut journals = Vec::new();
+    let mut exclusions = vec![excluded(None), excluded(Some("inspect"))];
+    let rules = super::append(
+        &[(NAME, &part.to_string())],
+        &state,
+        &mut journals,
+        &mut exclusions,
+    )?;
+    assert_eq!(journals.len(), 1);
+    assert_eq!(exclusions, [excluded(Some("inspect"))]);
+    assert_eq!(
+        rules,
+        BTreeMap::from([(
+            PART.into(),
+            JournalRules {
+                parent: Some(QUEST.into()),
+                done_from: BTreeMap::from([("Inspect".into(), 1)]),
+            },
+        )])
+    );
+
+    for (parent, reason) in [
+        (json!(PART), "unknown parent quest"),
+        (
+            json!("oteryn:quest.authored.absent"),
+            "unknown parent quest",
+        ),
+        (
+            json!("oteryn:quest.authored.other"),
+            "unknown journal track",
+        ),
+        (json!(null), "invalid type"),
+    ] {
+        part["journals"][0]["parent_quest"] = parent;
+        let error = super::append(
+            &[(NAME, &part.to_string())],
+            &state,
+            &mut Vec::new(),
+            &mut vec![excluded(None)],
+        )
+        .err()
+        .unwrap_or_default();
+        assert!(
+            error.starts_with(NAME) && error.contains(reason),
+            "{reason}: {error}"
+        );
+    }
     Ok(())
 }
 

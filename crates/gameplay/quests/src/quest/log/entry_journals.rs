@@ -5,9 +5,10 @@ use std::{collections::BTreeMap, ops::RangeInclusive};
 use serde::Deserialize;
 
 use super::super::{
-    JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogKind, QuestLogMission,
-    QuestLogQuest,
+    JournalPiece, JournalRules, JournalText, QuestJournal, QuestLogCatalogue, QuestLogKind,
+    QuestLogMission, QuestLogQuest,
 };
+use super::QuestLogExclusion;
 use crate::quest::{QuestStateCatalogue, QuestTrack};
 use crate::r4_entries::present;
 
@@ -26,7 +27,12 @@ struct Row {
     kind: Kind,
     start: Start,
     missions: Vec<Mission>,
-    /// Takes over the source document's journal of this key, which has no start and no mission.
+    /// The journal shows a part of this quest: it may name that quest's tracks, is completed when
+    /// every mission is done and also listed when any mission is.
+    #[serde(default, deserialize_with = "present")]
+    parent_quest: Option<String>,
+    /// Takes over the source document's journal of this key, which has no start and no mission or
+    /// is excluded.
     #[serde(default)]
     replaces_source: bool,
     /// Takes over the source document's journal of this key, with its start and its missions.
@@ -56,6 +62,9 @@ struct Mission {
     track: String,
     start_value: i64,
     end_value: i64,
+    /// The value from which the mission is done, when its range goes on after it.
+    #[serde(default, deserialize_with = "present")]
+    done_from: Option<i64>,
     /// One text per value of the range.
     #[serde(default, deserialize_with = "present")]
     stages: Option<Vec<Stage>>,
@@ -101,8 +110,10 @@ pub(super) fn append(
     documents: &[(&str, &str)],
     state: &QuestStateCatalogue,
     journals: &mut Vec<QuestLogQuest>,
-) -> Result<(), String> {
+    exclusions: &mut Vec<QuestLogExclusion>,
+) -> Result<BTreeMap<String, JournalRules>, String> {
     let mut entries: Vec<QuestLogQuest> = Vec::new();
+    let mut rules = BTreeMap::new();
     for (name, text) in documents {
         let document: Document =
             serde_json::from_str(text).map_err(|error| format!("{name}: {error}"))?;
@@ -110,7 +121,7 @@ pub(super) fn append(
             return Err(format!("{name}: journal schema"));
         }
         for row in document.journals {
-            let source = journals.len();
+            let source = journals.len() + exclusions.len();
             journals.retain(|journal| {
                 let bound = journal.start.is_some() || !journal.missions.is_empty();
                 let replaced = if bound {
@@ -119,6 +130,9 @@ pub(super) fn append(
                     row.replaces_source
                 };
                 journal.key != row.key || !replaced
+            });
+            exclusions.retain(|excluded| {
+                excluded.quest != row.key || excluded.mission.is_some() || !row.replaces_source
             });
             if journals
                 .iter()
@@ -129,10 +143,21 @@ pub(super) fn append(
             }
             // Journal keys are unique, so a row that makes both claims fails here too.
             let claims = usize::from(row.replaces_source) + usize::from(row.replaces_bound_source);
-            if source - journals.len() != claims {
+            if source - journals.len() - exclusions.len() != claims {
                 return Err(format!("{name}: no source journal to replace: {}", row.key));
             }
-            let start = admitted(state, &row.start.track, &row.key)
+            let scope = Scope {
+                state,
+                quest: &row.key,
+                parent: row.parent_quest.as_deref(),
+            };
+            if let Some(parent) = scope.parent
+                && (parent == row.key || state.definition_hash(parent).is_none())
+            {
+                return Err(format!("{name}: unknown parent quest {parent}"));
+            }
+            let start = scope
+                .track(&row.start.track)
                 .map_err(|error| format!("{name}: {error}"))?;
             if !(start.min..=start.max).contains(&row.start.at_least) {
                 return Err(format!(
@@ -140,12 +165,16 @@ pub(super) fn append(
                     row.start.track
                 ));
             }
+            let done_from: BTreeMap<_, _> = row
+                .missions
+                .iter()
+                .filter_map(|mission| Some((mission.name.clone(), mission.done_from?)))
+                .collect();
             let missions = row
                 .missions
                 .into_iter()
                 .map(|mission| {
-                    lower_mission(state, &row.key, mission)
-                        .map_err(|error| format!("{name}: {error}"))
+                    lower_mission(&scope, mission).map_err(|error| format!("{name}: {error}"))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             let journal = QuestLogQuest {
@@ -162,32 +191,41 @@ pub(super) fn append(
                 missions,
             };
             // The merged catalogue applies the same bounds but cannot name the document.
-            QuestLogCatalogue::new(state, vec![journal.clone()])
+            let own = BTreeMap::from([(
+                journal.key.clone(),
+                JournalRules {
+                    parent: row.parent_quest,
+                    done_from,
+                },
+            )]);
+            QuestLogCatalogue::with_rules(state, vec![journal.clone()], own.clone())
                 .map_err(|error| format!("{name}: journal {}: {error:?}", journal.key))?;
+            rules.extend(own);
             entries.push(journal);
         }
     }
     journals.append(&mut entries);
-    Ok(())
+    Ok(rules)
 }
 
-fn admitted<'a>(
+/// The quests whose tracks a journal may name.
+struct Scope<'a> {
     state: &'a QuestStateCatalogue,
-    track: &str,
-    quest: &str,
-) -> Result<&'a QuestTrack, String> {
-    state
-        .track(track)
-        .filter(|admitted| admitted.quest == quest)
-        .ok_or_else(|| format!("unknown journal track {track} for {quest}"))
+    quest: &'a str,
+    parent: Option<&'a str>,
 }
 
-fn lower_mission(
-    state: &QuestStateCatalogue,
-    quest: &str,
-    mission: Mission,
-) -> Result<QuestLogMission, String> {
-    let track = admitted(state, &mission.track, quest)?;
+impl<'a> Scope<'a> {
+    fn track(&self, track: &str) -> Result<&'a QuestTrack, String> {
+        self.state
+            .track(track)
+            .filter(|found| found.quest == self.quest || Some(found.quest.as_str()) == self.parent)
+            .ok_or_else(|| format!("unknown journal track {track} for {}", self.quest))
+    }
+}
+
+fn lower_mission(scope: &Scope<'_>, mission: Mission) -> Result<QuestLogMission, String> {
+    let track = scope.track(&mission.track)?;
     // One blank value past the track keeps a mission open at the last value of the track.
     let past = mission
         .stages
@@ -199,13 +237,19 @@ fn lower_mission(
         return Err(format!("journal range outside track {}", mission.track));
     }
     let name = &mission.name;
+    if mission
+        .done_from
+        .is_some_and(|done| !(mission.start_value..mission.end_value).contains(&done))
+    {
+        return Err(format!("invalid journal mission {name}: done_from"));
+    }
     let journal = match (mission.stages, mission.text, mission.pieces) {
         (Some(stages), None, None) => {
             let range = mission.start_value..=mission.end_value;
-            lower_stages(state, quest, name, range, stages)?
+            lower_stages(scope, name, range, stages)?
         }
         (None, text, pieces) => QuestJournal::Fixed(
-            lower_text(state, quest, text, pieces)
+            lower_text(scope, text, pieces)
                 .map_err(|error| format!("invalid journal mission {name}: {error}"))?,
         ),
         _ => return Err(format!("invalid journal mission {name}: {ONE_FORM}")),
@@ -222,8 +266,7 @@ fn lower_mission(
 /// Every value of the range needs a row: the log shows a value without a text as a blank mission,
 /// so the entry says where it means that.
 fn lower_stages(
-    state: &QuestStateCatalogue,
-    quest: &str,
+    scope: &Scope<'_>,
     mission: &str,
     range: RangeInclusive<i64>,
     rows: Vec<Stage>,
@@ -236,7 +279,7 @@ fn lower_stages(
             (true, None, None) => None,
             (true, ..) => return Err(invalid(ONE_FORM)),
             (false, text, pieces) => {
-                Some(lower_text(state, quest, text, pieces).map_err(|error| invalid(&error))?)
+                Some(lower_text(scope, text, pieces).map_err(|error| invalid(&error))?)
             }
         };
         if !range.contains(&value) || stages.insert(value, text).is_some() {
@@ -259,8 +302,7 @@ fn lower_stages(
 }
 
 fn lower_text(
-    state: &QuestStateCatalogue,
-    quest: &str,
+    scope: &Scope<'_>,
     text: Option<String>,
     pieces: Option<Vec<Piece>>,
 ) -> Result<JournalText, String> {
@@ -276,7 +318,7 @@ fn lower_text(
                 .all(|piece| matches!(piece, Piece::Text(text) if is_blank(text)));
             let pieces = pieces
                 .into_iter()
-                .map(|piece| lower_piece(state, quest, piece))
+                .map(|piece| lower_piece(scope, piece))
                 .collect::<Result<Vec<_>, String>>()?;
             (JournalText::Template(pieces), blank)
         }
@@ -288,19 +330,15 @@ fn lower_text(
     Ok(lowered)
 }
 
-fn lower_piece(
-    state: &QuestStateCatalogue,
-    quest: &str,
-    piece: Piece,
-) -> Result<JournalPiece, String> {
+fn lower_piece(scope: &Scope<'_>, piece: Piece) -> Result<JournalPiece, String> {
     Ok(match piece {
         Piece::Text(text) => JournalPiece::Text(text),
         Piece::Track(track) => {
-            admitted(state, &track, quest)?;
+            scope.track(&track)?;
             JournalPiece::Track(track)
         }
         Piece::Percentage { track, total } => {
-            if !(1..=admitted(state, &track, quest)?.max).contains(&total) {
+            if !(1..=scope.track(&track)?.max).contains(&total) {
                 return Err(format!("percentage total outside track {track}"));
             }
             JournalPiece::Percentage { track, total }

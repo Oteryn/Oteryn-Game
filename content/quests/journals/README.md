@@ -1,6 +1,10 @@
 # Quest journals
 
-Place the journals of one Quest in one `r4_<name>.json` file. Use lowercase ASCII letters, digits, and underscores in the filename stem. Each row names tracks of its own Quest; a key that already has a journal is refused. A row with `"replaces_source": true` takes over the source document's journal of that key, which has no start and no mission; one with `"replaces_bound_source": true` takes over a source journal that has either, with all its missions. A row that finds no such journal is refused. The start and each mission's range stay inside the declared bounds of the track.
+Place the journals of one Quest in one `r4_<name>.json` file. Use lowercase ASCII letters, digits, and underscores in the filename stem. Each row names tracks of its own Quest or of its `"parent_quest"`; a key that already has a journal is refused. A row with `"replaces_source": true` takes over the source document's journal of that key, which has no start and no mission or is excluded; one with `"replaces_bound_source": true` takes over a source journal that has either, with all its missions. A row that finds no such journal is refused. The start and each mission's range stay inside the declared bounds of the track.
+
+A row with `"parent_quest"` shows a part of that Quest and needs no definition of its own: the journal is completed when every mission is done, and also listed when any mission is.
+
+A mission is done at `"end_value"`, or from `"done_from"` when its range goes on after that value.
 
 A mission gives its text in exactly one form:
 
@@ -8,7 +12,7 @@ A mission gives its text in exactly one form:
 - `"text"`: one plain text for the whole range.
 - `"pieces"`: one text for the whole range that shows counters.
 
-Pieces are joined in order without separators. A piece is `{"text": "..."}`, `{"track": "..."}` (the track's value) or `{"percentage": {"track": "...", "total": 18}}` (the value as a whole percentage of the total, which is at most the track's maximum). Their tracks belong to the row's Quest:
+Pieces are joined in order without separators. A piece is `{"text": "..."}`, `{"track": "..."}` (the track's value) or `{"percentage": {"track": "...", "total": 18}}` (the value as a whole percentage of the total, which is at most the track's maximum). Their tracks belong to the row's Quest or its parent:
 
 ```json
 {

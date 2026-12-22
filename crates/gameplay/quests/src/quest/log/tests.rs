@@ -1031,6 +1031,83 @@ fn wayland_journal_shows_each_radiant_attire_price_and_the_finished_commission()
     Ok(())
 }
 
+#[test]
+fn outfit_journals_follow_their_parent_quest_and_both_addons() -> Result<(), String> {
+    const FRONTIER: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline";
+    const CREST: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_1";
+    const TRIBAL: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_2";
+    const EMPEROR: &str = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission12";
+    const CAPE: &str = "oteryn:quest-progress/wayfarer_outfit";
+    const HAT: &str = "oteryn:quest-progress/wayfarer_outfit_1";
+    const OPEN: (&str, bool) = ("Open the wardrobe to claim the Warmaster outfit.", false);
+    const EARNED: (&str, bool) = ("You earned the Warmaster outfit.", true);
+    const NOBORI: (&str, bool) = ("You gave Cael the serpent crest.", true);
+    const KABUTO: (&str, bool) = ("You gave Cael the tribal crest.", true);
+    const HATTED: (&str, bool) = ("You gave the Crone the sedge hat.", true);
+    type Case = (Vec<(&'static str, i64)>, bool, Vec<(&'static str, bool)>);
+
+    let state = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = loader::load_embedded_quest_log(&state)?.content;
+    // The shown texts and done marks of the listed journal, and whether it reads as completed.
+    let warmaster: [Case; 6] = [
+        (vec![(FRONTIER, 26)], false, vec![OPEN]),
+        (vec![(FRONTIER, 27)], false, vec![EARNED]),
+        (vec![(FRONTIER, 29)], false, vec![EARNED]),
+        (vec![(FRONTIER, 25), (CREST, 1)], false, vec![NOBORI]),
+        (
+            vec![(FRONTIER, 26), (CREST, 1), (TRIBAL, 1)],
+            false,
+            vec![OPEN, NOBORI, KABUTO],
+        ),
+        (
+            vec![(FRONTIER, 28), (CREST, 1), (TRIBAL, 1)],
+            true,
+            vec![EARNED, NOBORI, KABUTO],
+        ),
+    ];
+    let wayfarer: [Case; 2] = [
+        (vec![(HAT, 1)], false, vec![HATTED]),
+        (
+            vec![(EMPEROR, 1), (CAPE, 1), (HAT, 1)],
+            true,
+            vec![
+                ("You earned the Wayfarer outfit.", true),
+                ("You gave the Crone the old cape.", true),
+                HATTED,
+            ],
+        ),
+    ];
+    for (key, unlisted, cases) in [
+        (
+            "oteryn:quest.warmaster_outfits_quest",
+            (FRONTIER, 25),
+            &warmaster[..],
+        ),
+        (
+            "oteryn:quest.wayfarer_outfits_quest",
+            (EMPEROR, 0),
+            &wayfarer[..],
+        ),
+    ] {
+        let index = log.active().index_of(key).ok_or(key)?;
+        let index = u32::try_from(index).map_err(|error| error.to_string())?;
+        assert!(!log.is_listed(&Session::with(&[unlisted]), index), "{key}");
+        for (tracks, completed, shown) in cases {
+            let line = log
+                .line(&Session::with(tracks), index)
+                .ok_or_else(|| format!("{key}: {tracks:?}"))?;
+            let missions: Vec<_> = line
+                .missions
+                .iter()
+                .map(|mission| (mission.text.as_str(), mission.done))
+                .collect();
+            assert_eq!((line.completed, &missions), (*completed, shown), "{key}");
+        }
+    }
+    Ok(())
+}
+
 /// The journal shows every mission without asking the state, so its writers must be shipped.
 #[test]
 fn make_believe_journal_missions_have_shipped_writers() -> Result<(), String> {
