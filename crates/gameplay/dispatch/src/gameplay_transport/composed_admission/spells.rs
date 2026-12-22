@@ -1,4 +1,5 @@
 use super::*;
+use crate::gameplay_transport::actor_spell::native_combat_cast::CastCaller;
 
 enum CastFeedback<'a> {
     Chat,
@@ -269,6 +270,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if !self.ensure_source_map_initialized().await {
+            CastCaller::Foreground.keep_pending("source_map", "not_initialized");
             return None;
         }
         if self
@@ -320,7 +322,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(outcome);
         }
         match self
-            .cast_native_familiar(actor, game_session_id, command_id, &intent, &access)
+            .cast_native_familiar(
+                actor,
+                game_session_id,
+                command_id,
+                &intent,
+                &access,
+                CastCaller::Foreground,
+            )
             .await
         {
             actor_spell::NativeCastDispatch::Outcome(outcome) => return Some(outcome),
@@ -365,6 +374,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .has_pending_spell_commit(actor, game_session_id)
                 {
+                    CastCaller::Foreground.keep_pending("cast_spell", "original_unsettled");
                     None
                 } else {
                     Some(outcome)

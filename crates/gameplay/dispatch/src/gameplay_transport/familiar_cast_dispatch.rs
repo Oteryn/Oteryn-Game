@@ -4,6 +4,7 @@ use super::super::super::spell_access_facts::{
     CurrentSpellAccessOwner, qualify_raw_owned_cast_facts,
 };
 use super::super::NativeCastDispatch;
+use super::super::native_combat_cast::{CastCaller, authority_error_token};
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 
@@ -307,6 +308,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         intent: &SpellCastIntent,
         access: &A,
+        caller: CastCaller,
     ) -> NativeCastDispatch {
         let Some((spell, active_spell)) = self.spells.source_indexed(intent.spell) else {
             return NativeCastDispatch::NotApplicable;
@@ -321,6 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent,
             access,
             active_spell,
+            caller,
             None,
         )
         .await
@@ -336,16 +339,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &SpellCastIntent,
         access: &A,
         active_spell: bool,
+        caller: CastCaller,
         lane: Option<&mut SpellLanePermit>,
     ) -> NativeCastDispatch {
         let mut acquired;
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.optional_spell_lane_permit().await else {
-                    return NativeCastDispatch::Pending;
+                acquired = match self.spell_lane_permit().await {
+                    Ok(permit) => permit,
+                    Err(error) => {
+                        let error = error.into();
+                        let (Some(content), Ok(command)) = (
+                            self.active_generation
+                                .and_then(|active| active.native_gameplay()),
+                            CommandId::new(command_id),
+                        ) else {
+                            return caller
+                                .keep_pending("familiar_lane", authority_error_token(&error));
+                        };
+                        return self
+                            .settle_unreached_cast(
+                                caller,
+                                "familiar_lane",
+                                &error,
+                                actor,
+                                CommandRef::new(session, command),
+                                content,
+                            )
+                            .await;
+                    }
                 };
-                acquired = permit;
                 &mut acquired
             }
         };
@@ -366,7 +390,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .any(|p| p.is_for(actor, session))
         {
-            NativeCastDispatch::Pending
+            caller.keep_pending("familiar_pass", "original_unsettled")
         } else {
             NativeCastDispatch::Outcome(result.unwrap_or_else(SpellCastOutcome::rejected))
         }
@@ -402,6 +426,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &intent,
                 &*access,
                 active_spell,
+                CastCaller::Reconcile,
                 Some(permit),
             )
             .await;
@@ -442,8 +467,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some((command, intent)) = original {
             return Some(
-                self.cast_native_familiar(actor, session, command, &intent, access)
-                    .await,
+                self.cast_native_familiar(
+                    actor,
+                    session,
+                    command,
+                    &intent,
+                    access,
+                    CastCaller::Reconcile,
+                )
+                .await,
             );
         }
         let original = {

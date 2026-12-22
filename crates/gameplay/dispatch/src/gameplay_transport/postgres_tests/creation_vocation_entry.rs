@@ -708,8 +708,27 @@ async fn check_familiar_regression(
             target: SpellTarget::None,
             aim_at_target: false,
         };
+        use crate::gameplay_transport::actor_spell::native_combat_cast::CastCaller;
+        let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+        for (caller, refused) in [(CastCaller::Foreground, true), (CastCaller::Reconcile, false)] {
+            let busy = lane
+                .past_deadline(
+                    owner.cast_native_familiar(actor, session, 1, &intent, &access, caller),
+                )
+                .await?;
+            assert!(
+                match busy {
+                    NativeCastDispatch::Outcome(outcome) =>
+                        refused && outcome.disposition == SpellCastDisposition::Rejected,
+                    NativeCastDispatch::Pending => !refused,
+                    _ => false,
+                },
+                "{caller:?}: {busy:?}"
+            );
+        }
+        lane.release().await?;
         let cast = owner
-            .cast_native_familiar(actor, session, 1, &intent, &access)
+            .cast_native_familiar(actor, session, 1, &intent, &access, CastCaller::Foreground)
             .await;
         assert!(
             matches!(cast, NativeCastDispatch::Outcome(outcome)

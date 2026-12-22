@@ -1,6 +1,7 @@
 //! MAGIC-2: conjure inventory failure is terminal and failure-atomic through real dispatch.
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, run};
+use super::held_spell_lane_fixtures::HeldSpellLane;
 use super::item_look_fixtures::{large_stack, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
@@ -506,11 +507,21 @@ async fn scenario(
     }
     if full {
         let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
-        assert!(
-            owner.cast_spell_completion(actor, session, 1, intent).await.is_none(),
-            "a busy holder leaves the full-bag cast pending"
-        );
+        let busy = owner
+            .cast_spell_completion(actor, session, 1, intent)
+            .await
+            .ok_or("a busy holder must refuse the fresh full-bag cast")?;
+        assert_eq!(busy.disposition, SpellCastDisposition::Rejected);
         drop(holder);
+        let lane = HeldSpellLane::take(&owner).await?;
+        let busy = lane
+            .past_deadline(owner.cast_spell_completion(actor, session, 1, intent))
+            .await?
+            .ok_or("a busy lane must refuse the fresh full-bag cast")?;
+        assert_eq!(busy.disposition, SpellCastDisposition::Rejected);
+        lane.release().await?;
+        assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
+        assert_eq!(receipt_count(&h).await?, 0);
     }
     let outcome = cast(1).await.ok_or("terminal no-room result")?;
     assert_eq!(outcome.disposition, SpellCastDisposition::Rejected);
