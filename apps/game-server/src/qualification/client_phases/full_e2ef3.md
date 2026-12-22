@@ -62,6 +62,12 @@ No commit, push or publication was performed. The supplied base includes #2902;
 the local `origin/main` tracking ref is older than that base and was not used
 to include unrelated upstream changes in the delivered patch.
 
+## Seeded bags (supersedes the I08 and I13 entries below)
+
+A bag the starter journey did not use is granted by `character_prep::grant_item`
+and declared through `declare_seeded`. The row then proves conversion and
+persistence in `seed-use-and-reload-bag`, not acquisition.
+
 ## Follow-up on base dc4f1b293
 
 The node-boot command stopped at `NODE_BOOT_RESULT=BLOCKED reason=missing_binary_sudo`.
