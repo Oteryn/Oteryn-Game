@@ -407,8 +407,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     match case {
         Case::ClientMelee | Case::ClientLeech => {
             use crate::gameplay_transport::{
-                capabilities::{PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities},
-                connection::ControllerBinding,
+                capabilities::SelectedCapabilities,
+                connection::{ControllerBinding, FreshAdmissionAuthority},
             };
             let admitted = AdmittedSession {
                 game_session_id: session,
@@ -423,7 +423,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 item_fence: crate::gameplay_transport::item_fence_of(first),
                 continuity: SessionContinuity {
                     selected_capabilities: SelectedCapabilities::select(
-                        PRODUCTION_OFFERED_CAPABILITIES,
+                        owner.offered_capabilities(),
                         &[6, 17],
                     )
                     .ok_or("attack capabilities")?,

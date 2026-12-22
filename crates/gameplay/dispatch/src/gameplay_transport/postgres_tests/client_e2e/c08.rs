@@ -1,7 +1,6 @@
 use super::super::{TestResult, client_e2e_runtime as support};
-use crate::gameplay_transport::capabilities::{
-    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
-};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::world_required_capabilities::offered_for_scope;
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::{condition_status, raw_feature};
 use oteryn_client_ui::condition_status::{ConditionStatusPanel, panel_text, request};
@@ -32,9 +31,10 @@ pub(super) async fn exercise(
         CAPABILITY_ITEM_USE_V1,
         condition_status::CAPABILITY_CONDITION_STATUS_V1,
     ];
-    // This qualified-room fixture serves the item-use and condition owners without a bundle map.
+    // This qualified-room fixture serves the item-use and condition owners without a bundle map,
+    // so it takes the bundle-scope offer the server would compute for this generation.
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+        SelectedCapabilities::select(offered_for_scope(true, owner.active_generation), supported)
             .ok_or("food and condition status capabilities")?;
     assert_eq!(
         admitted.continuity.selected_capabilities.as_slice(),
