@@ -17,8 +17,10 @@ pub(super) const PRICE: u64 = 25;
 
 #[derive(Default)]
 pub(super) struct Script {
-    /// Exact DELIVER intents in list order.
+    /// Exact intents in list order.
     pub(super) listed: Vec<Value>,
+    /// Intents that Platform still answers but does not list.
+    pub(super) unlisted: Vec<Value>,
     pub(super) refunded: BTreeSet<String>,
     pub(super) receipts: Vec<Value>,
     pub(super) purchases: Vec<Value>,
@@ -99,7 +101,7 @@ impl Script {
                     })
                     .map(|intent| {
                         let mut entry = json!({
-                            "operation_kind": "DELIVER",
+                            "operation_kind": intent["operation_kind"],
                             "operation_id": intent["operation_id"],
                             "source_revision": intent["source_revision"],
                         });
@@ -123,6 +125,7 @@ impl Script {
                 }
                 self.listed
                     .iter()
+                    .chain(&self.unlisted)
                     .find(|intent| intent["operation_id"] == id)
                     .map(service_bytes)
                     .ok_or(TransportFailure::NotFound)
@@ -141,6 +144,7 @@ impl Script {
                 if let Some(intent) = self
                     .listed
                     .iter()
+                    .chain(&self.unlisted)
                     .find(|intent| intent["operation_id"] == *id)
                 {
                     assert_eq!(request["binding_digest"], sha256(&service_bytes(intent)));
@@ -166,10 +170,16 @@ impl Script {
 }
 
 pub(super) fn service_bytes(intent: &Value) -> Vec<u8> {
-    let fields = "contract_version operation_kind issuer_authority source_revision operation_id \
+    let fields = if intent["operation_kind"] == "DELIVER" {
+        "contract_version operation_kind issuer_authority source_revision operation_id \
          order_id purchase_request_id entitlement_id account_id character_id world_id product_id \
          product_version unit_kind catalog_revision offer_key grant_key grant_revision quantity \
-         issued_at_source audience";
+         issued_at_source audience"
+    } else {
+        "contract_version operation_kind issuer_authority source_revision operation_id \
+         delivery_operation_id entitlement_id account_id product_id product_version unit_kind \
+         reversal_reason issued_at_source audience"
+    };
     let parts: Vec<_> = fields
         .split_whitespace()
         .map(|field| format!("\"{field}\":{}", intent[field]))
@@ -215,6 +225,40 @@ impl Unit<'_> {
             "grant_key": OFFER, "grant_revision": "1", "quantity": 1,
             "issued_at_source": "1792756810", "audience": "OTERYN_GAME_STORE",
         })
+    }
+
+    /// The operation that takes the unit back.
+    pub(super) fn refund(&self) -> String {
+        uuid(&id(self.seed + 4))
+    }
+
+    pub(super) fn refund_intent(&self) -> Value {
+        json!({
+            "contract_version": 1, "operation_kind": "REVOKE_UNCLAIMED",
+            "issuer_authority": "OTERYN_PLATFORM_STORE_AUTHORITY",
+            "source_revision": (self.seed + 4).to_string(), "operation_id": self.refund(),
+            "delivery_operation_id": self.operation(),
+            "entitlement_id": uuid(&id(self.seed + 3)), "account_id": uuid(&self.account),
+            "product_id": "oteryn.store.character_service", "product_version": "1",
+            "unit_kind": "SERVICE", "reversal_reason": "REFUND",
+            "issued_at_source": "1792756811", "audience": "OTERYN_GAME_STORE",
+        })
+    }
+
+    /// Write a state that no writer of this store leaves behind.
+    pub(super) async fn force(&self, sql: &str) -> TestResult {
+        let sql = sql
+            .replace("{p}", &self.purchase())
+            .replace("{o}", &self.operation());
+        let mut tx = self.h.pool.begin().await?;
+        sqlx::raw_sql("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        let changed = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await?;
+        assert_eq!(changed.rows_affected(), 1);
+        Ok(tx.commit().await?)
     }
 
     /// The journal, history and reservation of a confirmed purchase. Their own

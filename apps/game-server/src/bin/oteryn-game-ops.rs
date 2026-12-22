@@ -774,7 +774,8 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                         .await
                         .map_err(|error| {
                             Failure::Unavailable(format!("{error}; re-run with the same request"))
-                        })?;
+                        })?
+                        .open;
                 if !services.is_empty() {
                     return Err(Failure::Unavailable(format!(
                         "{} Store services are reopened; run `character restore-services`, then re-run with the same request",
@@ -934,7 +935,8 @@ fn active_interpretation_line(active: Option<&(i64, CharacterInterpretationV1)>)
 
 const RESTORE_SERVICES_USAGE: &str = "character restore-services --notice-config <path> \
 --node-config <path>: give every Store service that Platform reopened its receipt. Run it when \
-`character restore` asks for it, with every node stopped, then re-run `character restore` with \
+`character restore` asks for it, with every node stopped (it refuses while one holds the \
+character fence), then re-run `character restore` with \
 the same request. It uses the node's runtime login in [store_services.database] of the ops \
 config. It decides nothing while a service names a catalogue revision that this build does not \
 know: install the build that sold it.";
@@ -967,9 +969,16 @@ async fn restore_services(
         config.operator.service_uid,
     )
     .map_err(|error| Failure::Input(format!("character.fence_directory: {error:?}")))?;
+    // The proof of `character restore`: no node and no other command holds the fence.
+    // Sessions of the restored store prove nothing, because the backup can hold them.
     let seal = store
-        .seal_current()
-        .map_err(|error| Failure::Rejected(format!("restore fence: {error:?}")))?;
+        .seal_exclusive()
+        .map_err(|error| Failure::Rejected(format!("restore fence: {error:?}")))?
+        .ok_or_else(|| {
+            Failure::Rejected(
+                "a node or another ops command holds the character fence; stop every node, then re-run the command".into(),
+            )
+        })?;
     let root = connect(&services.database).await?;
     let authority = root
         .open_character_authority(&seal)

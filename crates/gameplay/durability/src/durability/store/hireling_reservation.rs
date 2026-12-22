@@ -11,7 +11,7 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::PurchaseRequest;
 use super::hireling_model::{HirelingStoreAction, HirelingStorePurchase};
-use super::purchase::{lock_request, lock_request_id, record_request};
+use super::purchase::{lock_request, lock_request_id, record_request_at};
 use super::storage::{
     PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence,
 };
@@ -126,7 +126,8 @@ impl DurabilityRoot {
                 return Ok(Err(StoreDurabilityError::AuthorityRejected));
             }
             lock_character(&mut tx, request.character_id).await?;
-            let state = match record_request(&mut tx, &request).await { Ok(v) => v, Err(e) => return Ok(Err(e)) };
+            let world = sqlx::types::Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
+            let state = match record_request_at(&mut tx, &request, Some(world)).await { Ok(v) => v, Err(e) => return Ok(Err(e)) };
             let bytes = action.bytes().map_err(|_| DurabilityError::InvalidStoredState)?;
             let prior = sqlx::query("SELECT action FROM game_hireling_store_reservations WHERE purchase_request_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(request.purchase_request_id.as_slice()).fetch_optional(&mut *tx).await?;

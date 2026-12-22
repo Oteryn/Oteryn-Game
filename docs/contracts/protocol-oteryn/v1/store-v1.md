@@ -146,11 +146,12 @@ Read-only command 6118 extends the existing capability with hierarchical categor
 ## Character name input
 
 Capability 587 requires selected STORE_V1 (154) and the configured Store
-client. This is name-syntax preflight for the Character Name Change input.
+client. It checks a name against the naming policy before the Character Name
+Change is bought.
 Crystal 201189f8 `data/modules/scripts/gamestore/init.lua:1779–1817` and the
 [Fandom archive](https://tibia.fandom.com/wiki/Name_Change) document a
 Store-supplied new name. Game applies its existing CharacterName policy
-revision 1.
+revision 1 and the reserved and blocked names of revision 2.
 
 ### Character name input request
 
@@ -160,18 +161,20 @@ and single interior spaces, 2–29 bytes). It never trims or rewrites the input.
 
 ### Character name input result
 
-One byte, 1 for syntactically valid and 0 for invalid. Invalid UTF-8 or
+One byte, 1 for a name that a Character may newly take and 0 for one that the
+naming policy refuses. Invalid UTF-8 or
 oversize framing yields Rejected without a payload. This request neither
 reserves a name nor checks availability. It cannot debit the Wallet, rename
-a Character, or activate the offline Platform-issued rename service. The
+a Character, or start the paid Character Name Change. The
 strict codecs and behaviour for command 185 remain unchanged.
 
 ## Paid delivery refusal (capability 753)
 
 `STORE_PAID_AWAITING_DELIVERY_V1` (753, requires STORE_V1) adds
 `StorePurchaseCode::PaidAwaitingDelivery = 7`. This code carries no order or
-operation fields and is sent with a rejected command only after a paid delivery
-attempt is definitively refused. The paid purchase and its reservation remain.
+operation fields and is sent with a rejected command when a paid delivery
+attempt is definitively refused, or while a paid service is still being processed
+(see capability 802 below). The paid purchase and its reservation remain.
 Clients without 753 receive the existing rejected command with an empty payload;
 all six legacy purchase result encodings are unchanged.
 

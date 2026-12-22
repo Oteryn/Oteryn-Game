@@ -22,7 +22,7 @@ use crate::native_admission_source::store::{
     PurchaseStoreOffer, StoreClient, StoreOperation,
     service::{PRODUCT, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest},
 };
-use std::{collections::BTreeSet, sync::Mutex};
+use std::{collections::BTreeSet, sync::Mutex, time::Duration};
 
 type Authority<'a, 'b, 'c> = &'a ReconciledCharacterAuthority<'b, 'c>;
 
@@ -31,6 +31,8 @@ type Authority<'a, 'b, 'c> = &'a ReconciledCharacterAuthority<'b, 'c>;
 pub(super) enum Unsettled {
     /// It settles without an operator.
     Later,
+    /// Platform takes no request before this delay.
+    RateLimited(Duration),
     /// It contradicts what this store or this build knows.
     Alarm(&'static str),
 }
@@ -38,7 +40,7 @@ pub(super) enum Unsettled {
 impl From<DurabilityError> for Unsettled {
     fn from(error: DurabilityError) -> Self {
         match error {
-            DurabilityError::InvalidStoredState => Self::Alarm("STORED_STATE_INVALID"),
+            DurabilityError::InvalidStoredState => STORED_STATE_INVALID,
             _ => Self::Later,
         }
     }
@@ -56,37 +58,36 @@ impl From<StoreServiceWait> for Unsettled {
 }
 
 const UNKNOWN_REVISION: Unsettled = Unsettled::Alarm("CATALOGUE_REVISION_UNKNOWN");
+const STORED_STATE_INVALID: Unsettled = Unsettled::Alarm("STORED_STATE_INVALID");
 
-/// Log one alarm once per operation and reason.
-#[derive(Default)]
-struct Alarms(BTreeSet<(String, &'static str)>);
-
-impl Alarms {
-    const REMEMBERED: usize = 1024;
-
-    fn raise(&mut self, subject: &str, reason: &'static str) {
-        if self.0.len() >= Self::REMEMBERED {
-            self.0.clear();
-        }
-        if self.0.insert((subject.to_owned(), reason)) {
-            alarm(subject, reason);
-        }
-    }
-
-    fn note<T>(&mut self, subject: &str, outcome: Result<T, Unsettled>) -> Option<T> {
-        match outcome {
-            Ok(value) => Some(value),
-            Err(Unsettled::Alarm(reason)) => {
-                self.raise(subject, reason);
-                None
-            }
-            Err(Unsettled::Later) => None,
-        }
+/// A read that failed. Platform keeps the intent of a listed operation, so a
+/// failure that is not one of the connection needs an operator.
+pub(super) fn unread(error: ProtocolError) -> Unsettled {
+    match error {
+        ProtocolError::RateLimited(delay) => Unsettled::RateLimited(delay),
+        ProtocolError::Transport => Unsettled::Later,
+        _ => Unsettled::Alarm("INTENT_UNREADABLE"),
     }
 }
 
+/// The alarms that this process logged.
+static ALARMS: Mutex<BTreeSet<(String, &'static str)>> = Mutex::new(BTreeSet::new());
+const REMEMBERED_ALARMS: usize = 1024;
+
+/// Log one alarm once per operation and reason.
 pub(super) fn alarm(subject: &str, reason: &'static str) {
     use oteryn_error_codes::{FieldValue, Level, Line};
+    {
+        let mut alarms = ALARMS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if alarms.len() >= REMEMBERED_ALARMS {
+            alarms.clear();
+        }
+        if !alarms.insert((subject.to_owned(), reason)) {
+            return;
+        }
+    }
     oteryn_error_codes::emit(
         "oteryn-game-server",
         &Line::new(
@@ -285,7 +286,7 @@ async fn refund(
         Ok(Some(delivery)) => Some(delivery),
         Err(ProtocolError::Refunded) => None,
         Ok(None) => return Err(Unsettled::Alarm("REFUND_OF_ANOTHER_KIND")),
-        Err(_) => return Err(Unsettled::Later),
+        Err(error) => return Err(unread(error)),
     };
     let source = client.source_authority().to_owned();
     let decision = root
@@ -323,7 +324,9 @@ pub(super) async fn publish(
         Ok(()) => {}
         // Platform holds another decision: this store runs on an abandoned timeline.
         Err(ProtocolError::Conflict) => return Err(Unsettled::Alarm("RECEIPT_CONFLICT")),
-        Err(_) => return Err(Unsettled::Later),
+        Err(ProtocolError::RateLimited(delay)) => return Err(Unsettled::RateLimited(delay)),
+        Err(ProtocolError::Transport) => return Err(Unsettled::Later),
+        Err(_) => return Err(Unsettled::Alarm("RECEIPT_REFUSED")),
     }
     root.acknowledge_store_service_receipt(authority, operation, receipt.to_vec())
         .await?;
@@ -353,39 +356,67 @@ async fn publish_entry(
     };
     match client.read_service(kind, operation).await {
         Err(ProtocolError::Refunded) => close(root, authority, entry.kind, operation).await,
+        Err(error @ (ProtocolError::RateLimited(_) | ProtocolError::Transport)) => {
+            Err(unread(error))
+        }
         _ => Err(Unsettled::Alarm("RECEIPT_CONFLICT")),
     }
 }
 
-/// Publish one page of the outbox after the operation `after`. Returns the last
-/// operation of the page and the operations that Platform did not take.
+/// One published page of the outbox.
+struct Published {
+    /// The last operation that Platform was asked about.
+    last: Option<String>,
+    /// The operations that Platform did not take.
+    unsettled: Vec<(String, Unsettled)>,
+}
+
+/// Publish one page of the outbox after the operation `after`. A rate limit ends
+/// the page before the operation that met it.
 async fn publish_page(
     root: &DurabilityRoot,
     authority: Authority<'_, '_, '_>,
     client: &mut StoreClient,
-    after: Option<&str>,
-) -> Result<(Option<String>, Vec<(String, Unsettled)>), DurabilityError> {
+    after: Option<String>,
+) -> Result<Published, DurabilityError> {
     let source = client.source_authority().to_owned();
     let page = root
-        .pending_store_service_receipts(authority, &source, after)
+        .pending_store_service_receipts(authority, &source, after.as_deref())
         .await?;
-    let last = page.last().map(|entry| entry.operation_id.clone());
     let mut unsettled = Vec::new();
-    for entry in page {
-        if let Err(reason) = publish_entry(root, authority, client, &entry).await {
-            unsettled.push((entry.operation_id, reason));
-        }
+    if page.is_empty() {
+        return Ok(Published {
+            last: None,
+            unsettled,
+        });
     }
-    Ok((last, unsettled))
+    let mut last = after;
+    for entry in page {
+        let (operation, outcome) = match entry {
+            Ok(entry) => {
+                let outcome = publish_entry(root, authority, client, &entry).await;
+                (entry.operation_id, outcome)
+            }
+            Err(operation) => (operation, Err(STORED_STATE_INVALID)),
+        };
+        if let Err(reason) = outcome {
+            unsettled.push((operation.clone(), reason));
+            if matches!(reason, Unsettled::RateLimited(_)) {
+                break;
+            }
+        }
+        last = Some(operation);
+    }
+    Ok(Published { last, unsettled })
 }
 
 /// The state that the Store outbox worker keeps between its ticks.
 #[derive(Default)]
 pub(in crate::gameplay_transport) struct Worker {
-    alarms: Alarms,
     receipts: Option<String>,
     purchases: [u8; 16],
     ticks: u32,
+    pause: Option<Duration>,
 }
 
 impl Worker {
@@ -399,26 +430,42 @@ impl Worker {
         client: &mut StoreClient,
     ) {
         self.publish_pending(root, authority, client).await;
-        if self.ticks == 0 {
+        if self.ticks == 0 && self.pause.is_none() {
             self.settle_purchases(root, authority, client).await;
         }
-        self.ticks = (self.ticks + 1) % Self::PURCHASE_TICKS;
+        if self.pause.is_none() {
+            self.ticks = (self.ticks + 1) % Self::PURCHASE_TICKS;
+        }
     }
 
-    async fn publish_pending(
+    /// How long Platform told the worker to wait. It asks for nothing before that.
+    pub(super) fn paused(&mut self) -> Option<Duration> {
+        self.pause.take()
+    }
+
+    fn note(&mut self, subject: &str, outcome: Result<(), Unsettled>) {
+        match outcome {
+            Ok(()) | Err(Unsettled::Later) => {}
+            Err(Unsettled::RateLimited(delay)) => self.pause = Some(delay),
+            Err(Unsettled::Alarm(reason)) => alarm(subject, reason),
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn publish_pending(
         &mut self,
         root: &DurabilityRoot,
         authority: Authority<'_, '_, '_>,
         client: &mut StoreClient,
     ) {
         let after = self.receipts.take();
-        let Ok((last, unsettled)) = publish_page(root, authority, client, after.as_deref()).await
-        else {
-            return;
-        };
-        self.receipts = last;
-        for (operation, reason) in unsettled {
-            self.alarms.note(&operation, Err::<(), _>(reason));
+        match publish_page(root, authority, client, after).await {
+            Ok(Published { last, unsettled }) => {
+                self.receipts = last;
+                for (operation, reason) in unsettled {
+                    self.note(&operation, Err(reason));
+                }
+            }
+            Err(error) => self.note("receipts", Err(error.into())),
         }
     }
 
@@ -431,21 +478,19 @@ impl Worker {
         client: &mut StoreClient,
         id: &str,
     ) -> Option<DeliveryIntent> {
-        // A refunded unit has no intent and so no unit kind. Its purchase is closed
-        // by `settle_purchases`.
-        match client
-            .read_operation(OperationKind::Deliver, id)
-            .await
-            .ok()?
-        {
-            StoreOperation::Other(intent) => Some(intent),
-            StoreOperation::Service(intent) => {
+        let outcome = match client.read_operation(OperationKind::Deliver, id).await {
+            Ok(StoreOperation::Other(intent)) => return Some(*intent),
+            Ok(StoreOperation::Service(intent)) => {
                 let presence = StoreServicePresence::Worker;
-                let outcome = deliver(root, authority, client, &intent, presence).await;
-                self.alarms.note(id, outcome);
-                None
+                deliver(root, authority, client, &intent, presence).await
             }
-        }
+            // A refunded unit has no intent and so no unit kind. Its purchase is
+            // closed by `settle_purchases`.
+            Err(ProtocolError::Refunded) => Ok(()),
+            Err(error) => Err(unread(error)),
+        };
+        self.note(id, outcome);
+        None
     }
 
     pub(super) async fn refund_listed(
@@ -460,12 +505,13 @@ impl Worker {
             .await
         {
             Ok(StoreOperation::Service(intent)) => refund(root, authority, client, &intent).await,
+            Ok(StoreOperation::Other(_)) => Ok(()),
             Err(ProtocolError::Refunded) => {
                 close(root, authority, StoreServiceOperation::Refund, id).await
             }
-            Ok(StoreOperation::Other(_)) | Err(_) => return,
+            Err(error) => Err(unread(error)),
         };
-        self.alarms.note(id, outcome);
+        self.note(id, outcome);
     }
 
     /// Settle one page of service purchases that hold a reservation without a
@@ -477,38 +523,76 @@ impl Worker {
         client: &mut StoreClient,
     ) {
         let after = std::mem::take(&mut self.purchases);
-        let Ok(page) = root.open_store_service_purchases(authority, after).await else {
-            return;
+        let page = match root.open_store_service_purchases(authority, after).await {
+            Ok(page) => page,
+            Err(error) => return self.note("purchases", Err(error.into())),
         };
-        self.purchases = page.last().map_or([0; 16], |open| open.purchase_id);
+        if !page.is_empty() {
+            self.purchases = after;
+        }
         for open in page {
-            match &open.state {
+            let purchase = uuid_text(&open.purchase_id);
+            let (subject, outcome) = match &open.state {
                 OpenStoreServiceState::Accepted {
                     operation_id,
                     offer_key,
                     catalog_revision,
-                } => {
-                    // A delivery that Platform still offers is decided from the list.
-                    if platform_offer(catalog_revision, offer_key).is_some_and(sold_as_service)
-                        && client
-                            .read_operation(OperationKind::Deliver, operation_id)
-                            .await
-                            == Err(ProtocolError::Refunded)
-                    {
-                        let kind = StoreServiceOperation::Deliver;
-                        let outcome = close(root, authority, kind, operation_id).await;
-                        self.alarms.note(operation_id, outcome);
-                    }
+                } => (
+                    operation_id,
+                    accepted(
+                        root,
+                        authority,
+                        client,
+                        operation_id,
+                        offer_key,
+                        catalog_revision,
+                    )
+                    .await,
+                ),
+                OpenStoreServiceState::Unanswered(_) if in_conflict(&open.purchase_id) => {
+                    (&purchase, Ok(()))
                 }
-                OpenStoreServiceState::Unanswered(unanswered) => {
-                    if in_conflict(&open.purchase_id) {
-                        continue;
-                    }
-                    let outcome = answer(root, authority, client, &open, unanswered).await;
-                    self.alarms.note(&uuid_text(&open.purchase_id), outcome);
-                }
+                OpenStoreServiceState::Unanswered(unanswered) => (
+                    &purchase,
+                    answer(root, authority, client, &open, unanswered).await,
+                ),
+                OpenStoreServiceState::Unreadable => (&purchase, Err(STORED_STATE_INVALID)),
+            };
+            self.note(subject, outcome);
+            if self.pause.is_some() {
+                return;
             }
+            self.purchases = open.purchase_id;
         }
+    }
+}
+
+/// Close an accepted purchase that Platform refunded. A delivery that Platform still
+/// offers is decided from the list.
+async fn accepted(
+    root: &DurabilityRoot,
+    authority: Authority<'_, '_, '_>,
+    client: &mut StoreClient,
+    operation_id: &str,
+    offer_key: &str,
+    catalog_revision: &str,
+) -> Result<(), Unsettled> {
+    if platform_document(catalog_revision).is_none() {
+        return Err(UNKNOWN_REVISION);
+    }
+    if !platform_offer(catalog_revision, offer_key).is_some_and(sold_as_service) {
+        return Ok(());
+    }
+    match client
+        .read_operation(OperationKind::Deliver, operation_id)
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(ProtocolError::Refunded) => {
+            let kind = StoreServiceOperation::Deliver;
+            close(root, authority, kind, operation_id).await
+        }
+        Err(error) => Err(unread(error)),
     }
 }
 
@@ -546,7 +630,7 @@ async fn answer(
     open: &OpenStoreServicePurchase,
     unanswered: &UnansweredStoreService,
 ) -> Result<(), Unsettled> {
-    let Some((quote, request)) = sent(open, unanswered) else {
+    let Some((quote, request)) = sent(open, unanswered)? else {
         return Ok(());
     };
     let currency = platform_currency(quote.currency).map_err(|_| Unsettled::Later)?;
@@ -568,6 +652,7 @@ async fn answer(
         .await
         .map_err(|error| match error {
             ProtocolError::Conflict => conflict(open.purchase_id),
+            ProtocolError::RateLimited(delay) => Unsettled::RateLimited(delay),
             _ => Unsettled::Later,
         })?;
     let history = match &result {
@@ -587,18 +672,16 @@ async fn answer(
     Ok(())
 }
 
-/// The journal keeps only the digest of a request, so find the service offer that
-/// has it. `None` is a purchase from before the unit kind `SERVICE`.
+/// The journal keeps only the digest of a request, so find the offer that has it.
+/// `Ok(None)` is a purchase from before the unit kind `SERVICE`. A request that no
+/// known catalogue explains cannot be repeated.
 fn sent(
     open: &OpenStoreServicePurchase,
     unanswered: &UnansweredStoreService,
-) -> Option<(rules::PurchaseStoreOffer, PurchaseRequest)> {
-    super::platform_documents().find_map(|(revision, document)| {
-        document["offers"]
-            .as_array()?
-            .iter()
-            .filter(|offer| sold_as_service(offer))
-            .find_map(|offer| {
+) -> Result<Option<(rules::PurchaseStoreOffer, PurchaseRequest)>, Unsettled> {
+    super::platform_documents()
+        .find_map(|(revision, document)| {
+            document["offers"].as_array()?.iter().find_map(|offer| {
                 let quote = bought(
                     open.purchase_id,
                     open.account_id,
@@ -608,9 +691,10 @@ fn sent(
                     listed(offer)?.0,
                 )?;
                 let request = open.request(unanswered, quote.binding_digest().into())?;
-                Some((quote, request))
+                Some(sold_as_service(offer).then_some((quote, request)))
             })
-    })
+        })
+        .ok_or(UNKNOWN_REVISION)
 }
 
 /// Why a restore could not settle its reopened services. Every service stays as it
@@ -646,18 +730,26 @@ impl StoreServiceRestoreError {
             operation_id: operation.to_owned(),
             reason: match reason {
                 Unsettled::Alarm(reason) => reason,
-                Unsettled::Later => "TEMPORARILY_UNAVAILABLE",
+                Unsettled::Later | Unsettled::RateLimited(_) => "TEMPORARILY_UNAVAILABLE",
             },
         }
     }
 }
 
-/// The services that Platform reopened for the restored store, in their order.
+/// What Platform reopened for the restored store, in its order.
+#[derive(Default)]
+pub struct ReopenedStoreServices {
+    pub open: Vec<ServiceIntent>,
+    /// Operations whose unit Platform has refunded. There is nothing left to apply
+    /// or to publish.
+    pub refunded: Vec<(StoreServiceOperation, String)>,
+}
+
 pub async fn reopened_store_services(
     client: &mut StoreClient,
-) -> Result<Vec<ServiceIntent>, StoreServiceRestoreError> {
+) -> Result<ReopenedStoreServices, StoreServiceRestoreError> {
     let mut cursor = OperationCursor::default();
-    let mut reopened = Vec::new();
+    let mut reopened = ReopenedStoreServices::default();
     loop {
         let page = client
             .reconcile(&cursor)
@@ -671,42 +763,45 @@ pub async fn reopened_store_services(
             after_operation_id: last.operation_id.clone(),
         };
         for entry in page.operations {
-            if entry.state != "REOPENED"
-                || !matches!(
-                    entry.operation_kind,
-                    OperationKind::Deliver | OperationKind::RevokeUnclaimed
-                )
-            {
+            let kind = match entry.operation_kind {
+                OperationKind::Deliver => StoreServiceOperation::Deliver,
+                OperationKind::RevokeUnclaimed => StoreServiceOperation::Refund,
+                _ => continue,
+            };
+            if entry.state != "REOPENED" {
                 continue;
             }
             match client
                 .read_operation(entry.operation_kind, &entry.operation_id)
                 .await
-                .map_err(StoreServiceRestoreError::Platform)?
             {
-                StoreOperation::Service(intent) => reopened.push(intent),
-                StoreOperation::Other(_) => {}
+                Ok(StoreOperation::Service(intent)) => reopened.open.push(*intent),
+                Ok(StoreOperation::Other(_)) => {}
+                Err(ProtocolError::Refunded) => {
+                    reopened.refunded.push((kind, entry.operation_id));
+                }
+                Err(error) => return Err(StoreServiceRestoreError::Platform(error)),
             }
         }
     }
 }
 
-/// Give every reopened service its receipt while the nodes are stopped. An
-/// unknown catalogue revision stops it before the first decision.
+/// Settle every reopened service while the nodes are stopped, and return how many.
+/// An unknown catalogue revision stops it before the first decision.
 pub async fn restore_store_services(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     client: &mut StoreClient,
 ) -> Result<usize, StoreServiceRestoreError> {
-    let reopened = reopened_store_services(client).await?;
-    for intent in &reopened {
+    let ReopenedStoreServices { open, refunded } = reopened_store_services(client).await?;
+    for intent in &open {
         if let ServiceRequest::Deliver(delivery) = intent.request() {
             resolve(intent, delivery).map_err(|reason| {
                 StoreServiceRestoreError::unsettled(intent.operation_id(), reason)
             })?;
         }
     }
-    for intent in &reopened {
+    for intent in &open {
         match intent.request() {
             ServiceRequest::Deliver(_) => {
                 deliver(
@@ -722,19 +817,36 @@ pub async fn restore_store_services(
         }
         .map_err(|reason| StoreServiceRestoreError::unsettled(intent.operation_id(), reason))?;
     }
+    let mut settled = open.len();
+    // One operation that cannot be closed does not hold up the others.
+    let mut first = None;
+    for (kind, operation) in refunded {
+        match close(root, authority, kind, &operation).await {
+            Ok(()) => settled += 1,
+            // Another Store profile owns this operation.
+            Err(Unsettled::Alarm("OPERATION_IN_USE")) => {}
+            Err(reason) => first = first.or(Some((operation, reason))),
+        }
+    }
     // A decision that survived the restore may still owe its receipt.
     let mut after = None;
     loop {
-        let (last, unsettled) = publish_page(root, authority, client, after.as_deref())
+        let page = publish_page(root, authority, client, after)
             .await
             .map_err(StoreServiceRestoreError::Durability)?;
-        if let Some((operation, reason)) = unsettled.into_iter().next() {
-            return Err(StoreServiceRestoreError::unsettled(&operation, reason));
+        let limited = page
+            .unsettled
+            .iter()
+            .any(|(_, reason)| matches!(reason, Unsettled::RateLimited(_)));
+        first = first.or(page.unsettled.into_iter().next());
+        if page.last.is_none() || limited {
+            break;
         }
-        match last {
-            Some(last) => after = Some(last),
-            None => return Ok(reopened.len()),
-        }
+        after = page.last;
+    }
+    match first {
+        Some((operation, reason)) => Err(StoreServiceRestoreError::unsettled(&operation, reason)),
+        None => Ok(settled),
     }
 }
 

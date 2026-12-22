@@ -10,9 +10,6 @@ const CHARM: &str = "INSERT INTO game_charm_expansion_purchases (character_id,pu
 const SLOT: &str = "INSERT INTO game_prey_expansion_purchases
          (character_id,purchase_id,world_id,slot_account_id)
      VALUES ('{c}','{p}','{w}','{a}')";
-const BOOST: &str = "INSERT INTO game_store_service_purchases
-         (purchase_id,account_id,world_id,kind,amount,character_id,reset_epoch,blessing_keys)
-     VALUES ('{p}','{a}','{w}','XP_BOOST',1,'{c}',1,'{}')";
 
 #[test]
 fn store_service_effects_and_refusals_of_each_group_postgres() -> TestResult {
@@ -250,22 +247,11 @@ impl Sales<'_, '_, '_> {
     }
 
     async fn boost_waits_for_no_other_boost(&self) -> TestResult {
-        let keys = ("store:xp-boost-1", "store:xp-boost-1");
-        let effect = || StoreServiceEffect::XpBoost(1);
         let reserved = "SELECT EXISTS (SELECT 1 FROM game_store_service_purchases
              WHERE purchase_id='{p}' AND operation_id IS NULL)";
         let unit = Unit(120);
-        self.case
-            .force(
-                unit,
-                "INSERT INTO game_world_reset_history
-                     (world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms)
-                 SELECT '{w}',1,game_server_save_day(to_timestamp(ms/1000.0),false)-DATE '1970-01-01',ms,ms
-                 FROM (VALUES (1792756800000::bigint)) reset(ms)",
-            )
-            .await?;
-        self.sell(unit, keys, effect(), BOOST, ServiceCode::Ok)
-            .await?;
+        self.case.force(unit, &world_day(1)).await?;
+        self.boost(unit, 1, ServiceCode::Ok).await?;
         assert!(
             self.holds(
                 unit,
@@ -276,26 +262,56 @@ impl Sales<'_, '_, '_> {
         );
         // One boost runs.
         let unit = Unit(125);
-        self.sell(unit, keys, effect(), BOOST, ServiceCode::AlreadyOwned)
-            .await?;
+        self.boost(unit, 2, ServiceCode::AlreadyOwned).await?;
         assert!(!self.holds(unit, reserved).await?);
-        // It ended, and five boosts were delivered on this day.
+        // It ended, and all five tiers were delivered on the next day, before this
+        // older reservation is decided.
         let unit = Unit(130);
         let mut spent = "UPDATE game_store_hunting_xp_boosts SET remaining_minutes=0;".to_owned();
-        for seed in 200..204 {
+        spent += &world_day(2);
+        for tier in 1..=5 {
             spent += &format!(
                 "INSERT INTO game_store_service_purchases
                      (purchase_id,account_id,world_id,kind,amount,character_id,reset_epoch,
                       blessing_keys,operation_id)
-                 VALUES ('{}','{{a}}','{{w}}','XP_BOOST',1,'{{c}}',1,'{{}}','{}');",
-                uid(seed),
-                uid(seed + 10),
+                 VALUES ('{}','{{a}}','{{w}}','XP_BOOST',{tier},'{{c}}',2,'{{}}','{}');",
+                uid(200 + tier),
+                uid(210 + tier),
             );
         }
         self.case.force(unit, &spent).await?;
-        self.sell(unit, keys, effect(), BOOST, ServiceCode::LimitReached)
-            .await?;
+        self.boost(unit, 3, ServiceCode::LimitReached).await?;
         assert!(!self.holds(unit, reserved).await?);
         Ok(())
     }
+
+    /// One Character reserves each tier at most once a day.
+    async fn boost(&self, unit: Unit, tier: u8, expected: ServiceCode) -> TestResult {
+        let key = format!("store:xp-boost-{tier}");
+        self.sell(
+            unit,
+            (&key, &key),
+            StoreServiceEffect::XpBoost(tier.into()),
+            &format!(
+                "INSERT INTO game_store_service_purchases
+                     (purchase_id,account_id,world_id,kind,amount,character_id,reset_epoch,
+                      blessing_keys)
+                 VALUES ('{{p}}','{{a}}','{{w}}','XP_BOOST',{tier},'{{c}}',1,'{{}}')"
+            ),
+            expected,
+        )
+        .await
+    }
+}
+
+/// The server save that opens day `epoch` of the World.
+fn world_day(epoch: i64) -> String {
+    let at_ms = 1_792_756_800_000 + (epoch - 1) * 86_400_000;
+    format!(
+        "INSERT INTO game_world_reset_history
+             (world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms)
+         SELECT '{{w}}',{epoch},
+             game_server_save_day(to_timestamp(ms/1000.0),false)-DATE '1970-01-01',ms,ms
+         FROM (VALUES ({at_ms}::bigint)) reset(ms);"
+    )
 }

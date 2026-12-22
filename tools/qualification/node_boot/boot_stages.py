@@ -16,6 +16,16 @@ EXPECTED_STAGES = (
     "monsters",
     "bind",
 )
+# The node repeats its completed stages once, right before it publishes readiness
+# (`boot_report::log_completed_stages`; its `spawns` line is not an expected stage).
+RECAP_STAGES = (
+    "configuration",
+    "bundle",
+    "database",
+    "content_activation",
+    "maps",
+    "bind",
+)
 
 
 def boot_publishes_readiness_after_all_stages_with_durations(log: Path, wait_seconds: int) -> None:
@@ -36,8 +46,9 @@ def boot_publishes_readiness_after_all_stages_with_durations(log: Path, wait_sec
             if stage in EXPECTED_STAGES:
                 stages.append(stage)
         elif name == "readiness" and 'detail="ready=true ownership_generation=' in line:
-            if tuple(stages) != EXPECTED_STAGES:
-                raise AssertionError(f"readiness after {stages}, expected {list(EXPECTED_STAGES)}")
+            expected = EXPECTED_STAGES + RECAP_STAGES
+            if tuple(stages) != expected:
+                raise AssertionError(f"readiness after {stages}, expected {list(expected)}")
             if content_activated is None or not 0 <= int(timestamp) - content_activated <= wait_seconds * 1000:
                 raise AssertionError(f"readiness exceeded {wait_seconds} seconds after content activation")
             return

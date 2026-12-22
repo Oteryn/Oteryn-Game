@@ -198,7 +198,7 @@ async fn finish(
             // Reconcile its original request id and immutable quote, never create a new id.
             let unit_kind = platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?;
             let answer = request_platform_purchase(
-                platform, binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind,
+                owner, platform, binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind,
             ).await?;
             retain_platform_answer(owner, binding, &journal, &answer, Some(fence)).await.ok()?
         }

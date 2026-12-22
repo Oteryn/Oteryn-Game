@@ -1,17 +1,41 @@
 //! Store services without a buyer session: the worker decides listed services,
-//! closes refunded purchases and repeats a lost purchase, and the restore tool
-//! settles what Platform reopened.
+//! settles refunds, closes refunded purchases and repeats a lost purchase, and the
+//! restore tool settles what Platform reopened.
 #![allow(clippy::expect_used)]
 
 use super::TestResult;
 use super::fixture::{Harness, debug, id, run};
 use super::store_service_fixtures::{OFFER, PRICE, Platform, Unit, buyer, revision, wildcards};
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::gameplay_transport::store::service_worker::{Worker, forget_conflict};
 use crate::gameplay_transport::{
-    StoreServiceRestoreError, restore_store_services, run_store_receipt_outbox,
+    StoreServiceRestoreError, reopened_store_services, restore_store_services,
+    run_store_receipt_outbox,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
+
+/// Run the production worker until Platform holds this many receipts.
+async fn outbox(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    platform: &Platform,
+    receipts: usize,
+) -> TestResult {
+    let published = async {
+        while platform.receipts().len() < receipts {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::select! {
+        () = run_store_receipt_outbox(&h.root, authority, platform.client()) => {
+            Err("Store worker exited".into())
+        }
+        result = tokio::time::timeout(Duration::from_secs(20), published) => {
+            Ok(result.map_err(|_| format!("Store worker: {:?}", platform.receipts()))?)
+        }
+    }
+}
 
 async fn settle(h: &Harness) -> TestResult {
     let (account, world) = buyer(h).await?;
@@ -35,19 +59,7 @@ async fn settle(h: &Harness) -> TestResult {
     known.reserve(true).await?;
     platform.0.lock().expect("script").listed =
         vec![unknown.intent(&"1".repeat(64)), known.intent(revision())];
-    let delivered = async {
-        while platform.receipts().is_empty() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
-    tokio::select! {
-        () = run_store_receipt_outbox(&h.root, &authority, platform.client()) => {
-            return Err("Store worker exited".into());
-        }
-        result = tokio::time::timeout(Duration::from_secs(20), delivered) => {
-            result.map_err(|_| "Store worker did not deliver the service")?;
-        }
-    }
+    outbox(h, &authority, &platform, 1).await?;
     assert_eq!(
         platform.receipts(),
         [(known.operation().into(), "STORE_OK".into())]
@@ -108,7 +120,96 @@ async fn settle(h: &Harness) -> TestResult {
     );
     assert!(lost.reserved().await?);
     assert_eq!(wildcards(h).await?, 5);
+
+    // Platform takes a unit back. One that was not delivered never will be, and one
+    // that was delivered stays with its buyer.
+    let returned = unit(80);
+    returned.reserve(true).await?;
+    {
+        let mut script = platform.0.lock().expect("script");
+        script.unlisted = vec![known.intent(revision()), returned.intent(revision())];
+        script.listed = vec![known.refund_intent(), returned.refund_intent()];
+    }
+    outbox(h, &authority, &platform, 4).await?;
+    assert_eq!(
+        platform.receipts()[1..],
+        [
+            (known.refund().into(), "STORE_LINE_ALREADY_CLAIMED".into()),
+            (returned.refund().into(), "STORE_OK".into()),
+            (returned.operation().into(), "STORE_LINE_REVOKED".into()),
+        ]
+    );
+    assert!(!returned.reserved().await?);
+    assert_eq!(wildcards(h).await?, 5);
     eprintln!("STORE_SERVICE_WORKER_CASE_COMPLETED");
+    Ok(())
+}
+
+/// A row that nothing can settle stays, and the row after it is settled in the same
+/// turn: once in the reservations and once in the outbox.
+async fn successors(h: &Harness) -> TestResult {
+    let (account, world) = buyer(h).await?;
+    let unit = |seed| Unit {
+        h,
+        account,
+        world,
+        seed,
+    };
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let platform = Platform::default();
+    let mut client = platform.client();
+
+    let (unknown, refunded) = (unit(60), unit(65));
+    unknown.reserve(true).await?;
+    refunded.reserve(true).await?;
+    unknown
+        .force(
+            "UPDATE game_store_purchase_history SET catalog_revision=repeat('1',64)
+             WHERE purchase_request_id='{p}'",
+        )
+        .await?;
+    platform.0.lock().expect("script").refunded = BTreeSet::from([refunded.operation()]);
+    Worker::default()
+        .settle_purchases(&h.root, &authority, &mut client)
+        .await;
+    assert!(unknown.reserved().await?);
+    assert!(!refunded.reserved().await?);
+
+    let (unreadable, owed) = (unit(70), unit(75));
+    platform.0.lock().expect("script").lose_receipts = true;
+    for refusal in [&unreadable, &owed] {
+        platform.0.lock().expect("script").listed = vec![refusal.intent(revision())];
+        let unanswered = restore_store_services(&h.root, &authority, &mut client).await;
+        assert!(unanswered.is_err(), "{unanswered:?}");
+        assert!(refusal.decided().await?);
+    }
+    {
+        let mut script = platform.0.lock().expect("script");
+        script.listed.clear();
+        script.lose_receipts = false;
+    }
+    unreadable
+        .force(
+            "UPDATE game_store_service_decisions SET intent='\\x00'::bytea || intent
+             WHERE operation_id='{o}'",
+        )
+        .await?;
+    Worker::default()
+        .publish_pending(&h.root, &authority, &mut client)
+        .await;
+    assert_eq!(
+        platform.receipts(),
+        [(
+            owed.operation().into(),
+            "STORE_SERVICE_TARGET_INELIGIBLE".into()
+        )]
+    );
+    eprintln!("STORE_SERVICE_SUCCESSORS_CASE_COMPLETED");
     Ok(())
 }
 
@@ -253,6 +354,69 @@ async fn restore(h: &Harness) -> TestResult {
         .map_err(debug)?;
     assert_eq!(again, 0);
     assert_eq!(platform.receipts().len(), 3);
+
+    // Platform refunded a reopened unit. It is closed here without a receipt, and the
+    // next one is still settled.
+    let (gone, live) = (unit(85), unit(90));
+    gone.reserve(true).await?;
+    live.reserve(true).await?;
+    {
+        let mut script = platform.0.lock().expect("script");
+        script.listed = vec![gone.intent(revision()), live.intent(revision())];
+        script.refunded.insert(gone.operation());
+    }
+    let reopened = reopened_store_services(&mut client).await.map_err(debug)?;
+    assert_eq!((reopened.open.len(), reopened.refunded.len()), (1, 1));
+    let settled = restore_store_services(&h.root, &authority, &mut client)
+        .await
+        .map_err(debug)?;
+    assert_eq!(settled, 2);
+    assert!(!gone.reserved().await?);
+    assert_eq!(platform.receipts().len(), 4);
+    assert_eq!(
+        platform.receipts().last(),
+        Some(&(live.operation().into(), "STORE_OK".into()))
+    );
+    assert_eq!(wildcards(h).await?, 10);
+
+    // A refunded unit that this store has applied needs an operator, and the operation
+    // of another Store profile is not a service. Neither holds up the unit after them.
+    let (foreign, last) = (unit(95), unit(100));
+    foreign
+        .force("INSERT INTO game_store_restore_conflicts (operation_id) VALUES ('{o}')")
+        .await?;
+    last.reserve(true).await?;
+    {
+        let mut script = platform.0.lock().expect("script");
+        script.listed = vec![
+            live.intent(revision()),
+            foreign.intent(revision()),
+            last.intent(revision()),
+        ];
+        script
+            .refunded
+            .extend([foreign.operation(), live.operation(), last.operation()]);
+    }
+    let stuck = restore_store_services(&h.root, &authority, &mut client).await;
+    assert!(
+        matches!(&stuck, Err(StoreServiceRestoreError::Unsettled { operation_id, .. })
+            if *operation_id == live.operation()),
+        "{stuck:?}"
+    );
+    assert!(last.decided().await?);
+    assert!(!last.reserved().await?);
+    assert!(!foreign.decided().await?);
+    platform
+        .0
+        .lock()
+        .expect("script")
+        .listed
+        .retain(|intent| intent["operation_id"] != live.operation());
+    let settled = restore_store_services(&h.root, &authority, &mut client)
+        .await
+        .map_err(debug)?;
+    assert_eq!(settled, 1);
+    assert_eq!(platform.receipts().len(), 4);
     eprintln!("STORE_SERVICE_RESTORE_CASE_COMPLETED");
     Ok(())
 }
@@ -277,6 +441,11 @@ fn case(
 #[test]
 fn store_service_worker_settles_services_without_a_session() -> TestResult {
     case("store_service_worker", settle)
+}
+
+#[test]
+fn store_service_worker_liveness_keeps_unsettled_rows_and_settles_successors() -> TestResult {
+    case("store_service_successors", successors)
 }
 
 #[test]

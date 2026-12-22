@@ -87,7 +87,7 @@ pub(super) async fn resume_old_quote(
         PurchaseRequestState::Sent => {
             let currency = platform_currency(binding.currency).ok()?;
             let answer =
-                request_platform_purchase(platform,&binding,&journal,*admitted.world_id.as_bytes(),currency,platform_unit(service,&binding)?.0).await?;
+                request_platform_purchase(owner,platform,&binding,&journal,*admitted.world_id.as_bytes(),currency,platform_unit(service,&binding)?.0).await?;
             retain_platform_answer(owner,&binding,&journal,&answer,Some(fence)).await.ok()?
         }
     };

@@ -252,7 +252,12 @@ fn scenario_with_admin(rename: bool, followup: Followup, admin_url: Option<Strin
             };
             let before = root(&harness).await?;
             if rename {
-                for (seed, name) in [(60, "Invalid  Name"), (61, before.0.as_str())] {
+                for (seed, name) in [
+                    (58, "Kurwa"),
+                    (59, "Gamemaster"),
+                    (60, "Invalid  Name"),
+                    (61, before.0.as_str()),
+                ] {
                     assert_eq!(
                         purchase(&owner, &mut admitted, request(seed, Some(name))?)
                             .await?
@@ -261,6 +266,22 @@ fn scenario_with_admin(rename: bool, followup: Followup, admin_url: Option<Strin
                     );
                 }
                 assert_eq!(ledger.lock().map_err(|_| "ledger")?.calls, 0);
+                let reserved: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_store_character_service_reservations",
+                )
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(reserved, 0);
+                for (name, allowed) in [("Kurwa", 0), ("Gamemaster", 0), ("Aldric Vale", 1)] {
+                    let (status, bytes) = serve(
+                        &owner,
+                        &mut admitted,
+                        (wire::COMMAND_TYPE_NAME_INPUT, name.as_bytes().to_vec()),
+                    )
+                    .await?;
+                    assert_eq!(status, CommandStatus::Accepted);
+                    assert_eq!(bytes, [allowed], "{name}");
+                }
             }
             assert_eq!(root(&harness).await?, before);
 

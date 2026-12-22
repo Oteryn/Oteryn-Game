@@ -3,16 +3,17 @@ use super::super::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::CurrentCharacterGameplayFence,
-    character_services::{Change, change, check_rename, sex_transition, trusted_now},
+    character_services::{Change, RenameRule, change, check_rename, sex_transition, trusted_now},
     db::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
     },
+    platform_streams::enforcement::namelock::lift_after_store_rename,
     runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation},
 };
 use super::PendingStorePurchase;
 use super::codec::{DeliveryIdentity, DeliveryReceipt, PurchaseRequest, uuid_v7};
-use super::purchase::{insert_request, lock_request, read_request};
+use super::purchase::{insert_request_with_checkout_world, lock_request, read_request};
 use super::storage::{
     PurchaseRequestState, ReceiptPayload, StoreDurabilityError, account_matches,
     assert_store_fence, write_receipt,
@@ -179,7 +180,7 @@ impl DurabilityRoot {
                 let root = root_facts(&mut tx, character).await?;
                 let (name, sex) = match action {
                     StoreCharacterService::Rename(name) => {
-                        check_rename(&mut tx, &root, &name, None).await?
+                        check_rename(&mut tx, &root, &name, None, RenameRule::NewName).await?
                             .map_err(StoreDurabilityError::CharacterServiceRefused)?;
                         (Some(name), None)
                     }
@@ -191,7 +192,7 @@ impl DurabilityRoot {
                 };
                 trusted_now(&mut tx, Some(&Uuid::from_bytes(request.account_id).to_string())).await?;
                 let (old_sex, new_sex) = sex.unzip();
-                insert_request(&mut tx, &request).await?;
+                insert_request_with_checkout_world(&mut tx, &request, Some(world)).await?;
                 sqlx::query(
                     "INSERT INTO game_store_character_service_reservations
                         (purchase_request_id,character_id,world_id,requested_name,old_sex,new_sex,
@@ -325,7 +326,8 @@ impl DurabilityRoot {
                 let current_name: String = root.try_get("name")?;
                 let requested_name: Option<String> = reservation.try_get("requested_name")?;
                 let (purpose, new_name, sex_change) = if let Some(name) = requested_name.as_deref() {
-                    check_rename(&mut tx, &root, name, Some(purchase)).await?
+                    // No refusal of this delivery refunds the purchase.
+                    check_rename(&mut tx, &root, name, Some(purchase), RenameRule::PaidName).await?
                         .map_err(StoreDurabilityError::CharacterServiceRefused)?;
                     ("RENAME", name, None)
                 } else {
@@ -355,6 +357,9 @@ impl DurabilityRoot {
                     worlds: None,
                     now,
                 }).await?;
+                if requested_name.is_some() {
+                    lift_after_store_rename(&mut tx, &character.to_string(), &operation.to_string()).await?;
+                }
                 write_receipt(&mut tx, &recovery, plan.operation_id, &plan.identity, ReceiptPayload {
                     purchase_request_id: Some(plan.request.purchase_request_id),
                     entitlement_key: Some(ENTITLEMENT),

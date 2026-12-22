@@ -128,6 +128,7 @@ async fn recover_pending(
             let currency = platform_currency(binding.currency).ok()?;
             let unit_kind = platform_unit_kind(&binding.catalog_revision, key)?;
             let answer = request_platform_purchase(
+                owner,
                 platform,
                 &binding,
                 &journal,

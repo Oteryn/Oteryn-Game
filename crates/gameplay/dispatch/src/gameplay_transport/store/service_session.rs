@@ -133,6 +133,7 @@ pub(super) async fn settle(
     let account = *binding.account_id.as_bytes();
     let character = *binding.character_id.as_bytes();
     if let Some(result) = decided(owner, account, character, &request).await? {
+        first_prey_list(owner, admitted, &binding.offer_key, &result).await;
         return Some(result);
     }
     let operation = uuid_text(&operation_id);
@@ -160,7 +161,7 @@ pub(super) async fn settle(
                 Err(reason) => unsettled(&operation, reason),
             };
         }
-        Err(_) => return processing(),
+        Err(error) => return unsettled(&operation, service_worker::unread(error)),
     };
     let decision = match decide(owner, admitted, &source, &intent).await? {
         Ok(decision) => decision,
@@ -182,14 +183,25 @@ pub(super) async fn settle(
     }
     outcome.code = decision.code;
     outcome.published = published.is_ok();
-    if decision.code == ServiceCode::Ok
-        && super::prey_retry::product(&binding.offer_key)
+    let result = answer(outcome)?;
+    first_prey_list(owner, admitted, &binding.offer_key, &result).await;
+    Some(result)
+}
+
+/// A new permanent Prey slot gets its first list now instead of at the next login,
+/// also when the worker unlocked it. A slot that has a list keeps it.
+pub(super) async fn first_prey_list(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    offer_key: &str,
+    result: &wire::StorePurchaseResult,
+) {
+    if result.code == wire::StorePurchaseCode::Accepted
+        && super::prey_retry::product(offer_key)
             == Some(crate::durability::store::PreyStoreProduct::PermanentSlot)
     {
-        // The new slot gets its first list now instead of at the next login.
         let _ = owner.admit_prey_with_budget(admitted, None).await;
     }
-    answer(outcome)
 }
 
 async fn decide(

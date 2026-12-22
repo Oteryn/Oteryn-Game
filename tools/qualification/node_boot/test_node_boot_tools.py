@@ -448,19 +448,30 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
-    def test_npc_only_selection_omits_secondary_world_stages(self):
+    def test_selection_without_a_pvp_row_omits_secondary_world_stages(self):
+        needs = section('node_boot_needs_pvp_world() {', '# The NPC sweep')
+        secondary = ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']
         stages = section('stage node_assigned_ready "$assignment_needs"', 'stage graceful_shutdown')
-        for groups, expected in (
-            ('npc_sweep', []),
-            ('npc_sweep,mp01', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
-            ('', ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']),
+        for groups, batch, expected in (
+            ('npc_sweep', '', []),
+            ('core,f4', '', []),
+            ('npc_sweep,mp', '', secondary),
+            ('future_group', '', secondary),
+            ('', '', secondary),
+            ('rows', '0:10', []),
+            ('rows', '44:1', secondary),
+            ('rows', '45:7', []),
+            ('rows', '52:1', secondary),
+            ('core,rows', '40:10', secondary),
+            ('rows', 'all', secondary),
         ):
-            with self.subTest(groups=groups):
+            with self.subTest(groups=groups, batch=batch):
                 result = bash(
-                    'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
+                    needs + 'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
                     + stages + 'fi\n',
                     {'NODE_BOOT_WORLD': '1', 'NODE_BOOT_D150_LEGACY': '0',
                      'NODE_BOOT_KEEP_STACK': '0', 'NODE_BOOT_REUSE_STACK': '0',
+                     'GAME_SOURCE': str(HERE.parents[2]), 'OTERYN_E2E_ROW_BATCH': batch,
                      'node_boot_groups': groups},
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -533,7 +544,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 29), ('W11.full', 30)):
+        for w11_rows, count in (('', 30), ('W11.full', 31)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -543,10 +554,19 @@ WORK=.
                 self.assertEqual(len(set(accounts)), count)
                 for row in ("C05_EXIVA_ACCOUNT", "C05_TARGET_ACCOUNT", "C06_CASTER_ACCOUNT",
                             "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT", "C20D_ACCOUNT",
-                            "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT"):
+                            "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT", "G13_MONK_ACCOUNT"):
                     account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
                     self.assertIn(account, accounts)
 
+
+
+class SecretLoggingTests(unittest.TestCase):
+    def test_role_passwords_are_created_with_duration_logging_off(self):
+        text = (HERE / 'provision_stack.sh').read_text()
+        blocks = [block for block in re.findall(r'<<SQL\n(.*?)\nSQL\n', text, re.DOTALL) if 'PASSWORD' in block]
+        self.assertEqual(sum(block.count("LOGIN") for block in blocks), text.count("PASSWORD '$"))
+        for block in blocks:
+            self.assertTrue(block.startswith('SET log_min_duration_statement = -1;\n'), block)
 
 
 class ReuseTests(unittest.TestCase):
@@ -588,6 +608,7 @@ class ReuseTests(unittest.TestCase):
             WP5_DB_PASSWORD=a; WP5_DB_ROOT_PASSWORD=b; WP5_APP_KEY=c; PG_PORT=15433
             PG_ADMIN_PASSWORD=d; CONTROL_PASSWORD=e; RUNTIME_PASSWORD=f
             ADMIN_URL='postgresql://x:y@127.0.0.1:15433/oteryn_node_boot'
+            TEST_ADMIN_URL='postgresql://x:y@127.0.0.1:15433/postgres'
             FRESH_SEED_HEX=00; RECOVERY_SEED_HEX=11; MAP_REVISION=digest; NODE_PID=4242
             NODE_CLOCK_FEATURES=(--features qualification-clock)
             NODE_SPAWN_FEATURES=(--features qualification-spawn)
@@ -634,6 +655,19 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(),
                                      'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack')
             self.assertEqual(self.run_guard(temp, 'teardown', 'NODE_BOOT_E2E_ONLY=mp').returncode, 0)
+
+    def test_reuse_refuses_rows_that_connect_to_the_pvp_world(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for batch, allowed in (('44:1', False), ('52:1', False), ('45:7', True)):
+                with self.subTest(batch=batch):
+                    self.assertEqual(self.save_state(temp, batch=batch).returncode, 0)
+                    result = self.run_guard(temp, 1, f'export OTERYN_E2E_ROW_BATCH={batch}')
+                    if allowed:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                        self.assertEqual(result.stdout.strip(),
+                                         'NODE_BOOT_RESULT=BLOCKED reason=pvp_rows_require_fresh_stack')
 
     def test_w11_reruns_require_the_same_compiled_world_regions(self):
         with tempfile.TemporaryDirectory() as temp:

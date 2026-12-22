@@ -57,7 +57,8 @@ mod service_session;
 #[path = "store/service_worker.rs"]
 pub(super) mod service_worker;
 pub use service_worker::{
-    StoreServiceRestoreError, reopened_store_services, restore_store_services,
+    ReopenedStoreServices, StoreServiceRestoreError, reopened_store_services,
+    restore_store_services,
 };
 #[path="store/services.rs"] mod services;
 pub use receipt_outbox::{drain_prey_store_recovery, run_prey_store_recovery, run_retained_store_reconciliation, run_store_receipt_outbox};
@@ -472,7 +473,10 @@ pub(super) async fn execute(
             let Ok(name) = wire::decode_name_input(payload) else {
                 return reject(RefusalDetail::InvalidRequest);
             };
-            let valid = crate::domain::character_name::CharacterName::parse(name).is_ok();
+            let valid =
+                crate::domain::character_name::CharacterName::parse(name).is_ok_and(|name| {
+                    crate::domain::character_name_policy::check_new_name(&name).is_ok()
+                });
             Ok(vec![u8::from(valid)])
         }
         wire::COMMAND_TYPE_STORE_INBOX_CLAIM => {
@@ -946,6 +950,7 @@ async fn purchase_retained_or_new(
     if let Some(result) =
         service_session::decided(owner, account, *fence.character_id.as_bytes(), request).await?
     {
+        service_session::first_prey_list(owner, admitted, &request.offer_key, &result).await;
         return Some(result);
     }
     // A retained Prey purchase may already have debited Platform under an older quote.
@@ -1221,7 +1226,7 @@ state
             };
             state
         }
-    } else {owner.root.record_purchase_request(journal.clone()).await.inspect_err(purchase_recovery::flag).ok()?};
+    } else {owner.root.record_purchase_checkout(journal.clone(), Some(checkout_world)).await.inspect_err(purchase_recovery::flag).ok()?};
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
@@ -1245,7 +1250,7 @@ state
             } else { true };
             let answer = if reserved {
                 request_platform_purchase(
-                    &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
+                    owner, &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
                 ).await?
             } else {
                 PurchaseResult::OfferUnavailable
@@ -1339,7 +1344,10 @@ async fn hireling_purchase_scope_refused(
     )
 }
 
+/// A repeat names the World of the first request to Platform again. `world` is used
+/// only when the retained request has none.
 async fn request_platform_purchase(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     platform: &StorePlatform,
     binding: &rules::PurchaseStoreOffer,
     journal: &PurchaseRequest,
@@ -1351,6 +1359,8 @@ async fn request_platform_purchase(
     if service_session::in_conflict(unit_kind, &journal.purchase_request_id) {
         return None;
     }
+    let world = owner.root.store_checkout_world(journal.purchase_request_id)
+        .await.inspect_err(purchase_recovery::flag).ok()?.unwrap_or(world);
     let mut client = platform.lock().await;
     purchase_recovery::platform_sent();
     let answer = client.purchase(
