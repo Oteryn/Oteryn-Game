@@ -185,6 +185,14 @@ fn unissued_refusal(
             })
             .map_err(|_| "chat_refusal_encoding")?,
         ),
+        // A peer without command refusal details keeps the generic busy refusal.
+        oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+            if !oteryn_protocol_oteryn::refusal_detail::command_refusal_detail_selected(
+                selected.as_slice(),
+            ) =>
+        {
+            ParkedCommandExit::Unregistered
+        }
         oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
         | oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
         | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
