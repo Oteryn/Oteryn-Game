@@ -7,18 +7,21 @@ mode: IMPLEMENT
 status: implementing
 repository: Oteryn/Oteryn-Game
 base_branch: staging
-branch: claude/happy-davinci-ijz3wy-qfix
+branch: claude/happy-davinci-ijz3wy-fixt
 issue: 1622
 pr: null
-base_sha: a4f44a9a8e779bd2046e6aa401dafa7be8aa57ea
+base_sha: 0eab3aba75
 head_sha: null
 final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-22T17:10:00Z
+updated_at: 2026-12-22T21:30:00Z
 execution_policy: continuous_progress
 owned_paths:
+  - apps/game-server/src/lifted_tests/auto/halloween_hare_postgres.rs
+  - apps/game-server/tests/support/advanced_character_fixture.sql
+  - apps/game-server/tests/support/owned_house_fixture.sql
   - crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
   - crates/gameplay/quests/
   - crates/gameplay/npc/
@@ -105,6 +108,18 @@ The 11 tests that failed on PostgreSQL after #4133, and their result on the runn
 | `quest_journey_allowlist_entries_still_occur` | pass | obsolete rows |
 | `quest_data_journeys` | fail | all 24 journeys complete; the test expected 23. Corrected after the run |
 | `compiled_native_quest_journeys_postgres` | fail | red on staging before this change too. The join is corrected. It now stops at Pilgrimage of Ashes `s2`: that stage advances when the blessing is bought, and the driver only talks. Open: the driver must buy it |
+
+### Test fixtures after the heavy run of 2026-12-22
+
+Run 51066551458 failed 134 cases of this lane (houses, Quest tracks, type rows and mixed
+Quest cases). The fixtures now follow the current rules: saved Quest progress has a receipt,
+an owned house takes over the registered vacant row, and a blessing is bought. Open:
+
+- `p01_reset_replays_after_lost_commit_ack` and `srx3_soulpit_native_use_scope`: product
+  defects in charm progression and in the activity return, for the server lane.
+- `a4_invisible` (no-logout tile): the pinned World document has no such tile.
+- `panpipe_journey`, `w15dq_monk_pilgrimage`, `srx3_symbol`, `srx3_spite_actual`: cause not
+  established.
 
 ## Invariants and checks
 
