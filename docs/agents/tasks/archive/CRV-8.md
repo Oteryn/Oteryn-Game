@@ -17,6 +17,9 @@ owned_paths:
   - apps/client/src/bevy_shell/{audio,screenshots,game_ui}/** (not game_ui/hud_panes.rs, game_ui/hud/battle.rs, owner/options_draft.rs)
   - apps/client/src/features/{local-reference-preferences,0023-presentation,0165-hireling}/**
   - apps/client/tests/f_w23_citizenship.rs
+  - apps/client/src/atomic_file.rs
+  - apps/client/src/features/local-native-login/**
+  - apps/client/src/bevy_shell/login/tests/resubmit.rs
   - crates/client-ui/src/**
   - docs/agents/tasks/archive/CRV-8.md
 ```
@@ -30,4 +33,6 @@ owned_paths:
   numpad chat typing, loot click on a covered corpse, stale-writer merge, busy writer, record
   reset during a transfer, load failure message, Controls help names actions.
 - Audio error recovery, achievement refusal, hireling summon, daily reward history.
+- Login settings: a file held by another writer says so instead of blaming permissions, the worker
+  waits 5 s for it, and the two-writer test no longer depends on disk speed.
 - Not done: the text message receipt queue lives in `apps/client/src/play/**`.

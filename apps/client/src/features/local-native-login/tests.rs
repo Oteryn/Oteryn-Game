@@ -119,13 +119,22 @@ fn simultaneous_login_saves_use_unique_staging_files() -> Result<(), Box<dyn std
             String::new(),
         ])
     };
+    // A wait no disk should reach: the second writer outlasts the first one's sync.
+    let save = |world: &str| {
+        settings(world).save_within(
+            &path,
+            std::time::Duration::from_secs(60),
+            [true; 6],
+            [false; 6],
+        )
+    };
     let results = std::thread::scope(|scope| {
         let first = scope.spawn(|| {
             barrier.wait();
-            settings("first").save(&path)
+            save("first")
         });
         barrier.wait();
-        (settings("second").save(&path), first.join())
+        (save("second"), first.join())
     });
     assert!(results.0.is_ok(), "{:?}", results.0);
     assert!(results.1.map_err(|_| "first writer panicked")?.is_ok());

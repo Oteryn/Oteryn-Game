@@ -7,6 +7,7 @@
  "Show Stamina (not available yet)": "Show Stamina (not available yet)",
  "The Guild changed. Send !setmotd again to retry": "The Guild changed. Send !setmotd again to retry",
  "The backlog holds at most 64 MiB of frames, about 8 at 1920x1080 and 2 at 4K.": "The backlog holds at most 64 MiB of frames, about 8 at 1920x1080 and 2 at 4K.",
+ "The login settings file is in use. Try again in a moment.": "The login settings file is in use. Try again in a moment.",
  "VIP contact removed.": "VIP contact removed.",
  "Hireling checkout answered. The purchase outcome is unknown.": "Hireling checkout answered. The purchase outcome is unknown.",
  "Hireling purchase confirmed.": "Hireling purchase confirmed.", "VIP contact added.": "VIP contact added.", "Bounty Talisman updated.": "Bounty Talisman updated.", "Cast consent updated.": "Cast consent updated.",

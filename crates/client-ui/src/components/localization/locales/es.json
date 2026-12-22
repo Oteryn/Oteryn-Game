@@ -7,6 +7,7 @@
  "Show Stamina (not available yet)": "Mostrar aguante (aún no disponible)",
  "The Guild changed. Send !setmotd again to retry": "El gremio ha cambiado. Vuelve a enviar !setmotd para reintentar",
  "The backlog holds at most 64 MiB of frames, about 8 at 1920x1080 and 2 at 4K.": "La cola admite como máximo 64 MiB de fotogramas, unos 8 a 1920x1080 y 2 a 4K.",
+ "The login settings file is in use. Try again in a moment.": "El archivo de ajustes de inicio de sesión está en uso. Vuelve a intentarlo en un momento.",
  "VIP contact removed.": "Contacto VIP eliminado.",
  "Hireling checkout answered. The purchase outcome is unknown.": "Se registró la selección del sirviente. Se desconoce el resultado de la compra.",
  "Hireling purchase confirmed.": "Compra del sirviente confirmada.", "VIP contact added.": "Contacto VIP añadido.", "Bounty Talisman updated.": "Talismán de recompensas actualizado.", "Cast consent updated.": "Consentimiento de retransmisión actualizado.",

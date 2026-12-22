@@ -7,6 +7,7 @@
  "Show Stamina (not available yet)": "Visa uthållighet (inte tillgängligt än)",
  "The Guild changed. Send !setmotd again to retry": "Gillet har ändrats. Skicka !setmotd igen för att försöka på nytt",
  "The backlog holds at most 64 MiB of frames, about 8 at 1920x1080 and 2 at 4K.": "Kön rymmer högst 64 MiB bildrutor, ungefär 8 i 1920x1080 och 2 i 4K.",
+ "The login settings file is in use. Try again in a moment.": "Filen med inloggningsinställningar används. Försök igen om en stund.",
  "VIP contact removed.": "VIP-kontakten har tagits bort.",
  "Hireling checkout answered. The purchase outcome is unknown.": "Valet av tjänare har registrerats. Det är oklart om köpet gick igenom.",
  "Hireling purchase confirmed.": "Köpet av tjänaren har bekräftats.", "VIP contact added.": "VIP-kontakten har lagts till.", "Bounty Talisman updated.": "Premietalismanen har uppdaterats.", "Cast consent updated.": "Samtycket till sändning har uppdaterats.",
