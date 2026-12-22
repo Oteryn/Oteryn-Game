@@ -87,7 +87,8 @@ seen, so it is already there when the account gets its first Game Character. A s
 Character is not a Character of its account, and a loyalty snapshot of an account that Game has
 never seen, are skipped and counted; they never block the stream. Such an account or Character
 shows Platform's values from the next revision Platform streams for it, or after the stream is
-replayed from `null`.
+replayed from `null`. Migration 5202 sets the sanction cursor to `NULL` once, because Game had
+skipped the account-wide sanctions of unseen accounts before it.
 
 ## Sanction stream
 
