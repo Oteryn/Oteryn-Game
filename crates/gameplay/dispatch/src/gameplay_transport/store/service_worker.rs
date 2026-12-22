@@ -438,7 +438,7 @@ impl Worker {
             .await
             .ok()?
         {
-            StoreOperation::Other(intent) => Some(intent),
+            StoreOperation::Other(intent) => Some(*intent),
             StoreOperation::Service(intent) => {
                 let presence = StoreServicePresence::Worker;
                 let outcome = deliver(root, authority, client, &intent, presence).await;
@@ -684,7 +684,7 @@ pub async fn reopened_store_services(
                 .await
                 .map_err(StoreServiceRestoreError::Platform)?
             {
-                StoreOperation::Service(intent) => reopened.push(intent),
+                StoreOperation::Service(intent) => reopened.push(*intent),
                 StoreOperation::Other(_) => {}
             }
         }

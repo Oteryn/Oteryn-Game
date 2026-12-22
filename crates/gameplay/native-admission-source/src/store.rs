@@ -176,8 +176,8 @@ pub struct DeliveryIntent {
 /// A listed operation. A service has its own decision path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreOperation {
-    Service(service::ServiceIntent),
-    Other(DeliveryIntent),
+    Service(Box<service::ServiceIntent>),
+    Other(Box<DeliveryIntent>),
 }
 fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -577,9 +577,10 @@ impl StoreClient {
             return Err(ProtocolError::Malformed);
         }
         if intent.unit_kind == "SERVICE" {
-            return service::ServiceIntent::new(intent, raw).map(StoreOperation::Service);
+            return service::ServiceIntent::new(intent, raw)
+                .map(|service| StoreOperation::Service(Box::new(service)));
         }
-        Ok(StoreOperation::Other(intent))
+        Ok(StoreOperation::Other(Box::new(intent)))
     }
 
     /// Read an operation that is not a service. Only a stored service decision may
@@ -590,7 +591,7 @@ impl StoreClient {
         id: &str,
     ) -> Result<DeliveryIntent, ProtocolError> {
         match self.read_operation(kind, id).await? {
-            StoreOperation::Other(intent) => Ok(intent),
+            StoreOperation::Other(intent) => Ok(*intent),
             StoreOperation::Service(_) => Err(ProtocolError::UnknownResult),
         }
     }
@@ -602,7 +603,7 @@ impl StoreClient {
         id: &str,
     ) -> Result<Option<service::ServiceIntent>, ProtocolError> {
         Ok(match self.read_operation(kind, id).await? {
-            StoreOperation::Service(intent) => Some(intent),
+            StoreOperation::Service(intent) => Some(*intent),
             StoreOperation::Other(_) => None,
         })
     }
