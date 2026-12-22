@@ -88,7 +88,7 @@ pub(super) async fn prepare_peer_and_party(
     // Use the actual Party ingress; it owns the physical proof's borrow and SQL
     // transaction together. The fixture holds no Runtime mutex across an await.
     use oteryn_protocol_oteryn::party::*;
-    let mut supported = leader.continuity.selected_capabilities.to_vec();
+    let mut supported = leader.continuity.selected_capabilities.as_slice().to_vec();
     supported.push(CAPABILITY_PARTY_V1);
     supported.sort_unstable();
     supported.dedup();

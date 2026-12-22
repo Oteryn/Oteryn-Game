@@ -18,7 +18,7 @@ fn atelier_v2_negotiates_only_bundle_clients_with_its_wheel_parent() {
     ];
     let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
         .expect("bundle Atelier v2 selection");
-    assert_eq!(selected.to_vec(), supported);
+    assert_eq!(selected.as_slice(), supported);
     for command in commands {
         assert!(selected.command_selected(command), "command {command}");
     }
@@ -51,7 +51,7 @@ fn atelier_v2_negotiates_only_bundle_clients_with_its_wheel_parent() {
         .collect();
     let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &all)
         .expect("complete bundle selection fits existing capacity");
-    assert_eq!(selected.to_vec(), all);
+    assert_eq!(selected.as_slice(), all);
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn caps_split_1_golden_offered_selection() -> Result<(), Box<dyn Error>> {
         assert_eq!(
             SelectedCapabilities::select(offered, &everything)
                 .as_ref()
-                .map(SelectedCapabilities::to_vec),
+                .map(SelectedCapabilities::as_slice),
             Some(&expected[..]),
             "{set}"
         );
@@ -101,7 +101,7 @@ fn caps_split_1_golden_offered_selection() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         SelectedCapabilities::select(ITEM_VIEW_OFFERED_CAPABILITIES, &[4, 13])
             .as_ref()
-            .map(SelectedCapabilities::to_vec),
+            .map(SelectedCapabilities::as_slice),
         Some(&[13][..])
     );
     Ok(())

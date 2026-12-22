@@ -957,6 +957,7 @@ pub(super) fn select_outfit_capabilities(
     let mut selected = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     selected.extend([3, 6, 25]);
     selected.sort_unstable();

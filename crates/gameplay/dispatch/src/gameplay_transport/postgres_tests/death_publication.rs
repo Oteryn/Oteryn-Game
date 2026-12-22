@@ -174,7 +174,7 @@ fn scenario_with_client(
                 SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
                     .ok_or("capability selection")?;
             assert_eq!(
-                admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
                 supported
             );
             let pool = &h.pool;

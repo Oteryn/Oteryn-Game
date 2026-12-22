@@ -67,7 +67,7 @@ async fn exchange_uncertain_inner(
         }
         let actual = if current_source.is_some() {
             let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
                 payload,
             )
             .map_err(super::fixture::debug)?;

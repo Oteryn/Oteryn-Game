@@ -1345,7 +1345,7 @@ async fn verify_replacement(
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[81; 16]).map_err(debug)?,
             last_applied_server_sequence: snapshot_sequence,
-            supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
         })
         .await
         .map_err(debug)?;

@@ -489,7 +489,7 @@ async fn lose_paid_ack(
         session,
         &token,
         91,
-        &previous.continuity.selected_capabilities.to_vec(),
+        previous.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(admitted.game_session_id, session);

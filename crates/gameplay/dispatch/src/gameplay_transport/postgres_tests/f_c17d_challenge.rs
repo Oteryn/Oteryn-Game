@@ -631,7 +631,7 @@ async fn resume_without_cast_reply(
         last_applied_server_sequence,
         schema_revision: 1,
         client_build_id: "f-c17d-challenge",
-        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
     })
     .map_err(debug)?;
     let transport = Replacement(AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?);

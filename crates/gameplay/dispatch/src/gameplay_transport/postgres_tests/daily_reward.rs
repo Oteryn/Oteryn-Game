@@ -162,7 +162,7 @@ async fn refusal_case(
     let mut control = Vec::new();
     for kind in [wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM, wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY] {
         let payload = daily_reward::dispatch(
-            owner, actor, command, kind, &[], &admitted.continuity.selected_capabilities.to_vec(),
+            owner, actor, command, kind, &[], admitted.continuity.selected_capabilities.as_slice(),
         ).await;
         control.push(daily_reward::result(kind, payload));
     }
@@ -1026,7 +1026,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             },
             wire::COMMAND_TYPE_DAILY_REWARD_CLAIM,
             &[],
-            &stale.continuity.selected_capabilities.to_vec(),
+            stale.continuity.selected_capabilities.as_slice(),
         )
         .await;
         assert_eq!(refused, Some(vec![8, 5]));

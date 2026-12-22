@@ -144,7 +144,7 @@ pub(super) async fn live_other_character(
     let supported = [4, 6, 117, CAPABILITY_BOSS_REWARDS_V1];
     let selected = SelectedCapabilities::select(owner.offered_capabilities(), &supported)
         .ok_or("peer reward capability closure")?;
-    assert_eq!(selected.to_vec(), supported.as_slice());
+    assert_eq!(selected.as_slice(), supported.as_slice());
     assert_eq!(
         peer_fence.connection_generation.get(),
         SessionContinuity::FRESH.connection_generation

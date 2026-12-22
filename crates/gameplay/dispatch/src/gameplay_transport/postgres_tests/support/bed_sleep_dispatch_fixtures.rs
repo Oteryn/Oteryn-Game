@@ -124,7 +124,7 @@ pub(super) async fn production_rest(
     sqlx::query("CREATE TRIGGER c10_advance_bed_admission_clock BEFORE INSERT ON game_bed_admission_times FOR EACH ROW EXECUTE FUNCTION c10_advance_bed_admission_clock()").execute(&h.pool).await?;
     assert_eq!(owner.reconcile_terminal_session(admitted).await, crate::gameplay_transport::connection::GraceExpiryResult::Released);
     let mut fresh_support = admitted;
-    let mut supported = admitted.continuity.selected_capabilities.to_vec();
+    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
     supported.push(oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1);
     fresh_support.continuity.selected_capabilities =
         crate::gameplay_transport::connection::fresh_capability_selection(owner, &supported)

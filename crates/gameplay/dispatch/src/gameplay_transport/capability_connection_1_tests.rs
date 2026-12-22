@@ -298,7 +298,7 @@ fn command_refusal_detail_negotiates_on_fresh_admission_and_resume_never_widens(
                         .map_err(|end| format!("{end:?}"))?
                         .continuity
                         .selected_capabilities
-                        .to_vec(),
+                        .as_slice(),
                     [PARENT],
                 );
                 for (supported, expected) in [
@@ -354,7 +354,7 @@ fn resume_keeps_the_original_selection_and_a_downgrade_falls_back_to_fresh_admis
             8, // ACHIEVEMENT_NOTICES_V1
         ];
         assert_eq!(
-            resumed.continuity.selected_capabilities.to_vec(),
+            resumed.continuity.selected_capabilities.as_slice(),
             expected
         );
         let expected = encode_server_resume_accepted(&ServerResumeAcceptedValue {
@@ -402,7 +402,7 @@ fn wire_record_extensions_negotiate_on_fresh_admission_and_never_widen_on_resume
                 .map_err(|end| format!("{end:?}"))?
                 .continuity
                 .selected_capabilities
-                .to_vec(),
+                .as_slice(),
             legacy
         );
         let (fresh, frames) = admit(&authority, &bootstrap(&extended)?).await?;
@@ -716,6 +716,7 @@ fn rune_wire_capability_22_is_registered_not_offered_and_requires_15() -> Result
     let select = |supported: &[u32]| {
         SelectedCapabilities::select(RUNE_USE_OFFERED, supported)
             .expect("bounded")
+            .as_slice()
             .to_vec()
     };
     assert_eq!(select(&[22]), Vec::<u32>::new());

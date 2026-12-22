@@ -210,6 +210,7 @@ pub(super) async fn exercise(
     let mut caps = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     caps.extend([4, 6, 11, 15, 18]);
     caps.sort_unstable();

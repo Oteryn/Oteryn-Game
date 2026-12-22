@@ -448,7 +448,7 @@ fn lost_upsert_ack_replays_once_without_replacing_or_reviving_the_advertisement(
                 recovery_material: token.as_bytes(),
                 transport: AuthenticatedTransportRefV1::decode(&[92; 16]).map_err(debug)?,
                 last_applied_server_sequence: applied_sequence,
-                supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+                supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
             })
             .await
             .map_err(debug)?;

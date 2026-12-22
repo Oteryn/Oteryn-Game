@@ -212,7 +212,7 @@ pub(super) async fn scenario(admin: String) -> TestResult {
     );
     assert_eq!(
         barrier.selection.as_slice(),
-        &old.continuity.selected_capabilities.to_vec()
+        old.continuity.selected_capabilities.as_slice()
     );
     assert_ne!(
         admitted

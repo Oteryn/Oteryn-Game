@@ -51,7 +51,7 @@ fn receipt_all_use_targeted_fixture_capabilities_admit_complete_intent() -> Test
         );
         assert!(selected.contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1));
         assert_eq!(
-            decode_use_intent_target(&selected.to_vec(), &payload)
+            decode_use_intent_target(selected.as_slice(), &payload)
                 .map_err(super::fixture::debug)?,
             intent
         );

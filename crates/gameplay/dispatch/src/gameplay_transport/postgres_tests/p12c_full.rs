@@ -68,7 +68,7 @@ fn character_info_refusal(supported: &'static [u32], payload: &'static [u8]) -> 
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
                 .ok_or("Character Info capability")?;
         assert_eq!(
-            admitted.continuity.selected_capabilities.to_vec(),
+            admitted.continuity.selected_capabilities.as_slice(),
             supported
         );
         let mut look = vec![4];
@@ -276,7 +276,7 @@ fn vip_unavailable(supported: &'static [u32], holder_bytes: &'static [u8]) -> Te
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
                 .ok_or("VIP presence capability")?;
         assert_eq!(
-            admitted.continuity.selected_capabilities.to_vec(),
+            admitted.continuity.selected_capabilities.as_slice(),
             supported
         );
         let kind = vip::COMMAND_TYPE_VIP_LIST;

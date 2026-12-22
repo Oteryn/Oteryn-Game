@@ -153,7 +153,7 @@ async fn assert_daily_bounty_claim_refresh(
     assert_eq!(legacy_refresh[0].1, CommandStatus::Accepted);
 
     let capability = wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1;
-    let mut supported = legacy.to_vec();
+    let mut supported = legacy.as_slice().to_vec();
     supported.push(capability);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)

@@ -137,7 +137,7 @@ mod tests {
             &[CAPABILITY_PARTY_EFFECTS_V1],
         )
         .ok_or("selection")?;
-        assert_eq!(selected.to_vec(), &[CAPABILITY_PARTY_EFFECTS_V1]);
+        assert_eq!(selected.as_slice(), &[CAPABILITY_PARTY_EFFECTS_V1]);
         assert!(!selected.contains(oteryn_protocol_oteryn::party_skull::CAPABILITY_PARTY_SKULL_V1));
         Ok(())
     }

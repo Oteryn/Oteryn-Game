@@ -912,7 +912,7 @@ pub(super) async fn drive(
         );
         assert_eq!(
             receipt.ack.selection,
-            &admitted.continuity.selected_capabilities.to_vec()
+            admitted.continuity.selected_capabilities.as_slice()
         );
         assert_eq!(
             payload,

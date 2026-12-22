@@ -785,7 +785,7 @@ async fn recover_components(
         admitted.game_session_id,
         &token,
         92,
-        &admitted.continuity.selected_capabilities.to_vec(),
+        admitted.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(

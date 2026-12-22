@@ -536,7 +536,7 @@ pub(super) async fn exercise(
             .ok_or("temple approach")?,
     )
     .await?;
-    let mut selected = a.continuity.selected_capabilities.to_vec();
+    let mut selected = a.continuity.selected_capabilities.as_slice().to_vec();
     selected.extend([3, 4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1]);
     selected.sort_unstable();
     selected.dedup();

@@ -537,12 +537,12 @@ async fn scenario(h: &Harness, kind: PostgresScenario) -> TestResult {
     let selected = fresh_capability_selection(&owner, &supported)
         .await
         .ok_or("leader-kill selection")?;
-    assert_eq!(selected.to_vec(), supported);
+    assert_eq!(selected.as_slice(), supported);
     assert!(
         fresh_capability_selection(&owner, &supported[1..])
             .await
             .ok_or("selection without server messages")?
-            .to_vec()
+            .as_slice()
             .is_empty()
     );
     for &(actor, session) in &players {

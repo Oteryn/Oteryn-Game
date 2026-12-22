@@ -533,7 +533,7 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, selected)
                 .ok_or("monster client capabilities")?;
-        assert_eq!(admitted.continuity.selected_capabilities.to_vec(), selected);
+        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), selected);
         return if case == AttackCase::ClientRat {
             client_e2e_ai::exercise(harness, &owner, admitted, monster).await
         } else {

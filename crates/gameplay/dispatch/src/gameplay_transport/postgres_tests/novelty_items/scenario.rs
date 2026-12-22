@@ -799,7 +799,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
         }
         if !case.refused() {
             let original = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                &end.continuity.selected_capabilities.to_vec(),
+                end.continuity.selected_capabilities.as_slice(),
                 &actual,
             )
             .map_err(debug)?;

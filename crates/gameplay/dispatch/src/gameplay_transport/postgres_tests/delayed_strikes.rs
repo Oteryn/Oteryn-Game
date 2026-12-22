@@ -2042,7 +2042,7 @@ async fn lethal_wire(
                 == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
             {
                 let spatial = spatial::decode_world_spatial_delta_view(
-                    &selected.to_vec(),
+                    selected.as_slice(),
                     delta.delta_type,
                     delta.payload,
                 )

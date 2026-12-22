@@ -256,7 +256,7 @@ pub(super) async fn assert_old_generation_is_refused(
         old.game_session_id,
         &RecoverySource::token(96)?,
         96,
-        &old.continuity.selected_capabilities.to_vec(),
+        old.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(resumed.game_session_id, old.game_session_id);

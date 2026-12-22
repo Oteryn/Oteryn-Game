@@ -329,7 +329,7 @@ async fn resume_page(
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?,
             last_applied_server_sequence: unapplied_sequence,
-            supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
+            supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
         })
         .await
         .map_err(debug)?;

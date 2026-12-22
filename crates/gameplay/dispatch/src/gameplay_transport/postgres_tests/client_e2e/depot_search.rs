@@ -176,6 +176,7 @@ pub(super) async fn detail(
     let mut supported = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     supported.push(751);
     admitted.continuity.selected_capabilities =

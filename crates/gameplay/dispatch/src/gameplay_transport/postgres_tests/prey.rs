@@ -681,7 +681,7 @@ async fn verify_refusals(
         RefusalDetail as Reason, command_refusal_detail_selected, split_command_refusal_detail,
     };
     assert_eq!(
-        command_refusal_detail_selected(&admitted.continuity.selected_capabilities.to_vec()),
+        command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice()),
         selected
     );
     let slot = 1;

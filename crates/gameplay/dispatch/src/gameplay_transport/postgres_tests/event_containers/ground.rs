@@ -401,7 +401,7 @@ fn scenario(case: Case) -> TestResult {
             item_fence: Some(fence),
         };
         let raw_intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-            &admitted.continuity.selected_capabilities.to_vec(),
+            admitted.continuity.selected_capabilities.as_slice(),
             &actual,
         )
         .map_err(debug)?;

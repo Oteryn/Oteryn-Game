@@ -607,7 +607,7 @@ async fn with_recorded_peer<T>(
             current_server_sequence: admitted.continuity.server_sequence,
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
-            selected_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
+            selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
         })
         .map_err(debug)?;
         write_frame(&mut stream, &accepted).await?;

@@ -761,7 +761,7 @@ async fn exchange(
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         assert_eq!(
             oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
                 &payload,
             )
             .map_err(debug)?,

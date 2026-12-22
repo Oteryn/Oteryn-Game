@@ -158,6 +158,7 @@ pub(super) async fn exercise(
     let mut supported = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     supported.push(oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1);
     admitted.continuity.selected_capabilities =

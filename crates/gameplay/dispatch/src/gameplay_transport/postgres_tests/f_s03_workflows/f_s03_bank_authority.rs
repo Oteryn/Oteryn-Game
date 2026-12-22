@@ -459,7 +459,7 @@ fn scenario(lose_ack: bool) -> TestResult {
                 leader.game_session_id,
                 &token,
                 92,
-                &leader.continuity.selected_capabilities.to_vec(),
+                leader.continuity.selected_capabilities.as_slice(),
             )
             .await?;
             assert_eq!(resumed.game_session_id, before_resume.game_session_id);

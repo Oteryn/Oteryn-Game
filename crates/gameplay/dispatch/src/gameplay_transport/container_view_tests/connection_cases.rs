@@ -1,8 +1,8 @@
 #[test]
 fn capability_14_is_selected_only_with_4_and_12() {
-    assert_eq!(select(&[4, 6, 12, 14]).to_vec(), [4, 6, 12, 14]);
-    assert_eq!(select(&[4, 6, 14]).to_vec(), [4, 6]);
-    assert_eq!(select(&[6, 12, 14]).to_vec(), [6]);
+    assert_eq!(select(&[4, 6, 12, 14]).as_slice(), [4, 6, 12, 14]);
+    assert_eq!(select(&[4, 6, 14]).as_slice(), [4, 6]);
+    assert_eq!(select(&[6, 12, 14]).as_slice(), [6]);
 }
 
 /// The Channel owner as the container views see it: the backpack and one observation per

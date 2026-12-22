@@ -1012,7 +1012,7 @@ async fn admit_fresh(
         assert!(
             fresh.continuity.selected_capabilities.contains(required),
             "fresh admission omitted capability {required}: {:?}",
-            &fresh.continuity.selected_capabilities.to_vec(),
+            fresh.continuity.selected_capabilities.as_slice(),
         );
     }
     assert!(

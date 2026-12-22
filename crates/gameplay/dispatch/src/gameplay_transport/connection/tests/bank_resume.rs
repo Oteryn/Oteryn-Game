@@ -355,7 +355,7 @@ fn item_use_baseline(admitted: AdmittedSession) -> Result<[Vec<u8>; 3], Box<dyn 
     let actor = admitted.runtime_actor.ok_or("fixture actor")?;
     let observation = at(0);
     let (snapshot_type, spatial) = encode_visibility_snapshot(
-        &admitted.continuity.selected_capabilities.to_vec(),
+        admitted.continuity.selected_capabilities.as_slice(),
         &WorldSpatialEntitiesSnapshot {
             content_generation: observation.content_generation,
             actor_position: observation.actor_position,
@@ -531,7 +531,7 @@ fn deferred_step_reaches_session_as_typed_refusal() -> Result<(), Box<dyn Error>
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
+            selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
         })?;
         let (stream, mut peer) = tokio::io::duplex(65536);
         for frame in std::iter::once(accepted).chain(frames) {

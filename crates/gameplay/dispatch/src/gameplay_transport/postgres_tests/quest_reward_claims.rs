@@ -1818,7 +1818,7 @@ fn scenario(
             assert_eq!(quantity, 1, "the pick is retained");
             drop(restarted);
             let mut altered = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                &original.continuity.selected_capabilities.to_vec(),
+                original.continuity.selected_capabilities.as_slice(),
                 &payload,
             )
             .map_err(debug)?;

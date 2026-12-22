@@ -159,11 +159,11 @@ fn scenario_with_pouch(case: Option<PouchCase>) -> TestResult {
         )
         .await
         .ok_or("selection without Quick Loot")?;
-        assert_eq!(legacy.to_vec(), legacy_support);
-        assert_eq!(negotiated.to_vec(), snapshot_support);
+        assert_eq!(legacy.as_slice(), legacy_support);
+        assert_eq!(negotiated.as_slice(), snapshot_support);
         assert!(!missing_prerequisite.contains(loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1));
         assert!(legacy.resumable_with(&snapshot_support));
-        assert_eq!(legacy.to_vec(), legacy_support);
+        assert_eq!(legacy.as_slice(), legacy_support);
         assert!(!negotiated.resumable_with(&legacy_support));
         admitted.continuity.selected_capabilities = legacy;
         let item_index = active

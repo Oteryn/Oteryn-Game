@@ -207,7 +207,7 @@ pub(super) async fn run(
                 recovery_material: token.as_bytes(),
                 transport: AuthenticatedTransportRefV1::decode(&[transport; 16]).map_err(debug)?,
                 last_applied_server_sequence: lost.continuity.server_sequence,
-                supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+                supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
             }),
         )
         .await

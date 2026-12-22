@@ -337,7 +337,7 @@ pub(super) fn run(name: &'static str, case: Case) -> TestResult {
                 admitted.game_session_id,
                 &token,
                 81,
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
             )
             .await?;
             assert_eq!(resumed.runtime_actor, admitted.runtime_actor);
@@ -845,7 +845,7 @@ async fn exercise_competing_pull(
             first.game_session_id,
             &token,
             81,
-            &first.continuity.selected_capabilities.to_vec(),
+            first.continuity.selected_capabilities.as_slice(),
         )
         .await?;
         assert_eq!(

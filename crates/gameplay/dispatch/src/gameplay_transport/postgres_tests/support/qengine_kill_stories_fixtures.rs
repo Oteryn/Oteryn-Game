@@ -340,6 +340,7 @@ pub(super) async fn exercise(
     let mut selected = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     selected.extend([3, 4, 6, 11, 15, 18, 25]);
     selected.sort_unstable();
@@ -508,6 +509,7 @@ async fn spike(
     let mut capabilities = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     capabilities.extend([3, 4, 6, 11, 15, 18, 25]);
     capabilities.sort_unstable();
@@ -1391,6 +1393,7 @@ async fn demon_wars_trial(
     let mut supported = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     supported.push(CAPABILITY_NPC_SERVICE_V1);
     supported.sort_unstable();

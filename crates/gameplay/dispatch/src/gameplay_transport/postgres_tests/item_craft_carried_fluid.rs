@@ -914,7 +914,7 @@ async fn exchange_carried(
         }
         let actual = if source_definition.is_some() || vessel_definition.is_some() {
             let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
                 payload,
             )
             .map_err(debug)?;

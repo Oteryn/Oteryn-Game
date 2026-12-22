@@ -202,7 +202,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &caps)
             .ok_or("Rotate capabilities")?;
-    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), caps);
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), caps);
     match case {
         Case::Ground => seed_ground(h, &owner, admitted).await?,
         Case::HouseDenied => {

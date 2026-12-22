@@ -572,7 +572,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         SelectedCapabilities::select(owner.offered_capabilities(), supported)
             .ok_or("selected USE capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.to_vec(),
+        admitted.continuity.selected_capabilities.as_slice(),
         supported
     );
     owner.states.command_ingress.admit(admitted.game_session_id);

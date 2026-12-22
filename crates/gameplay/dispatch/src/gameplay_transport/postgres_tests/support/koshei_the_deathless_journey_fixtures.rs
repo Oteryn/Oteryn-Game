@@ -372,7 +372,7 @@ async fn seal_client(
     use oteryn_protocol_oteryn::{self as wire, MessageType, item_view, world_map};
     use tokio::io::AsyncWriteExt;
     let command = admitted.continuity.next_command_id;
-    let capabilities = &admitted.continuity.selected_capabilities.to_vec();
+    let capabilities = admitted.continuity.selected_capabilities.as_slice();
     let (mut source, mut target, mut spatial_target) = (None, None, None);
     loop {
         let raw = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
@@ -492,7 +492,11 @@ pub(super) async fn exercise(
         QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
     };
     use oteryn_protocol_oteryn::attack::ChaseMode;
-    let mut capabilities = admitted.continuity.selected_capabilities.to_vec();
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     capabilities.extend([3, 4, 6, 11, 13, 15, 16, 17, 18, 25]);
     capabilities.sort_unstable();
     capabilities.dedup();
@@ -1111,7 +1115,7 @@ pub(super) async fn exercise(
         previous.game_session_id,
         &token,
         10,
-        &previous.continuity.selected_capabilities.to_vec(),
+        previous.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(

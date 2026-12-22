@@ -2140,7 +2140,7 @@ async fn verify_refusals<'a>(
     use wire::v2;
     let detail_field = |reason: Reason| [(REFUSAL_DETAIL_FIELD as u8) << 3, reason as u8];
     assert_eq!(
-        command_refusal_detail_selected(&admitted.continuity.selected_capabilities.to_vec()),
+        command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice()),
         selected
     );
     let board = send_atelier(owner, admitted, v2::COMMAND_TYPE_ATELIER_V2_QUERY, &[]).await?;

@@ -758,7 +758,7 @@ pub(super) async fn client_corpse(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &wanted)
             .ok_or("corpse capabilities")?;
-    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), wanted);
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), wanted);
     let rows = || {
         sqlx::query_as::<_, (String, i64)>(
             "SELECT i.definition_production_key,i.quantity FROM game_item_corpse_container_entries e JOIN game_item_instances i USING(item_instance_id) ORDER BY e.placement_ordinal",

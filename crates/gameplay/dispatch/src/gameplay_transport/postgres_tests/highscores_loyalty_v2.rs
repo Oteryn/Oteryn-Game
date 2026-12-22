@@ -191,7 +191,10 @@ async fn check_wire(
             admitted.continuity.selected_capabilities =
                 SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, selected)
                     .ok_or("select highscores")?;
-            assert_eq!(admitted.continuity.selected_capabilities.to_vec(), selected);
+            assert_eq!(
+                admitted.continuity.selected_capabilities.as_slice(),
+                selected
+            );
             let mut payload = wire::encode_highscores_query(query).map_err(debug)?;
             if command == catalogue::COMMAND_QUERY {
                 payload.insert(0, 0);

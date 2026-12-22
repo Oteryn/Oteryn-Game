@@ -746,7 +746,7 @@ fn resume_frame(lost: AdmittedSession, token: &str) -> TestResult<Vec<u8>> {
         last_applied_server_sequence: lost.continuity.server_sequence,
         schema_revision: 1,
         client_build_id: "trade-fixture",
-        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
     })
     .map_err(debug)
 }

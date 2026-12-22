@@ -324,7 +324,7 @@ fn f_w09_kooldown_aid_committed_before_disconnect_replays_and_resets_once() -> T
                 UseDisposition::Committed
             );
             let old_intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
                 &wire,
             )
             .map_err(debug)?;

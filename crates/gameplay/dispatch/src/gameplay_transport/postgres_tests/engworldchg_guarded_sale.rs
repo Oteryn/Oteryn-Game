@@ -126,6 +126,7 @@ async fn install_chip(
     let mut capabilities = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     capabilities.push(oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1);
     capabilities.sort_unstable();

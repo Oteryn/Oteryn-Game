@@ -561,7 +561,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                                         recovery_material: token.as_bytes(),
                                         transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[88; 16]).map_err(debug)?,
                                         last_applied_server_sequence: admitted.continuity.server_sequence,
-                                        supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
+                                        supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
                                     }).await.map_err(debug)?;
                                     assert_eq!(resumed.game_session_id, session);
                                     assert_eq!(resumed.continuity.connection_generation, old.connection_generation.get() + 1);
@@ -671,7 +671,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                     recovery_material: token.as_bytes(),
                     transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[88; 16]).map_err(debug)?,
                     last_applied_server_sequence: prior.continuity.server_sequence,
-                    supported_capabilities: &prior.continuity.selected_capabilities.to_vec(),
+                    supported_capabilities: prior.continuity.selected_capabilities.as_slice(),
                 }).await.map_err(debug)?;
                 assert_eq!(admitted.game_session_id, prior.game_session_id);
                 assert_eq!(admitted.continuity.connection_generation, prior.continuity.connection_generation + 1);

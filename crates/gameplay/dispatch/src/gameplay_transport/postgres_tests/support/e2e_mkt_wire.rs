@@ -266,7 +266,7 @@ impl LostMarket {
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
             last_applied_server_sequence: self.last_applied.checked_add(1).ok_or("sequence")?,
-            supported_capabilities: &self.session.continuity.selected_capabilities.to_vec(),
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
         };
         let result = owner.resume(attempt).await;
         assert!(matches!(result, Err(AdmissionRefusal::Rejected)));
@@ -316,7 +316,7 @@ impl LostMarket {
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
             last_applied_server_sequence: self.last_applied,
-            supported_capabilities: &self.session.continuity.selected_capabilities.to_vec(),
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
         };
         let result = PREPARE_TEST_BARRIER
             .scope(proof.clone(), owner.resume(attempt))
@@ -557,7 +557,7 @@ impl LostMarket {
             last_applied_server_sequence: self.last_applied,
             schema_revision: 1,
             client_build_id: "e2e-market",
-            supported_capabilities: &self.session.continuity.selected_capabilities.to_vec(),
+            supported_capabilities: self.session.continuity.selected_capabilities.as_slice(),
         })
         .map_err(debug)
     }

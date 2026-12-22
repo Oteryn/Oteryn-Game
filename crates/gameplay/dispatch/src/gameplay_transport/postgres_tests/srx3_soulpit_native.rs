@@ -277,7 +277,7 @@ fn run_native_soulpit_scenario(
             };
             let encoded = encode_item_use_intent(&intent).map_err(debug)?;
             let decoded = decode_use_intent_target(
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
                 &encoded,
             )
             .map_err(debug)?;
@@ -342,7 +342,7 @@ fn run_native_soulpit_scenario(
                 )
                 .await } else {
                 let build_payload = |frames: &[Vec<u8>]| capture::core_use_payload(frames,&intent,reference.get(),
-                    source_admission.continuity.selected_capabilities.to_vec().contains(&oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1));
+                    source_admission.continuity.selected_capabilities.as_slice().contains(&oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1));
                 if malformed_ack {
                     super::guild_wire_fixtures::exchange_malformed_activity_ack(
                         &owner, &mut admitted,
@@ -573,7 +573,7 @@ fn run_native_soulpit_scenario(
                 return Ok(());
             }
             for required in [6, 23, 371, 385] {
-                assert!(source_admission.continuity.selected_capabilities.to_vec().contains(&required),
+                assert!(source_admission.continuity.selected_capabilities.as_slice().contains(&required),
                     "actual native source proof selects capability{required}");
             }
             let mut native_capture = capture::NativeCapture {

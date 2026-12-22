@@ -703,7 +703,7 @@ fn qualification_session_decodes_served_visibility_and_guarded_step() -> TestRes
                 let selected =
                     SelectedCapabilities::select(&spatial_offers, CLIENT_SUPPORTED_CAPABILITIES)
                         .ok_or("qualification capability selection")?;
-                assert_eq!(selected.to_vec(), spatial);
+                assert_eq!(selected.as_slice(), spatial);
                 let mut admitted = session(&[6], SessionContinuity::FRESH);
                 admitted.continuity.house_input_pending = Some(true);
                 admitted.continuity.selected_capabilities = selected;
@@ -720,7 +720,7 @@ fn qualification_session_decodes_served_visibility_and_guarded_step() -> TestRes
                         current_server_sequence: 0,
                         next_command_id: 1,
                         schema_revision: 1,
-                        selected_capabilities: &selected.to_vec(),
+                        selected_capabilities: selected.as_slice(),
                     })?;
                     crate::gameplay_transport::tcp_tls::write_frame(&mut server, &accepted).await?;
                     serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS).await;

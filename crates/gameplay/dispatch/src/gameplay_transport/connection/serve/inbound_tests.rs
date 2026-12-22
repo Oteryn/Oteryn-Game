@@ -315,7 +315,11 @@ impl FreshAdmissionAuthority for SlowOwner {
             // This authority-double transport fixture resumes with a bound
             // command1; acknowledged production handoffs have separate tests.
             requires_ack: false,
-            selection: destination.continuity.selected_capabilities.to_vec(),
+            selection: destination
+                .continuity
+                .selected_capabilities
+                .as_slice()
+                .to_vec(),
         })
         .map_err(|_| ())?;
         Ok(Some(

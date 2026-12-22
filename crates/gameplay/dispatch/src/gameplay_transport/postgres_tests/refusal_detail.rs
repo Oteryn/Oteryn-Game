@@ -167,7 +167,7 @@ fn scenario(shrine_use: bool) -> TestResult {
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(owner.offered_capabilities(), requested)
                         .ok_or("selection")?;
-                assert_eq!(admitted.continuity.selected_capabilities.to_vec(), requested);
+                assert_eq!(admitted.continuity.selected_capabilities.as_slice(), requested);
                 admitted = refused_use(&owner, admitted, digest, command_id, expected).await?;
                 // A refused world action keeps its 200 ms cooldown.
                 tokio::time::sleep(Duration::from_millis(250)).await;

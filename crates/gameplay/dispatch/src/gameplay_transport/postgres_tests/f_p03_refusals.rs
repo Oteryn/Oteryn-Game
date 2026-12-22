@@ -294,7 +294,7 @@ fn scenario(fault: Fault) -> TestResult {
                 let mut expected = Vec::new();
                 append_command_refusal_detail(
                     &mut expected,
-                    &admitted.continuity.selected_capabilities.to_vec(),
+                    admitted.continuity.selected_capabilities.as_slice(),
                     RefusalDetail::ReplayConflict,
                 );
                 assert!(!expected.is_empty(), "negotiated refusal detail");

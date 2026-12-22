@@ -1042,7 +1042,7 @@ mod tests {
             oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
         )
         .expect("bundle negotiation");
-        let selected = &negotiation.to_vec();
+        let selected = negotiation.as_slice();
         let fields = EntityFields::selected(selected);
         assert!(
             fields.actor_motion

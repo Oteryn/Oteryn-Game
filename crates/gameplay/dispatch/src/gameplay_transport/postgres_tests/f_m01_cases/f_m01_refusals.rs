@@ -94,7 +94,7 @@ fn run_case(name: &'static str, case: Case) -> TestResult {
                 )
                 .ok_or("target movement capabilities")?;
                 assert_eq!(
-                    admitted.continuity.selected_capabilities.to_vec(),
+                    admitted.continuity.selected_capabilities.as_slice(),
                     &[6, 13, 64, 605]
                 );
 

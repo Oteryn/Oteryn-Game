@@ -114,7 +114,7 @@ fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestRe
                     target_admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                         BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 43],
                     ).ok_or("target without CHAT selection")?;
-                    assert_eq!(target_admitted.continuity.selected_capabilities.to_vec(), &[6, 43]);
+                    assert_eq!(target_admitted.continuity.selected_capabilities.as_slice(), &[6, 43]);
                     let target_character = oteryn_protocol_oteryn::CharacterId::decode(&id(world::RECIPIENT)).map_err(debug)?;
                     target.states.chat.install_relay(target_relay.clone());
                     let exercise = async {
@@ -151,7 +151,7 @@ fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestRe
                         assert!(h.root.read_current_vip_presence(&authority, &h.node, stale).await.is_err());
                         let mut unselected = admitted;
                         unselected.continuity.selected_capabilities = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[43]).ok_or("base VIP selection")?;
-                        assert_eq!(unselected.continuity.selected_capabilities.to_vec(), &[43]);
+                        assert_eq!(unselected.continuity.selected_capabilities.as_slice(), &[43]);
                         assert!(owner.vip_presence_refresh(unselected).await.is_none());
 
                         // VIP/privacy commands must not create a target CHAT binding. Real
@@ -241,7 +241,7 @@ fn select(mut admitted: AdmittedSession) -> TestResult<AdmittedSession> {
     // As in the existing VIP/Party PG fixtures, chat custody uses the published
     // bundle offer while map loading is outside this case's synthetic runtime.
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[6, 7, 43, 258]).ok_or("VIP presence selection")?;
-    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), &[6, 7, 43, 258]);
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &[6, 7, 43, 258]);
     Ok(admitted)
 }
 

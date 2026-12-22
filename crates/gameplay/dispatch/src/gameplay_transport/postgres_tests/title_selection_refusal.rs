@@ -47,7 +47,7 @@ fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
                 fresh_capability_selection(&owner, &[CAPABILITY_TITLE_SELECTION_REFUSAL_V1])
                     .await
                     .ok_or("title refusal prerequisite selection")?;
-            assert!(extension_alone.to_vec().is_empty());
+            assert!(extension_alone.as_slice().is_empty());
             admitted.continuity.selected_capabilities =
                 fresh_capability_selection(&owner, &[CAPABILITY_CHARACTER_INFO_V1])
                     .await

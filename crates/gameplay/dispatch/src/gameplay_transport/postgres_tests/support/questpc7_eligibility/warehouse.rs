@@ -5,7 +5,11 @@ fn warehouse_capabilities(
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
-    let mut capabilities = admitted.continuity.selected_capabilities.to_vec();
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     capabilities.extend([
         oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
         oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,

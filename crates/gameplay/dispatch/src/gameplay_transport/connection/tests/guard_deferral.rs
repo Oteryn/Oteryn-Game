@@ -788,7 +788,7 @@ fn deferred_exercise_stop_returns_typed_wire_refusals() -> Result<(), Box<dyn Er
                     SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &capabilities)
                         .ok_or("capabilities")?;
                 assert_eq!(
-                    admitted.continuity.selected_capabilities.to_vec(),
+                    admitted.continuity.selected_capabilities.as_slice(),
                     capabilities
                 );
                 let spell = actor_spell::SpellCastIntent {

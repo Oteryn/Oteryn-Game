@@ -222,6 +222,12 @@ impl SelectedCapabilities {
         self.ids().collect()
     }
 
+    /// [`Self::to_vec`] as a slice for tests only: each call leaks its list.
+    #[cfg(test)]
+    pub fn as_slice(&self) -> &'static [u32] {
+        self.to_vec().leak()
+    }
+
     /// The word and mask of `capability`; `None` for an ID no selection can hold.
     fn bit(capability: u32) -> Option<(usize, u64)> {
         let id = usize::try_from(capability).ok()?;

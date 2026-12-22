@@ -70,7 +70,7 @@ fn ordinary_commands_with_house_flag(pending: Option<bool>) -> Result<(), Box<dy
                     &caps,
                 )
                 .ok_or("capability selection")?;
-                assert_eq!(admitted.continuity.selected_capabilities.to_vec(), caps);
+                assert_eq!(admitted.continuity.selected_capabilities.as_slice(), caps);
                 admitted.continuity.house_input_pending = pending;
                 let authority = GuardAuthority {
                     combat_fault: None,

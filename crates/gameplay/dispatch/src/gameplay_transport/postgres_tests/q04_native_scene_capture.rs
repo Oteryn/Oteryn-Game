@@ -224,7 +224,9 @@ async fn capture_journey(
                 if delta.domain_id == wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
                     let (delta, _) = entities::decode_world_spatial_entities_delta_with_fields(
                         delta.payload,
-                        EntityFields::selected(&admitted.continuity.selected_capabilities.to_vec()),
+                        EntityFields::selected(
+                            admitted.continuity.selected_capabilities.as_slice(),
+                        ),
                     )
                     .map_err(debug)?;
                     for entry in delta
@@ -357,7 +359,7 @@ fn capture_metadata(admitted: AdmittedSession) -> serde_json::Value {
         "current_server_sequence":admitted.continuity.server_sequence,
         "next_command_id":admitted.continuity.next_command_id,
         "schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,
-        "selected_capabilities":&admitted.continuity.selected_capabilities.to_vec(),
+        "selected_capabilities":admitted.continuity.selected_capabilities.as_slice(),
     })
 }
 

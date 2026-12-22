@@ -463,7 +463,7 @@ async fn replay_after_lost_ack(
         disconnected.game_session_id,
         &token,
         83,
-        &disconnected.continuity.selected_capabilities.to_vec(),
+        disconnected.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(

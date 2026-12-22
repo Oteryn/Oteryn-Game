@@ -391,7 +391,11 @@ pub(super) async fn exercise(
     let token = RecoverySource::fresh_token_for_generation(94, id(40), id(41), generation)?;
     let before_login = fresh_admission_counts(&h.pool).await?;
     assert_eq!(before_login, before_reassignment);
-    let mut supported = successor.continuity.selected_capabilities.to_vec();
+    let mut supported = successor
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     supported.extend_from_slice(restarted.required_capabilities.effective());
     supported.sort_unstable();
     supported.dedup();

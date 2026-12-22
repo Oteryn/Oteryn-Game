@@ -745,7 +745,7 @@ async fn scenario(harness: &Harness, rune: u32, delivery: Delivery, client: bool
                 transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[71; 16])
                     .map_err(debug)?,
                 last_applied_server_sequence: resumed.continuity.server_sequence,
-                supported_capabilities: &resumed.continuity.selected_capabilities.to_vec(),
+                supported_capabilities: resumed.continuity.selected_capabilities.as_slice(),
             })
             .await
             .map_err(|error| format!("resume after rune acknowledgement loss: {error:?}"))?;

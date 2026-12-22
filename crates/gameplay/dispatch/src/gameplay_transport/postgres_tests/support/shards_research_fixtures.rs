@@ -277,6 +277,7 @@ pub(super) fn enable_native_views(
     let mut capabilities = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     capabilities.extend([
         oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,

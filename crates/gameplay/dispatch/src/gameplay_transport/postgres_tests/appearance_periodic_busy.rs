@@ -616,7 +616,7 @@ fn scenario(case: Case) -> TestResult {
                                 let (update, _) = decode_world_spatial_entities_delta_with_fields(
                                     delta.payload,
                                     EntityFields::selected(
-                                        &admitted.continuity.selected_capabilities.to_vec(),
+                                        admitted.continuity.selected_capabilities.as_slice(),
                                     ),
                                 )
                                 .map_err(debug)?;

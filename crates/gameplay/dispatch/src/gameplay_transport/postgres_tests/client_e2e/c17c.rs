@@ -35,7 +35,7 @@ fn client_e2e_c17c_creature_illusion_changes_the_visible_outfit_after_refusal() 
                     .await
                     .ok_or("appearance capabilities")?;
             assert_eq!(
-                admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
                 capabilities
             );
             let native = owner

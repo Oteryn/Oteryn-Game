@@ -58,7 +58,7 @@ pub(super) async fn exercise(
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
             .ok_or("food use capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.to_vec(),
+        admitted.continuity.selected_capabilities.as_slice(),
         supported
     );
     let actor = admitted.runtime_actor.ok_or("food actor")?;

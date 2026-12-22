@@ -332,7 +332,7 @@ async fn corpse_use(
             EntityDetail, EntityFields, decode_world_spatial_entities_snapshot_with_fields,
         };
         use tokio::io::AsyncWriteExt;
-        let capabilities = &current.continuity.selected_capabilities.to_vec();
+        let capabilities = current.continuity.selected_capabilities.as_slice();
         let mut selected = None;
         loop {
             let raw = read_frame(&mut client).await?;

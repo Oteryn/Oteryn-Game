@@ -24,6 +24,7 @@ pub(super) async fn exercise(
     let mut selected = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     selected.extend([3, 4, 6, 11, 15, 18, 25]);
     selected.sort_unstable();

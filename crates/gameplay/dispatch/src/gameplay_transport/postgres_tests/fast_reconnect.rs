@@ -685,7 +685,7 @@ fn resume_frame(admitted: AdmittedSession, proof: &[u8]) -> TestResult<Vec<u8>> 
         last_applied_server_sequence: admitted.continuity.server_sequence,
         schema_revision: 1,
         client_build_id: "fast-reconnect-pg",
-        supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
+        supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
     })
     .map_err(debug)
 }

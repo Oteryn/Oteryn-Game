@@ -314,7 +314,7 @@ fn serve_case(case: Case) -> TestResult {
         admitted.continuity.selected_capabilities = fresh_capability_selection(&owner, &caps)
             .await
             .ok_or("wire selection")?;
-        assert_eq!(admitted.continuity.selected_capabilities.to_vec(), &caps);
+        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &caps);
         let Case::Walk { ambient } = case else {
             owner.evidence = &recovery.as_ref().ok_or("recovery source")?.evidence;
             return reconnect_after_lost_clear(&owner, admitted).await;
@@ -615,7 +615,7 @@ async fn reconnect_after_lost_clear(
         last_applied_server_sequence: applied,
         schema_revision: 1,
         client_build_id: "w24-reconnect",
-        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
     })?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -645,7 +645,7 @@ async fn reconnect_after_lost_clear(
             assert_eq!(accepted.connection_generation, 2);
             assert_eq!(
                 accepted.selected_capabilities,
-                &lost.continuity.selected_capabilities.to_vec()
+                lost.continuity.selected_capabilities.as_slice()
             );
 
             let mut received = AmbientFrames::default();

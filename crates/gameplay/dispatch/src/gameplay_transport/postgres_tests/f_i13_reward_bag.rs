@@ -649,7 +649,7 @@ async fn client_use(
             current_server_sequence: admitted.continuity.server_sequence,
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
-            selected_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
+            selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
         })?;
         write_frame(&mut server, &accepted).await?;
         let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;

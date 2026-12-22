@@ -1406,7 +1406,7 @@ async fn admit_legacy_podium_editor(
         .await
         .map_err(|error| format!("fresh podium editor admission: {error:?}"))?;
     assert_eq!(
-        fresh.continuity.selected_capabilities.to_vec(),
+        fresh.continuity.selected_capabilities.as_slice(),
         supported_capabilities
     );
     let mut inside = enter_podium_house(owner, fresh, fresh.continuity.next_command_id).await?;
@@ -1630,7 +1630,7 @@ async fn reconnect(
             recovery_material: credential.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?,
             last_applied_server_sequence: 0,
-            supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
         })
         .await
         .map_err(debug)?;

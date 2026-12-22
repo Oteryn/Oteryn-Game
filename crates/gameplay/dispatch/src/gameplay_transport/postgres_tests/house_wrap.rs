@@ -1256,7 +1256,7 @@ async fn exchange_checked(
             let mut reply = None;
             let mut inventory_delta = false;
             let fields = oteryn_protocol_oteryn::world_spatial_entities::EntityFields::selected(
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
             );
             loop {
                 let bytes = super::item_look_fixtures::read_frame(&mut client).await?;

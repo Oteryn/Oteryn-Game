@@ -309,6 +309,7 @@ pub(super) async fn exercise(
     let mut capabilities = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     let required = [
         oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,

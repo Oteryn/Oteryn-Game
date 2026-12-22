@@ -157,7 +157,7 @@ pub(super) async fn exchange_for_receipt(
             if envelope.message_type() == crate::foundation::MessageType::SnapshotCommit { break; }
         }
         let actual = if current_source.is_some() || selected_target.is_some() {
-            let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(&admitted.continuity.selected_capabilities.to_vec(), payload).map_err(debug)?;
+            let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(admitted.continuity.selected_capabilities.as_slice(), payload).map_err(debug)?;
             if current_source.is_some() {
                 intent.target = UseTarget::Item(source.ok_or("current source handle")?);
             }

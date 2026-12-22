@@ -454,6 +454,7 @@ mod refused_logout {
                 selection: destination
                     .continuity
                     .selected_capabilities
+                    .as_slice()
                     .to_vec(),
             })
             .map_err(|_| ())?;

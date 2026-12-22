@@ -168,7 +168,7 @@ pub(super) async fn channel(
     long.extend_from_slice(&canonical[3..]);
     assert_eq!(long.len(), 62);
     assert_eq!(
-        decode_use_intent_target(&admitted.continuity.selected_capabilities.to_vec(), &long)
+        decode_use_intent_target(admitted.continuity.selected_capabilities.as_slice(), &long)
             .map_err(debug)?.target,
         UseTarget::WorldObject(target.clone())
     );
@@ -224,7 +224,7 @@ async fn retry_resume_after_read_failure(
         last_applied_server_sequence: sequence,
         schema_revision: 1,
         client_build_id: "rotation-receipt-read-failure",
-        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
     }).map_err(debug)?;
     let transport = Replacement(AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?);
     let (mut server, _client) = tokio::io::duplex(1 << 20);

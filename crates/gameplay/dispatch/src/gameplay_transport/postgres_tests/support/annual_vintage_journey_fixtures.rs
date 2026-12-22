@@ -147,7 +147,11 @@ pub(super) async fn exercise(
     let placements = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
     let [emilie, gruffy] =
         install_published(owner, admitted, [EMILIE, GRUFFY], &placements).await?;
-    let mut capabilities = admitted.continuity.selected_capabilities.to_vec();
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     let required = [
         oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
         oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,

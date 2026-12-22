@@ -558,7 +558,7 @@ fn scenario_with_snow(
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18, 31])
                 .ok_or("selection")?;
         assert_eq!(
-            admitted.continuity.selected_capabilities.to_vec(),
+            admitted.continuity.selected_capabilities.as_slice(),
             &[4, 6, 11, 15, 18, 31]
         );
         assert_eq!(

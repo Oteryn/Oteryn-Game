@@ -45,7 +45,7 @@ pub(super) async fn exercise(
         SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
             .ok_or("world light capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.to_vec(),
+        admitted.continuity.selected_capabilities.as_slice(),
         capabilities
     );
     let stored_mana = || {

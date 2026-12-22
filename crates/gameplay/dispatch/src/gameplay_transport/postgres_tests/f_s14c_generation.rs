@@ -265,7 +265,7 @@ async fn exercise(
         old.game_session_id,
         &token,
         79,
-        &old.continuity.selected_capabilities.to_vec(),
+        old.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(successor.game_session_id, old.game_session_id);

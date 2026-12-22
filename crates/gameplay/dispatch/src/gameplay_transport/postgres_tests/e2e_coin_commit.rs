@@ -250,7 +250,7 @@ async fn exercise(h: &Harness, converter: bool) -> TestResult {
         SelectedCapabilities::select(owner.offered_capabilities(), SUPPORTED)
             .ok_or("coin capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.to_vec(),
+        admitted.continuity.selected_capabilities.as_slice(),
         SUPPORTED
     );
     owner.states.command_ingress.admit(admitted.game_session_id);
@@ -568,7 +568,7 @@ async fn refuse_resume(
         last_applied_server_sequence: lost.continuity.server_sequence,
         schema_revision: 1,
         client_build_id: "coin-e2e",
-        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
     })
     .map_err(debug)?;
     let (mut server, _client) = tokio::io::duplex(1 << 20);

@@ -519,7 +519,7 @@ mod wire {
             lost.game_session_id,
             &RecoverySource::token(72)?,
             72,
-            &lost.continuity.selected_capabilities.to_vec(),
+            lost.continuity.selected_capabilities.as_slice(),
         )
         .await?;
         assert_eq!(resumed.continuity.connection_generation, 2);

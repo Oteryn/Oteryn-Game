@@ -227,7 +227,7 @@ async fn next_motion(
         }
         let (delta, _, _) = entities::decode_world_spatial_entities_delta_with_sidecar(
             delta.payload,
-            entities::EntityFields::selected(&admitted.continuity.selected_capabilities.to_vec()),
+            entities::EntityFields::selected(admitted.continuity.selected_capabilities.as_slice()),
         )
         .map_err(debug)?;
         if let Some(motion) = delta
@@ -636,7 +636,7 @@ pub(super) async fn exchange(
                         continue;
                     }
                     let fields = entities::EntityFields::selected(
-                        &admitted.continuity.selected_capabilities.to_vec(),
+                        admitted.continuity.selected_capabilities.as_slice(),
                     );
                     match entities::decode_world_spatial_entities_delta_with_sidecar(
                         delta.payload,

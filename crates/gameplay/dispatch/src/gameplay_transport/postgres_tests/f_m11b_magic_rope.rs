@@ -468,7 +468,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
                 session,
                 &token,
                 2,
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
             )
             .await?;
             assert_eq!(

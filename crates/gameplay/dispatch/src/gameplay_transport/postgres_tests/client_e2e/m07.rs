@@ -48,7 +48,7 @@ fn client_e2e_m07_rope_spot_ascent() -> TestResult {
                         SelectedCapabilities::select(owner.offered_capabilities(), &supported)
                             .ok_or("rope capabilities")?;
                     assert_eq!(
-                        admitted.continuity.selected_capabilities.to_vec(),
+                        admitted.continuity.selected_capabilities.as_slice(),
                         &supported
                     );
                     support::with_step_peer(owner, admitted, async |mut session| {

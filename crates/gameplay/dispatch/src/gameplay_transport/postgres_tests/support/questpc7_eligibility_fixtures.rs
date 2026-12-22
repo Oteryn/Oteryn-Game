@@ -371,7 +371,11 @@ async fn assert_completed_commission_journal(
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
 
-    let mut capabilities = admitted.continuity.selected_capabilities.to_vec();
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     capabilities.push(CAPABILITY_QUEST_LOG_V1);
     capabilities.sort_unstable();
     capabilities.dedup();
@@ -419,7 +423,11 @@ async fn make_believe_contacts(
         [WAYLAND, MAYOR_POCARO],
     )
     .await?;
-    let mut supported = admitted.continuity.selected_capabilities.to_vec();
+    let mut supported = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     supported.push(CAPABILITY_NPC_SERVICE_V1);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)

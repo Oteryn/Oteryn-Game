@@ -171,7 +171,7 @@ pub(super) async fn run_case(
     // already-established wire session. Reserve a receipt occurrence outside
     // the connection's command sequence for this direct dispatch.
     let mut marker_reader = *admitted;
-    let mut supported = admitted.continuity.selected_capabilities.to_vec();
+    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
     supported.push(wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1);
     marker_reader.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)

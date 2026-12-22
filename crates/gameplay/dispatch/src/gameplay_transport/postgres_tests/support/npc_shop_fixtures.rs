@@ -939,7 +939,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             assert!(crate::gameplay_transport::battle_instinct_status::actor_is_current(
                 &*owner.runtime.lock().await, admitted,
             ));
-            let mut supported = admitted.continuity.selected_capabilities.to_vec();
+            let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
             supported.push(oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1);
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,

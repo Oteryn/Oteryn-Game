@@ -140,7 +140,7 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
                     game_session_id: destination.game_session_id,
                     recovery_material: token.as_bytes(),
                     last_applied_server_sequence: 0,
-                    supported_capabilities: &destination.continuity.selected_capabilities.to_vec(),
+                    supported_capabilities: destination.continuity.selected_capabilities.as_slice(),
                     transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[8; 16])?,
                 })
                 .await
@@ -390,7 +390,7 @@ async fn check_replaced_views(
                 game_session_id: session,
                 recovery_material: token.as_bytes(),
                 last_applied_server_sequence: 0,
-                supported_capabilities: &destination.continuity.selected_capabilities.to_vec(),
+                supported_capabilities: destination.continuity.selected_capabilities.as_slice(),
                 transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[8; 16])
                     .map_err(|_| AdmissionRefusal::Rejected)?,
             }),

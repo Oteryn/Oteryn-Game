@@ -749,7 +749,7 @@ async fn lose_ack_and_resume(
         ended.game_session_id,
         &RecoverySource::token(nonce)?,
         nonce,
-        &ended.continuity.selected_capabilities.to_vec(),
+        ended.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(current.game_session_id, admitted.game_session_id);

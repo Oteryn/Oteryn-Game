@@ -924,7 +924,7 @@ async fn carried_use_routes() -> Result<(), Box<dyn Error>> {
     for supported in [&[4, 6, 12, 14, 15][..], &[4, 6, 12, 14, 15, 22][..]] {
         let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
             .ok_or("capability selection")?;
-        assert_eq!(selected.to_vec(), supported);
+        assert_eq!(selected.as_slice(), supported);
         let mut admitted = AdmittedSession {
             game_session_id: GameSessionId::decode(&id(3))?,
             world_id,

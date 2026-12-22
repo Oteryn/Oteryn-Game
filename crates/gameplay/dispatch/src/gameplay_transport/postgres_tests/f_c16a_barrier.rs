@@ -833,7 +833,7 @@ async fn resume_and_replay(
         last_applied_server_sequence: last_applied,
         schema_revision: 1,
         client_build_id: "barrier-recovery",
-        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
     })
     .map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -926,7 +926,7 @@ async fn stale_barrier_commands_cannot_change_the_tile(
 ) -> TestResult {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let mut stale_cast = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-        &lost.continuity.selected_capabilities.to_vec(),
+        lost.continuity.selected_capabilities.as_slice(),
         cast,
     )
     .map_err(debug)?;

@@ -178,7 +178,7 @@ pub(super) async fn check(
     ];
     new_session.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &chat_capabilities)
-            .filter(|selected| selected.to_vec() == chat_capabilities)
+            .filter(|selected| selected.as_slice() == chat_capabilities)
             .ok_or("party shield and chat offer")?;
     let (old_server, mut old_client) = tokio::io::duplex(64 << 10);
     let (new_server, mut new_client) = tokio::io::duplex(64 << 10);

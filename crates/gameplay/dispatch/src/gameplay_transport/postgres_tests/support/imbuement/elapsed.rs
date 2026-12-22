@@ -116,7 +116,7 @@ async fn capacity_frame(
     admitted: AdmittedSession,
 ) -> TestResult<InventoryCapacity> {
     use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
-    let fields = EntityFields::selected(&admitted.continuity.selected_capabilities.to_vec());
+    let fields = EntityFields::selected(admitted.continuity.selected_capabilities.as_slice());
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
     let reading = async {

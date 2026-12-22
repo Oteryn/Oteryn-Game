@@ -51,7 +51,7 @@ pub(crate) async fn with_client<T>(
     use std::time::Duration;
 
     let (mut server, stream) = tokio::io::duplex(256 * 1024);
-    let capabilities = &admitted.continuity.selected_capabilities.to_vec();
+    let capabilities = admitted.continuity.selected_capabilities.as_slice();
     let serving = async {
         let bootstrap = read_frame(&mut server).await?;
         assert_eq!(

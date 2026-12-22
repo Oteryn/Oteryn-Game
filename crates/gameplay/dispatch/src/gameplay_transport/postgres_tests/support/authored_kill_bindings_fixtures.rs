@@ -29,7 +29,7 @@ pub(super) async fn exercise(owner: &mut ComposedFreshAdmission<'_, '_, '_>, adm
     let start=bindings.reward_callbacks().next().cloned().ok_or("start binding")?;
     let base=QuestStateCatalogue::empty(owner.quest_catalogue.as_ref().ok_or("catalogue")?.content_revision()).ok_or("empty catalogue")?;
     owner.quest_catalogue=Some(Arc::new(bindings.attach(&base)?));
-    let mut selected=admitted.continuity.selected_capabilities.to_vec();
+    let mut selected=admitted.continuity.selected_capabilities.as_slice().to_vec();
     selected.extend([3,4,6,11,15,18,25]);selected.sort_unstable();selected.dedup();
     let offered=crate::gameplay_transport::appearance_change::offer::offered(owner.offered_capabilities(),owner.appearance_available());
     admitted.continuity.selected_capabilities=crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered,&selected).ok_or("capabilities")?;

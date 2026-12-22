@@ -316,7 +316,7 @@ async fn check_stale_transport(
     let replacement = recover(
         session,
         8,
-        &inside.continuity.selected_capabilities.to_vec(),
+        inside.continuity.selected_capabilities.as_slice(),
         RecoverySource::token(7)?,
     )
     .await?;
@@ -400,7 +400,7 @@ async fn check_stale_transport(
     let latest = recover(
         session,
         10,
-        &outside.continuity.selected_capabilities.to_vec(),
+        outside.continuity.selected_capabilities.as_slice(),
         RecoverySource::token(9)?,
     )
     .await?;

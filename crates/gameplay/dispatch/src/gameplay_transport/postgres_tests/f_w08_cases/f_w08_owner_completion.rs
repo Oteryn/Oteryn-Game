@@ -249,7 +249,7 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                         player.game_session_id,
                         &token,
                         142,
-                        &player.continuity.selected_capabilities.to_vec(),
+                        player.continuity.selected_capabilities.as_slice(),
                     )
                     .await?;
                     assert_eq!(player.runtime_actor, superseded.runtime_actor);
@@ -433,7 +433,7 @@ fn scenario(name: &'static str, case: CompletionCase) -> TestResult {
                         fence.game_session_id,
                         &token,
                         143,
-                        &player.continuity.selected_capabilities.to_vec(),
+                        player.continuity.selected_capabilities.as_slice(),
                     )
                     .await;
                     assert!(

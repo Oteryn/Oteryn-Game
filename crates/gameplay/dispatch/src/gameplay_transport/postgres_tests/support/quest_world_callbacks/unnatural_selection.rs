@@ -75,7 +75,7 @@ pub(in super::super) async fn exercise(
 ) -> TestResult {
     // This literal route contains diagonal STEP commands; negotiate their real wire capability.
     let offered = owner.offered_capabilities();
-    let mut pending = admitted.continuity.selected_capabilities.to_vec();
+    let mut pending = admitted.continuity.selected_capabilities.as_slice().to_vec();
     pending.extend([
         oteryn_protocol_oteryn::world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
         oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1,

@@ -27,7 +27,7 @@ pub(super) fn capacity(
     if delta.domain_id != STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY || delta.delta_type != 2 {
         return Ok(None);
     }
-    let fields = EntityFields::selected(&selected.to_vec());
+    let fields = EntityFields::selected(selected.as_slice());
     let (_, _, sidecar) = decode_world_spatial_entities_delta_with_sidecar(delta.payload, fields)
         .map_err(super::fixture::debug)?;
     Ok(match sidecar {

@@ -81,7 +81,11 @@ pub(super) async fn steamship_donation(
         .find(|callback| callback.key == "oteryn:quest-reward/authored/steamship/donation")
         .ok_or("production coal donation")?;
     owner.quest_catalogue = Some(std::sync::Arc::new(loaded.catalogue().clone()));
-    let mut selected = admitted.continuity.selected_capabilities.to_vec();
+    let mut selected = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     selected.push(oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1);
     selected.sort_unstable();
     selected.dedup();

@@ -1434,6 +1434,7 @@ async fn outfit_npc(
     let mut selected = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     selected.push(CAPABILITY_NPC_SERVICE_V1);
     selected.sort_unstable();
@@ -1740,6 +1741,7 @@ async fn noble_armor(
     let mut selected = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     selected.push(CAPABILITY_NPC_SERVICE_V1);
     selected.sort_unstable();

@@ -259,7 +259,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, caps)
             .ok_or("selected chat capabilities")?;
-    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), caps);
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), caps);
     let moderator = admitted.item_fence.ok_or("moderator fence")?;
     if matches!(case, Case::Refusals) {
         for (character, receipt) in [
@@ -856,7 +856,7 @@ async fn lost_ack(
         lost.game_session_id,
         &token,
         98,
-        &lost.continuity.selected_capabilities.to_vec(),
+        lost.continuity.selected_capabilities.as_slice(),
     )
     .await?;
     assert_eq!(

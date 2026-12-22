@@ -66,7 +66,7 @@ async fn check_transfer_guards(h: &Harness) -> TestResult {
         SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
             .ok_or("house transfer selection")?;
     assert_eq!(
-        source.continuity.selected_capabilities.to_vec(),
+        source.continuity.selected_capabilities.as_slice(),
         &capabilities
     );
     source.continuity.house_input_pending = Some(false);

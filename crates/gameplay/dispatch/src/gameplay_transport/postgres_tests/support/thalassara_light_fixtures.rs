@@ -167,6 +167,7 @@ pub(super) async fn exercise(
     let mut caps = admitted
         .continuity
         .selected_capabilities
+        .as_slice()
         .to_vec();
     caps.extend([CAPABILITY_PACED_MOVEMENT_V1, CAPABILITY_CREATURE_PUSH_V1]);
     caps.sort_unstable();

@@ -254,7 +254,7 @@ pub(super) async fn begin(
     eprintln!("QUESTPC7_FEASTER_PREFIX POSTGRES_STARTED version={version}");
     let rows = callbacks()?;
     assert_eq!(rows.len(), 13);
-    let mut selected = a.continuity.selected_capabilities.to_vec();
+    let mut selected = a.continuity.selected_capabilities.as_slice().to_vec();
     selected.extend([3, 4, 6, 11, 12, 14, 15, 18]);
     selected.sort_unstable();
     selected.dedup();

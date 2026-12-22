@@ -1264,7 +1264,7 @@ fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
                     assert_eq!(
                         payload,
                         oteryn_protocol_oteryn::world_spatial::encode_step_outcome(
-                            &session.selected_capabilities.to_vec(),
+                            session.selected_capabilities.as_slice(),
                             oteryn_protocol_oteryn::world_spatial::StepDisposition::TooEarly,
                             0,
                         ),

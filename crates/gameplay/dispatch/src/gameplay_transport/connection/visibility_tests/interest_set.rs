@@ -274,7 +274,7 @@ fn a_resumed_connection_keeps_the_selection_and_gets_a_snapshot_of_the_interest_
         let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
             return Err(format!("unexpected end {end:?}").into());
         };
-        assert_eq!(ended.continuity.selected_capabilities.to_vec(), selected);
+        assert_eq!(ended.continuity.selected_capabilities.as_slice(), selected);
         Ok(())
     })
 }

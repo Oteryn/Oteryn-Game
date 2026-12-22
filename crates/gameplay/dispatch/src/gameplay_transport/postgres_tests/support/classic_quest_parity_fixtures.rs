@@ -526,7 +526,7 @@ pub(super) async fn npc_exercise(
     h: &Harness,
 ) -> TestResult {
     use super::qengine_rewards_fixtures::{talk, wire_conversation};
-    let mut selected = admitted.continuity.selected_capabilities.to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.as_slice().to_vec();
     selected.extend([
         oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1,
         oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,

@@ -567,7 +567,7 @@ fn scenario(case: Use) -> TestResult {
                 session,
                 &token,
                 81,
-                &admitted.continuity.selected_capabilities.to_vec(),
+                admitted.continuity.selected_capabilities.as_slice(),
             )
             .await?;
             assert_eq!(
@@ -586,7 +586,7 @@ fn scenario(case: Use) -> TestResult {
                         item_fence: Some(fence),
                     },
                     decode_use_intent_target(
-                        &admitted.continuity.selected_capabilities.to_vec(),
+                        admitted.continuity.selected_capabilities.as_slice(),
                         &actual,
                     )
                     .map_err(debug)?,
