@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use super::super::{
-    AdmittedSession, ComposedFreshAdmission, fixture::Harness, maintain_ready,
-    source_boss_handoff_fixtures::with_client_peer_policy,
+    AdmittedSession, ComposedFreshAdmission, client_e2e_combat_wait as combat_wait,
+    fixture::Harness, maintain_ready, source_boss_handoff_fixtures::with_client_peer_policy,
 };
 use super::{MonsterRespawnJob, TestResult, WARNING_US, debug, run_combat_respawn};
 use crate::gameplay_transport::{
@@ -102,14 +102,16 @@ pub(super) async fn exercise(
             assert_eq!(runtime.spawn_point_creatures()[0].2, None);
             job
         };
+        combat_wait::for_client_state(&mut peer, "dead Rat removal", |peer| {
+            !seen(peer, first)
+                && peer.world_entities().is_some_and(|view| {
+                    view.iter()
+                        .all(|entity| entity.kind != oteryn_session::EntityKind::Creature)
+                })
+        })
+        .await?;
+        // Keep a window in which an early replacement would arrive.
         peer.service_liveness(Duration::from_millis(650)).await?;
-        assert!(!seen(&peer, first));
-        assert!(
-            peer.world_entities()
-                .ok_or("respawn view")?
-                .iter()
-                .all(|entity| entity.kind != oteryn_session::EntityKind::Creature)
-        );
         assert_eq!(
             run_combat(&mut peer, &mut feedback, CombatCommand::Attack(first))
                 .await?
@@ -119,6 +121,14 @@ pub(super) async fn exercise(
         assert!(
             peer.combat_state()
                 .is_some_and(|combat| combat.target.is_none())
+        );
+        // Checked after the refused attack's round trip.
+        assert!(!seen(&peer, first));
+        assert!(
+            peer.world_entities()
+                .ok_or("respawn view")?
+                .iter()
+                .all(|entity| entity.kind != oteryn_session::EntityKind::Creature)
         );
         assert_eq!(receipts().fetch_one(&h.pool).await?, 1);
 
@@ -134,7 +144,8 @@ pub(super) async fn exercise(
             }
         };
         assert_ne!(successor, first);
-        peer.service_liveness(Duration::from_millis(650)).await?;
+        combat_wait::for_client_state(&mut peer, "replacement Rat", |peer| seen(peer, successor))
+            .await?;
         assert!(seen(&peer, successor));
         assert!(!seen(&peer, first));
         assert_eq!(receipts().fetch_one(&h.pool).await?, 1);

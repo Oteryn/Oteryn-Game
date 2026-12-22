@@ -1,4 +1,5 @@
 //! Expert fight modes show the accepted stance and retain it on a black-skull restriction.
+use super::super::client_e2e_wait::for_events;
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::support::{self, Case};
@@ -42,31 +43,35 @@ pub(super) async fn exercise(
                 wire::attack::decode_attack_intent_result(&allowed.payload).map_err(debug)?,
                 wire::attack::AttackIntentDisposition::Ok
             );
-            let barred = raw_feature::send(
-                &mut client,
-                &request(wire::ExpertFightModes {
-                    expert: wire::ExpertMode::RedFist,
-                    ..peaceful
-                }),
-            )
-            .await?;
+            let restricted = wire::ExpertFightModes {
+                expert: wire::ExpertMode::RedFist,
+                ..peaceful
+            };
+            let barred = raw_feature::send(&mut client, &request(restricted)).await?;
             let (body, detail) = split_command_refusal_detail(&barred.payload).map_err(debug)?;
             assert_eq!(
                 wire::attack::decode_attack_intent_result(body).map_err(debug)?,
                 wire::attack::AttackIntentDisposition::Rejected
             );
             assert_eq!(detail, Some(RefusalDetail::BlackSkullModeRestricted));
-            client
-                .service_liveness(std::time::Duration::from_millis(250))
-                .await?;
-            let displayed = client
-                .take_events()
-                .into_iter()
-                .rev()
-                .find_map(|event| match event {
-                    SessionEvent::ExpertFightModes(delta) => Some(delta.value),
-                    _ => None,
-                });
+            let mut events = for_events(&mut client, "expert fight modes", |_, events| {
+                events
+                    .iter()
+                    .any(|event| matches!(event, SessionEvent::ExpertFightModes(_)))
+            })
+            .await?;
+            // A second refused command: the first one's publications precede its result.
+            let repeated = raw_feature::send(&mut client, &request(restricted)).await?;
+            let (body, _) = split_command_refusal_detail(&repeated.payload).map_err(debug)?;
+            assert_eq!(
+                wire::attack::decode_attack_intent_result(body).map_err(debug)?,
+                wire::attack::AttackIntentDisposition::Rejected
+            );
+            events.extend(client.take_events());
+            let displayed = events.into_iter().rev().find_map(|event| match event {
+                SessionEvent::ExpertFightModes(delta) => Some(delta.value),
+                _ => None,
+            });
             assert_eq!(displayed, Some(peaceful));
             Ok(())
         },

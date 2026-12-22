@@ -1,4 +1,5 @@
 //! Oressa refuses a premature confirmation and commits the first confirmed vocation.
+use super::super::client_e2e_wait::for_events;
 use super::super::weather_wire_fixtures::fixture_access::with_client;
 use super::{DAWNPORT_CHOICE_NPC, Harness, TestResult, debug, id, scenario_with_client};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
@@ -41,18 +42,19 @@ async fn speak(
         .await?,
         expected
     );
-    client
-        .service_liveness(std::time::Duration::from_millis(150))
-        .await?;
-    client
-        .take_events()
-        .into_iter()
-        .rev()
-        .find_map(|event| match event {
-            SessionEvent::NpcConversation(delta) => Some(delta.value),
-            _ => None,
-        })
-        .ok_or_else(|| format!("Oressa dialogue for {text}").into())
+    for_events(client, "Oressa dialogue", |_, events| {
+        events
+            .iter()
+            .any(|event| matches!(event, SessionEvent::NpcConversation(_)))
+    })
+    .await?
+    .into_iter()
+    .rev()
+    .find_map(|event| match event {
+        SessionEvent::NpcConversation(delta) => Some(delta.value),
+        _ => None,
+    })
+    .ok_or_else(|| format!("Oressa dialogue for {text}").into())
 }
 
 async fn exercise(

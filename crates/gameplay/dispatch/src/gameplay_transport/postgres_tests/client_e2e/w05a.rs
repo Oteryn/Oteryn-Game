@@ -1,5 +1,6 @@
 use std::{cell::Cell, time::Duration};
 
+use super::super::client_e2e_wait::for_events;
 use super::{
     Dependencies, Harness, TestResult, WorldId, debug, prepare_current_session, retire, scenario,
 };
@@ -21,6 +22,8 @@ use oteryn_session::SessionEvent;
 struct SaveInput<'a, 'b, 'c, 'd> {
     owner: &'a ComposedFreshAdmission<'b, 'c, 'd>,
     due: Cell<Option<DueServerSaveCountdown>>,
+    // The serve loop reads the countdown only on a liveness probe.
+    probes: Cell<u32>,
 }
 
 impl FreshAdmissionAuthority for SaveInput<'_, '_, '_, '_> {
@@ -36,6 +39,7 @@ impl FreshAdmissionAuthority for SaveInput<'_, '_, '_, '_> {
     }
 
     fn server_save_countdown(&self) -> Option<DueServerSaveCountdown> {
+        self.probes.set(self.probes.get() + 1);
         self.due.get()
     }
 }
@@ -103,15 +107,26 @@ pub(super) async fn exercise(
     let clock = SaveInput {
         owner: &owner,
         due: Cell::new(Some(due)),
+        probes: Cell::new(0),
     };
     super::super::source_boss_handoff_fixtures::with_client_peer(
         &clock,
         admitted,
         async |mut peer| {
             let mut panel = NoticePanel::default();
+            let is_countdown =
+                |event: &SessionEvent| matches!(event, SessionEvent::ServerSaveCountdown(_));
+            let mut events = for_events(&mut peer, "save warning", |_, events| {
+                events.iter().any(is_countdown)
+            })
+            .await?;
+            // A later probe must not repeat the same minute.
+            let probed = clock.probes.get();
             peer.service_liveness(Duration::from_secs(6)).await?;
+            assert!(clock.probes.get() > probed, "no later save probe");
+            events.extend(peer.take_events());
             let mut count = 0;
-            for event in peer.take_events() {
+            for event in events {
                 if let SessionEvent::ServerSaveCountdown(delta) = event {
                     assert_eq!(delta.value.ending_epoch, planned.ending_epoch);
                     server_save_countdown::apply(&mut panel, delta.value);
@@ -124,7 +139,9 @@ pub(super) async fn exercise(
             let retired = h.root.planned_world_reset(world).await?;
             assert_eq!(retired, None);
             clock.due.set(pass.observe(retired));
+            let probed = clock.probes.get();
             peer.service_liveness(Duration::from_secs(6)).await?;
+            assert!(clock.probes.get() > probed, "no probe after retirement");
             assert!(
                 !peer
                     .take_events()

@@ -1,5 +1,6 @@
-use std::{num::NonZeroU32, time::Duration};
+use std::num::NonZeroU32;
 
+use super::super::client_e2e_combat_wait as combat_wait;
 use super::{Case, Harness, TestResult, run_case};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_dev_client::client_runtime::world_interaction::{self, Action, Command, Target};
@@ -37,7 +38,15 @@ pub(super) async fn exercise(
         sqlx::query("DROP TRIGGER ce2e_plant_rollback ON game_item_consume_transform_records").execute(&h.pool).await?;
 
         assert_eq!(world_interaction::send(&mut peer, &command).await?, "Use with: completed");
-        peer.service_liveness(Duration::from_millis(150)).await?;
+        combat_wait::for_client_state(&mut peer, "planted pot", |peer| {
+            inventory(peer).is_ok_and(|items| {
+                items.len() == 2
+                    && [seed, planted].iter().all(|definition| {
+                        items.iter().any(|item| item.item_definition_ref == *definition && item.count.get() == 1)
+                    })
+            })
+        })
+        .await?;
         let after = inventory(&peer)?;
         assert_eq!(after.len(), 2);
         for definition in [seed, planted] {
