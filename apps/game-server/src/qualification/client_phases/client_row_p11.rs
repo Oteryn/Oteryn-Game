@@ -513,6 +513,23 @@ async fn journey(clients: &SeamClients<'_>, core: &SeamClients<'_>) -> TestResul
     capture_relog(clients, proof, malformed).await
 }
 
+/// The facts `e2e_p11_replays_achievement_page_refusal_and_wrong_page` checks. The two
+/// `malformed_*` lines state what `observe` proved: the client codec refused the query and
+/// sent nothing.
+fn replay_expectation(page: &wire::AccountAchievementsResult) -> String {
+    let rows = page
+        .rows
+        .iter()
+        .map(|row| format!("{}:{}:{}", row.key, row.grade, row.points))
+        .collect::<Vec<_>>()
+        .join("|");
+    format!(
+        "page={}\ntotal_points={}\nfact_count={}\nhas_more={}\nrows={rows}\n\
+         malformed_query=local-codec-refusal\nmalformed_wire_submission=false\n",
+        page.page, page.total_points, page.fact_count, page.has_more,
+    )
+}
+
 pub(super) async fn capture_relog(
     clients: &SeamClients<'_>,
     proof: full_row_p11::GrantProof,
@@ -562,12 +579,17 @@ pub(super) async fn capture_relog(
     let envelopes = command_envelopes(&transcript, live.session)?;
     let metadata = provenance(&transcript, &live, &clients.characters[index], &envelopes, &malformed)?;
     let envelopes_json = serde_json::to_vec(&envelopes)?;
+    let page = wire::encode_account_achievements_result(&live.page)
+        .map_err(|error| format!("P11 captured page: {error:?}"))?;
+    let expected = replay_expectation(&live.page);
     use std::io::Write;
     for (name, data) in [
         ("p11-frames.bin", transcript.as_slice()),
         ("p11-malformed-frames.bin", malformed.as_slice()),
         ("p11-envelopes.json", envelopes_json.as_slice()),
         ("p11-provenance.json", metadata.as_bytes()),
+        ("p11-page.bin", page.as_slice()),
+        ("p11-expected.txt", expected.as_bytes()),
     ] {
         std::fs::OpenOptions::new()
             .write(true)
