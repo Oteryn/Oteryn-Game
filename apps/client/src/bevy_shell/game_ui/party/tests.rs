@@ -917,6 +917,10 @@ fn a_party_refusal_stays_through_the_periodic_refresh() -> Result {
         party::COMMAND_TYPE_PARTY_QUERY
     );
     assert_eq!(panel(&app)?.feedback, refusal);
+    // Stop the clock, so the answered poll is not followed by the next one at once.
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::ZERO,
+    ));
     publish(&outbox, &state(), party::PartyDisposition::Ok)?;
     app.update();
     assert_eq!(panel(&app)?.feedback, refusal);
