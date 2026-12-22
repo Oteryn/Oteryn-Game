@@ -711,25 +711,26 @@ async fn check_checkpoint(
     }
 }
 
-/// `checked` holds while Platform has answered without a failure since the last checkpoint check.
+/// `checked` holds only while full or nonempty pages follow each other without a wait. After a wait
+/// or a failure the checkpoint is checked first, so the committed page is the last thing read from
+/// Platform and its commit time never runs ahead of older evidence.
 async fn pull_once(
     root: &DurabilityRoot,
     puller: &StreamPuller,
     event: fn(&str),
-    checked: &mut bool,
+    checked: bool,
 ) -> Result<Step, Failure> {
     let after = root
         .platform_stream_cursor(puller.stream)
         .await
         .map_err(|_| Failure::CursorRead)?;
-    let page = pull_page(puller, after.as_deref(), PAGE_LIMIT).await?;
     if puller.stream == PlatformStream::SecurityRevocations
         && let Some(cursor) = after.as_deref()
-        && (!*checked || page.next_cursor.is_none())
+        && !checked
     {
         check_checkpoint(root, puller, cursor).await?;
-        *checked = true;
     }
+    let page = pull_page(puller, after.as_deref(), PAGE_LIMIT).await?;
     match root
         .apply_platform_stream_page(after, page.records, page.next_cursor)
         .await
@@ -852,7 +853,9 @@ async fn run(
     let mut checked = false;
     loop {
         heartbeat.beat();
-        let delay = match pull_once(&root, &puller, event, &mut checked).await {
+        let pulled = pull_once(&root, &puller, event, checked).await;
+        checked = pulled == Ok(Step::More);
+        let delay = match pulled {
             Ok(Step::More) => {
                 attempt = 0;
                 Duration::ZERO
@@ -866,7 +869,6 @@ async fn run(
                 }
             }
             Err(failure) => {
-                checked = false;
                 if puller.stream == PlatformStream::SecurityRevocations {
                     oteryn_error_codes::emit(
                         "oteryn-game-server",
