@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 const GEOMANCER_TRACK: &str = "oteryn:quest-progress/chosen-source/geomancer_quest/s1";
 const SURVEY_TRACK: &str = "oteryn:quest-progress/windward-survey/stage";
+const HYDRA_TRACK: &str = "oteryn:quest-progress/questpc7/hydra/programme";
 const STAG_TRACK: &str =
     "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline";
 
@@ -46,6 +47,36 @@ fn survey() -> Value {
             {"talk": "windward report", "npc": "oteryn:npc.onfroi_day", "expect": "ok", "reply": "Filed."},
         ],
         "end": {"completes": true, "tracks": {SURVEY_TRACK: 3}},
+    })
+}
+
+/// The quest ends when the player uses the nest with the egg of that nest.
+fn hydra() -> Value {
+    json!({
+        "schema": 1,
+        "quest": "oteryn:quest.hydra_egg_quest",
+        "coverage": "journey",
+        "scope": "A valid journey that ends on a use.",
+        "start": [33000, 32644, -3],
+        "steps": [
+            {"walk": [33003, 32665, -3], "reach": 0},
+            {"take": [33004, 32664, -3], "gives": [{"item": "oteryn:item.tibia.i4839", "quantity": 1}]},
+            {"use": [33004, 32664, -3], "ordinal": 1, "expect": "committed"},
+        ],
+        "end": {"completes": true, "tracks": {HYDRA_TRACK: 2}},
+    })
+}
+
+/// The quest ends when the player steps on one cell.
+fn island(last: Value) -> Value {
+    json!({
+        "schema": 1,
+        "quest": "oteryn:quest.treasure_island_quest",
+        "coverage": "slice",
+        "scope": "A valid slice that ends on a step.",
+        "start": [32350, 32856, -7],
+        "steps": [last],
+        "end": {"completes": true, "tracks": {}},
     })
 }
 
@@ -108,6 +139,13 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
         [33089, 32030, -9],
     );
     check(&shaman, &facts, &items)?;
+    let mut rapier = only_claim("oteryn:quest.rapier_quest", "journey", [32099, 32198, -9]);
+    rapier["end"]["completes"] = json!(true);
+    check(&rapier, &facts, &items)?;
+    check(&hydra(), &facts, &items)?;
+    check(&island(json!({"step": "west"})), &facts, &items)?;
+    let finish = |reach: u16| island(json!({"walk": [32349, 32856, -7], "reach": reach}));
+    check(&finish(0), &facts, &items)?;
     let dragon = |level: u32| {
         let cell = [33233, 32280, -12];
         at_level(
@@ -172,6 +210,32 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
             with(geomancer(), "/end/tracks", json!({SURVEY_TRACK: 1}))?,
         ),
         (2, "last step is a walk", without(geomancer(), 2)?),
+        (2, "last walk only comes near the finish", finish(1)),
+        (
+            2,
+            "last use without completion",
+            with(hydra(), "/end/completes", json!(false))?,
+        ),
+        (2, "last step is a take", without(hydra(), 2)?),
+        (
+            2,
+            "last walk runs a callback that does not complete",
+            without(without(hydra(), 2)?, 1)?,
+        ),
+        (
+            3,
+            "take of an item that nothing asks for",
+            with(
+                hydra(),
+                "/steps/1/gives/0/item",
+                json!("oteryn:item.tibia.i2853"),
+            )?,
+        ),
+        (
+            3,
+            "take from another place",
+            with(hydra(), "/steps/1/take", json!([33003, 32664, -3]))?,
+        ),
         (
             2,
             "last talk is refused",
@@ -265,6 +329,11 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
             8,
             "claim without gives",
             with(geomancer(), "/steps/2/gives", json!([]))?,
+        ),
+        (
+            8,
+            "take without gives",
+            with(hydra(), "/steps/1/gives", json!([]))?,
         ),
         (
             8,

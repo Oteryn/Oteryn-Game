@@ -6,9 +6,9 @@ The 416 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 150 selected journeys, 97
+Server evidence covers 153 selected journeys, 96
 slices and 1 quests assigned to other lanes.
-The remaining 104 definitions have no linked server evidence in this census.
+The remaining 102 definitions have no linked server evidence in this census.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -84,7 +84,7 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.royal_bounacean_advisor_outfits_quest` | Royal Bounacean Advisor Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.shards_of_a_broken_moon_quest` | Shards of a Broken Moon Quest | Journey | [`shards_research_journey::shards_of_a_broken_moon_runs_from_sarakis_opening_to_amatis_echo`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/shards_research_journey.rs#L4) | One character completes Saraki’s opening, laboratory research, Rakesh, four seals, Magnolia’s escape and Nilavarna’s reward. |
 | `oteryn:quest.authored.small_ruby_quest` | Small Ruby Quest | Journey | [`small_ruby_journey::small_ruby_fire_field_is_personal_and_survives_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/small_ruby_journey.rs#L5) | Walk to the Mintwallin fire field, claim once, reload and refuse replay, then claim independently on a second character. |
-| `oteryn:quest.authored.small_sapphire_quest` | Small Sapphire Quest | Slice | [`qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qh_authored_cases.rs#L47) | Premium chest and its once claim from the island approach. |
+| `oteryn:quest.authored.small_sapphire_quest` | Small Sapphire Quest | Journey | [`small_sapphire_quest.json`](../../tools/content-schema/quest-authoring/journeys/small_sapphire_quest.json) | The way over the island to the premium chest, whose one bag completes the Quest. |
 | `oteryn:quest.authored.spider_nest_mini_world_change` | Spider Nest Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.spirit_grounds_mini_world_change` | Spirit Grounds Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.spring_into_life` | Spring into Life | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -202,7 +202,7 @@ the indexed Quest definitions.
 | `oteryn:quest.hot_cuisine_quest` | Hot Cuisine Quest | Slice | [`m42_hot_cuisine::m42_final_menu_and_culinary_master_use_real_typed_receipts`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m42_hot_cuisine.rs#L33) | Final menu and Culinary Master receipts after seeded progress. |
 | `oteryn:quest.hunter_outfits_quest` | Hunter Outfits Quest | Journey | [`hunter_outfits_journey::hunter_outfits_from_elane_task_through_crossbow_door`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/hunter_outfits_journey.rs#L5) | Elane's task, the storage door and the once-only crossbow chest. |
 | `oteryn:quest.hunting_for_tokens` | Hunting for Tokens Quest | Slice | [`raid_live::questpc7_hunting_for_tokens_exchanges_native_raid_loot`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/raid_live.rs#L99) | Staging covers the native exchange of raid loot. A separate case checks the exact twenty-token price and repeat handling. |
-| `oteryn:quest.hydra_egg_quest` | Hydra Egg Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.hydra_egg_quest` | Hydra Egg Quest | Journey | [`hydra_egg_quest.json`](../../tools/content-schema/quest-authoring/journeys/hydra_egg_quest.json) | The way through the nest cave starts the Quest. The player takes the egg from the nest and uses the nest, which completes the Quest and keeps the egg. The guardian Hydra is not placed. |
 | `oteryn:quest.illuminator_outfit_quest` | Illuminator Outfit Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.illuminator_outfits_quest` | Illuminator Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.in_service_of_yalahar_quest` | In Service of Yalahar Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -262,7 +262,7 @@ the indexed Quest definitions.
 | `oteryn:quest.present_quest` | Present Quest | Slice | [`quest_catalogue_chests::quest_catalogue_chests_exact_fluid_subtypes_use_replay_and_refusal`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L893) | Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case. |
 | `oteryn:quest.primal_ordeal_quest` | Primal Ordeal Quest | Slice | [`gnomebase_and_primal_travel::primal_ordeal_cart_returns_player`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/gnomebase_and_primal_travel.rs#L33) | Staging covers the native return cart. The entry, encounters and finale need a continuous case. |
 | `oteryn:quest.purple_tome_quest` | Purple Tome Quest | Journey | [`q5_reward_journeys::purple_tome_quest_reward_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q5_reward_journeys.rs#L68) | Level 60 approach to the first Demona bookcase, once-only USE and refusal after reload. |
-| `oteryn:quest.rapier_quest` | Rapier Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.rapier_quest` | Rapier Quest | Journey | [`rapier_quest.json`](../../tools/content-schema/quest-authoring/journeys/rapier_quest.json) | The way from the surface of Rookgaard to the chest, whose one reward completes the Quest. |
 | `oteryn:quest.rascoohan_outfits_quest` | Rascoohan Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.revenant_outfits_quest` | Revenant Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.rift_warrior_outfits_quest` | Rift Warrior Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |

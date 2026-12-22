@@ -11,7 +11,8 @@ use super::fixture::{Harness, debug, id};
 use super::l6_paradox_native_fixtures::at;
 use super::qh_authored_cases_fixtures::framed_talk_with;
 use super::quest_journey_document_fixtures::{
-    Action, DIRECTORY, Document, Facts, Gift, Step, Tracks, beside, load, names, slice_of,
+    Action, DIRECTORY, Document, Facts, Gift, Step, Tracks, beside, enters, load, names, slice_of,
+    toward,
 };
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::content::world_reward_claims::bind_embedded_reward_claims;
@@ -25,6 +26,7 @@ use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
 use oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log;
 use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, legacy_world_claim};
+use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
 use oteryn_protocol_oteryn::quest_log::{
     CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestListEntry, QuestLogQuery,
@@ -32,7 +34,7 @@ use oteryn_protocol_oteryn::quest_log::{
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{
-    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDisposition,
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDirection, StepDisposition,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::{BTreeMap, BTreeSet};
@@ -664,6 +666,26 @@ async fn act(
             let disposition = native::use_object(owner, admitted, *cell, *ordinal).await?;
             same("answer", &disposition, expected)?;
         }
+        Action::Take(cell) => {
+            let [gift] = step.gives.as_slice() else {
+                return Err("a take gives one item".into());
+            };
+            let appearance = gift
+                .item
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("the map shows no such item")?
+                .parse::<u16>()?;
+            let command = admitted.continuity.next_command_id;
+            let outcome = super::pressure_plate_sewer_fixtures::pick_up_visible_map_item(
+                owner,
+                admitted,
+                command,
+                tile(*cell),
+                appearance,
+            )
+            .await?;
+            same("answer", &outcome, &ItemMoveOutcome::Moved)?;
+        }
         Action::Key(cell, number) => {
             native::use_carried_key(owner, admitted, h, *cell, *number).await?;
         }
@@ -928,8 +950,46 @@ async fn repeat_last(
             )
             .await
         }
-        _ => Err("the last step must be a claim or a talk".into()),
+        // The caller compares the durable state, so an answer without a change is enough.
+        Some(Action::Use(cell, ordinal, _)) => {
+            match native::use_object(owner, admitted, *cell, *ordinal).await? {
+                UseDisposition::Committed
+                | UseDisposition::NothingToUse
+                | UseDisposition::Rejected => Ok(()),
+                other => Err(format!("answer: expected a refusal, got {other:?}").into()),
+            }
+        }
+        Some(Action::Step(..) | Action::Walk(..)) => enter_again(owner, admitted, facts).await,
+        _ => Err("the last step must be able to end a journey".into()),
     }
+}
+
+/// Leaves the cell of the last step by one without a callback, and enters it again.
+async fn enter_again(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    facts: &Facts,
+) -> TestResult {
+    let cell = at(owner, admitted).await?;
+    let ways = [
+        (StepDirection::North, StepDirection::South),
+        (StepDirection::East, StepDirection::West),
+        (StepDirection::South, StepDirection::North),
+        (StepDirection::West, StepDirection::East),
+    ];
+    let (next, out, back) = ways
+        .into_iter()
+        .find_map(|(out, back)| {
+            let next = toward(cell, out)?;
+            let free = native::walkable(owner, next)
+                && !facts.world.iter().any(|callback| enters(callback, next));
+            free.then_some((next, out, back))
+        })
+        .ok_or("no free cell beside the last step")?;
+    native::expect_step(owner, admitted, out, StepDisposition::Moved).await?;
+    same("position", &at(owner, admitted).await?, &next)?;
+    native::expect_step(owner, admitted, back, StepDisposition::Moved).await?;
+    same("position", &at(owner, admitted).await?, &cell)
 }
 
 impl QuestLogFacts for State {
@@ -1015,7 +1075,7 @@ async fn login(
         .ok_or("logout clock")?;
     super::reward_journey_fixtures::reconnect(owner, admitted, h).await?;
     let session = admitted.game_session_id;
-    if super::quest_journey_document_fixtures::premium(&document.quest)? {
+    if document.premium {
         owner.admit_premium(id(40), session);
     }
     if !document.talks_to().is_empty() {

@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.authored.small_sapphire_quest",
+  "coverage": "journey",
+  "scope": "The way over the island to the premium chest, whose one bag completes the Quest.",
+  "start": [32985, 32440, -7],
+  "steps": [
+    {"walk": [32962, 32429, -7], "reach": 1},
+    {
+      "claim": [32962, 32429, -7],
+      "ordinal": 1,
+      "gives": [
+        {
+          "item": "oteryn:item.tibia.i2853",
+          "quantity": 1,
+          "contents": [
+            {"item": "oteryn:item.tibia.i3029", "quantity": 1},
+            {"item": "oteryn:item.tibia.i3031", "quantity": 50},
+            {"item": "oteryn:item.tibia.i2822", "quantity": 1},
+            {"item": "oteryn:item.tibia.i637", "quantity": 1}
+          ]
+        }
+      ]
+    }
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/authored/small-sapphire/chest": 1}}
+}

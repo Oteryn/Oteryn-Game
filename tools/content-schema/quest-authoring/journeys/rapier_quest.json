@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.rapier_quest",
+  "coverage": "journey",
+  "scope": "The way from the surface of Rookgaard to the chest, whose one reward completes the Quest.",
+  "start": [32109, 32220, -7],
+  "steps": [
+    {"walk": [32099, 32198, -9], "reach": 1},
+    {"claim": [32099, 32198, -9], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3272", "quantity": 1}]}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/qc/rapier/chest": 1}}
+}

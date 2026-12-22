@@ -90,7 +90,12 @@ whole Quest, or `slice` for a part. An optional `level` above 1 brings the Chara
 level before the start, through the durable experience writer. It must be a level that the
 Quest or one of its callbacks requires, and a Quest above level 1 needs it.
 
-- Eight step kinds: `step`, `walk`, `use`, `key`, `claim`, `talk`, `seed`, `travel`.
+- Nine step kinds: `step`, `walk`, `use`, `take`, `key`, `claim`, `talk`, `seed`, `travel`.
+- `{"take": [x, y, floor], "gives": [item]}` picks one item up from the map. A callback of the
+  Quest must ask for that item, and from that place when it names one.
+- The last step is a claim, a talk that expects `ok`, or a step, walk or use whose callback
+  completes the Quest. The runner does it once more before and after a login, and the
+  durable state must stay the same.
 - Loader and rules: `support/quest_journey_document_fixtures.rs`. `quest_journey_documents.rs`
   checks every document without a database and has a bad document for each static rule.
 - Runner: `support/quest_journey_runner_fixtures.rs`. It checks receipts, items, tracks,
@@ -102,16 +107,18 @@ Quest or one of its callbacks requires, and a Quest above level 1 needs it.
   Quest still runs, so the count there stays. The reward
   claim scenarios take fluid and charges from a document when they have no row of their own.
 - A journey runs the entry of its Quest. A `reward_only` Quest has none when its source has
-  only a way and claims and nothing else declares a track of it. Then the walk and its
-  claims are the whole journey.
+  only a way and claims, and any Quest has none when a reward completes it, if nothing else
+  declares a track of it. Then the walk and its claims are the whole journey.
+- A Quest is premium when its definition or one of its callbacks is, and then the Character is.
 - Pilots: `geomancer` (journey), `windward_survey` (slice), `orc_shaman_quest` (a journey
-  without an entry) and `darashia_dragon_quest` (level 40). The Rust test
+  without an entry), `darashia_dragon_quest` (level 40), `hydra_egg_quest` (ends on a use, with
+  a map item), `rapier_quest` and `small_sapphire_quest` (the reward completes the Quest). The Rust test
   `windward_survey_room` stays. Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then
   a PR with two documents and no `.rs` file.
 
 Limits of the runner:
 
-- The last step can only be a claim or a talk; a Quest that finishes on a step or use cannot be a document.
+- A last step, walk or use that also moves the player elsewhere is refused.
 - Each `talk` opens its own connection, so a multi-turn topic is lost, and an NPC with several published cells is refused.
 - The repeat uses a new command; the original command is not replayed.
 - After login only claims beside the player are tried again.
