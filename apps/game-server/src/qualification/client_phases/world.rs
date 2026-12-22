@@ -3543,28 +3543,28 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(316) {
                 verdict::indexed("P22a.client", async {
-                    client_row_p22::run_packet(clients, client_row_p22::Row::Membership).await;
+                    client_row_p22::run_row(clients, client_row_p22::Row::Membership).await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
             if e2e_row_selected(317) {
                 verdict::indexed("P22b.client", async {
-                    client_row_p22::run_packet(clients, client_row_p22::Row::KillGate).await;
+                    client_row_p22::run_row(clients, client_row_p22::Row::KillGate).await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
             if e2e_row_selected(318) {
                 verdict::indexed("P22c.client", async {
-                    client_row_p22::run_packet(clients, client_row_p22::Row::Persistence).await;
+                    client_row_p22::run_row(clients, client_row_p22::Row::Persistence).await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
             if e2e_row_selected(319) {
                 verdict::indexed("P22d.client", async {
-                    client_row_p22::run_packet(clients, client_row_p22::Row::LiveRefresh).await;
+                    client_row_p22::run_row(clients, client_row_p22::Row::LiveRefresh).await;
                     release_row_characters(clients).await
                 })
                 .await;
