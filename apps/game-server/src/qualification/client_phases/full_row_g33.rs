@@ -2,10 +2,14 @@
 //! in `content/encounters/event-schedule/schedule.json`: piece_of_cake Feb 21 to Feb 27 and
 //! christmas Dec 12 to Dec 31 (end exclusive). The server evaluates them on the reset epoch's
 //! immutable Europe/Berlin activated_at decision, retained across restart and clock passage.
-//! 1. Admit the node-boot character and log out (proves the run can reach the world).
-//! 2. Read the active epoch's persisted seasonal keys through read-only evidence SQL.
-//! 3. Only a verified closed server-active decision is content SKIPPED. Missing/unknown
-//!    decisions and active seasons without scripted Cake/Santa placements remain FAIL.
+//! 1. Read the active epoch's persisted seasonal keys through read-only evidence SQL and
+//!    require them to match the committed calendar.
+//! 2. Admit the node-boot character. With christmas active, walk to the server-placed Santa,
+//!    ask for the present, require one present bag (6510) and require it after a fresh
+//!    admission. Santa's gift needs the same character only once.
+//! 3. Only a verified closed server-active decision is content SKIPPED. An active season
+//!    stays FAIL: no epoch of this run makes piece_of_cake and christmas both provable, and
+//!    the Cake extraction has no driver.
 use super::*;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -33,7 +37,7 @@ fn seasonal_verdict(events: &[String]) -> (&'static str, String) {
     {
         (
             "FAIL",
-            "needed:scripted-cake-extraction-spot-and-santa-npc-placement".to_owned(),
+            "needed:piece-of-cake-reset-epoch-fixture-and-cake-extraction-driver".to_owned(),
         )
     } else {
         (
@@ -43,14 +47,92 @@ fn seasonal_verdict(events: &[String]) -> (&'static str, String) {
     }
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<(&'static str, String)> {
+const SANTA: &str = "oteryn:npc.santa_claus";
+const PRESENT_BAG: u32 = 6510;
+
+fn bags(client: &oteryn_dev_client::DevClientSession) -> TestResult<u64> {
+    Ok(full_row_w19a::quantities(client)?
+        .get(&PRESENT_BAG)
+        .copied()
+        .unwrap_or(0))
+}
+
+/// Santa is placed by the reset calendar, not by the bundle catalogue, at the first of the
+/// server's Santa positions near the Thais temple (`bundle_npcs/seasonal.rs`).
+async fn santa_present(clients: &SeamClients<'_>) -> TestResult {
+    use oteryn_dev_client::client_runtime::npc_shop as runtime;
+    use oteryn_protocol_oteryn::npc_service as wire;
+    use oteryn_world_bundle::npc::{Direction, Npc, Placement};
+    let npc = Npc {
+        key: SANTA.to_owned(),
+        placements: vec![Placement {
+            x: 32357,
+            y: 32210,
+            floor: -7,
+            direction: Direction::South,
+        }],
+    };
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
     let mut client = connect_world(clients, 0xe1).await?;
-    client.service_liveness(Duration::from_millis(50)).await?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout;observed=refused".into());
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        npc.placements.iter().any(|place| {
+            place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
+        })
+    })
+    .ok_or("step=walk observed=no-route-to-santa")?;
+    walk(&mut client, world, &path).await?;
+    let actor = npc_lookup::live_npc(&mut client, world, &npc).await?;
+    let before = bags(&client)?;
+    for text in ["hi", "present"] {
+        let reply = runtime::talk(
+            client.session_mut(),
+            &wire::NpcTalkIntent {
+                npc_actor: actor,
+                text: text.into(),
+            },
+        )
+        .await?;
+        if reply != wire::NpcIntentDisposition::Ok {
+            return Err(format!("step=talk;text={text};observed={reply:?}").into());
+        }
     }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while bags(&client)? != before + 1 {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step=present observed=bags:{before}->{};needed=one-present-bag",
+                bags(&client)?
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        client.take_events();
+    }
+    let (result, detail, _, _) = logout_once(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
+    }
+    drop(client);
+    let mut fresh = connect_world(clients, 0xe2).await?;
+    let durable = bags(&fresh)?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut fresh).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
+    }
+    if durable != before + 1 {
+        return Err(format!("step=fresh observed=bags:{durable};needed={}", before + 1).into());
+    }
+    Ok(())
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult<(&'static str, String)> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let decision: Option<(String, i16, Vec<String>, i16, i16)> = sqlx::query_as(
         "SELECT a.reset_epoch::text,e.seasonal_calendar_revision,e.seasonal_event_keys, \
@@ -77,7 +159,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(&'static str, String)
             format!("step=seasonal observed=epoch-{epoch}-decision-calendar-mismatch").into(),
         );
     }
-    let (status, detail) = seasonal_verdict(&events);
+    let (status, mut detail) = seasonal_verdict(&events);
+    if events.iter().any(|key| key == "christmas") {
+        santa_present(clients).await?;
+        detail = format!("santa-present-proven;{detail}");
+    }
     Ok((
         status,
         format!("{detail}-epoch-{epoch}-activated-date-{month:02}-{day:02}"),
