@@ -379,34 +379,7 @@ impl DurabilityRoot {
                         }
                         Ok(PurchaseRequestState::Answered(_)) => {}
                         Ok(PurchaseRequestState::Sent) => {
-                            sqlx::query(
-                                "UPDATE store_purchase_requests SET state=2, answer=$2 \
-                                 WHERE purchase_request_id=encode($1,'hex')::uuid AND state=1",
-                            )
-                            .bind(request.purchase_request_id.as_slice())
-                            .bind(&answer)
-                            .execute(&mut *tx)
-                            .await?;
-                            if let Some(entry) = history.as_ref() {
-                                sqlx::query(
-                                    "INSERT INTO game_store_purchase_history \
-                                     (purchase_request_id,account_id,character_id,order_id,offer_key, \
-                                     catalog_revision,price,currency,purchased_at_ms) VALUES \
-                                     (encode($1,'hex')::uuid,encode($2,'hex')::uuid, \
-                                     encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,$8, \
-                                     floor(extract(epoch FROM statement_timestamp())*1000)::bigint)",
-                                )
-                                .bind(request.purchase_request_id.as_slice())
-                                .bind(request.account_id.as_slice())
-                                .bind(request.character_id.as_slice())
-                                .bind(entry.order_id.as_slice())
-                                .bind(&entry.offer_key)
-                                .bind(&entry.catalog_revision)
-                                .bind(entry.price as i64)
-                                .bind(&entry.currency)
-                                .execute(&mut *tx)
-                                .await?;
-                            }
+                            store_answer(&mut tx, &request, &answer, history.as_ref()).await?;
                         }
                         Err(error) => return Ok(Err(error)),
                     }
@@ -483,6 +456,44 @@ pub(super) async fn assert_character_purchase_fence(
     Ok(request.character_id == *fence.character_id.as_bytes()
         && assert_item_only_fence(tx, &fence.item_fence(), node).await?.is_ok()
         && account_matches(tx, fence, &request.account_id).await?)
+}
+
+/// Answer a sent request once, with its optional immutable display row.
+pub(super) async fn store_answer(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+    answer: &[u8],
+    history: Option<&StorePurchaseHistoryEntry>,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "UPDATE store_purchase_requests SET state=2, answer=$2 \
+         WHERE purchase_request_id=encode($1,'hex')::uuid AND state=1",
+    )
+    .bind(request.purchase_request_id.as_slice())
+    .bind(answer)
+    .execute(&mut **tx)
+    .await?;
+    if let Some(entry) = history {
+        sqlx::query(
+            "INSERT INTO game_store_purchase_history \
+             (purchase_request_id,account_id,character_id,order_id,offer_key, \
+             catalog_revision,price,currency,purchased_at_ms) VALUES \
+             (encode($1,'hex')::uuid,encode($2,'hex')::uuid, \
+             encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,$8, \
+             floor(extract(epoch FROM statement_timestamp())*1000)::bigint)",
+        )
+        .bind(request.purchase_request_id.as_slice())
+        .bind(request.account_id.as_slice())
+        .bind(request.character_id.as_slice())
+        .bind(entry.order_id.as_slice())
+        .bind(&entry.offer_key)
+        .bind(&entry.catalog_revision)
+        .bind(entry.price as i64)
+        .bind(&entry.currency)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
 }
 
 pub(super) async fn record_request(

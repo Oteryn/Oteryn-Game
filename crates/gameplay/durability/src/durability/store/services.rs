@@ -13,7 +13,7 @@ use super::{
 };
 use sqlx::{Postgres, Row, Transaction};
 
-const STORE_CAP: i16 = 50;
+pub(super) const STORE_CAP: i16 = 50;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(try_from = "i16")]
@@ -90,7 +90,7 @@ impl StoreService {
         }
     }
 
-    fn amount(self) -> i16 {
+    pub(super) fn amount(self) -> i16 {
         match self {
             Self::PreyWildcards { count } => count.quantity(),
             Self::XpBoost { tier } => tier,
@@ -584,7 +584,7 @@ async fn reserve(
 }
 
 /// Only an accepted operation of this exact reserved request can settle or replay the grant.
-async fn settlement_state(
+pub(super) async fn settlement_state(
     tx: &mut Transaction<'_, Postgres>,
     request: &PurchaseRequest,
     identity: &DeliveryIdentity,
