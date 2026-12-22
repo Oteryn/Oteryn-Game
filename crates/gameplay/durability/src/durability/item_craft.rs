@@ -43,6 +43,9 @@ mod variant_fishing;
 pub mod soulpit;
 mod twisted_waters;
 pub use crusher::CRUSHER_KEY;
+
+const COOKIE_TRAY: &str = "oteryn:item.tibia.i3464";
+const CAKE_DOUGH: &str = "oteryn:item.tibia.i6276";
 pub use enchanting::EnchantingCraft;
 pub use event_containers::{BLUE_PRESENT, EventContainerReplaySource, RED_CHRISTMAS_BUNDLE, REWARD_BAG_INSTANCE_INTENT_TAG};
 pub use harvest::{MapHarvestOperand, MapHarvestRequest, MapHarvestResult};
@@ -367,9 +370,14 @@ async fn write<C: ItemLoopContent>(
     let sculpture_target = request.station.as_ref().and_then(source_item_id);
     let crushing = request.tool.is_some()
         && request.station.as_ref().is_some_and(|station| station.production_key == CRUSHER_KEY);
+    let tray_target = request.ingredient.is_some()
+        && request.tool.is_none()
+        && request.gathering.is_none()
+        && request.station.as_ref().is_some_and(|station| station.production_key == COOKIE_TRAY);
     let source = match source {
         Some(source) => Some(source),
         None if crushing
+            || tray_target
             || (request.tool.is_none()
                 && ((request.station.is_none() && request.gathering.is_none())
                     || ((request.ingredient.is_some() || request.gathering.is_some())
@@ -391,12 +399,20 @@ async fn write<C: ItemLoopContent>(
     let sculpture_station = source_item_id(&definition)
         .zip(sculpture_target)
         .is_some_and(|(tool, target)| fishing::is_sculpture(tool, target));
-    if nested_source.is_some() && !crushing && !sculpture_station && request.station.is_some() {
+    // The one cooking row whose operands may both lie in nested containers.
+    let filling_tray = tray_target && definition.production_key == CAKE_DOUGH;
+    if nested_source.is_some()
+        && !crushing
+        && !sculpture_station
+        && !filling_tray
+        && request.station.is_some()
+    {
         return Ok(UseDisposition::StaleState);
     }
     if nested_source.is_some()
         && !crushing
         && !sculpture_station
+        && !filling_tray
         && skinning.is_none()
         && (definition.production_key != RED_CHRISTMAS_BUNDLE || request.ingredient.is_some())
         && oteryn_gameplay_items::reward_bag::event_containers::legacy_conversion_rule(
@@ -593,7 +609,7 @@ async fn write<C: ItemLoopContent>(
                     let direct = sqlx::query("SELECT uuid_send(e.parent_item_instance_id) AS parent,i.quantity,i.definition_family,i.definition_production_key,i.definition_revision_ref,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id FOR UPDATE) AS fluid_subtype FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND i.quantity>0 FOR UPDATE OF i")
                         .bind(ingredient_id.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
                     let expected_ground = ground.as_ref().and_then(|ctx| ctx.operand.target.as_ref());
-                    let ingredient = match (direct, carried_sculpture, expected_ground) {
+                    let ingredient = match (direct, carried_sculpture || filling_tray, expected_ground) {
                         (None, true, Some(target)) => sculpture::lock_ground_material(tx, fence, ingredient_id, target, ground.as_ref().ok_or(DurabilityError::InvalidStoredState)?.operand).await?,
                         (None, true, None) => {
                             let nested = event_containers::nested_source(tx, fence, ingredient_id, *world.as_bytes()).await?;
@@ -763,7 +779,20 @@ async fn write<C: ItemLoopContent>(
         .and_then(|f| f.container_capacity)
         .unwrap_or(0)
         .min(20);
-    let bag_after = occupied + output_count
+    // A filled tray takes the place of the empty one, also inside a nested container.
+    let nested_tray = match &ingredient_location {
+        Some(location) if filling_tray => Some((
+            location["parent_item_instance_id"]
+                .as_str()
+                .ok_or(DurabilityError::InvalidStoredState)?
+                .to_owned(),
+            location["placement_ordinal"]
+                .as_u64()
+                .ok_or(DurabilityError::InvalidStoredState)?,
+        )),
+        _ => None,
+    };
+    let bag_after = occupied + if nested_tray.is_some() { 0 } else { output_count }
         - i64::from(frees_output_slot)
         - i64::from(crusher_charge.as_ref().is_some_and(crusher::Charge::frees_output_slot))
         - i64::from(retired_carried_ingredient && ingredient_location.is_none());
@@ -778,7 +807,9 @@ async fn write<C: ItemLoopContent>(
     let stack_slots = i64::from(stack_output.is_some());
     let tree_full = tree_after - stack_slots > 500;
     let bag_full = bag_after - stack_slots > i64::from(capacity);
-    let nested_destination = if marble_yield
+    let nested_destination = if nested_tray.is_some() {
+        nested_tray
+    } else if marble_yield
         && !tree_full
         && let [(output, _)] = conversion.outputs.as_slice()
     {

@@ -532,7 +532,7 @@ def test_package_tree_contract():
         "Proficiency": 443,
         "RewardClaim": source_claim_count,
         "StarterKit": 1,
-        "item_conversion": 135,  # q115 adds the Thornfire prepared bucket and Roshamuul three.
+        "item_conversion": 136,  # q115 adds the Thornfire prepared bucket and Roshamuul three; then the cookie tray fill.
         **{family: value["records"] for family, value in quest_families.items()},
     }
     assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 2_155, "Encounter": 108, "NPC": 2747}

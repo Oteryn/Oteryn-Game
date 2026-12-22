@@ -104,7 +104,15 @@ impl Callback {
 
 #[test]
 fn foolish_guards_confiscate_only_a_carried_pie_box() -> Result<(), String> {
+    const TRACKS: &str = "oteryn:quest-progress/quest/u8_1/what_afoolish_quest";
     let callbacks = super::load()?;
+    assert_eq!(
+        callbacks
+            .iter()
+            .filter(|callback| callback.key.contains("foolish-confiscate-pies"))
+            .count(),
+        3
+    );
     for x in 33190..=33192 {
         let key = format!("oteryn:quest-callback/foolish-confiscate-pies-{x}");
         let guard = callbacks
@@ -127,11 +135,23 @@ fn foolish_guards_confiscate_only_a_carried_pie_box() -> Result<(), String> {
             (reward.item.as_str(), reward.count),
             ("oteryn:item.tibia.i3135", 1)
         );
-        assert!(
+        // The mission stage is only read; a running timer of any length is cleared.
+        assert_eq!(
             guard
                 .storage
                 .iter()
-                .any(|op| op.track.ends_with("/pie_box_timer") && op.minimum == 1 && op.set == 0),
+                .map(|op| (
+                    op.track.clone(),
+                    op.minimum,
+                    op.maximum,
+                    op.set,
+                    op.preserve
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (format!("{TRACKS}/questline"), 5, 5, 5, true),
+                (format!("{TRACKS}/pie_box_timer"), 1, i64::MAX, 0, false),
+            ],
             "{key}"
         );
     }

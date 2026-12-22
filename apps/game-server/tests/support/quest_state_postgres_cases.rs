@@ -1810,3 +1810,83 @@ fn the_embedded_boot_catalogue_applies_and_refuses_on_the_writer() -> TestResult
         Ok(())
     })
 }
+
+/// S2-T8 item 11: what a release that renames `content_revision` does to a started quest. The
+/// quest definitions are identical at both revisions, so only the revision text differs.
+/// This records today's behaviour: the log stays readable, every further step is refused, and
+/// neither configuring the new interpretation nor an UPDATE of the root moves the Character.
+#[test]
+fn a_renamed_content_revision_stops_a_started_quest_and_keeps_its_log() -> TestResult {
+    run("quest_revision", async |harness| {
+        let pool = &harness.pool;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let character = CharacterId::from_bytes(id(CHARACTER)).map_err(debug)?;
+        let (revision_a, revision_b) = (catalogue()?, catalogue_with(1, "content-2")?);
+        assert_eq!(
+            revision_a.definition_hash(QUEST),
+            revision_b.definition_hash(QUEST),
+            "the rename changes no quest definition"
+        );
+        let start = request("start", QuestCause::Command(command(1)?));
+        committed(commit(harness, &authority, fence(1)?, start, &revision_a).await)?;
+        let before = snapshot(pool).await?;
+        let step = |command_id: u64| -> TestResult<QuestTransitionRequest> {
+            Ok(request("step", QuestCause::Command(command(command_id)?)))
+        };
+        let mismatch = || Err(debug(CharacterProgressionError::ProgressionContextMismatch));
+
+        // Only the node's readiness revision moves.
+        assert_eq!(
+            commit(harness, &authority, fence(2)?, step(2)?, &revision_b).await,
+            mismatch()
+        );
+        // The operator also configures the new interpretation. The gameplay fence now refuses
+        // the Character's old revision as well, whichever catalogue the node serves.
+        sqlx::query(
+            "SELECT game_character_configure_interpretation(\
+               'profile-1','ruleset-1','content-2','starter-1')",
+        )
+        .execute(pool)
+        .await?;
+        for (command_id, catalogue) in [(3, &revision_b), (4, &revision_a)] {
+            assert_eq!(
+                commit(harness, &authority, fence(2)?, step(command_id)?, catalogue).await,
+                mismatch()
+            );
+        }
+        // Native admission reads this value; `None` refuses the login as a stale authority.
+        assert!(
+            harness
+                .root
+                .read_character_root_interpretation(&authority, character)
+                .await
+                .map_err(debug)?
+                .is_none()
+        );
+        // The root guard has no path to the new revision.
+        expect_rejected(
+            pool,
+            "rename the root's content revision",
+            "UPDATE game_character_roots SET content_revision = 'content-2', \
+                    character_revision = character_revision + 1;",
+            "Character root permits only one exact revision successor",
+        )
+        .await?;
+
+        // The log of the started quest is still listed, unchanged and at the old pin.
+        let log = harness
+            .root
+            .read_character_quest_state(&authority, character)
+            .await
+            .map_err(debug)?;
+        assert_eq!(log.states().len(), 1);
+        assert_eq!(track_value(pool, STAGE).await?, Some(1));
+        assert_eq!(snapshot(pool).await?, before, "no refusal wrote anything");
+        Ok(())
+    })
+}

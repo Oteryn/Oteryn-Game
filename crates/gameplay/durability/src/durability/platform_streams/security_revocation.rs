@@ -9,6 +9,66 @@ pub fn security_revocation_cursor_position(cursor: &str) -> Option<i64> {
     (position > 0 && position.to_string() == digits).then_some(position)
 }
 
+/// Whether a page follows the committed cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PagePositions {
+    Contiguous,
+    /// Not a page of the v1 profile: cursor form, page size or an empty page with a cursor.
+    Invalid,
+    Gap(SecurityRevocationGap),
+}
+
+/// Platform assigns positions from a transactional counter, so `count` records after `after`
+/// end at exactly `after + count`. Any other end hides or repeats a committed revocation.
+fn page_positions(after: Option<&str>, next: Option<&str>, count: usize) -> PagePositions {
+    let after = match after.map(security_revocation_cursor_position) {
+        Some(None) => return PagePositions::Invalid,
+        Some(Some(position)) => position,
+        None => 0,
+    };
+    let next = match (count, next) {
+        (0, None) => return PagePositions::Contiguous,
+        (1..=500, Some(cursor)) => security_revocation_cursor_position(cursor),
+        _ => None,
+    };
+    let (Some(received), Some(expected)) = (next, after.checked_add(count as i64)) else {
+        return PagePositions::Invalid;
+    };
+    if received == expected {
+        PagePositions::Contiguous
+    } else {
+        PagePositions::Gap(SecurityRevocationGap {
+            after,
+            expected,
+            received,
+        })
+    }
+}
+
+/// Whether Game committed exactly this record. Receipts are immutable and never removed.
+pub(super) async fn receipted(
+    root: &DurabilityRoot,
+    item: SecurityRevocation,
+) -> Result<bool, DurabilityError> {
+    root.try_issue_semantic_pass()?
+        .run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                let known = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_security_revocations WHERE revocation_id=encode($1,'hex')::uuid AND account_id=encode($2,'hex')::uuid AND native_security_generation=$3 AND cause=$4 AND effective_at_ms=$5)")
+                    .bind(item.revocation_id.as_slice())
+                    .bind(item.account_id.as_slice())
+                    .bind(item.native_security_generation)
+                    .bind(item.cause)
+                    .bind(item.effective_at_ms)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(known)
+            })
+        })
+        .await
+}
+
 /// Last committed poll for this Game store. Times use the Game database clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecurityRevocationAck {
@@ -37,24 +97,10 @@ pub(super) async fn apply_page(
     items: Vec<SecurityRevocation>,
     next: Option<String>,
 ) -> Result<PageOutcome, DurabilityError> {
-    let after_position = match after.as_deref() {
-        Some(cursor) => match security_revocation_cursor_position(cursor) {
-            Some(position) => position,
-            None => return Ok(PageOutcome::InvalidSecurityRevocationPage),
-        },
-        None => 0,
-    };
-    if items.len() > 500
-        || match next.as_deref() {
-            None => !items.is_empty(),
-            Some(cursor) => {
-                items.is_empty()
-                    || security_revocation_cursor_position(cursor)
-                        .is_none_or(|position| position <= after_position)
-            }
-        }
-    {
-        return Ok(PageOutcome::InvalidSecurityRevocationPage);
+    match page_positions(after.as_deref(), next.as_deref(), items.len()) {
+        PagePositions::Contiguous => {}
+        PagePositions::Invalid => return Ok(PageOutcome::InvalidSecurityRevocationPage),
+        PagePositions::Gap(gap) => return Ok(PageOutcome::SecurityRevocationGap(gap)),
     }
 
     let Ok(pass) = root.try_issue_semantic_pass() else {
@@ -190,6 +236,52 @@ fn admission_issued_at(row: &sqlx::postgres::PgRow) -> Result<Option<i64>, Durab
             .map(|operation| operation.authorization.credential_times.0)
         })
         .transpose()
+}
+
+#[cfg(test)]
+#[test]
+fn page_ends_at_the_position_its_record_count_requires() {
+    for (after, next, count) in [
+        (None, None, 0),
+        (Some("v1:3"), None, 0),
+        (None, Some("v1:1"), 1),
+        (None, Some("v1:500"), 500),
+        (Some("v1:2"), Some("v1:3"), 1),
+        (Some("v1:2"), Some("v1:5"), 3),
+    ] {
+        assert_eq!(
+            page_positions(after, next, count),
+            PagePositions::Contiguous,
+            "{after:?} {next:?} {count}"
+        );
+    }
+    for (after, next, count, gap) in [
+        (None, "v1:2", 1, (0, 1, 2)),
+        (Some("v1:2"), "v1:4", 1, (2, 3, 4)),
+        (Some("v1:2"), "v1:3", 2, (2, 4, 3)),
+        (Some("v1:2"), "v1:2", 1, (2, 3, 2)),
+        (Some("v1:9"), "v1:4", 1, (9, 10, 4)),
+    ] {
+        let (after_position, expected, received) = gap;
+        assert_eq!(
+            page_positions(after, Some(next), count),
+            PagePositions::Gap(SecurityRevocationGap {
+                after: after_position,
+                expected,
+                received
+            })
+        );
+    }
+    for (after, next, count) in [
+        (Some("v1:02"), None, 0),
+        (Some("v1:2"), Some("v1:3"), 0),
+        (Some("v1:2"), None, 1),
+        (Some("v1:2"), Some("v1:0"), 1),
+        (None, Some("v1:501"), 501),
+        (Some("v1:9223372036854775807"), Some("v1:1"), 1),
+    ] {
+        assert_eq!(page_positions(after, next, count), PagePositions::Invalid);
+    }
 }
 
 #[cfg(test)]

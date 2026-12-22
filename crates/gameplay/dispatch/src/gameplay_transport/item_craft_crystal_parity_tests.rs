@@ -201,7 +201,7 @@ fn i11_flour_and_carried_water_or_milk_make_the_donor_dough() {
 /// Divergences pinned for the owner.
 /// - The cookie tray fill step. TibiaWiki (Lump of Cake Dough, revision 1013648) fills the empty
 ///   tray 3464 with lump of cake dough 6276 to get tray 8020; Crystal uses lump of dough 3604.
-///   Oteryn follows Global (6276). The fill is a carried-target row (below), so it is MISSING.
+///   Oteryn follows Global (6276). The fill is a carried-target row.
 /// - Crystal's oven `else` branch also turns flour 3603, wheat 3605, holy water dough 8195 and
 ///   reed 30975 into bread; Oteryn bakes only lump of dough 3604 (Oteryn keeps the narrower rule).
 #[test]
@@ -216,6 +216,11 @@ fn i11_crystal_divergences_are_pinned() {
             assert_eq!(outputs(state, used, oven), None, "oven else {used} {oven}");
         }
     }
+    assert_eq!(
+        carried_outputs(state, 6276, 3464),
+        Some(vec![("8020".into(), 1)])
+    );
+    assert_eq!(carried_outputs(state, 3604, 3464), None);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain::{
     CharacterId,
-    guild::{GuildRank, GuildState},
+    guild::{GuildName, GuildRank, GuildState},
 };
 use crate::durability::{
     DurabilityError, character_progression::uuid_text, db::commit_semantic_transaction,
@@ -9,10 +9,14 @@ use crate::durability::{
 use oteryn_protocol_oteryn::chat::guild_guest::{GuestRoom, MAX_GUEST_ROOMS};
 use sqlx::{Postgres, Row, Transaction};
 
-#[derive(Clone, Copy)]
+pub enum GuildGuestTarget {
+    Character(CharacterId),
+    Name(GuildName),
+}
+
 pub enum GuildGuestEdit {
-    Invite(CharacterId),
-    Exclude(CharacterId),
+    Invite(GuildGuestTarget),
+    Exclude(GuildGuestTarget),
 }
 
 impl DurabilityRoot {
@@ -46,7 +50,23 @@ impl DurabilityRoot {
                     {
                         return Ok(Ok(false));
                     }
-                    let edited = edit_guest(&mut tx, fence, member.guild_id, edit).await?;
+                    let (GuildGuestEdit::Invite(target) | GuildGuestEdit::Exclude(target)) = &edit;
+                    let target = match target {
+                        GuildGuestTarget::Character(target) => *target,
+                        GuildGuestTarget::Name(name) => {
+                            match crate::durability::guild::character_by_name(&mut tx, &fence, name)
+                                .await
+                            {
+                                Ok(Some(target)) => target,
+                                Ok(None) => return Ok(Ok(false)),
+                                Err(GuildError::Unavailable(error)) => return Err(error),
+                                Err(error) => return Ok(Err(error)),
+                            }
+                        }
+                    };
+                    let invite = matches!(edit, GuildGuestEdit::Invite(_));
+                    let edited =
+                        edit_guest(&mut tx, fence, member.guild_id, target, invite).await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(edited))
                 })
@@ -130,9 +150,9 @@ async fn edit_guest(
     tx: &mut Transaction<'_, Postgres>,
     fence: CurrentCharacterItemFence,
     guild: GuildId,
-    edit: GuildGuestEdit,
+    target: CharacterId,
+    invite: bool,
 ) -> Result<bool, sqlx::Error> {
-    let (GuildGuestEdit::Invite(target) | GuildGuestEdit::Exclude(target)) = edit;
     // Skip a target already taking its own session fence then this Guild's lock.
     // Taking the session lock also serializes the insert with terminal cleanup.
     let target: Option<String> = sqlx::query_scalar(
@@ -146,17 +166,18 @@ async fn edit_guest(
     .bind(target.as_bytes().as_slice())
     .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
     .bind(guild.as_bytes().as_slice())
-    .bind(matches!(edit, GuildGuestEdit::Invite(_)))
+    .bind(invite)
     .fetch_optional(&mut **tx).await?;
     let Some(target) = target else {
         return Ok(false);
     };
-    let sql = match edit {
-        GuildGuestEdit::Invite(_) => "INSERT INTO game_guild_chat_guests(game_session_id,guild_id,granted_at_us)
+    let sql = if invite {
+        "INSERT INTO game_guild_chat_guests(game_session_id,guild_id,granted_at_us)
             VALUES($1::uuid,encode($2,'hex')::uuid,floor(extract(epoch FROM clock_timestamp())*1000000)::bigint)
-            ON CONFLICT DO NOTHING",
-        GuildGuestEdit::Exclude(_) => "DELETE FROM game_guild_chat_guests
-            WHERE game_session_id=$1::uuid AND guild_id=encode($2,'hex')::uuid",
+            ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM game_guild_chat_guests
+            WHERE game_session_id=$1::uuid AND guild_id=encode($2,'hex')::uuid"
     };
     sqlx::query(sql)
         .bind(target)
