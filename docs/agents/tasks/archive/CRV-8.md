@@ -36,3 +36,14 @@ owned_paths:
 - Login settings: a file held by another writer says so instead of blaming permissions, the worker
   waits 5 s for it, and the two-writer test no longer depends on disk speed.
 - Not done: the text message receipt queue lives in `apps/client/src/play/**`.
+
+## Validation
+
+- Red (tests on the unfixed code): 24 oteryn-client lib failures, 2 oteryn-client-ui failures, and
+  the busy login settings message test.
+- Green at `a8db28584e`: 923 of 924 focused oteryn-client lib tests; the one failure pinned the
+  removed hireling map pick and was rewritten afterwards (not run; CI runs it). oteryn-client-ui
+  lib: 869 passed at `7846c7a333`.
+- `f_w23_citizenship` alone: 100 of 100 passed; the CI `Elapsed` failure was not reproduced.
+- The options_forget test pair: 10 of 10 parallel runs passed; no change.
+- Not run: clippy, the full crate tests, and the audio device path in `0023-presentation/output.rs`.
