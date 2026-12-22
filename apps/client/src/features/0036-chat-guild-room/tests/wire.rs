@@ -8,6 +8,7 @@ use tokio::{io::DuplexStream, task::JoinHandle};
 pub(crate) type Error = Box<dyn std::error::Error + Send + Sync>;
 pub(crate) const DEADLINE: Duration = Duration::from_secs(5);
 pub(crate) const GUILD_ID: [u8; 16] = id(4);
+#[cfg(bevy_shell)]
 const CAPS: &[u32] = &[
     chat::CAPABILITY_CHAT_V1,
     chat::guild_room::CAPABILITY_CHAT_GUILD_ROOM_V1,
@@ -20,7 +21,11 @@ const fn id(marker: u8) -> [u8; 16] {
     id
 }
 
-async fn join(peer: &mut DuplexStream) -> Result<(), Error> {
+async fn join(
+    peer: &mut DuplexStream,
+    caps: &[u32],
+    guild: oteryn_session::GuildRoomState,
+) -> Result<(), Error> {
     read_frame(peer).await?;
     write_frame(
         peer,
@@ -32,7 +37,7 @@ async fn join(peer: &mut DuplexStream) -> Result<(), Error> {
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: CAPS,
+            selected_capabilities: caps,
         })?,
     )
     .await?;
@@ -49,11 +54,7 @@ async fn join(peer: &mut DuplexStream) -> Result<(), Error> {
         .map_err(oteryn_session::SessionError::from)?;
     let snapshot = chat::guild_room::encode_snapshot(&chat::guild_room::GuildChatSnapshot {
         rooms: Default::default(),
-        guild: oteryn_session::GuildRoomState::Member {
-            guild_id: GUILD_ID,
-            rank: 3,
-            motd: "Welcome".into(),
-        },
+        guild,
     })
     .map_err(oteryn_session::SessionError::from)?;
     let domains = [
@@ -82,7 +83,22 @@ async fn join(peer: &mut DuplexStream) -> Result<(), Error> {
     Ok(())
 }
 
+#[cfg(bevy_shell)]
 pub(crate) async fn start() -> Result<(PlayLink, DuplexStream, JoinHandle<()>), Error> {
+    let member = oteryn_session::GuildRoomState::Member {
+        guild_id: GUILD_ID,
+        rank: 3,
+        motd: "Welcome".into(),
+    };
+    let started = start_with(CAPS, member).await?;
+    wait_for(&started.0, oteryn_client_ui::chat_guild_room::available).await?;
+    Ok(started)
+}
+
+pub(crate) async fn admit_with(
+    caps: &[u32],
+    guild: oteryn_session::GuildRoomState,
+) -> Result<(Session<DuplexStream>, DuplexStream), Error> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let (session, joined) = tokio::join!(
         Session::admit(
@@ -93,16 +109,23 @@ pub(crate) async fn start() -> Result<(PlayLink, DuplexStream, JoinHandle<()>), 
                 character_id: wire::CharacterId::decode(&id(5))?,
                 admission_material: b"guild-chat",
                 client_build_id: "guild-chat-test",
-                supported_capabilities: CAPS,
+                supported_capabilities: caps,
                 deadline: DEADLINE,
             }
         ),
-        join(&mut peer),
+        join(&mut peer, caps, guild),
     );
     joined?;
+    Ok((session?, peer))
+}
+
+pub(crate) async fn start_with(
+    caps: &[u32],
+    guild: oteryn_session::GuildRoomState,
+) -> Result<(PlayLink, DuplexStream, JoinHandle<()>), Error> {
+    let (session, peer) = admit_with(caps, guild).await?;
     let (link, incoming, outbox) = play_channel();
-    let task = tokio::spawn(run_session(session?, incoming, outbox));
-    wait_for(&link, oteryn_client_ui::chat_guild_room::available).await?;
+    let task = tokio::spawn(run_session(session, incoming, outbox));
     Ok((link, peer, task))
 }
 
@@ -115,7 +138,8 @@ pub(crate) async fn wait_for(
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| format!("chat never got there: {:?}", link.chat_panel()))?;
     Ok(())
 }
 

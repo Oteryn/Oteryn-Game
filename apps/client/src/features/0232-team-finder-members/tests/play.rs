@@ -41,6 +41,46 @@ fn cp02_0232_team_finder_members_scenario() {
 }
 
 #[test]
+fn cgap_0575_team_finder_notice_reads_the_open_list_again() {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::{AppliedDelta, ServerMessage, ServerMessageCategory, SessionEvent};
+    fn delta<T>(sequence: u64, value: T) -> AppliedDelta<T> {
+        AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value,
+        }
+    }
+    let (link, rx, outbox) = crate::play::play_channel();
+    let commands = std::sync::Arc::new(std::sync::Mutex::new(rx));
+    outbox.discovery_initialize(&Selected);
+    link.discovery_open(232);
+    for (sequence, category, refreshes) in [
+        (1, ServerMessageCategory::Global, false),
+        (2, ServerMessageCategory::Raid, false),
+        (3, ServerMessageCategory::System, false),
+        (4, ServerMessageCategory::TeamFinder, true),
+    ] {
+        outbox.push(vec![
+            SessionEvent::ServerMessageCategory(delta(sequence, category)),
+            SessionEvent::ServerMessage(delta(
+                sequence,
+                ServerMessage::StatusText("A notice.".into()),
+            )),
+        ]);
+        let refreshed = matches!(
+            outbox.scope_command(&commands),
+            Ok(PlayCommand::ServerMechanic(command))
+                if command.capability == 232 && command.command_type == 444
+        );
+        assert_eq!(refreshed, refreshes, "{category:?}");
+    }
+    // One notice asks once.
+    assert!(outbox.scope_command(&commands).is_err());
+}
+
+#[test]
 fn cp02_team_finder_native_session_scenario() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
     use oteryn_client_ui::team_finder::*;

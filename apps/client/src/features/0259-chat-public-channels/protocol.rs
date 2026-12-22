@@ -19,6 +19,7 @@ impl Outbox {
             mailbox.chat.pending_lines = 0;
             mailbox.chat.lines = lines.clone();
             mailbox.chat.console.sync_rooms(rooms);
+            mailbox.chat.discard_ended_draft();
             oteryn_client_ui::chat_public_channels::replace_state(
                 &mut mailbox.chat_public,
                 rooms,
@@ -38,6 +39,7 @@ impl Outbox {
         mailbox.chat.pending_lines = 0;
         mailbox.chat.lines = lines.clone();
         mailbox.chat.console.sync_rooms(rooms);
+        mailbox.chat.discard_ended_draft();
         oteryn_client_ui::chat_public_channels::replace_state(
             &mut mailbox.chat_public,
             rooms,

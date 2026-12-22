@@ -2,15 +2,22 @@
   "mechanic": "0656-chat-guild-guest",
   "kind": "handlers",
   "id": "0656-chat-guild-guest-handler",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
   "direction": "client_to_server",
-  "reason": "Guest chat native client consumer pending S6.",
+  "capability": 656,
+  "entry_owner": "native",
+  "entry": "features/0040-guild/view.rs::form",
+  "test": "features/0036-chat-guild-room/tests/guest.rs::the_guild_window_invites_excludes_and_revokes_by_name",
+  "shared_commands": [
+    13,
+    41
+  ],
   "not_applicable": {
-    "state": "Guest access belongs to the active GameSession.",
-    "protocol": "Guest actions extend CHAT_INTENT, guest room lists extend GUILD_QUERY and guest speech adds a chat line kind.",
-    "view": "The guild chat tab will list invited rooms and display guest speakers.",
-    "input": "The guild chat menu will submit invite, exclude and guest speech actions.",
+    "state": "The chat panel keeps the guest rooms of the last guild query.",
+    "protocol": "Session decodes guest rooms and guest lines and encodes guest speech.",
+    "view": "The guild chat tab lists invited rooms and displays guest speakers.",
+    "input": "The chat composer sends guest speech; the guild window invites and excludes guests by name (801).",
     "settings": "The extension has no separate settings."
   }
 }

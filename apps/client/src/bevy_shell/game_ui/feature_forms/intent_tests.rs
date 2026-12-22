@@ -479,15 +479,6 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
             },
         ),
         (
-            7,
-            "2",
-            "",
-            GuildIntent::RevokeInvite {
-                guild: own,
-                character: [3; 16],
-            },
-        ),
-        (
             10,
             "2",
             "1",
@@ -513,7 +504,6 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
         (4, "1", "", "Enter a row number from the list"),
         (4, "9", "", "Enter a row number from the list"),
         (6, "3", "", "Enter a row number from the list"),
-        (7, "", "", "Enter a row number from the list"),
         (10, "1", "", "Enter a member row and a rank level"),
         (10, "9", "1", "Enter a member row and a rank level"),
     ] {
@@ -522,6 +512,35 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
         click(&mut app, Some(action))?;
         assert!(commands.try_recv().is_err(), "button {action} row {row:?}");
         assert!(summary(&mut app).contains(message), "button {action}");
+    }
+    // An invitation and a chat guest are named; an empty name says so and sends nothing.
+    let guest = |invite| GuildCommand::GuestEdit {
+        name: "Bryn".into(),
+        invite,
+    };
+    for (action, wanted) in [
+        (
+            7,
+            GuildCommand::Intent(GuildIntent::RevokeInviteByName {
+                guild: own,
+                name: "Bryn".into(),
+            }),
+        ),
+        (14, guest(true)),
+        (15, guest(false)),
+    ] {
+        set(&mut app, 0, "");
+        click(&mut app, Some(action))?;
+        assert!(
+            commands.try_recv().is_err(),
+            "button {action} without a name"
+        );
+        assert!(summary(&mut app).contains("Enter a valid character name"));
+        set(&mut app, 0, " Bryn ");
+        click(&mut app, Some(action))?;
+        assert_eq!(commands.try_recv()?, PlayCommand::Guild(wanted));
+        outbox.bevy_guild_answered();
+        app.update();
     }
     Ok(())
 }

@@ -13,6 +13,11 @@ pub(super) struct Pending {
     dialog: ChannelDialog,
     focus_message: bool,
 }
+impl Pending {
+    pub(super) fn is_message(&self) -> bool {
+        self.field == Field::Message
+    }
+}
 pub(super) struct Awaiting {
     entity: Entity,
     generation: u64,
@@ -77,6 +82,7 @@ fn perform(
                 owner.generation(),
                 pending.mode,
                 &submitted,
+                state.drafts,
             ) else {
                 return false;
             };

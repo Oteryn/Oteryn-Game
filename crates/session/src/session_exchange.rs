@@ -725,10 +725,13 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
-    pub(super) fn non_loot_event_count(&self) -> usize {
+    /// The events the queue bound counts: party loot has its own bound, a category its message's.
+    pub(super) fn bounded_event_count(&self) -> usize {
         self.events
             .iter()
-            .filter(|event| !server_messages::is_party_loot(event))
+            .filter(|event| {
+                !server_messages::is_party_loot(event) && !server_messages::is_category(event)
+            })
             .count()
     }
 
@@ -750,7 +753,7 @@ impl<S: SessionStream> Session<S> {
                 notice.carry_evicted_tracker_loss(&evicted);
             }
         } else if self.events.len() >= MAX_QUEUED_EVENTS
-            && self.non_loot_event_count() >= MAX_QUEUED_EVENTS
+            && self.bounded_event_count() >= MAX_QUEUED_EVENTS
         {
             return Err(SessionError::EventQueueOverflow {
                 limit: MAX_QUEUED_EVENTS,

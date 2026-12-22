@@ -1,16 +1,23 @@
 {
   "mechanic": "0589-npc-shop-options",
   "kind": "handlers",
-  "id": "0589-npc-shop-options-negotiation",
-  "status": "unsupported",
+  "id": "0589-npc-shop-options-handler",
+  "status": "supported",
   "commands": [],
-  "direction": "bidirectional",
-  "reason": "The client lane wires this negotiated extension into its existing trade panel.",
+  "direction": "client_to_server",
+  "capability": 589,
+  "entry_owner": "native",
+  "entry": "features/0081-npc-shop/input.rs::PlayLink::npc_shop_options",
+  "test": "bevy_shell/game_ui/npc_shop/tests/options.rs::gap_0589_npc_shop_options_reach_the_server",
+  "shared_commands": [
+    8,
+    97
+  ],
   "not_applicable": {
-    "state": "The existing trade state remains the owner.",
-    "protocol": "The capability extends the existing trade protocol.",
-    "view": "The existing trade panel owns presentation.",
-    "input": "The existing trade panel owns input.",
-    "settings": "The extension has no application setting."
+    "state": "The live shop state keeps the selected options.",
+    "protocol": "The negotiated options extend commands 8 and 97.",
+    "view": "The trade panel shows the options.",
+    "input": "The trade panel options are sent with quotes and purchases.",
+    "settings": "This capability adds no client settings."
   }
 }

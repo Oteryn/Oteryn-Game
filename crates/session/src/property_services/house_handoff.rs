@@ -89,6 +89,7 @@ impl<S: SessionStream> Session<S> {
         self.first_command_id = 1;
         self.last_probe_id = 0;
         self.duplicates.clear();
+        self.delivered_npc_purchases.clear();
         // Deltas received while waiting for the ACK belong to the source.
         self.events.clear();
         self.replay = Default::default();

@@ -182,7 +182,7 @@ pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
         panel.feedback = Some(
             match reason {
                 Some("holder_unavailable") => {
-                    "VIP data is temporarily unavailable. Try again in a moment."
+                    tr!("VIP data is temporarily unavailable. Try again in a moment.")
                 }
                 _ => tr!("VIP service unavailable"),
             }
