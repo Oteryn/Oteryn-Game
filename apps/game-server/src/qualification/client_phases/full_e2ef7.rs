@@ -3045,19 +3045,34 @@ async fn party_spell_journey(
     }
     gate.pass("two-admissions");
     cost.pass("two-admissions");
-    // The retained server-owned ranking row carries the durable vocation.
-    // Read it rather than guessing class from a generic refusal or profile env.
-    let observed = query(caster, request(1, 0, 1, 0)).await?;
-    let own = observed
-        .own_row
-        .ok_or("party prerequisite: server ranking has no own build row")?;
-    let words = match oteryn_gameplay_progression::wheel::base_vocation(&own.vocation) {
+    // GeneralStats serves the durable vocation, promoted or not, for every character; a
+    // ranking own row may be absent.
+    let (stats, vocation_id) = general_stats::query(caster, 50).await?;
+    let vocation_id =
+        vocation_id.ok_or("party prerequisite: served GeneralStats has no vocation")?;
+    let vocation = [
+        "none",
+        "druid",
+        "elder_druid",
+        "sorcerer",
+        "master_sorcerer",
+        "knight",
+        "elite_knight",
+        "paladin",
+        "royal_paladin",
+        "monk",
+        "exalted_monk",
+    ]
+    .into_iter()
+    .find(|key| character::vocation_id(key) == Some(vocation_id))
+    .ok_or_else(|| format!("party prerequisite: unknown served vocation id {vocation_id}"))?;
+    let words = match oteryn_gameplay_progression::wheel::base_vocation(vocation) {
         Some("sorcerer") => "utori mas sio",
         Some("druid") => "utura mas sio",
         Some("paladin") => "utamo mas sio",
         Some("knight") => "utito mas sio",
         Some("monk") => "utevo mas sio",
-        _ => return Err(format!("party-prerequisite-blocked:served-vocation={};served-level={};required=class,level-32,premium;ordinary-admission-has-no-party-spell-vocation", own.vocation, own.level).into()),
+        _ => return Err(format!("party-prerequisite-blocked:served-vocation={};served-level={};required=class,level-32,premium;ordinary-admission-has-no-party-spell-vocation", vocation, stats.level).into()),
     };
     let index = qualification_spell_index(book, words)?;
     let spell = book.indexed(index).ok_or("party compiled index absent")?;
@@ -3066,9 +3081,9 @@ async fn party_spell_journey(
         .copied()
         .ok_or("party initial vitals absent")?;
     let solo = caster.cast_spell(index, casts::SpellTarget::None, false).await
-        .map_err(|e| format!("party solo cast: {e};served-vocation={};served-level={};required-level={},premium={}", own.vocation, own.level, spell.level, spell.premium))?;
+        .map_err(|e| format!("party solo cast: {e};served-vocation={};served-level={};required-level={},premium={}", vocation, stats.level, spell.level, spell.premium))?;
     verify_party_refusal(&solo, before, caster.actor_vitals().copied().ok_or("party solo lost vitals")?, casts::SpellCastDisposition::Rejected)
-        .map_err(|e| format!("party prerequisite-or-gate-blocked: {e};served-vocation={};served-level={};required-level={},premium={}", own.vocation, own.level, spell.level, spell.premium))?;
+        .map_err(|e| format!("party prerequisite-or-gate-blocked: {e};served-vocation={};served-level={};required-level={},premium={}", vocation, stats.level, spell.level, spell.premium))?;
     let crate::spell::Execution::PartyBuff(buff) = &spell.execution else {
         return Err("party spell lacks party execution".into());
     };

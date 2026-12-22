@@ -125,7 +125,15 @@ def journey_groups(root: Path = ROOT) -> list[str]:
     block = re.search(r"const GROUPS: &\[\(&str, &\[&str\]\)\] = &\[(.*?)\n\];", source, re.DOTALL)
     if block is None:
         raise PlanError("GROUPS registry not found in verdict.rs")
-    names = re.findall(r'^\s*\("([a-z0-9_]+)",', block[1], re.MULTILINE)
+    names = []
+    for line in block[1].splitlines():
+        line = line.split("//", 1)[0].strip()
+        if not line:
+            continue
+        entry = re.fullmatch(r'\("([a-z0-9_]+)",\s*&\[[^]]*\]\),', line)
+        if entry is None:
+            raise PlanError(f"unrecognized GROUPS entry: {line}")
+        names.append(entry[1])
     if not names or "rows" not in names or len(set(names)) != len(names):
         raise PlanError("GROUPS registry is empty, has duplicates or lacks rows")
     return names

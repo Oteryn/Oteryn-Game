@@ -161,6 +161,26 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(matrix.plan("custom", rows="all", batch="50")[-1]["env"]["OTERYN_E2E_ROW_BATCH"],
                          f"300:{matrix.OPEN_END}")
 
+    def test_unknown_or_malformed_group_entry_is_an_error(self):
+        registry = 'const GROUPS: &[(&str, &[&str])] = &[\n    ("rows", &[]),\n    %s\n];\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / matrix.VERDICT
+            path.parent.mkdir(parents=True)
+            path.write_text(registry % '("npc_sweep", &["rows"]), // comment', encoding="utf-8")
+            self.assertEqual(matrix.journey_groups(root), ["rows", "npc_sweep"])
+            for entry in ('("Core", &[]),', '("core-2", &[]),', '("core", &[])', '("core"),', "EXTRA,"):
+                path.write_text(registry % entry, encoding="utf-8")
+                with self.subTest(entry=entry), self.assertRaisesRegex(matrix.PlanError, "GROUPS entry"):
+                    matrix.journey_groups(root)
+
+    def test_opt_in_sweeps_are_registered_and_planned_only_when_named(self):
+        self.assertIn("npc_sweep", self.groups)
+        self.assertTrue(matrix.opt_in("npc_sweep"))
+        shards = matrix.plan("custom", groups="npc_sweep")
+        self.assertEqual([(s["name"], s["env"]["NODE_BOOT_E2E_ONLY"]) for s in shards],
+                         [("g-npc-sweep", "npc_sweep")])
+
     def test_invalid_inputs_fail_the_plan(self):
         for kwargs in ({"groups": "corr"}, {"groups": "rows"}, {"groups": "core;core"},
                        {"rows": "45:20"}, {"rows": "5"}, {"batch": "0"}, {"batch": "x"}, {}):
