@@ -195,6 +195,11 @@ impl Console {
         if let Some(channel) = self
             .channels
             .iter()
+            .filter(|tab| {
+                // A guild nobody listed yet is a new invitation, never the own guild's channel.
+                !matches!((tab, line), (ChannelTab::Guild, ChatLine::Guild(line))
+                    if self.guests.unlisted == Some(line.guild_id))
+            })
             .find(|tab| super::view::channel_line(self, tab, line, None))
         {
             if visible

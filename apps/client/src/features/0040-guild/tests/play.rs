@@ -390,3 +390,22 @@ fn guild_panel_buttons_page_through_the_member_activity() -> Result<(), Error> {
         .join()
         .map_err(|_| "Guild activity test thread panicked")?
 }
+
+#[test]
+fn guild_form_captions_are_translated() -> Result<(), Error> {
+    let (link, _, _) = play_channel();
+    let form = crate::play::FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Guild")
+        .ok_or("missing guild form")?;
+    let view = link.feature_form_view(form);
+    assert!(view.localized_captions);
+    let polish = include_str!(
+        "../../../../../../crates/client-ui/src/components/localization/locales/pl.json"
+    );
+    for caption in view.labels.iter().chain(view.buttons) {
+        assert!(polish.contains(&format!("\"{caption}\": ")), "{caption}");
+    }
+    Ok(())
+}

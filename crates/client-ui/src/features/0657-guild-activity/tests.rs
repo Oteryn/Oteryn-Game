@@ -63,11 +63,23 @@ fn activity_needs_the_capability_a_guild_and_a_following_page() {
     let mut legacy = panel();
     legacy.activity.selected = false;
     assert_eq!(request(&mut legacy, Intent::Activity), None);
+    assert_eq!(
+        legacy.feedback.as_deref(),
+        Some("Guild activity is unavailable in this session")
+    );
     let mut guildless = panel();
     guildless.own = None;
     assert_eq!(request(&mut guildless, Intent::Activity), None);
+    assert_eq!(
+        guildless.feedback.as_deref(),
+        Some("You are not in a guild")
+    );
     let mut panel = panel();
     assert_eq!(request(&mut panel, Intent::MoreActivity), None);
+    assert_eq!(
+        panel.feedback.as_deref(),
+        Some("There is no older guild activity to show")
+    );
     assert!(!panel.pending);
     assert_eq!(
         request(&mut panel, Intent::Activity),

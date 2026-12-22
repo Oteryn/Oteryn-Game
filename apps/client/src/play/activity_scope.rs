@@ -62,7 +62,11 @@ impl Outbox {
             return Ok(PlayCommand::Feature(refresh));
         }
         if !mailbox.activity_reset_commands
-            && std::mem::take(&mut mailbox.chat.console.guests.refresh_due)
+            && mailbox
+                .chat
+                .console
+                .guests
+                .take_refresh(std::time::Instant::now())
         {
             return Ok(PlayCommand::Guild(
                 oteryn_client_runtime::guild::GuildCommand::GuestRooms,

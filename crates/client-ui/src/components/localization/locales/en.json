@@ -1026,5 +1026,13 @@
  "Activity": "Activity",
  "More activity": "More activity",
  "Perfect Shot": "Perfect Shot",
- "The list has changed. Refresh to go back to its first page.": "The list has changed. Refresh to go back to its first page."
+ "The list has changed. Refresh to go back to its first page.": "The list has changed. Refresh to go back to its first page.",
+ "Guild activity is unavailable in this session": "Guild activity is unavailable in this session",
+ "You are not in a guild": "You are not in a guild",
+ "There is no older guild activity to show": "There is no older guild activity to show",
+ "Leave guild": "Leave guild",
+ "Found guild": "Found guild",
+ "Guild or character name": "Guild or character name",
+ "Rank level": "Rank level",
+ "Row number (members, then invitations)": "Row number (members, then invitations)"
 }

@@ -14,6 +14,11 @@ pub(super) fn is_party_loot(event: &SessionEvent) -> bool {
         if matches!(delta.value, ServerMessage::PartyLoot(_)))
 }
 
+/// A category is queued only in front of its own message and shares that message's queue slot.
+pub(super) fn is_category(event: &SessionEvent) -> bool {
+    matches!(event, SessionEvent::ServerMessageCategory(_))
+}
+
 pub(super) fn validate_join(
     selected: &[u32],
     snapshots: &[GatedSnapshot],

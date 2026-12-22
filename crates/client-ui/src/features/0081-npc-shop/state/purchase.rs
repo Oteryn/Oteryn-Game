@@ -1,8 +1,10 @@
 //! Names the purchase a trade result and an inventory change belong to (capability 629).
-use super::{LiveShop, Quote};
+use super::{EntityRef, LiveShop, Quote};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Purchase {
+    /// The merchant it was ordered from; another merchant's shop does not show it.
+    pub(super) npc: EntityRef,
     /// "5 × Rope", as it was ordered.
     units: String,
     command_id: Option<u64>,
@@ -11,8 +13,9 @@ pub struct Purchase {
 }
 
 impl Purchase {
-    pub(super) fn new(units: String) -> Self {
+    pub(super) fn new(npc: EntityRef, units: String) -> Self {
         Self {
+            npc,
             units,
             command_id: None,
             accepted: None,

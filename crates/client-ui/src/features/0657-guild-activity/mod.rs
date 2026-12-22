@@ -16,17 +16,27 @@ pub struct GuildActivity {
     pub next: Option<ActivityCursor>,
 }
 
-/// Ask for the newest page, or with `more` for the page after the last one shown.
+/// Ask for the newest page, or with `more` for the page after the last one shown. A request that
+/// cannot be made says why.
 pub fn request(panel: &mut GuildPanel, more: bool) -> Option<GuildCommand> {
-    if !panel.selected || !panel.activity.selected || panel.pending {
+    if !panel.selected || panel.pending {
         return None;
     }
-    let guild = panel.own.as_ref()?.guild;
-    let before = if more {
-        Some(panel.activity.next?)
+    let refusal = if !panel.activity.selected {
+        Some(tr!("Guild activity is unavailable in this session"))
+    } else if panel.own.is_none() {
+        Some(tr!("You are not in a guild"))
+    } else if more && panel.activity.next.is_none() {
+        Some(tr!("There is no older guild activity to show"))
     } else {
         None
     };
+    if let Some(refusal) = refusal {
+        panel.feedback = Some(refusal.into());
+        return None;
+    }
+    let guild = panel.own.as_ref()?.guild;
+    let before = panel.activity.next.filter(|_| more);
     panel.pending = true;
     panel.feedback = None;
     Some(GuildCommand::Activity(ActivityQuery { guild, before }))

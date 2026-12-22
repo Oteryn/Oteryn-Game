@@ -39,12 +39,11 @@ impl Outbox {
         }
         let reply = session.guild(command).await?;
         if let GuildReply::GuestRooms { result } = reply {
-            if let Some(rooms) = result {
-                oteryn_client_ui::chat_guild_guest::replace_rooms(
-                    &mut lock(&self.0).chat.console,
-                    rooms,
-                );
-            }
+            oteryn_client_ui::chat_guild_guest::rooms_result(
+                &mut lock(&self.0).chat.console,
+                result,
+                std::time::Instant::now(),
+            );
             return Ok(());
         }
         let refresh =

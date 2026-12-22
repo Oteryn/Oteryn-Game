@@ -46,7 +46,9 @@ impl LiveShop {
             self.weights.clear();
         }
         self.window = window;
-        if self.window.open.is_none() {
+        if let Some((npc, _)) = self.window.open {
+            self.purchase = self.purchase.take().filter(|purchase| purchase.npc == npc);
+        } else {
             self.finish_trade();
         }
     }
@@ -245,7 +247,7 @@ impl LiveShop {
         self.pending_pack_in_backpacks = self.options_selected.then_some(packed);
         self.pending = true;
         self.purchase = (self.attribution_selected && quote.side == NpcTradeSide::Buy)
-            .then(|| Purchase::new(self.units_text(quote, amount)));
+            .then(|| Purchase::new(quote.npc, self.units_text(quote, amount)));
         self.feedback = tr!("Trade pending").into();
         Some(intent)
     }

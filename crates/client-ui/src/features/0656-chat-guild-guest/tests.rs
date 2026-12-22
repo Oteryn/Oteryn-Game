@@ -162,3 +162,46 @@ fn an_open_invitation_keeps_its_tab_when_the_player_looks_elsewhere() {
     panel.console.select(crate::chat::ConsoleTab::All);
     assert!(panel.console.channels.contains(&tab));
 }
+
+#[test]
+fn the_first_line_of_a_new_invitation_leaves_the_own_guild_tab_read() {
+    let mut panel = panel();
+    panel.console.open_channel(ChannelTab::Guild);
+    panel.console.open_channel(ChannelTab::ServerLog);
+    let mut hear = |guild: [u8; 16]| {
+        line_received(&mut panel, guild);
+        panel.console.receive_line(&line(guild, 2, "hello"), "Me");
+        (
+            panel.console.tab_unread(Some(&ChannelTab::Guild)),
+            panel.console.tab_unread(None),
+        )
+    };
+    assert_eq!(hear([3; 16]), (false, true));
+    assert_eq!(hear(OWN), (true, true));
+}
+
+#[test]
+fn a_refused_room_list_keeps_the_rooms_and_is_read_again_a_few_times() {
+    let mut panel = panel();
+    let console = &mut panel.console;
+    let mut now = Instant::now();
+    console.guests.refresh();
+    for _ in 0..=MAX_RETRIES {
+        assert!(console.guests.take_refresh(now));
+        assert!(!console.guests.take_refresh(now), "one read at a time");
+        rooms_result(console, None, now);
+        assert!(room(console, HOST).is_some());
+        assert!(!console.guests.take_refresh(now), "not at once");
+        now += RETRY_DELAY;
+    }
+    assert!(!console.guests.take_refresh(now), "the retries are bounded");
+    // The next hint starts over, and an answer ends the retries.
+    console.guests.refresh();
+    assert!(console.guests.take_refresh(now));
+    rooms_result(console, None, now);
+    now += RETRY_DELAY;
+    assert!(console.guests.take_refresh(now));
+    rooms_result(console, Some(Vec::new()), now);
+    assert!(room(console, HOST).is_none());
+    assert!(!console.guests.take_refresh(now + RETRY_DELAY));
+}

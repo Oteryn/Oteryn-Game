@@ -3,6 +3,11 @@
 use crate::chat::{ChannelTab, ChatPanel, Console};
 use oteryn_client_runtime::chat_guild_room::GuildRoomState;
 pub use oteryn_client_runtime::chat_guild_room::{GUILD_GUEST_RANK, GuestRoom};
+use std::time::{Duration, Instant};
+
+/// A refused room list is read again after this delay, at most this many times in a row.
+const RETRY_DELAY: Duration = Duration::from_secs(5);
+const MAX_RETRIES: u8 = 3;
 
 /// The guest side of the chat console.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -11,11 +16,26 @@ pub struct GuestChats {
     pub rooms: Vec<GuestRoom>,
     /// The room list has no push: it is read again when something hints that it changed.
     pub refresh_due: bool,
+    retry_at: Option<Instant>,
+    retries: u8,
+    /// The guild of the line being received, if it is neither the own guild nor a listed room.
+    pub(crate) unlisted: Option<[u8; 16]>,
 }
 
 impl GuestChats {
     pub fn refresh(&mut self) {
         self.refresh_due = self.selected;
+        self.retries = 0;
+    }
+
+    /// Whether to read the room list now: something hinted at a change, or a retry is due.
+    pub fn take_refresh(&mut self, now: Instant) -> bool {
+        let due = self.selected && (self.refresh_due || self.retry_at.is_some_and(|at| at <= now));
+        if due {
+            self.refresh_due = false;
+            self.retry_at = None;
+        }
+        due
     }
 }
 
@@ -26,7 +46,9 @@ pub fn line_received(panel: &mut ChatPanel, guild: [u8; 16]) {
         GuildRoomState::Absent => true,
         GuildRoomState::Unavailable => false,
     };
-    if foreign && room(&panel.console, guild).is_none() {
+    let unlisted = foreign && room(&panel.console, guild).is_none();
+    panel.console.guests.unlisted = unlisted.then_some(guild);
+    if unlisted {
         panel.console.guests.refresh();
     }
 }
@@ -44,6 +66,18 @@ pub fn tabs(rooms: &[GuestRoom]) -> Vec<ChannelTab> {
 #[must_use]
 pub fn room(console: &Console, guild: [u8; 16]) -> Option<&GuestRoom> {
     console.guests.rooms.iter().find(|room| room.guild == guild)
+}
+
+/// The reply to a room list read. A refusal, such as a busy guild, says nothing about the
+/// invitations: the known rooms stay and the list is read again a little later.
+pub fn rooms_result(console: &mut Console, rooms: Option<Vec<GuestRoom>>, now: Instant) {
+    if let Some(rooms) = rooms {
+        console.guests.retries = 0;
+        replace_rooms(console, rooms);
+    } else if console.guests.retries < MAX_RETRIES {
+        console.guests.retries += 1;
+        console.guests.retry_at = Some(now + RETRY_DELAY);
+    }
 }
 
 /// The server's room list replaces the previous one; a tab whose invitation ended closes. The
