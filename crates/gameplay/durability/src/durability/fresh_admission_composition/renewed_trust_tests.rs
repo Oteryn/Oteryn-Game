@@ -21,6 +21,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signer, SigningKey};
 use fixture::{TestResult, debug, id};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 const SOURCE: &str = "renewed-trust-platform";
 const OLD_KEY: &str = "key-old";
@@ -386,6 +387,17 @@ impl Login {
         })
     }
 
+    /// Trust of the committed guard, read without any lock.
+    async fn guard_row(&self, key_id: &str) -> TestResult<Option<bool>> {
+        Ok(sqlx::query_scalar(
+            "SELECT trusted FROM game_durability_admission_signing_trust_guards \
+             WHERE key_id = $1",
+        )
+        .bind(key_id)
+        .fetch_optional(&self.h.pool)
+        .await?)
+    }
+
     /// Revision of the whole key set.
     async fn floor(&self) -> TestResult<String> {
         Ok(sqlx::query_scalar(
@@ -405,6 +417,26 @@ impl Login {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         Ok(())
+    }
+
+    /// Wait until a pass of this database waits for a lock.
+    async fn wait_for_blocked_pass(&self) -> TestResult {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
+                 WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            )
+            .fetch_one(&self.h.pool)
+            .await?;
+            if blocked {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() > deadline {
+                return Err("no pass waits for a lock".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
     }
 
     async fn renewed_rows(&self) -> TestResult<Vec<(String, String)>> {
@@ -729,6 +761,191 @@ fn account_refusal_is_kept_when_its_login_cannot_be_composed() -> TestResult {
         let trust = trust_observation(login.trusted(NEW_KEY, 11, now))?;
         assert!(login.compose_observed(NEW_KEY, trust).await?.is_err());
         assert_eq!(login.guard(NEW_KEY).await?, None);
+        Ok(())
+    })
+}
+
+const SHARE_TRUST: &str =
+    "SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:fresh-signing-trust', 0))";
+const HOLD_TRUST: &str =
+    "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:fresh-signing-trust', 0))";
+const SHARE_REGISTRATION: &str = "SELECT source_authority \
+     FROM game_durability_native_source_registration WHERE registration_id = 1 FOR SHARE";
+
+#[test]
+fn logins_share_the_trust_and_its_writer_has_it_alone() -> TestResult {
+    run("trust_lock", async |login: &Login| {
+        let now = clock(&login.h.pool).await?;
+        login.accept(login.trusted(OLD_KEY, 10, now)).await?;
+        let account = login.subject(OLD_KEY)?.account_id;
+
+        // Another login is between its lock of the trust and its commit.
+        let mut other = login.h.pool.begin().await?;
+        sqlx::query(SHARE_TRUST).execute(&mut *other).await?;
+        sqlx::query(SHARE_REGISTRATION).execute(&mut *other).await?;
+        let composed = login
+            .compose_observed(OLD_KEY, account_observation(&account, 1, now)?)
+            .await??;
+        assert!(matches!(composed, ObservedFreshAdmission::Composed(_)));
+        let revoked = Trust {
+            trusted: false,
+            ..login.trusted(OLD_KEY, 11, now)
+        };
+        let (accepted, released) = tokio::join!(login.accept(revoked), async {
+            login.wait_for_blocked_pass().await?;
+            assert_eq!(login.guard_row(OLD_KEY).await?, Some(true));
+            other.commit().await?;
+            TestResult::Ok(())
+        });
+        released?;
+        accepted?;
+        assert_eq!(login.guard(OLD_KEY).await?, Some((11, false)));
+
+        // A login that starts while the trust is written waits and reads the new one.
+        let mut writer = login.h.pool.begin().await?;
+        sqlx::query(HOLD_TRUST).execute(&mut *writer).await?;
+        let (composed, released) = tokio::join!(
+            login.compose_observed(OLD_KEY, account_observation(&account, 2, now)?),
+            async {
+                login.wait_for_blocked_pass().await?;
+                writer.commit().await?;
+                TestResult::Ok(())
+            },
+        );
+        released?;
+        let ObservedFreshAdmission::Composed(composed) = composed?? else {
+            return Err("the login was not composed".into());
+        };
+        assert!(
+            login
+                .request(&composed, &login.subject(OLD_KEY)?, now)
+                .is_err()
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn account_answer_waits_only_for_a_login_of_the_same_account() -> TestResult {
+    run("account_floor_lock", async |login: &Login| {
+        let now = clock(&login.h.pool).await?;
+        let account = login.subject(OLD_KEY)?.account_id;
+        let accept = async |account: &str, revision, allowed| {
+            login
+                .h
+                .root
+                .accept_native_source_observation(
+                    &login.h.node,
+                    account_answer(account, revision, now, allowed)?,
+                )
+                .await?;
+            TestResult::Ok(())
+        };
+        accept(&account, 1, true).await?;
+
+        // A login read this account and has not committed yet.
+        let mut reader = login.h.pool.begin().await?;
+        sqlx::query(SHARE_REGISTRATION)
+            .execute(&mut *reader)
+            .await?;
+        sqlx::query(
+            "SELECT source_revision FROM game_durability_native_source_floors \
+             WHERE floor_subject = $1 FOR SHARE",
+        )
+        .bind(format!("account:{account}"))
+        .execute(&mut *reader)
+        .await?;
+        accept(&canonical_uuid(&id(41)), 1, true).await?;
+        let (accepted, released) = tokio::join!(accept(&account, 2, false), async {
+            login.wait_for_blocked_pass().await?;
+            assert_eq!(login.account_floor().await?, Some(("1".into(), true)));
+            reader.commit().await?;
+            TestResult::Ok(())
+        });
+        released?;
+        accepted?;
+        assert_eq!(login.account_floor().await?, Some(("2".into(), false)));
+        Ok(())
+    })
+}
+
+#[test]
+fn login_publishes_a_trust_that_its_own_acceptance_could_not_publish() -> TestResult {
+    run("trust_behind", async |login: &Login| {
+        // Platform's clock is ahead, so the acceptance keeps the trust without a guard.
+        let ahead = clock(&login.h.pool).await? + 2;
+        login.accept(login.trusted(OLD_KEY, 10, ahead)).await?;
+        assert_eq!(login.guard(OLD_KEY).await?, None);
+        login.wait_until(ahead).await?;
+        let account = login.subject(OLD_KEY)?.account_id;
+        let composed = login
+            .compose_observed(OLD_KEY, account_observation(&account, 1, ahead)?)
+            .await??;
+        assert!(matches!(composed, ObservedFreshAdmission::Composed(_)));
+        assert_eq!(login.guard(OLD_KEY).await?, Some((10, true)));
+        Ok(())
+    })
+}
+
+#[test]
+fn first_trust_from_two_connections_ends_with_the_newer_one() -> TestResult {
+    run("trust_first_rows", async |login: &Login| {
+        let now = clock(&login.h.pool).await?;
+        let second = DurabilityRoot::connect_test_runtime(&login.h.database.url)?;
+        assert!(second.maintain_ready_once().await?);
+        let (older, newer) = tokio::join!(
+            login.accept(login.trusted(OLD_KEY, 10, now)),
+            second.accept_native_source_observation(
+                &login.h.node,
+                trust_observation(login.trusted(OLD_KEY, 11, now))?,
+            ),
+        );
+        older?;
+        newer?;
+        assert_eq!(login.floor().await?, "11");
+        assert_eq!(login.guard(OLD_KEY).await?, Some((11, true)));
+        Ok(())
+    })
+}
+
+#[test]
+fn revocation_gets_through_a_stream_of_logins() -> TestResult {
+    run("trust_stream", async |login: &Login| {
+        let now = clock(&login.h.pool).await?;
+        login.accept(login.trusted(OLD_KEY, 10, now)).await?;
+        let account = login.subject(OLD_KEY)?.account_id;
+        let second = DurabilityRoot::connect_test_runtime(&login.h.database.url)?;
+        assert!(second.maintain_ready_once().await?);
+        let revoked = trust_observation(Trust {
+            trusted: false,
+            ..login.trusted(OLD_KEY, 11, now)
+        })?;
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let composed = std::sync::atomic::AtomicU64::new(0);
+        let (stream, revocation) = tokio::join!(
+            async {
+                while !done.load(Ordering::Relaxed) {
+                    let revision = composed.fetch_add(1, Ordering::Relaxed) + 1;
+                    let answer = account_observation(&account, revision, now)?;
+                    let _ = login.compose_observed(OLD_KEY, answer).await??;
+                }
+                TestResult::Ok(())
+            },
+            async {
+                // The stream runs before the revocation asks for the trust.
+                while composed.load(Ordering::Relaxed) < 3 {
+                    tokio::task::yield_now().await;
+                }
+                let accepted = second
+                    .accept_native_source_observation(&login.h.node, revoked)
+                    .await;
+                done.store(true, Ordering::Relaxed);
+                accepted
+            },
+        );
+        stream?;
+        revocation?;
+        assert_eq!(login.guard(OLD_KEY).await?, Some((11, false)));
         Ok(())
     })
 }

@@ -546,7 +546,7 @@ const INVENTORY: &[Worker] = &[
         name: "checkpoint native source publication",
         owner: "checkpoint_native_source_publication",
         source: "crates/gameplay/durability/src/durability/native_admission_source.rs",
-        line: 669,
+        line: 729,
         case: None,
         finding: "",
     },

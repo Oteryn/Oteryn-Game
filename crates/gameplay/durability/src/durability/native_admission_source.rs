@@ -1,6 +1,7 @@
 //! Durable non-rollback state for the authenticated native-admission source.
 
 use crate::durability::db::commit_semantic_read;
+use super::admission_authority_guards::RowLock;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -301,12 +302,45 @@ pub(super) fn valid_observation(value: &SourceObservation) -> bool {
         && value.semantic_facts.len() <= HTTP_BODY_BYTES
 }
 
+/// The lock of the fresh signing trust, held until the transaction ends. Every login
+/// reads the trust rows, so shared row locks alone could hold a revocation up for ever:
+/// a new shared lock may pass a writer that waits. This lock has a fair queue. It is
+/// taken before the registration row and the rows it covers. It also covers a
+/// first row, which nobody can lock yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TrustLock {
+    /// A login that reads the trust.
+    Shared,
+    /// Whoever writes the trust floor or its guard.
+    Exclusive,
+}
+
+pub(super) async fn lock_fresh_trust(
+    tx: &mut Transaction<'_, Postgres>,
+    lock: TrustLock,
+) -> Result<()> {
+    sqlx::query(match lock {
+        TrustLock::Shared => {
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:fresh-signing-trust', 0))"
+        }
+        TrustLock::Exclusive => {
+            "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:fresh-signing-trust', 0))"
+        }
+    })
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Database-visible custody fence shared by every native-source mutation and
 /// reconciliation read. The caller must prove possession of the exact current
 /// #415 incarnation (share-locked until commit, so a concurrent revoke or
 /// supersession serializes with this transaction) and be the durable custody
 /// holder. Process-local state, a retained fact or persisted source state alone
 /// never establishes custody.
+///
+/// It is alone with the source. A pass that only accepts observations or reads
+/// floors shares the row instead ([`require_custody`]).
 pub(super) async fn fence_custody(
     tx: &mut Transaction<'_, Postgres>,
     custody: &NodeIncarnationProof,
@@ -314,11 +348,29 @@ pub(super) async fn fence_custody(
     if !prove_current_incarnation(tx, custody).await? {
         return Err(DurabilityError::Unavailable);
     }
+    require_custody(tx, custody, RowLock::Update).await
+}
+
+/// The registration row names `custody` as the holder. The caller has proven that
+/// incarnation in this transaction. With `Share` the custody cannot move until the
+/// commit, but other passes accept beside this one: each floor then has its own row
+/// lock, and the fresh trust its [`TrustLock`].
+pub(super) async fn require_custody(
+    tx: &mut Transaction<'_, Postgres>,
+    custody: &NodeIncarnationProof,
+    lock: RowLock,
+) -> Result<()> {
     let custody = custody.fact();
-    let holder = sqlx::query(
-        "SELECT uuid_send(custody_node_id), custody_registration_revision::text \
-         FROM game_durability_native_source_registration WHERE registration_id=1 FOR UPDATE",
-    )
+    let holder = sqlx::query(match lock {
+        RowLock::Share => {
+            "SELECT uuid_send(custody_node_id), custody_registration_revision::text \
+             FROM game_durability_native_source_registration WHERE registration_id=1 FOR SHARE"
+        }
+        RowLock::Update => {
+            "SELECT uuid_send(custody_node_id), custody_registration_revision::text \
+             FROM game_durability_native_source_registration WHERE registration_id=1 FOR UPDATE"
+        }
+    })
     .fetch_optional(&mut **tx)
     .await?
     .ok_or(DurabilityError::Unavailable)?;
@@ -407,8 +459,8 @@ async fn retain_overtaken_trust(
 }
 
 /// Accept one valid observation in the caller's transaction, which holds the
-/// custody fence, and before it the admission relation locks for a fresh signing
-/// trust. The caller commits only on `Ok`.
+/// custody, and before it the admission relation locks and the exclusive trust lock
+/// for a fresh signing trust. The caller commits only on `Ok`.
 pub(super) async fn accept_locked(
     tx: &mut Transaction<'_, Postgres>,
     root: DurabilityRoot,
@@ -419,7 +471,7 @@ pub(super) async fn accept_locked(
     let observation_subject = observation.subject.observation_key();
     let signing_key_id = observation.subject.signing_key_id();
     let fresh_trust_key = observation.fresh_trust_key();
-    let registered = sqlx::query_scalar::<_, String>("SELECT source_authority FROM game_durability_native_source_registration WHERE registration_id=1 FOR UPDATE")
+    let registered = sqlx::query_scalar::<_, String>("SELECT source_authority FROM game_durability_native_source_registration WHERE registration_id=1 FOR SHARE")
         .fetch_optional(&mut **tx).await?.ok_or(DurabilityError::Unavailable)?;
     if registered != observation.source_authority {
         return Err(DurabilityError::Unavailable);
@@ -654,11 +706,19 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    // The one lock order: admission relations, then the registration row.
-                    if observation.fresh_trust_key().is_some() {
+                    // The one lock order: admission relations, incarnation, trust lock,
+                    // registration row, floor, guard.
+                    let trust = observation.fresh_trust_key().is_some();
+                    if trust {
                         lock_admission_relations(&mut tx).await?;
                     }
-                    fence_custody(&mut tx, &custody).await?;
+                    if !prove_current_incarnation(&mut tx, &custody).await? {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    if trust {
+                        lock_fresh_trust(&mut tx, TrustLock::Exclusive).await?;
+                    }
+                    require_custody(&mut tx, &custody, RowLock::Share).await?;
                     accept_locked(&mut tx, root, &observation).await?;
                     commit_semantic_transaction(tx, deadline).await
                 })

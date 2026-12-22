@@ -496,6 +496,14 @@ pub enum GuardPublicationDisposition {
     Conflict,
 }
 
+/// The row lock a pass takes on a row it reads. A pass that may write the row
+/// asks for `Update` at once: two passes that both raise a shared lock deadlock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RowLock {
+    Share,
+    Update,
+}
+
 /// Fixed accepted storage byte caps; shared executor integration remains required.
 #[derive(Clone)]
 pub struct AdmissionGuardStore {
@@ -736,6 +744,7 @@ impl AdmissionGuardStore {
         &self,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         key: &AdmissionAuthorityGuardKeyV1,
+        lock: Option<RowLock>,
     ) -> Result<(Option<sqlx::postgres::PgRow>, Vec<u8>)> {
         let (table, fields, encoded_key) = key_storage(key, self.maximum_guard_bytes)?;
         // Guard payload length before transfer in the same protected snapshot.
@@ -748,6 +757,16 @@ impl AdmissionGuardStore {
             .push_bind(super::MAX_ADMISSION_ROW_BYTES)
             .push(" THEN (SELECT jsonb_object_agg(key, value) FROM jsonb_each_text(to_jsonb(g) - 'change_json')) END AS mirrors FROM ").push(table).push(" g WHERE ");
         key_predicate(&mut query, fields);
+        // A statement that waited here still returns the newest version of this one row.
+        match lock {
+            None => {}
+            Some(RowLock::Share) => {
+                query.push(" FOR SHARE OF g");
+            }
+            Some(RowLock::Update) => {
+                query.push(" FOR UPDATE OF g");
+            }
+        }
         let row = query.build().fetch_optional(&mut **transaction).await?;
         Ok((row, encoded_key))
     }
@@ -771,7 +790,7 @@ impl AdmissionGuardStore {
                         super::admission_journal::begin_pass_transaction(holder, deadline).await?;
                     super::db::lock_admission_relations(&mut transaction).await?;
                     let (row, _) = store
-                        .guard_projection_locked(&mut transaction, &key)
+                        .guard_projection_locked(&mut transaction, &key, None)
                         .await?;
                     let row = row.ok_or(DurabilityError::InvalidStoredState)?;
                     let payload: Option<String> = row.try_get("payload")?;
@@ -789,8 +808,28 @@ impl AdmissionGuardStore {
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         key: &AdmissionAuthorityGuardKeyV1,
     ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
+        self.load_with(transaction, key, None).await
+    }
+
+    /// [`Self::load_locked`], and the row stays locked until the transaction ends. A row
+    /// that does not exist yet cannot be locked; its first insert fails for the second writer.
+    pub(super) async fn load_row_locked(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        key: &AdmissionAuthorityGuardKeyV1,
+        lock: RowLock,
+    ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
+        self.load_with(transaction, key, Some(lock)).await
+    }
+
+    async fn load_with(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        key: &AdmissionAuthorityGuardKeyV1,
+        lock: Option<RowLock>,
+    ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
         use sqlx::Row;
-        let (row, encoded_key) = self.guard_projection_locked(transaction, key).await?;
+        let (row, encoded_key) = self.guard_projection_locked(transaction, key, lock).await?;
         let Some(row) = row else {
             let history: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_durability_admission_guard_history WHERE guard_key = $1)").bind(encoded_key).fetch_one(&mut **transaction).await?;
             if history {
