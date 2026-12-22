@@ -18,6 +18,7 @@ use crate::content::world_reward_claims::bind_embedded_reward_claims;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::map::overlay::TilePos;
 use crate::map::view::placement_key;
 use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
@@ -395,6 +396,48 @@ fn tile(at: Position) -> TilePos {
     }
 }
 
+/// The host gives every player the live state of a Monk, but this Character has no vocation
+/// in PostgreSQL. Logout would save the Monk's Harmony, and the next login refuses it. So
+/// the document starts from the stored facts, as a first entry does.
+async fn durable_cast_state(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let character = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence absent")?
+        .character_id;
+    let facts = match load_character_cast_facts(owner.root, owner.character, character).await {
+        CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. } => facts,
+        CastFactsLoad::Unavailable => return Err("stored cast facts".into()),
+    };
+    let monk = owner
+        .root
+        .read_character_monk_state(owner.character, character)
+        .await
+        .map_err(debug)?;
+    let runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    states
+        .actors
+        .retain(|(present, held, _)| (*present, *held) != (actor, session));
+    states
+        .initialize(
+            &runtime,
+            actor,
+            session,
+            facts,
+            (monk.harmony(), monk.serene_forced_remaining_micros()),
+            owner.owner_now(),
+        )
+        .ok_or("live state from the stored facts")?;
+    Ok(())
+}
+
 async fn play_through(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -402,6 +445,7 @@ async fn play_through(
     document: &Document,
     place: &mut String,
 ) -> TestResult {
+    durable_cast_state(owner, admitted).await?;
     let facts = Facts::load()?;
     let npcs = prepare(owner, admitted, document).await?;
     let claims = resolve_claims(owner, document, &facts)?;
