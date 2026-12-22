@@ -744,13 +744,16 @@ async fn observe_fishing_frames(
             return Err("missing ice-hole placement".into());
         };
         hole.expected_revision = 1;
-        let refused = client
-            .world_context_use(&encode_item_use_intent(&intent).map_err(debug)?)
-            .await?;
-        assert_eq!(
-            decode_use_result(&refused.payload).map_err(debug)?,
-            UseDisposition::NothingToUse
-        );
+        // A fresh catch roll can miss by chance, so one refusal proves nothing.
+        for _ in 0..128 {
+            let refused = client
+                .world_context_use(&encode_item_use_intent(&intent).map_err(debug)?)
+                .await?;
+            assert_eq!(
+                decode_use_result(&refused.payload).map_err(debug)?,
+                UseDisposition::NothingToUse
+            );
+        }
         panel.apply(client.inventory().cloned());
         assert_eq!(quantities(&panel), expected);
         assert_client_hole(&client, 7237)?;
