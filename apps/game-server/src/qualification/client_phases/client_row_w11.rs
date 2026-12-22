@@ -5,7 +5,7 @@
 use super::*;
 use oteryn_dev_client::client_runtime::boss_encounter as wire;
 
-const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
+const BOSS: &str = "oteryn:boss.goshnar_s_cruelty";
 
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
@@ -42,7 +42,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         wire::BossActivityReply::Accepted {
             deadline_unix_ms, ..
         } => format!("accepted:{deadline_unix_ms:?}"),
-        wire::BossActivityReply::Refused(reason) => format!("refused:{reason:?}"),
+        // Any character gets a refusal away from the lever; the mechanic is the entry.
+        wire::BossActivityReply::Refused(reason) => {
+            return Err(verdict::HarnessError::boxed(
+                verdict::Cause::Precondition {
+                    name: "accepted-lever-entry".into(),
+                },
+                format!("lever entry refused: {reason:?}"),
+            ));
+        }
     };
     let malformed = client
         .session_mut()

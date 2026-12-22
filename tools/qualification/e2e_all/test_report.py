@@ -176,6 +176,14 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(complete)
         self.assertIn("pz-aggression:FAIL:mana_spent", output)
 
+    def test_core_combat_slice_neither_replaces_nor_duplicates_the_full_row(self):
+        core = ("SEAM_EVIDENCE e2e_all scenario=C01.core-offensive-stand status=FAIL "
+                "seconds=1.500 evidence=no_hit cause=assertion root=C01/offensive-stand")
+        row = "SEAM_EVIDENCE e2e_all scenario=C01.full status=PASS seconds=9.000"
+        self.assertNotIn("C01.full", results(core))
+        self.assertEqual(results(core + "\n" + row)["C01.full"][0], "PASS")
+        self.assertFalse(summary([("C01", "Melee")], results(core + "\n" + row))[1])
+
     def test_combat_failures_and_content_skips_never_qualify(self):
         for status, counts, reason in [
             ("FAIL", "pass=0 fail=1 skipped=0", "speed_unchanged"),

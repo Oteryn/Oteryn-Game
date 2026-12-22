@@ -3621,53 +3621,141 @@ pub(super) async fn journeys(
     client = character_core(client, clients, world, started_quest).await?;
     client = include!("full_e2ef3_registration.rs");
     client = floor_journey(client, clients, world).await?;
-    client_guild::guild(&mut client).await?;
-    client_party::party(&mut client).await?;
-    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
-    let buddy: String = sqlx::query_scalar(
-        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-    )
-    .bind(clients.characters[0].as_slice())
-    .fetch_one(&mut connection)
-    .await?;
-    client_vip::add(&mut client, &buddy).await?;
-    client_player_trade::pair(&mut client, clients).await?;
-    client_prey::prey(&mut client).await?;
-    client_task_board::task_board(&mut client).await?;
-    client_imbue::imbue(&mut client).await?;
-    client_hireling::hireling(&mut client).await?;
-    client_browse_field::browse_field(&mut client).await?;
-    client_daily_boost::daily_boost(&mut client).await?;
-    let path = route(world, TOWN, |at| near_locker(world, at))
-        .ok_or("town has no reachable authored depot locker")?;
-    walk(&mut client, world, &path).await?;
-    client_depot_search::depot_search(&mut client).await?;
-    client_stash::stash(&mut client).await?;
-    client_market::market(&mut client).await?;
-    shop_journey(&mut client, world, &metadata.npcs, clients).await?;
-    client_hotkey_equip::hotkey_equip(&mut client).await?;
-    client_item_forge::item_forge(&mut client).await?;
-    client_store::store(&mut client, clients.url, true).await?;
-    let after = destination(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        StepDirection::West,
-    )
-    .map(|at| ActorPosition {
-        x: i32::from(at.x),
-        y: i32::from(at.y),
-        floor: -i16::from(at.floor),
+    // The core mechanics are independent: a failing one is recorded and the rest still run.
+    let mut results = client_dev_client::MechanicResults::default();
+    let mut blocked_by = None;
+    macro_rules! core_mechanic {
+        ($mechanic:literal, $operation:expr) => {
+            if blocked_by.is_some() {
+                client_dev_client::keep_going(&mut results, $mechanic, blocked_by, Ok(()));
+            } else {
+                let operation: TestResult = $operation.await;
+                let failed =
+                    client_dev_client::keep_going(&mut results, $mechanic, None, operation);
+                if failed && !client.session_mut().is_usable() {
+                    blocked_by = Some($mechanic);
+                }
+            }
+        };
+    }
+    core_mechanic!("guild", client_guild::guild(&mut client));
+    core_mechanic!("party", client_party::party(&mut client));
+    core_mechanic!("vip", async {
+        let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+        let buddy: String = sqlx::query_scalar(
+            "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut connection)
+        .await?;
+        client_vip::add(&mut client, &buddy).await
     });
-    client = client_disconnect_resume::recover(client, clients, after).await?;
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-    client_hunt::hunt(&mut client).await?;
-    travel_to_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.poison_spider",
-    )
-    .await?;
+    core_mechanic!(
+        "player_trade",
+        client_player_trade::pair(&mut client, clients)
+    );
+    core_mechanic!("prey", client_prey::prey(&mut client));
+    core_mechanic!("task_board", client_task_board::task_board(&mut client));
+    core_mechanic!("imbue", client_imbue::imbue(&mut client));
+    core_mechanic!("hireling", client_hireling::hireling(&mut client));
+    core_mechanic!(
+        "browse_field",
+        client_browse_field::browse_field(&mut client)
+    );
+    core_mechanic!("daily_boost", client_daily_boost::daily_boost(&mut client));
+    core_mechanic!("depot_search", async {
+        let from = tile(client.world_spatial().actor_position)?;
+        let path = route(world, from, |at| near_locker(world, at))
+            .ok_or("town has no reachable authored depot locker")?;
+        walk(&mut client, world, &path).await?;
+        client_depot_search::depot_search(&mut client).await
+    });
+    core_mechanic!("stash", client_stash::stash(&mut client));
+    core_mechanic!("market", client_market::market(&mut client));
+    core_mechanic!(
+        "npc_shop",
+        shop_journey(&mut client, world, &metadata.npcs, clients)
+    );
+    core_mechanic!(
+        "hotkey_equip",
+        client_hotkey_equip::hotkey_equip(&mut client)
+    );
+    core_mechanic!("item_forge", client_item_forge::item_forge(&mut client));
+    core_mechanic!("store", client_store::store(&mut client, clients.url, true));
+    let core = if let Some(prerequisite) = blocked_by {
+        for mechanic in ["disconnect_resume", "hunt", "death"] {
+            client_dev_client::keep_going(&mut results, mechanic, Some(prerequisite), Ok(()));
+        }
+        client_dev_client::mechanics_failed(results)
+    } else {
+        core_combat(client, clients, world, &metadata.spawns, results).await
+    };
+    if let Err(error) = &core {
+        evidence(&format!("e2e_groups core=failed error={error}"));
+    }
+    profile_result.and(core).and(packets_released).and(sweeps)
+}
+
+/// The end of the core: it replaces the connection, fights and dies, so it runs last.
+async fn core_combat(
+    client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    mut results: client_dev_client::MechanicResults,
+) -> TestResult {
+    let resumed = async {
+        let after = destination(
+            world,
+            tile(client.world_spatial().actor_position)?,
+            StepDirection::West,
+        )
+        .map(|at| ActorPosition {
+            x: i32::from(at.x),
+            y: i32::from(at.y),
+            floor: -i16::from(at.floor),
+        });
+        client_disconnect_resume::recover(client, clients, after).await
+    }
+    .await;
+    let mut client = match resumed {
+        Ok(client) => client,
+        Err(error) => {
+            client_dev_client::keep_going(&mut results, "disconnect_resume", None, Err(error));
+            for mechanic in ["hunt", "death"] {
+                client_dev_client::keep_going(
+                    &mut results,
+                    mechanic,
+                    Some("disconnect_resume"),
+                    Ok(()),
+                );
+            }
+            return client_dev_client::mechanics_failed(results);
+        }
+    };
+    let hunt = async {
+        travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await?;
+        client_hunt::hunt(&mut client).await
+    }
+    .await;
+    if client_dev_client::keep_going(&mut results, "hunt", None, hunt)
+        && !client.session_mut().is_usable()
+    {
+        client_dev_client::keep_going(&mut results, "death", Some("hunt"), Ok(()));
+        return client_dev_client::mechanics_failed(results);
+    }
+    let death = core_death(client, clients, world, spawns).await;
+    client_dev_client::keep_going(&mut results, "death", None, death);
+    client_dev_client::mechanics_failed(results)
+}
+
+async fn core_death(
+    mut client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    travel_to_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
     client_death::death(&mut client, clients).await?;
     let respawn = client.world_spatial().actor_position;
     let old_session = client.join_snapshot().game_session_id;
@@ -3697,9 +3785,7 @@ pub(super) async fn journeys(
         "mechanic=death state=relogged position={respawn:?} health={}",
         client.actor_vitals().ok_or("death relog vitals")?.health
     ));
-
-    drop(client);
-    profile_result.and(packets_released).and(sweeps)
+    Ok(())
 }
 
 async fn profile_journey(
