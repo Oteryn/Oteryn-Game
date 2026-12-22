@@ -589,6 +589,14 @@ fn check_cast_damage(dealt: &[(DamageElement, u64)], visible_hp: u64) -> TestRes
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
+    // Its own untouched character: the build changes and the row needs no earlier kills.
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P22D_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let best = tr::COMMAND_TYPE_BESTIARY_TRACKER;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
