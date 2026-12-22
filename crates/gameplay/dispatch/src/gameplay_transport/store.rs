@@ -997,7 +997,25 @@ async fn purchase_retained_or_new(
         let held = owner.root.has_store_purchase_request(
             request.purchase_request_id, account, *fence.character_id.as_bytes(),
         ).await.inspect_err(purchase_recovery::flag).ok()?;
-        return (!held).then(|| refusal(wire::StorePurchaseCode::StaleQuote));
+        if !held {
+            return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+        }
+        // Only a refusal of Platform is final here: nothing was debited.
+        let confirmed = rules::PurchaseStoreOffer {
+            purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).ok()?,
+            account_id: crate::domain::AccountId::from_bytes(account).ok()?,
+            character_id: fence.character_id,
+            offer_key: request.offer_key.clone(),
+            catalog_revision: request.catalog_revision.clone(),
+            price: request.price,
+            currency: rules::CurrencyKind::TibiaCoin,
+        };
+        let saved = owner.root.read_store_purchase_answer(PurchaseRequest {
+            purchase_request_id: request.purchase_request_id, account_id: account,
+            character_id: *fence.character_id.as_bytes(), binding: confirmed.binding_digest().into(),
+        }).await.inspect_err(purchase_recovery::flag).ok()??;
+        let code = serde_json::from_slice::<RetainedAnswer>(&saved).ok()?.code()?;
+        return (code != wire::StorePurchaseCode::Accepted).then(|| refusal(code));
     };
     let cosmetic = crate::content::store_cosmetics::offer(&request.offer_key);
     if let Some(offer) = cosmetic {

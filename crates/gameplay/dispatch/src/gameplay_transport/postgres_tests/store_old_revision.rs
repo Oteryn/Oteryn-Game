@@ -3,7 +3,7 @@
 #![allow(clippy::expect_used)]
 
 use super::fixture::{Harness, debug, id};
-use super::store_fixtures::{FakePlatform, Ledger, purchase, sha256, uuid};
+use super::store_fixtures::{FakePlatform, Ledger, purchase, serve, sha256, uuid};
 use super::store_service_fixtures::{CHARACTER, buyer, case};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::store::StoreCharacterService;
@@ -13,7 +13,7 @@ use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::store::platform_document;
 use crate::native_admission_source::store::{PurchaseResult, PurchaseStoreOffer, StoreClient};
 use oteryn_gameplay_economy::store as rules;
-use oteryn_protocol_oteryn::{prey, store as wire};
+use oteryn_protocol_oteryn::{CommandStatus, prey, store as wire};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
@@ -120,6 +120,26 @@ fn old_revision() -> TestResult<String> {
     Ok(sha256(documents.last().ok_or("predecessor")?.as_bytes()))
 }
 
+/// What the journal binds of a plain purchase.
+fn quote_digest(
+    seed: u8,
+    account: [u8; 16],
+    offer: &str,
+    revision: &str,
+    price: u64,
+) -> TestResult<[u8; 32]> {
+    Ok(rules::PurchaseStoreOffer {
+        purchase_request_id: rules::PurchaseRequestId::from_bytes(id(seed)).map_err(debug)?,
+        account_id: crate::domain::AccountId::from_bytes(account).map_err(debug)?,
+        character_id: crate::domain::CharacterId::from_bytes(id(CHARACTER)).map_err(debug)?,
+        offer_key: offer.into(),
+        catalog_revision: revision.into(),
+        price,
+        currency: rules::CurrencyKind::TibiaCoin,
+    }
+    .binding_digest())
+}
+
 async fn exercise(h: &Harness) -> TestResult {
     prepare_current_session(h).await?;
     super::daily_reward_fixtures::epoch(h, 1).await?;
@@ -182,6 +202,68 @@ async fn exercise(h: &Harness) -> TestResult {
     let revision = old_revision()?;
     let document = platform_document(&revision).ok_or("old catalogue")?;
     let offers = document["offers"].as_array().ok_or("offers")?;
+
+    // Wildcards without a reservation: Platform refused them and it was released, or
+    // the answer is still unknown.
+    let offer = "store:prey-wildcards-5";
+    let price = offers
+        .iter()
+        .find(|row| row["offer_key"] == offer)
+        .and_then(|row| row["unit_price"].as_str())
+        .ok_or("old wildcards")?
+        .parse()?;
+    for (seed, state, answer) in [
+        (
+            190,
+            2,
+            r#"convert_to('{"result":"INSUFFICIENT_BALANCE","order_id":null,"operation_ids":[]}','UTF8')"#,
+        ),
+        (191, 1, "NULL"),
+    ] {
+        let binding = sha256(&quote_digest(seed, account, offer, &revision, price)?);
+        let mut tx = h.pool.begin().await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "SET LOCAL session_replication_role = replica;
+             INSERT INTO store_purchase_requests
+                 (purchase_request_id,account_id,character_id,binding_digest,state,answer,
+                  created_at,checkout_world_id)
+             VALUES ('{}','{}','{}','\\x{binding}',{state},{answer},
+                     statement_timestamp()-interval '1 hour','{}');",
+            uuid(&id(seed)),
+            uuid(&account),
+            uuid(&id(CHARACTER)),
+            uuid(&world)
+        )))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let payload = wire::encode_purchase_request(&wire::StorePurchaseRequest {
+            purchase_request_id: id(seed),
+            offer_key: offer.into(),
+            catalog_revision: revision.clone(),
+            price,
+            currency: "TIBIA_COIN".into(),
+            requested_name: None,
+        })
+        .map_err(debug)?;
+        for _ in 0..2 {
+            let command = (wire::COMMAND_TYPE_STORE_PURCHASE, payload.clone());
+            if state == 2 {
+                let result = purchase(&owner, &mut admitted, command).await?;
+                assert_eq!(result.code, wire::StorePurchaseCode::InsufficientBalance);
+            } else {
+                let reply = serve(&owner, &mut admitted, &[command]).await?;
+                assert!(
+                    reply
+                        .iter()
+                        .all(|(status, _)| *status == CommandStatus::Rejected),
+                    "an open purchase got a final answer: {reply:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(ledger.lock().map_err(|_| "ledger")?.purchases, 0);
+
     let mut prices = Vec::new();
     for (seed, order) in (200_u8..).zip(&ORDERS) {
         let label = format!("{} answered={}", order.offer, order.answered);
@@ -235,16 +317,7 @@ async fn exercise(h: &Harness) -> TestResult {
         let [operation] = operation_ids.as_slice() else {
             return Err(format!("operations of {label}").into());
         };
-        let quote = rules::PurchaseStoreOffer {
-            purchase_request_id: rules::PurchaseRequestId::from_bytes(id(seed)).map_err(debug)?,
-            account_id: crate::domain::AccountId::from_bytes(account).map_err(debug)?,
-            character_id: crate::domain::CharacterId::from_bytes(id(CHARACTER)).map_err(debug)?,
-            offer_key: order.offer.into(),
-            catalog_revision: revision.clone(),
-            price,
-            currency: rules::CurrencyKind::TibiaCoin,
-        }
-        .binding_digest();
+        let quote = quote_digest(seed, account, order.offer, &revision, price)?;
         let service = match order.offer {
             wire::CHARACTER_NAME_CHANGE_OFFER => Some(StoreCharacterService::Rename(NAME.into())),
             crate::durability::store::CHARACTER_SEX_CHANGE_OFFER => {
