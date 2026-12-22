@@ -1,7 +1,9 @@
 //! G19 battle list metadata query (capability 17, command 740).
-//! 1. Admit both provisioned characters and wait until each sees the other.
+//! 1. Admit both provisioned characters, walk the first next to the second and wait until
+//!    each sees the other.
 //! 2. Each queries the metadata of the other player entity plus an unknown entity: the server
-//!    must fill in the other player's vocation and answer nothing for the unknown reference.
+//!    must fill in the other player's vocation and shared-guild flag (read-only SQL) and answer
+//!    nothing for the unknown reference.
 //! 3. Log both out.
 
 use super::*;
@@ -116,15 +118,12 @@ async fn pump(a: &mut DevClientSession, b: &mut DevClientSession) -> TestResult 
     Ok(())
 }
 
-/// Waits until `a` sees `b`; returns `b` as `a` sees it.
-async fn see_each_other(
-    a: &mut DevClientSession,
-    b: &mut DevClientSession,
-) -> TestResult<EntityRef> {
-    let target = own(b)?.identity;
+/// Waits until `b` sees `a`; returns `a` as `b` sees it.
+async fn seen_back(a: &mut DevClientSession, b: &mut DevClientSession) -> TestResult<EntityRef> {
+    let target = own(a)?.identity;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     loop {
-        if let Some(found) = seen(a, target) {
+        if let Some(found) = seen(b, target) {
             return Ok(found);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -162,7 +161,28 @@ async fn durable_family(clients: &SeamClients<'_>, index: usize) -> TestResult<u
     Ok(u8::try_from(family)?)
 }
 
-fn judge(rows: &[wire::PlayerMetadata], player: EntityRef, expected: u8) -> TestResult {
+/// Whether the second character shares a guild with the first, read-only SQL.
+async fn durable_same_guild(clients: &SeamClients<'_>) -> TestResult<bool> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let same = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b \
+         USING (guild_id) WHERE a.character_id = encode($1, 'hex')::uuid \
+         AND b.character_id = encode($2, 'hex')::uuid)",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(same)
+}
+
+fn judge(
+    rows: &[wire::PlayerMetadata],
+    player: EntityRef,
+    expected: u8,
+    same_guild: bool,
+) -> TestResult {
     let row = rows
         .iter()
         .find(|row| row.entity == player)
@@ -171,6 +191,13 @@ fn judge(rows: &[wire::PlayerMetadata], player: EntityRef, expected: u8) -> Test
         return Err(format!(
             "step=metadata observed=vocation:{:?} needed=durable-family:{expected}",
             row.vocation
+        )
+        .into());
+    }
+    if row.same_guild != Some(same_guild) {
+        return Err(format!(
+            "step=metadata observed=same-guild:{:?};needed=durable:{same_guild}",
+            row.same_guild
         )
         .into());
     }
@@ -207,12 +234,12 @@ async fn body(
         durable_family(clients, 0).await?,
         durable_family(clients, 1).await?,
     );
-    let b_seen = see_each_other(a, b).await?;
-    let a_own = own(a)?;
-    let a_seen =
-        seen(b, a_own.identity).ok_or("step=admit observed=first-player-not-in-view-of-second")?;
-    judge(&ask(a, b_seen).await?, b_seen, b_family)?;
-    judge(&ask(b, a_seen).await?, a_seen, a_family)
+    let same_guild = durable_same_guild(clients).await?;
+    // Walk the first player next to the second, then wait for the view in both directions.
+    let b_seen = full_row_g15::see_each_other(a, b, clients).await?;
+    let a_seen = seen_back(a, b).await?;
+    judge(&ask(a, b_seen).await?, b_seen, b_family, same_guild)?;
+    judge(&ask(b, a_seen).await?, a_seen, a_family, same_guild)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -257,19 +284,17 @@ mod tests {
         let row = |entity, vocation| wire::PlayerMetadata {
             entity,
             vocation,
-            same_guild: None,
+            same_guild: Some(false),
         };
-        assert!(judge(&[row(player, Some(2))], player, 2).is_ok());
-        assert!(judge(&[row(player, None)], player, 0).is_err());
-        assert!(judge(&[row(player, Some(1))], player, 2).is_err());
-        assert!(judge(&[], player, 2).is_err());
-        assert!(
-            judge(
-                &[row(player, Some(2)), row(unknown_entity(), Some(1))],
-                player,
-                2
-            )
-            .is_err()
-        );
+        assert!(judge(&[row(player, Some(2))], player, 2, false).is_ok());
+        assert!(judge(&[row(player, Some(2))], player, 2, true).is_err());
+        assert!(judge(&[row(player, None)], player, 0, false).is_err());
+        assert!(judge(&[row(player, Some(1))], player, 2, false).is_err());
+        assert!(judge(&[], player, 2, false).is_err());
+        let unknown = wire::PlayerMetadata {
+            same_guild: None,
+            ..row(unknown_entity(), Some(1))
+        };
+        assert!(judge(&[row(player, Some(2)), unknown], player, 2, false).is_err());
     }
 }

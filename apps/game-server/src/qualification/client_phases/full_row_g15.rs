@@ -120,7 +120,7 @@ async fn pump(a: &mut DevClientSession, b: &mut DevClientSession) -> TestResult 
 }
 
 /// Waits until `a` sees `b`; returns `b` as `a` sees it.
-async fn see_each_other(
+pub(super) async fn see_each_other(
     a: &mut DevClientSession,
     b: &mut DevClientSession,
     clients: &SeamClients<'_>,
