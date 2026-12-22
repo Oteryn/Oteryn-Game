@@ -2034,7 +2034,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         .split_once("\n#[cfg(test)]\n#[test]\nfn nbroute_step_rejections")
         .ok_or("production body")?;
     let (owner, _) = include_str!("mod.rs")
-        .split_once("\nasync fn detect_parked_command")
+        .split_once("\nfn detect_parked_command")
         .ok_or("parked step helper")?;
     let (_, park_step) = owner
         .rsplit_once("\nfn park_step(")
