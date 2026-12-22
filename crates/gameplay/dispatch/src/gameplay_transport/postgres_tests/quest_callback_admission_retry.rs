@@ -96,6 +96,69 @@ fn fresh_quest_callback_admission_retries_busy_grizzly_lookup_postgres() -> Test
     result
 }
 
+/// The `sessions` stage of a join reads the speaker through the same holder. A holder that is busy
+/// when the stage starts is waited for inside the join window, not turned into a disconnect.
+#[test]
+fn join_sessions_stage_retries_a_busy_holder_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| run(busy_sessions_stage))
+}
+
+async fn busy_sessions_stage(admin: String) -> TestResult {
+    let harness =
+        Harness::create_with_admission_seed(admin, "join_sessions_retry", true, false).await?;
+    prepare_current_session(&harness).await?;
+    let result = {
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&harness, &authority);
+        deps.initialize(&owner).await;
+        assert!(!owner.states.chat.knows(deps.admitted.game_session_id));
+        harness.root.await_ready().await?;
+        let holder = fixture_checkout(harness.root.checkout_semantic_pass()).map_err(debug)?;
+        eprintln!("PG_EXECUTED join_sessions_stage_retries_a_busy_holder_postgres: holder occupied");
+        let mut stage = std::pin::pin!(join_stage(
+            Some(Instant::now() + Duration::from_secs(3)),
+            owner.prepare_snapshot_chat(deps.actor, deps.admitted, true, true),
+        ));
+        let first = poll_fn(|context| Poll::Ready(stage.as_mut().poll(context))).await;
+        let pending = first.is_pending();
+        holder
+            .run(|_, _| Box::pin(async { Ok(()) }))
+            .await
+            .map_err(debug)?;
+        let opened = match first {
+            Poll::Ready(result) => result,
+            Poll::Pending => stage.await,
+        };
+        let known = owner.states.chat.knows(deps.admitted.game_session_id);
+        (pending, matches!(opened, Some(Ok(_))), known)
+    };
+    harness.cleanup().await?;
+    assert_eq!(result, (true, true, true), "(waited, opened, known)");
+    Ok(())
+}
+
+#[test]
+fn callback_resume_refusal_names_its_step_and_a_spent_window() {
+    use crate::gameplay_transport::callback_resume_refusal;
+    assert_eq!(
+        callback_resume_refusal("grizzly_boss", true),
+        "event=quest_callback_resume_refused step=grizzly_boss reason=join_window_spent"
+    );
+    assert_eq!(
+        callback_resume_refusal("session_fence", false),
+        "event=quest_callback_resume_refused step=session_fence reason=refused"
+    );
+}
+
 #[test]
 fn grizzly_input_probe_deadline_reports_join_unavailable() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {

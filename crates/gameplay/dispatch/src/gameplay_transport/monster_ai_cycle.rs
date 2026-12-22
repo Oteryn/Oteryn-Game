@@ -499,7 +499,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // and bounded thinks need only the current player actors, including new arrivals.
         #[cfg(test)]
         trace.set("ai_census");
-        let swing_pass = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
+        let swing_due = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
+        // While the holder serves a foreground owner (a join, a logout) the profile checkout
+        // below is refused, so the swing cannot finish and stays due. Take its census once per
+        // think interval then, for admission and wake-up, not on every retry: the retries share
+        // the serving task with the very join they wait for and used up its admission window.
+        let swing_pass = swing_due
+            && (self.root.background_holder_ready()
+                || now.get() >= states.monster_melee.next_refused_census_us);
+        if swing_pass {
+            states.monster_melee.next_refused_census_us = due;
+        }
         let mut census = if swing_pass {
             let Ok(census) = runtime.positioned_melee_census() else {
                 return Ok(());
@@ -663,8 +673,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !states.spite_steps.creatures.is_pending()
             && !runtime.has_pending_source_creature_deaths()
         {
-            // An empty or entirely passive area still parks until the next cadence.
-            states.next_monster_ai_pass_us = due;
+            // An empty or entirely passive area still parks until the next cadence. A swing that
+            // is still due has not read this area yet, so it returns as soon as it may.
+            states.next_monster_ai_pass_us = if swing_due && !swing_pass {
+                due.min(states.monster_melee.next_refused_census_us)
+            } else {
+                due
+            };
             if swing_pass {
                 states.monster_melee.next_swing_pass_us = due;
             }

@@ -46,6 +46,131 @@ fn refused_monster_profile_checkout_retries_the_due_profile() -> TestResult {
     run("mmelee_profile_retry", &[Scenario::RangedProfile])
 }
 
+/// A due swing whose profile checkout is refused stays due and comes back many times a second.
+/// Only one of those retries per think interval may read the whole World again: the join that
+/// holds the holder runs on the same serving task and must not pay for the others.
+#[test]
+fn refused_swing_reads_the_world_once_per_think_interval() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_async(move |admin| async move {
+        let harness =
+            Harness::create_with_admission_seed(admin, "mmelee_census_once", false, false).await?;
+        println!("POSTGRES_STARTED mmelee_census_once");
+        let result = refused_census(&harness).await;
+        let cleanup = harness.cleanup().await;
+        result?;
+        println!("POSTGRES_COMPLETED mmelee_census_once");
+        cleanup
+    })
+}
+
+async fn refused_census(harness: &Harness) -> TestResult {
+    use crate::foundation::{ExactActorRef, MovementLocalPosition};
+
+    prepare_current_session(harness).await?;
+    let seal = harness.recovery.seal_current().map_err(debug)?;
+    let authority = harness
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) =
+        crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
+    let active = controller.active().ok_or("active native generation")?;
+    let cadence = crate::ai_think::CREATURE_THINK_INTERVAL_MILLIS * 1_000;
+    let retry = 50_000;
+    let (deps, first) = dependencies_at(
+        active,
+        &pin,
+        AttackCase::Hunter,
+        (3, 12, -7),
+        (-1, 12, -7),
+        Some(0),
+    )?;
+    let mut owner = deps.owner(harness, &authority);
+    owner.active_generation = Some(active);
+    owner.movement_cells = deps.room.movement_cells().into();
+    initialize_player(
+        &owner,
+        deps.actor,
+        deps.admitted.game_session_id,
+        crate::gameplay_transport::actor_spell::tests::FACTS.max_health,
+    )
+    .await?;
+
+    // Every admission of a new monster is one World census that the swing pass made.
+    let spawn = async |x: i32| -> TestResult<ExactActorRef> {
+        let mut runtime = deps.runtime.lock().await;
+        let content = runtime.content_pin().clone();
+        Ok(runtime
+            .realize_native_qualification_spawn_for_source(
+                u16::MAX - u16::try_from(x)?,
+                content,
+                AttackCase::Hunter.creature_key(),
+                MovementLocalPosition { x, y: 13, floor: -7 },
+            )
+            .map_err(debug)?
+            .actor)
+    };
+    let admitted = async |monster: ExactActorRef| {
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .monster_melee
+            .creature_ai
+            .state(monster)
+            .is_some()
+    };
+    let drain = async |now: u64| {
+        owner
+            .drain_monster_melee_at(SemanticTimeMicros::from_micros(now))
+            .await;
+    };
+
+    let start = FRESH_LOGIN_PROTECTION_MICROS + 1;
+    harness.root.request_ready();
+    assert!(harness.root.maintain_ready_once().await?);
+    // Holding the checkout is the readiness barrier for the entire busy phase.
+    let mut holder = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready())?;
+    assert!(!harness.root.background_holder_ready());
+    drain(start).await;
+    assert!(admitted(first).await, "the first refused swing still admits");
+
+    let second = spawn(2).await?;
+    for step in 1..=4 {
+        drain(start + step * retry).await;
+        assert!(
+            !admitted(second).await,
+            "retry {step} of a refused swing read the World again"
+        );
+    }
+    drain(start + cadence).await;
+    assert!(
+        admitted(second).await,
+        "a held holder must not stop admission beyond one think interval"
+    );
+
+    let third = spawn(4).await?;
+    drain(start + cadence + retry).await;
+    assert!(!admitted(third).await);
+    // The swing is still due, so the first pass after the holder returns reads the World at once.
+    let _ = holder
+        .return_to_pool_observed_until(Instant::now() + crate::durability::DB_PASS_DEADLINE)
+        .await;
+    assert!(harness.root.background_holder_ready());
+    drain(start + cadence + 2 * retry).await;
+    assert!(
+        admitted(third).await,
+        "a due swing must run as soon as the holder is free"
+    );
+    Ok(())
+}
+
 fn run(tag: &'static str, scenarios: &'static [Scenario]) -> TestResult {
     run_async(move |admin| async move {
         let harness = Harness::create_with_admission_seed(admin, tag, false, false).await?;
