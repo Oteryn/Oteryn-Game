@@ -96,6 +96,8 @@ fn fixture_items(profile: &str) -> Option<Vec<(u32, u32)>> {
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
         "c05-exiva" => Some(("sorcerer", 8, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "c10-soul" => Some(("sorcerer", 14, true)),
         "c12-monk-augment" => Some(("monk", 80, true)),
         "c16c-sorcerer" | "g23" => Some(("sorcerer", 100, false)),
         #[cfg(feature = "qualification-spawn")]
