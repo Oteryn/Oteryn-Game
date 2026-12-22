@@ -189,7 +189,7 @@ async fn wait_for_lever_arrival(
 }
 
 const CORRIDOR_Y: u16 = 31659;
-const WEAPON_ID: u32 = 7384; // Mystic Blade has a fully specified one-hand policy.
+pub(super) const WEAPON_ID: u32 = 7384; // Mystic Blade has a fully specified one-hand policy.
 const POTION_ID: u32 = 7643;
 const REWARD_ID: u32 = 3388;
 
@@ -211,7 +211,7 @@ pub(super) fn inventory_count(
     )
 }
 
-async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
     let definition = provisioning::item_reference(&provisioning::item_index()?, WEAPON_ID)?;

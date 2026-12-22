@@ -194,10 +194,14 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 
 /// A level 300 Sorcerer of its own, promoted by King Tibianus: the Wheel needs a promoted
 /// Premium character and stage one needs 250 points.
-async fn prepare_wheel_character(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn prepare_wheel_character(
+    clients: &SeamClients<'_>,
+    row: &str,
+    prerequisites: &str,
+) -> TestResult {
     character_prep::declare_seeded(
-        "P06.full",
-        "level-300-premium-sorcerer,two-crystal-coins",
+        row,
+        prerequisites,
         "ordinary levelling and the promotion fee exceed the row budget",
     );
     character_prep::prepare_build(clients, 1, 300, "w09-aid-audit").await?;
@@ -248,7 +252,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
-    prepare_wheel_character(clients).await?;
+    prepare_wheel_character(
+        clients,
+        "P06.full",
+        "level-300-premium-sorcerer,two-crystal-coins",
+    )
+    .await?;
     let mut client = connect_world(clients, 0xd6).await?;
     if !client
         .selected_capabilities()
@@ -296,7 +305,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let partial_vitals = *client
         .actor_vitals()
         .ok_or("step 2 dedication actor-vitals delta missing")?;
-    if partial_vitals.max_mana <= baseline.max_mana {
+    // The Sorcerer core slice grants six mana per point, and its conviction grants none.
+    if baseline.max_mana.checked_add(150) != Some(partial_vitals.max_mana) {
         return Err(format!(
             "step 2 dedication save had no max-mana delta: before={baseline:?} after={partial_vitals:?} reply={saved_partial:?}"
         )
@@ -323,7 +333,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let full_vitals = *client
         .actor_vitals()
         .ok_or("step 3 conviction actor-vitals delta missing")?;
-    if full_vitals.max_mana <= partial_vitals.max_mana {
+    if partial_vitals.max_mana.checked_add(150) != Some(full_vitals.max_mana) {
         return Err(format!(
             "step 3 full-slot dedication/conviction delta absent: partial={partial_vitals:?} full={full_vitals:?}"
         )

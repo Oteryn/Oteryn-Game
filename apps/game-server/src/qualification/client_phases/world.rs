@@ -1505,6 +1505,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(32) {
+                // Requires current Premium.
                 verdict::indexed("P07.full", async {
                     full_row_p07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1711,6 +1712,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(61) {
+                // Requires current Premium.
                 verdict::indexed("P02.full", async {
                     full_row_p02::run_packet(clients).await;
                     release_row_characters(clients).await
