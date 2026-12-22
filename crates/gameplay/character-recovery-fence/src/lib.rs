@@ -589,19 +589,22 @@ mod tests {
     #[test]
     fn an_exclusive_seal_is_refused_while_another_process_holds_the_fence() {
         let directory = directory("exclusive");
-        let open = || CharacterRecoveryStore::open(&directory, "scope", "issuer").unwrap();
+        let open = || CharacterRecoveryStore::open(&directory, "scope", "issuer").expect("open");
         // Two stores stand for two processes: each opens its own lock file.
         let (node, command) = (open(), open());
-        drop(node.authorize_fresh_store(event(1), 1).unwrap());
-        let running = node.seal_current().unwrap();
-        assert!(command.seal_exclusive().unwrap().is_none());
+        drop(node.authorize_fresh_store(event(1), 1).expect("authorize"));
+        let running = node.seal_current().expect("shared seal");
+        assert!(command.seal_exclusive().expect("refusal").is_none());
         drop(running);
-        let alone = command.seal_exclusive().unwrap().unwrap();
+        let alone = command
+            .seal_exclusive()
+            .expect("exclusive seal")
+            .expect("no other holder");
         assert_eq!(alone.record().recovery_generation, 1);
-        assert!(node.seal_exclusive().unwrap().is_none());
+        assert!(node.seal_exclusive().expect("refusal").is_none());
         drop(alone);
         assert!(node.seal_current().is_ok());
-        std::fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(directory).expect("cleanup");
     }
 
     #[test]
