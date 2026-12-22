@@ -78,6 +78,10 @@ struct Mission {
     /// One text with counters for the whole range.
     #[serde(default, deserialize_with = "present")]
     pieces: Option<Vec<Piece>>,
+    /// The texts of the mission with this name and range in the source journal of this quest,
+    /// which then no longer shows it.
+    #[serde(default, deserialize_with = "present")]
+    moves_from: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -179,7 +183,8 @@ pub(super) fn append(
                 .missions
                 .into_iter()
                 .map(|mission| {
-                    lower_mission(&scope, mission).map_err(|error| format!("{name}: {error}"))
+                    lower_mission(&scope, journals, mission)
+                        .map_err(|error| format!("{name}: {error}"))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             let journal = QuestLogQuest {
@@ -239,7 +244,11 @@ impl Scope<'_> {
     }
 }
 
-fn lower_mission(scope: &Scope<'_>, mission: Mission) -> Result<QuestLogMission, String> {
+fn lower_mission(
+    scope: &Scope<'_>,
+    journals: &mut [QuestLogQuest],
+    mission: Mission,
+) -> Result<QuestLogMission, String> {
     let bounds = scope.bounds(&mission.track)?;
     // One blank value past the track keeps a mission open at the last value of the track.
     let past = mission
@@ -258,12 +267,25 @@ fn lower_mission(scope: &Scope<'_>, mission: Mission) -> Result<QuestLogMission,
     {
         return Err(format!("invalid journal mission {name}: done_from"));
     }
-    let journal = match (mission.stages, mission.text, mission.pieces) {
-        (Some(stages), None, None) => {
-            let range = mission.start_value..=mission.end_value;
-            lower_stages(scope, name, range, stages)?
-        }
-        (None, text, pieces) => QuestJournal::Fixed(
+    let range = mission.start_value..=mission.end_value;
+    let journal = match (
+        mission.moves_from,
+        mission.stages,
+        mission.text,
+        mission.pieces,
+    ) {
+        (Some(source), None, None, None) => journals
+            .iter_mut()
+            .find(|journal| journal.key == source)
+            .and_then(|journal| {
+                let index = journal.missions.iter().position(|moved| {
+                    moved.name == *name && (moved.start_value..=moved.end_value) == range
+                })?;
+                Some(journal.missions.remove(index).journal)
+            })
+            .ok_or_else(|| format!("no source mission {name} to move from {source}"))?,
+        (None, Some(stages), None, None) => lower_stages(scope, name, range, stages)?,
+        (None, None, text, pieces) => QuestJournal::Fixed(
             lower_text(scope, text, pieces)
                 .map_err(|error| format!("invalid journal mission {name}: {error}"))?,
         ),

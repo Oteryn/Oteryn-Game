@@ -90,7 +90,6 @@ fn parse(
     let texts = SourceTexts::parse(texts)?;
     let mut entries = Vec::new();
     let mut exclusions = Vec::new();
-    let mut sea_serpent_missions = Vec::new();
     for quest in document.quests {
         let source = quest
             .identity
@@ -143,30 +142,6 @@ fn parse(
                 missions.push(native);
                 continue;
             }
-            if key == "oteryn:quest.tibia_tales"
-                && let Some(source_track) = mission
-                    .progress
-                    .strip_prefix("canary:quest-progress/quest/u8_2/the_hunt_for_the_sea_serpent/")
-            {
-                let track = match source_track {
-                    "fish_for_aserpent" => Some(super::super::sea_serpent::FISH),
-                    "quest_line" => Some(super::super::sea_serpent::TRACKS[0]),
-                    _ => None,
-                };
-                if let Some(track) = track
-                    && lowered.catalogue().track(track).is_some()
-                    && let Some(journal) = mission.journal.lower(lowered, &texts)?
-                {
-                    sea_serpent_missions.push(QuestLogMission {
-                        name: mission.name,
-                        track: track.into(),
-                        start_value: mission.start_value,
-                        end_value: mission.end_value,
-                        journal,
-                    });
-                    continue;
-                }
-            }
             // The donor labels this line as the second addon and gives it
             // Atrad's 1–2 text, but points it at Vescu's 1–9 potion track.
             let mission_progress = match (key.as_str(), mission.key.as_str()) {
@@ -193,23 +168,6 @@ fn parse(
                 journal,
             });
         }
-        if key == "oteryn:quest.no_rest_for_the_wicked_quest"
-            && let Some(mission) = native_mission(
-                lowered,
-                &key,
-                "Evil to the Core",
-                "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
-                &[
-                    (
-                        0,
-                        "Speak to Lai at Azzilon Castle and bring her 100 Demonic Core Essences.",
-                    ),
-                    (1, "You delivered 100 Demonic Core Essences to Lai."),
-                ],
-            )
-        {
-            missions.insert(0, mission);
-        }
         entries.push(QuestLogQuest {
             title: quest.display_name,
             key,
@@ -218,20 +176,6 @@ fn parse(
             start,
             hide_when_completed: quest.hide_when_completed,
             missions,
-        });
-    }
-    if !sea_serpent_missions.is_empty() {
-        let key = super::super::sea_serpent::QUEST;
-        entries.retain(|entry| entry.key != key);
-        exclusions.retain(|entry| entry.quest != key);
-        entries.push(QuestLogQuest {
-            key: key.into(),
-            title: "The Hunt for the Sea Serpent".into(),
-            kind: QuestLogKind::Storyline,
-            shown_in_quest_log: true,
-            start: Some((super::super::sea_serpent::FISH.into(), 1)),
-            hide_when_completed: false,
-            missions: sea_serpent_missions,
         });
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
@@ -251,32 +195,6 @@ fn parse(
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
-    })
-}
-
-fn native_mission(
-    lowered: &LoweredQuestState,
-    quest: &str,
-    name: &str,
-    track: &str,
-    stages: &[(i64, &str)],
-) -> Option<QuestLogMission> {
-    let declaration = lowered.catalogue().track(track)?;
-    let end_value = stages.last()?.0;
-    if declaration.quest != quest || declaration.max < end_value {
-        return None;
-    }
-    Some(QuestLogMission {
-        name: name.into(),
-        track: track.into(),
-        start_value: stages.first()?.0,
-        end_value,
-        journal: QuestJournal::PerStage(
-            stages
-                .iter()
-                .map(|(value, text)| (*value, super::JournalText::Text((*text).into())))
-                .collect(),
-        ),
     })
 }
 

@@ -13,6 +13,7 @@ A mission gives its text in exactly one form:
 - `"stages"`: one row per value of the range, `{"value": 1, "text": "..."}` or `{"value": 1, "pieces": [...]}`. Every value of the range needs a row. `{"value": 1, "blank": true}` states that the mission shows no text at that value; a mission needs at least one text. The last value may lie one past the track's maximum when it is blank, so that the mission never reads as completed.
 - `"text"`: one plain text for the whole range.
 - `"pieces"`: one text for the whole range that shows counters.
+- `"moves_from"`: the texts of the mission with the same name and range in the source journal of the named Quest, which then no longer shows that mission. The tracks stay the row's own.
 
 Pieces are joined in order without separators. A piece is `{"text": "..."}`, `{"track": "..."}` (the track's value) or `{"percentage": {"track": "...", "total": 18}}` (the value as a whole percentage of the total, which is at most the track's maximum). Their tracks belong to the row's Quest or its parent:
 

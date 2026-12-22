@@ -101,7 +101,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Eternity",
             ]
         } else if key == super::super::super::sea_serpent::QUEST {
-            // The source files both missions under Tibia Tales; the native journal owns them.
+            // The source files both missions under Tibia Tales; the entry journal
+            // (r4_sea_serpent.json) owns them.
             vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
         } else if key == "oteryn:quest.the_spirit_will_get_you_quest" {
             assert!(admitted.shown_in_quest_log);
@@ -223,7 +224,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                         entry.quest == key && entry.mission.as_deref() == mission["key"].as_str()
                     })
                 })
-                // The native Sea Serpent journal takes these two Tibia Tales missions.
+                // The Sea Serpent entry journal takes these two Tibia Tales missions.
                 .filter(|mission| {
                     key != "oteryn:quest.tibia_tales"
                         || !mission["progress"].as_str().is_some_and(|progress| {

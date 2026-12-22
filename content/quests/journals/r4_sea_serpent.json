@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "title": "The Hunt for the Sea Serpent",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/sea-serpent/fish",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Fish for a Serpent",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "start_value": 1,
+          "end_value": 5,
+          "moves_from": "oteryn:quest.tibia_tales"
+        },
+        {
+          "name": "The hunt for the Sea Serpent",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "start_value": 1,
+          "end_value": 2,
+          "moves_from": "oteryn:quest.tibia_tales"
+        }
+      ]
+    }
+  ]
+}

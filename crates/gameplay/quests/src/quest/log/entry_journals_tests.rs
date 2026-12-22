@@ -180,6 +180,9 @@ fn invalid_journal_texts_are_refused_with_their_file_name() -> Result<(), String
         json!({"stages": stages, "text": "Look."}),
         json!({"stages": stages, "pieces": pieces}),
         json!({"stages": stages, "text": "Look.", "pieces": pieces}),
+        json!({"stages": stages, "moves_from": QUEST}),
+        json!({"text": "Look.", "moves_from": QUEST}),
+        json!({"pieces": pieces, "moves_from": QUEST}),
         json!({"stages": [{"value": 1}, {"value": 2, "text": "Seen."}]}),
         json!({"stages": [
             {"value": 1, "text": "Look.", "pieces": pieces},
@@ -213,6 +216,8 @@ fn invalid_journal_texts_are_refused_with_their_file_name() -> Result<(), String
         (json!({"text": "Look.", "done_from": 0}), "done_from"),
         (json!({"text": "Look.", "done_from": 2}), "done_from"),
         (json!({"text": "Look.", "done_from": null}), "invalid type"),
+        (json!({"moves_from": null}), "invalid type"),
+        (json!({"moves_from": QUEST}), "no source mission"),
         (
             json!({"stages": [{"value": 1, "blank": true}, {"value": 2, "blank": true}]}),
             "no journal text",
@@ -581,6 +586,50 @@ fn projected_journal_entry_shows_only_projected_tracks() -> Result<(), String> {
         assert!(
             error.starts_with(NAME) && error.contains(reason),
             "{pointer}: {error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn journal_mission_moves_out_of_a_source_journal() -> Result<(), String> {
+    const OTHER: &str = "oteryn:quest.authored.other";
+    let state = state()?;
+    // Texts that an entry cannot state itself move as they are.
+    let texts = QuestJournal::PerStage(BTreeMap::from([(1, JournalText::Text(String::new()))]));
+    let mission = |name: &str, end_value: i64| QuestLogMission {
+        name: name.into(),
+        track: "oteryn:quest-progress/other/stage".into(),
+        start_value: 1,
+        end_value,
+        journal: texts.clone(),
+    };
+    let source = |missions: Vec<QuestLogMission>| QuestLogQuest {
+        key: OTHER.into(),
+        title: "Other".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: None,
+        hide_when_completed: false,
+        missions,
+    };
+    let moving = mission_with(&json!({"moves_from": OTHER}))?.to_string();
+    let mut journals = vec![source(vec![mission("Inspect", 2), mission("Stay", 2)])];
+    append(&[(NAME, &moving)], &state, &mut journals)?;
+    let [other, entry] = &journals[..] else {
+        return Err("two journals".into());
+    };
+    assert_eq!(other.missions, [mission("Stay", 2)]);
+    assert_eq!(entry.missions[0].track, TRACK);
+    assert_eq!(entry.missions[0].journal, texts);
+
+    for missions in [vec![mission("Stay", 2)], vec![mission("Inspect", 1)]] {
+        let error = append(&[(NAME, &moving)], &state, &mut vec![source(missions)])
+            .err()
+            .unwrap_or_default();
+        assert!(
+            error.starts_with(NAME) && error.contains("no source mission"),
+            "{error}"
         );
     }
     Ok(())
