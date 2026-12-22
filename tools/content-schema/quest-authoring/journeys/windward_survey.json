@@ -2,7 +2,7 @@
   "schema": 1,
   "quest": "oteryn:quest.authored.windward_survey",
   "coverage": "slice",
-  "scope": "Refusals, survey, room inspection, wall return and report. The earlier Stag stage is seeded.",
+  "scope": "Refusals, survey, room inspection, wall return and report. The earlier Stag stage is seeded. The inspection chat and its client case are in windward_survey_room.",
   "start": [32428, 32490, -5],
   "npcs": {"oteryn:npc.onfroi_day": [32428, 32489, -5]},
   "steps": [

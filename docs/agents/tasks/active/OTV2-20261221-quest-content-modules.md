@@ -7,18 +7,19 @@ mode: IMPLEMENT
 status: implementing
 repository: Oteryn/Oteryn-Game
 base_branch: staging
-branch: claude/happy-davinci-ijz3wy-qmod
+branch: claude/happy-davinci-ijz3wy-qjd
 issue: 1622
 pr: null
-base_sha: f807b679a4a6cdae64dd37fcef5c09265601fc8d
+base_sha: 3dc7c9cd74db8d465a3c58a2b7c02dec08e6e8fe
 head_sha: null
 final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-21T23:55:00Z
+updated_at: 2026-12-22T00:00:00Z
 execution_policy: continuous_progress
 owned_paths:
+  - crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
   - crates/gameplay/quests/
   - crates/gameplay/npc/
   - content/quests/
@@ -26,7 +27,7 @@ owned_paths:
   - docs/agents/tasks/active/OTV2-20261221-quest-content-modules.md
   - docs/reference/quest-journey-coverage.md
   - tools/content-schema/cosmetics-authoring/s06_population.py
-  - tools/content-schema/quest-authoring/test_reward_greeting_ownership.py
+  - tools/content-schema/quest-authoring/
   - tools/content-schema/world-authoring/banner_survey_room.py
   - tools/content-schema/world-authoring/test_banner_survey_room.py
 public_contracts: []
@@ -43,7 +44,7 @@ starting with this design and step 1; the approved order is below. ADR-0019
 (*Change-impact objective*) already asks that a data-only change be a new Content
 revision. No ADR changes here.
 
-## Evidence (base SHA above)
+## Evidence (step 1 base f807b679a4a6)
 
 - #3788 added one small Quest: three JSON files and eight Rust files. Three are
   production edits: `quest/log/loader.rs`, `quest/reward_callbacks.rs` and
@@ -194,8 +195,31 @@ Done for 1 to 3: the PR of an ordinary Quest contains no `.rs` file, tests inclu
 and its journey passes on PostgreSQL. Creatures, Items and a `dispatch` split are not
 authorised.
 
+## Step 3: a Quest journey is a JSON document
+
+`tools/content-schema/quest-authoring/journeys/<name>.json` states the start, the NPC
+cells, the steps and the end of one Quest. Its header sets `coverage`: `journey` for the
+whole Quest, or `slice` for a part.
+
+- Eight step kinds: `step`, `walk`, `use`, `key`, `claim`, `talk`, `seed`, `travel`.
+- Loader and rules: `support/quest_journey_document_fixtures.rs`. `quest_journey_documents.rs`
+  checks every document without a database and has a bad document for each static rule.
+- Runner: `support/quest_journey_runner_fixtures.rs`. It checks receipts, items, tracks,
+  completion, position, journal and refusals itself. A document cannot switch a check off.
+- 32 fixed slices run the documents, selected by a hash of the file name, so a new document
+  edits no `.rs` file. `OTERYN_QUEST_JOURNEY=<name>` with `quest_journey_document_selected`
+  plays one, and the documents are read at run time, so an edit needs no rebuild.
+- A `journey` document counts as coverage and leaves the generic data journeys. The reward
+  claim scenarios take fluid and charges from a document when they have no row of their own.
+- Pilots: `geomancer` (journey) and `windward_survey` (slice). The Rust test
+  `windward_survey_room` stays. Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then
+  a PR with two documents and no `.rs` file.
+
 ## Validation
 
+- Step 3: nothing was compiled or run on PostgreSQL in the authoring container. The Python
+  coverage test and the shard checker pass. `tools/ci/pg_test_durations.json` has no way to mark
+  an estimate, so the new tests are absent until they are measured.
 - Step 1 items 1 to 5 are written. Nothing was compiled in the authoring container, and
   the commit after the last fixture capture not at all before CI.
 - Captured with `OTERYN_QUEST_CAPTURE` and committed: `quest_entry_pilot.txt` (`quests`)

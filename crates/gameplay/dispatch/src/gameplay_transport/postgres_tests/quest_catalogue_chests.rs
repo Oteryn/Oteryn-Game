@@ -879,7 +879,7 @@ fn quest_catalogue_chests_full_charge_rewards_use_replay_and_refusal() -> TestRe
 fn quest_catalogue_chests_exact_partial_charges_use_replay_and_refusal() -> TestResult {
     let selected: Vec<_> = cases_including(|claim| !expected_charges(claim).is_empty())?
         .into_iter()
-        .filter(|case| !case.charges.is_empty())
+        .filter(|case| !expected_charges(&case.claim).is_empty())
         .collect();
     assert_eq!(
         selected.len(),
@@ -893,7 +893,7 @@ fn quest_catalogue_chests_exact_partial_charges_use_replay_and_refusal() -> Test
 fn quest_catalogue_chests_exact_fluid_subtypes_use_replay_and_refusal() -> TestResult {
     let selected: Vec<_> = cases_including(|claim| !expected_fluids(claim).is_empty())?
         .into_iter()
-        .filter(|case| !case.fluids.is_empty())
+        .filter(|case| !expected_fluids(&case.claim).is_empty())
         .collect();
     assert_eq!(
         selected.len(),
