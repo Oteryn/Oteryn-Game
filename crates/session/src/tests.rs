@@ -343,6 +343,10 @@ include!("session_tests_chat.rs");
 include!("session_tests_chat_messages.rs");
 #[path = "tests/e2e_i14.rs"]
 mod e2e_i14;
+#[path = "tests/e2e_i17.rs"]
+mod e2e_i17;
+#[path = "tests/e2e_i18.rs"]
+mod e2e_i18;
 #[path = "tests/e2e_s04b.rs"]
 mod e2e_s04b;
 #[path = "tests/e2e_s18.rs"]

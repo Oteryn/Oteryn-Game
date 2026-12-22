@@ -79,6 +79,8 @@ include!("client_row_i13_mount.rs");
 include!("client_row_i14_mount.rs");
 include!("client_row_i15_mount.rs");
 include!("client_row_i16_mount.rs");
+include!("client_row_i17_mount.rs");
+include!("client_row_i18_mount.rs");
 include!("client_row_m01_mount.rs");
 include!("client_row_m02_mount.rs");
 include!("client_row_m03_mount.rs");
@@ -3458,6 +3460,62 @@ pub(super) async fn journeys(
             if e2e_row_selected(306) {
                 verdict::indexed("E04.client", async {
                     client_row_e04::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(307) {
+                verdict::indexed("I17a.client", async {
+                    client_row_i17::run_packet(clients, client_row_i17::Row::Carried).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(308) {
+                verdict::indexed("I17b.client", async {
+                    client_row_i17::run_packet(clients, client_row_i17::Row::Toggle).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(309) {
+                verdict::indexed("I17c.client", async {
+                    client_row_i17::run_packet(clients, client_row_i17::Row::Hands).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(310) {
+                verdict::indexed("I17d.client", async {
+                    client_row_i17::run_packet(clients, client_row_i17::Row::Jewelry).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(311) {
+                verdict::indexed("I18a.client", async {
+                    client_row_i18::run_packet(clients, client_row_i18::Row::Walk).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(312) {
+                verdict::indexed("I18b.client", async {
+                    client_row_i18::run_packet(clients, client_row_i18::Row::Transfer).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(313) {
+                verdict::indexed("I18c.client", async {
+                    client_row_i18::run_packet(clients, client_row_i18::Row::Parent).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(314) {
+                verdict::indexed("I19.client", async {
+                    client_row_i18::run_packet(clients, client_row_i18::Row::Recipes).await;
                     release_row_characters(clients).await
                 })
                 .await;

@@ -250,6 +250,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" ]] || requested_vocation=Monk
+    [[ "$account" != "$I17_ACCOUNT" ]] || requested_vocation=Paladin
     [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" ]] || requested_vocation=Sorcerer
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
@@ -375,7 +376,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
     test_env+=("NODE_BOOT_C20D_ACCOUNT=$C20D_ACCOUNT" "NODE_BOOT_E03_CLIENT_ACCOUNT=$E03_CLIENT_ACCOUNT"
-      "NODE_BOOT_I08_ACCOUNT=$I08_ACCOUNT" "NODE_BOOT_C20B_ACCOUNT=$C20B_ACCOUNT")
+      "NODE_BOOT_I08_ACCOUNT=$I08_ACCOUNT" "NODE_BOOT_C20B_ACCOUNT=$C20B_ACCOUNT"
+      "NODE_BOOT_I17_ACCOUNT=$I17_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")

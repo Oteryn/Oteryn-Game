@@ -280,15 +280,6 @@ async fn view_intent(
     ))
 }
 
-fn here(client: &DevClientSession) -> WorldTilePosition {
-    let at = client.world_spatial().actor_position;
-    WorldTilePosition {
-        x: at.x,
-        y: at.y,
-        floor: -at.floor,
-    }
-}
-
 fn ground(client: &DevClientSession) -> WorldTilePosition {
     let at = client.world_spatial().actor_position;
     WorldTilePosition {
@@ -388,7 +379,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 error,
             )
         })?;
-    let at = here(&client);
+    let at = ground(&client);
     drop_first(&mut client, Some(basket)).await?;
     let (outcome, view) = browse_open(&mut client, at).await?;
     let browse_view =
