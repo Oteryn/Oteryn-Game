@@ -6,7 +6,7 @@ The 416 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 155 selected journeys, 94
+Server evidence covers 154 selected journeys, 95
 slices and 1 quests assigned to other lanes.
 The remaining 102 definitions have no linked server evidence in this census.
 A source hold describes definition data and may coexist with an admitted
@@ -233,7 +233,7 @@ the indexed Quest definitions.
 | `oteryn:quest.mintwallin_cyclops_quest` | Mintwallin Cyclops Quest | Journey | [`q4_journeys::mintwallin_cyclops_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q4_journeys.rs#L14) | Key 3667 source, lever scene, keyed door and chest 6138 across native map sections. |
 | `oteryn:quest.naginata_quest` | Naginata Quest | Journey | [`quest_reward_claims::naginata_gate_pick_and_reward_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_reward_claims.rs#L596) | Level boundary, six pick hits, rope, descent and chest 6135. |
 | `oteryn:quest.newhaven_legion_helmet_quest` | Newhaven Legion Helmet Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.newhaven_quest` | Newhaven Quest | Journey | [`newhaven_quest.json`](../../tools/content-schema/quest-authoring/journeys/newhaven_quest.json) | Gustavo's assignment, ten footmen and ten assassins of the Muglex Clan north of the village, and the report for the ring. A second report is only thanked. |
+| `oteryn:quest.newhaven_quest` | Newhaven Quest | Slice | [`newhaven_quest.json`](../../tools/content-schema/quest-authoring/journeys/newhaven_quest.json) | Gustavo's assignment, ten footmen and ten assassins of the Muglex Clan north of the village, and the report for the ring. A second report is only thanked. The source lists four further interactions that the content does not hold. |
 | `oteryn:quest.nightmare_isles_mini_world_change` | Nightmare Isles Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.nightmare_outfits_quest` | Nightmare Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.nightmare_teddy_quest` | Nightmare Teddy Quest | Journey | [`q4_journeys::nightmare_teddy_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q4_journeys.rs#L19) | Premium approach inside the island to 6305. Island activation is outside this route. |

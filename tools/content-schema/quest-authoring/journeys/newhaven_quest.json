@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "quest": "oteryn:quest.newhaven_quest",
-  "coverage": "journey",
-  "scope": "Gustavo's assignment, ten footmen and ten assassins of the Muglex Clan north of the village, and the report for the ring. A second report is only thanked.",
+  "coverage": "slice",
+  "scope": "Gustavo's assignment, ten footmen and ten assassins of the Muglex Clan north of the village, and the report for the ring. A second report is only thanked. The source lists four further interactions that the content does not hold.",
   "level": 2,
   "start": [32561, 32484, -7],
   "steps": [
