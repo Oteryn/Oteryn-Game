@@ -3,8 +3,8 @@
 //!    in the page resources must equal the durable carried gold read through read-only SQL.
 //! 2. Ask for the effect table of the first candidate and for a resource transition quote; both
 //!    must be answered with the matching payload and the echoed nonce.
-//! 3. Ask for a fusion quote of two identical candidates; with no such pair carried the row fails
-//!    naming that precondition. It never grants items.
+//! 3. Ask for a fusion quote of two identical candidates. The row declares and grants two
+//!    class-one daggers for that pair; a missing pair fails naming the precondition.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -201,8 +201,17 @@ async fn body(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestR
     }
 }
 
+/// Two of the dagger P18 fuses (`full_row_p18.rs`), so the browse page holds an identical pair.
+const PAIR_ITEM: u32 = 3267;
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0x82).await?;
+    character_prep::declare_seeded(
+        "G20",
+        "two-identical-class-one-daggers",
+        "the forge preview needs a forgeable pair in the backpack",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0x82, &[(PAIR_ITEM, 2)]).await?;
     let outcome = verdict::observe(body(&mut client, clients)).await;
     let closed = verdict::observe(finish(&mut client)).await;
     outcome?;
