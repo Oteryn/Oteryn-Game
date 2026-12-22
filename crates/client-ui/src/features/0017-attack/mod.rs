@@ -17,4 +17,7 @@ pub use input::{request, toggle_key};
 pub use state::{Action, BattlePanel};
 pub use view::row_text;
 #[cfg(test)]
+#[path = "tests/e2e_s15a.rs"]
+mod e2e_s15a;
+#[cfg(test)]
 mod tests;

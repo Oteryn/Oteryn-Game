@@ -162,6 +162,7 @@ include!("client_row_s13a_mount.rs");
 include!("client_row_s14a_mount.rs");
 include!("client_row_s14b_mount.rs");
 include!("client_row_s14c_mount.rs");
+include!("client_row_s15a_mount.rs");
 include!("client_row_s15b_mount.rs");
 include!("client_row_s04c_mount.rs");
 include!("client_row_s07_mount.rs");
@@ -3577,6 +3578,13 @@ pub(super) async fn journeys(
             if e2e_row_selected(322) {
                 verdict::indexed("S14c.client", async {
                     client_row_s14c::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(323) {
+                verdict::indexed("S15a.client", async {
+                    client_row_s15a::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
