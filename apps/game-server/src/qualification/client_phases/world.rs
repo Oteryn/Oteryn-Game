@@ -3578,8 +3578,12 @@ pub(super) async fn journeys(
             } else {
                 // The core has no watchdog, and probes keep resetting a read's deadline.
                 let deadline = Duration::from_secs(600);
+                let bounded = Box::pin(async {
+                    let result: TestResult = $operation.await;
+                    result
+                });
                 let (operation, cancelled): (TestResult, bool) =
-                    match tokio::time::timeout(deadline, Box::pin($operation)).await {
+                    match tokio::time::timeout(deadline, bounded).await {
                         Ok(result) => (result, false),
                         Err(_) => (Err("mechanic exceeded its 600s deadline".into()), true),
                     };
