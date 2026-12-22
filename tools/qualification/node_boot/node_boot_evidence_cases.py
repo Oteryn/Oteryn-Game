@@ -71,6 +71,26 @@ class CloudRunSummaryTests(unittest.TestCase):
                     self.assertIn(f'cause={cause}', result.stdout)
                 self.assertEqual(result.stderr, '')
 
+    def test_rows_only_run_rejects_a_verdict_outside_its_batch(self):
+        selected = 'SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS\n'
+        excluded = 'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n'
+        for group, evidence, rejected in (
+            ('rows', selected + excluded, True),
+            ('rows', selected, False),
+            ('', selected + excluded, False),
+        ):
+            with self.subTest(group=group, rejected=rejected), tempfile.TemporaryDirectory() as tmp:
+                log = Path(tmp) / 'node.log'
+                log.write_text(evidence)
+                result = subprocess.run(
+                    [sys.executable, str(HERE / 'client_replay.py'), '--validate', str(log)],
+                    env={**os.environ, 'OTERYN_E2E_ROW_BATCH': '1:1', 'NODE_BOOT_E2E_ONLY': group},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, int(rejected), result.stderr)
+                self.assertEqual(
+                    'cause=unexpected-verdict scenario=S18.client' in result.stdout, rejected)
+
     def test_world_seam_stage_rejects_invalid_batch_and_missing_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
