@@ -512,8 +512,16 @@ impl Harness {
 
     /// The running row itself is the root, so it may not pass over the failure.
     pub(super) fn owns(&self, root: &str) -> bool {
-        let id = |row: &str| row.split(['.', '/']).next().map(str::to_owned);
-        id(root) == id(self.running_row())
+        fn parts(row: &str) -> (&str, Option<&str>) {
+            let row = row.split('/').next().unwrap_or(row);
+            match row.split_once('.') {
+                Some((id, kind)) => (id, Some(kind)),
+                None => (row, None),
+            }
+        }
+        let (root, running) = (parts(root), parts(self.running_row()));
+        // One id can have a `.full` and a `.client` row; a name without the kind means either.
+        root.0 == running.0 && (root.1.is_none() || running.1.is_none() || root.1 == running.1)
     }
 
     /// Fail at once when an earlier wait for this fixture already timed out,

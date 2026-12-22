@@ -1,5 +1,17 @@
 use super::*;
 
+async fn exact_handshake(address: SocketAddr, exact: &TlsConnector) -> TestResult {
+    let tcp = TcpStream::connect(address).await?;
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        exact.connect(ServerName::try_from("localhost")?, tcp),
+    )
+    .await
+    .map_err(|_| "exact TLS handshake did not complete")?
+    .map_err(|error| format!("exact TLS handshake refused: {error}"))?;
+    Ok(())
+}
+
 pub(super) async fn transport<'a>(
     clients: &SeamClients<'a>,
     exact: &TlsConnector,
@@ -16,14 +28,7 @@ pub(super) async fn transport<'a>(
     } = clients;
     // Positive control first: the exact profile completes TLS, so every
     // refusal below is the node's policy and never a broken trust setup.
-    let tcp = TcpStream::connect(address).await?;
-    tokio::time::timeout(
-        Duration::from_secs(30),
-        exact.connect(ServerName::try_from("localhost")?, tcp),
-    )
-    .await
-    .map_err(|_| "exact TLS handshake did not complete")?
-    .map_err(|error| format!("exact TLS handshake refused: {error}"))?;
+    exact_handshake(address, exact).await?;
     evidence("transport exact_profile_handshake=completed");
 
     evidence("stage=transport_negatives");
@@ -88,6 +93,11 @@ pub(super) async fn transport<'a>(
     {
         return Err(format!("plaintext received a non-alert reply: {output:02x?}").into());
     }
+    // Every failed handshake above counts as a refusal, so prove that the node still serves the
+    // exact profile and did not simply stop answering.
+    exact_handshake(address, exact)
+        .await
+        .map_err(|error| format!("after the transport negatives: {error}"))?;
     if committed_admissions(url).await? != 0 {
         return Err("a transport negative committed an admission".into());
     }
