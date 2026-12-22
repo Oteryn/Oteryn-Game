@@ -35,11 +35,21 @@ owned_paths:
 - Party dock controls keep their entity across rebuilds, keyed by member, invitation or action.
 - A roster query never blocks a party request; periodic polls keep the last action feedback.
 - Invite and use-with act on the chosen player by identity; a refused invite says why.
+- A refused periodic party poll is reported, and a Refresh pressed during one shows its failure.
+- Chat: empty Private, parked Auto send, mirror follow and zoom, tab scroll and reveal, dialog name,
+  typing during a send, guild message of the day, Enter after a row click and while composing,
+  refused leave or room close, Report offered only when it can open.
+- Offline party members obey the Players filter; the icon poll keeps the PvP feedback; an account
+  reply keeps the VIP list revision.
+
+
 
 ## Open gaps
 
 - The closed-dock party poll in `play/tick.rs` still replaces the dock feedback; opening the dock
   refreshes it anyway.
+- The party icon poll still shares `pending` with the PvP query, so it can briefly block Refresh;
+  splitting it needs `play/tick.rs` and `play/mailbox/activity_scope.rs`.
 
 ## Validation
 
@@ -49,3 +59,10 @@ owned_paths:
   the workspace boundary check passed.
 - Clippy at that head reported one `type_complexity` on the party dock system, allowed with a
   reason in the next commit; clippy was not run again there.
+
+Round 2:
+
+- Red run at `a1dc272750` (tests only): 16 new cases failed. Its chat `review.rs` fixture had the
+  console closed, so those failures do not all prove the defect.
+- The typing and Refresh-during-poll cases passed there and were strengthened afterwards.
+- No build or test ran on the fixes; only `cargo fmt --check`. CI verifies them.
