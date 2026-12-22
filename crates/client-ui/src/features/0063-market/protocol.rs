@@ -51,6 +51,10 @@ pub(super) fn request_market(
     let result = prepare(panel, intent);
     match result {
         Ok(command) => {
+            if command.0.action <= 4 {
+                // The shown page number changes only with the reply that fills it.
+                panel.page = old_page;
+            }
             if !automatic && matches!(command.0.action, 1..=4) {
                 panel.details.feedback = None;
             }
@@ -195,6 +199,13 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
             tr!("The market response did not match the request"),
         );
         return false;
+    }
+    if request.action <= 4 {
+        panel.page = request.page;
+    } else {
+        // The confirmed trade moved gold; the shown balance is no longer true.
+        panel.funds = None;
+        panel.funds_feedback = None;
     }
     panel.view = match reply.action {
         1 | 2 => MarketView::Browse,

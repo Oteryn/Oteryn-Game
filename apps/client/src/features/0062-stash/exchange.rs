@@ -165,6 +165,7 @@ impl ExchangeProjection for StashExchange {
                 self.last = self.physical.saturating_add(self.intent.page);
                 return self.finish(mailbox, receipt);
             }
+            mailbox.stash.container_stowed = None;
             mailbox.stash.feedback = Some("Stash request refused. Try again.".into());
             return ExchangeReduction::Applied;
         };
@@ -198,6 +199,7 @@ impl ExchangeProjection for StashExchange {
         match outcome {
             ExchangeOutcome::Rearmed(_) | ExchangeOutcome::Transferred(_) => return,
             ExchangeOutcome::Released(reason) => {
+                mailbox.stash.container_stowed = None;
                 if let Some((reverse, last)) = mailbox.stash_previous_order.take() {
                     mailbox.stash.reverse = reverse;
                     mailbox.stash.last_server_page = last;

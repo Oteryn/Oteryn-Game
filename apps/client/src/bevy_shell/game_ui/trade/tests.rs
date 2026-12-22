@@ -348,6 +348,73 @@ fn picker_binds_exact_live_item_and_never_uses_a_reused_row() -> TestResult {
 }
 
 #[test]
+fn a_second_partner_cannot_relabel_an_active_trade() -> TestResult {
+    let (app, _, _) = app()?;
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let other = EntityRef {
+        identity: [9; 16],
+        generation: 1,
+    };
+    assert!(!link.player_trade_choose_partner(other));
+    assert_ne!(link.player_trade_panel().partner, Some(other));
+    assert!(link.player_trade_choose_partner(EntityRef {
+        identity: [4; 16],
+        generation: 1,
+    }));
+    Ok(())
+}
+
+#[test]
+fn picker_rows_show_which_item_they_offer() -> TestResult {
+    let (mut app, _, outbox) = app()?;
+    let mut incoming = panel();
+    let trade = incoming.state.as_mut().ok_or("state")?;
+    trade.phase = 1;
+    trade.trade_id = None;
+    trade.own = None;
+    trade.counter = None;
+    update(&outbox, incoming);
+    let handle = std::num::NonZeroU64::new(41).ok_or("handle")?;
+    outbox.push(vec![oteryn_session::SessionEvent::Inventory(
+        oteryn_session::AppliedDelta {
+            server_sequence: 3,
+            base_revision: 1,
+            new_revision: 2,
+            value: oteryn_session::CharacterInventory {
+                entries: vec![oteryn_session::ItemEntry {
+                    appearance_id: 3031,
+                    handle,
+                    item_definition_ref: std::num::NonZeroU32::MIN,
+                    count: std::num::NonZeroU32::MIN,
+                    sub_type: 0,
+                }],
+                ..default()
+            },
+        },
+    )]);
+    app.update();
+    let row = control(&mut app, Kind::Select(handle))?;
+    let has_artwork = app
+        .world()
+        .get::<Children>(row)
+        .ok_or("row children")?
+        .iter()
+        .any(|child| {
+            app.world()
+                .get::<super::super::projection::ItemArtwork>(child)
+                .is_some()
+        });
+    assert!(has_artwork);
+    Ok(())
+}
+
+#[test]
 fn closing_inactive_sidebar_clears_only_presentation_without_sending_cancel() -> TestResult {
     let (mut app, mut commands, outbox) = app()?;
     let link = &app
