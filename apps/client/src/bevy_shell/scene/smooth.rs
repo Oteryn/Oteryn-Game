@@ -369,3 +369,137 @@ mod reachability_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod atlas_growth_tests {
+    use super::*;
+    use crate::play::{PlayView, Pushed, play_channel};
+    use bevy::{asset::AssetPlugin, ecs::message::Messages};
+    use oteryn_renderer::TileCoord;
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityDisplayName, EntityKind, EntityRef, StepDirection,
+        VisibleAppearance, WorldSpatialEntity,
+    };
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    /// A new name appends glyph cells, so the drawn atlas becomes wider.
+    fn push(app: &mut App, name: &str, light: Option<(u8, u8)>) -> TestResult {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        host.play
+            .as_mut()
+            .ok_or("play")?
+            .view
+            .apply_pushed(&Pushed {
+                world_clock: Some(oteryn_session::world_clock::WorldClock {
+                    tibian_minute: 720,
+                    light_level: 255,
+                    light_color: 215,
+                }),
+                appearances: Some(vec![VisibleAppearance {
+                    entity: WorldSpatialEntity {
+                        motion: None,
+                        display_name: Some(EntityDisplayName::new(name).map_err(|_| "name")?),
+                        kind: EntityKind::Player,
+                        entity: EntityRef {
+                            identity: [1; 16],
+                            generation: 1,
+                        },
+                        position: ActorPosition {
+                            x: 0,
+                            y: 0,
+                            floor: 7,
+                        },
+                        detail: EntityDetail::Actor {
+                            direction: StepDirection::South,
+                            appearance_ref: 1,
+                            health_percent: 100,
+                        },
+                    },
+                    look: None,
+                    light,
+                    forge_stacks: None,
+                }]),
+                ..default()
+            })?;
+        Ok(())
+    }
+
+    fn fixture() -> TestResult<App> {
+        let mut host = HostOwner::new(None)?;
+        let (link, _, _) = play_channel();
+        host.play = Some(super::super::super::owner::ActivePlay {
+            view: PlayView::new(TileCoord::new(0, 0), 7, &[])?,
+            link,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ColorMaterial>()
+            .insert_non_send(host)
+            .init_resource::<SceneCache>()
+            .insert_resource(WorldViewport {
+                origin: UVec2::ZERO,
+                size: UVec2::new(640, 480),
+            })
+            .add_systems(Update, project);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        Ok(app)
+    }
+
+    /// Runs one frame. Bevy rebuilds a 2D material's texture binding only on this event.
+    fn frame_rebuilds_material(app: &mut App) -> bool {
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<AssetEvent<ColorMaterial>>>()
+            .drain()
+            .any(|event| matches!(event, AssetEvent::Modified { .. }))
+    }
+
+    fn image_width(app: &App) -> TestResult<u32> {
+        let cache = app.world().resource::<SceneCache>();
+        let images = app.world().resource::<Assets<Image>>();
+        let handle = cache.atlas_image().ok_or("atlas image")?;
+        Ok(images.get(handle).ok_or("image")?.width())
+    }
+
+    #[test]
+    fn a_grown_atlas_rebinds_the_lit_material_on_this_and_the_next_frame() -> TestResult {
+        let mut app = fixture()?;
+        push(&mut app, "A", Some((8, 215)))?;
+        app.update();
+        app.update();
+        let width = image_width(&app)?;
+        push(&mut app, "ABCDEF", Some((8, 215)))?;
+        assert!(frame_rebuilds_material(&mut app));
+        assert!(image_width(&app)? > width);
+        // Bevy does not order material preparation after image preparation, so the first
+        // rebuild can still bind the old texture; the next frame must bind the new one.
+        assert!(frame_rebuilds_material(&mut app));
+        Ok(())
+    }
+
+    #[test]
+    fn an_atlas_grown_in_daylight_is_rebound_when_the_light_returns() -> TestResult {
+        let mut app = fixture()?;
+        push(&mut app, "A", Some((8, 215)))?;
+        app.update();
+        app.update();
+        let width = image_width(&app)?;
+        push(&mut app, "ABCDEF", None)?;
+        frame_rebuilds_material(&mut app);
+        frame_rebuilds_material(&mut app);
+        assert!(image_width(&app)? > width);
+        push(&mut app, "ABCDEF", Some((8, 215)))?;
+        assert!(frame_rebuilds_material(&mut app));
+        let cache = &app.world().resource::<SceneCache>();
+        let material = cache.smooth.material.as_ref().ok_or("material")?;
+        let materials = app.world().resource::<Assets<ColorMaterial>>();
+        assert_eq!(
+            materials.get(material).and_then(|m| m.texture.as_ref()),
+            cache.atlas_image()
+        );
+        Ok(())
+    }
+}
