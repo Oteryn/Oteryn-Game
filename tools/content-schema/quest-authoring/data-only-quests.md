@@ -53,8 +53,8 @@ still need Rust:
    another Quest names it in `"parent_quest"` and may use its tracks; `"done_from"` marks a
    mission done before the end of its range. `"projected": true` shows account grants, on
    tracks that `durability` projects; a new projection needs Rust. `"moves_from"` takes a
-   mission with its texts out of the source journal of another Quest. Errors name the file, those of the shared title
-   and text bounds included.
+   mission with its texts out of the source journal of another Quest. Errors name the file,
+   those of the shared title and text bounds included.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
    `content/dialogues/quests/`, through the shared generator, as `quests` does. An entry
    greeting also opens an NPC known only through the native contacts that the boot passes,
