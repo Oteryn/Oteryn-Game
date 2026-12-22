@@ -21,6 +21,30 @@ fn p20_login_path_moves_an_ended_premium_area_citizen_to_the_thais_temple() -> T
     on_large_stack(Some(PremiumEntry::Stored))
 }
 
+/// STEP acknowledges the portal tile before its pending publication commits the teleport.
+async fn settle_portal_step(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult<MovementLocalPosition> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    assert!(
+        crate::gameplay_transport::within_operation(
+            deadline,
+            owner.settle_step_publications(actor, session),
+        )
+        .await?,
+        "portal step publication must settle"
+    );
+    Ok(owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position())
+}
+
 #[derive(Clone, Copy)]
 enum PremiumEntry {
     Stored,
@@ -174,8 +198,8 @@ fn scenario(p20: Option<PremiumEntry>, client: bool) -> TestResult {
         let (outcome, _) = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
-        let moved = outcome.moved_to.ok_or_else(|| format!("citizen step: {outcome:?}"))?;
-        assert_eq!(moved.actor_position.x, 8);
+        assert!(outcome.moved_to.is_some(), "citizen step: {outcome:?}");
+        assert_eq!(settle_portal_step(&owner, actor, session).await?.x, 8);
         let stored: i32 = sqlx::query_scalar("SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(stored, 6);
         assert_eq!(
@@ -235,9 +259,10 @@ fn scenario(p20: Option<PremiumEntry>, client: bool) -> TestResult {
         let (outcome, _) = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
-        let arrival = outcome.moved_to.ok_or("Adventurers' Guild portal step")?;
+        assert!(outcome.moved_to.is_some(), "Adventurers' Guild portal step");
         assert_eq!(
-            arrival.actor_position.x, 8,
+            settle_portal_step(&owner, actor, session).await?.x,
+            8,
             "AID 4253 returns to the citizen temple"
         );
         assert_eq!(
