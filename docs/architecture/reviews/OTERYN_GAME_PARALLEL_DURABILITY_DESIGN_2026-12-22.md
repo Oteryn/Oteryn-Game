@@ -1,8 +1,9 @@
 # Oteryn Game: parallel database work and simultaneous logins
 
 - Date: 2026-12-22
-- Status: **DESIGN FOR REVIEW**. No code for the write connections (chapter 5) starts before this
-  document is reviewed and the owner has approved it.
+- Status: **DESIGN, REVISION 2, FOR DELTA REVIEW**. Chapter 11 answers each point of the first
+  review. No code for 3.1a, 3.2 or chapter 5 starts before this document is reviewed and the owner has
+  approved it.
 - Base read: `staging` at `a4f44a9a`.
 - Reopens: `WP3-V2-ROOT-OWNED-BOUNDED-PGPOOL-V1`
   (`OTERYN_GAME_WP3_V2_SUPERSEDING_ARCHITECTURE_DECISION_2026-09-12.md`), criteria 1 and 2.
@@ -82,22 +83,35 @@ pass shows as a named difference. It needs PostgreSQL and therefore runs in CI o
 
 ### 2.1 What the goal needs
 
-**Estimate.** Connections = logins x statements x time per statement / (3 s x 60% use).
+**Estimate.** The time one login uses a connection is
 
-| Logins at once | Statements per login | Time per statement | Connections |
-|---:|---:|---:|---:|
-| 200 | 620 (today) | 3 ms (today) | 207 |
-| 200 | 620 | 1 ms | 69 |
-| 200 | 120 | 1 ms | 14 |
-| 200 | 60 | 1 ms | 7 |
-| 200 | 60 | 0.5 ms | 4 |
-| 500 | 60 | 1 ms | 17 |
-| 1000 | 60 | 1 ms | 34 |
-| 1000 | 60 | 0.5 ms | 17 |
+`S x t + W x f`, with S statements, t time per statement, W commits that write, f extra time for the
+flush of such a commit. Connections = logins x that time / (3 s x 60% use x (1 - E)). E is the share of
+time in which an unconverted pass has the node to itself (5.2). f = 2 ms and E = 20% are assumptions;
+the statement-time probe measures f, and stage 4 measures E.
 
-The target is therefore at most 60 statements and about 10 passes per login, about 1 ms per statement,
-and 8 connections for the first target of 200. The time per statement has to be explained first: 3 to 5 ms is far above a local
-round trip. Two candidates, neither proven: the shared listener task polls the pass late, and
+| Logins at once | S | t | W | Without flush and stops | With both |
+|---:|---:|---:|---:|---:|---:|
+| 200 | 620 (today) | 3 ms (today) | 30 | 207 | 267 |
+| 200 | 120 | 1 ms | 10 | 14 | 20 |
+| 200 | 60 | 1 ms | 6 | 7 | 10 |
+| 200 | 60 | 0.5 ms | 6 | 4 | 6 |
+| 500 | 60 | 1 ms | 6 | 17 | 25 |
+| 1000 | 60 | 1 ms | 6 | 34 | 50 |
+| 1000 | 60 | 0.5 ms | 6 | 17 | 30 |
+
+W = 30 for today is also an assumption. The target is therefore at most 60 statements and about 10
+passes per login, about 1 ms per statement, and **10 working connections, read and write together**, for
+the first target of 200.
+
+**What the 3 seconds must also hold.** The call to Platform uses no connection but does use the time:
+one call for the account, about 100 ms (assumption), plus the wait for a slot. With 32 slots, 200 calls
+start within about 0.6 s. The time that remains for the database work of the last login is then about
+2.3 s and not 3 s, which raises 10 connections to about 13. The burst test decides, not this table.
+
+The time per statement has to be explained first: 3 to 5 ms is far above a local round trip. Candidates,
+none proven: the shared listener task polls the pass late; the statement cache holds 100 statements and
+one login uses more; every pass reads server settings at its start; the flush at commit;
 `game_runtime_scope_assignment_history_valid()` (migration 0003:416) scans the whole assignment history
 on every locked fence.
 
@@ -128,24 +142,62 @@ its round, which makes others stale. A login may do this three times (`FRESH_ADM
 A re-read that keeps the revision and refreshes the time is not allowed by the contract, and it would
 need Platform to change. Two changes in Game solve it without that:
 
-**3.1a Accept newer trust that says the same (first stage 1 packet).** At commit, the trust row may
-have moved forward if all of this holds: same source authority, same key id, same public key, still
-trusted, same or smaller clock uncertainty, revision and time not lower. The login keeps the
-**earlier** deadline, that of the observation it was composed from.
+**3.1a Accept newer trust that says the same.** At commit, the trust row may have moved forward if all
+of this holds: same source authority, same key id, same public key, still trusted, same or smaller clock
+uncertainty, revision and time not lower. The login keeps the **earlier** deadline, that of the
+observation it was composed from.
 
 - A revocation still stops it at once: the row then says not trusted, or holds another key, and the
   commit is refused in the same transaction as today.
 - A rollback still stops it: revision and time may not go down.
 - The five-second age is not extended, because the older time counts.
-- The same rule already exists for a guard that was acquired by the operation:
-  `fresh_admission_durability.rs`, `State::SigningTrust`, the `acquired ||` branch.
 - Account, character and runtime rows stay under exact equality. They belong to this login, so other
   logins do not move them.
-- Places: the comparison in `fresh_admission_revalidation`, and the first check of the trust row in
-  `fresh_admission_durability.rs`. The receipt must record the row that was really current.
 
-This is small, but it changes an authority check. It needs its own review and tests for revoked, key
-replaced, rolled back, older than five seconds, and unchanged.
+*Every place that has to change, in one packet.* Relaxing one comparison does nothing while the others
+stay:
+
+| Place | Today | Change |
+|---|---|---|
+| `resolve_current`, trust floor against trust guard (`fresh_admission_composition.rs:1006-1015`) | any difference is `Unavailable`, which the caller turns into stale (`:834-851`) **before** `current != expected` is reached | cannot differ any more, see next paragraph; the check stays |
+| `fresh_admission_revalidation`, `current != expected` (`:834-851`) | whole composition equal | equal except the trust part, which uses the rule above |
+| `validate_locked` of the fresh binding (`foundation/fresh_admission_durability.rs:194-197`) | all four guard rows equal | three equal, the trust row by the rule |
+| Trust check of one row (`:695-706`) | a newer revision only if `acquired` | the rule, for both cases |
+| Claim transition (`foundation/admission_authority_publication.rs:845-849`) | all four guard rows equal | as above |
+
+The rule is one function in foundation, called by all of them.
+
+*Accept and publish in one transaction.* Today the floor is accepted in one transaction
+(`accept_native_source_observation`) and the guard published in another
+(`publish_fresh_admission_sources`). Between them floor and guard differ, and every login that commits
+in that moment is stale. Both move into one transaction **in this packet**, not in stage 3. It takes the
+relation locks first and the registration row second, the order the publication has today.
+
+*Observations that arrive out of order.* With two calls to Platform under way, the one with the lower
+revision may arrive last. It is refused today (`native_admission_source.rs:523`) and costs that login a
+round. New: a lower revision writes nothing and is not an error. The login goes on with the newer stored
+row, if that row passes the rule for its own key. Equal revision with other content stays an error.
+
+*Several keys.* There is one floor row for the whole key set, and a read for another key id returns
+nothing (`fresh_admission_composition.rs:169-171`). During a key change, logins with the old and the new
+key would push each other out. So a login reads the **newest observation of its own key** from
+`game_durability_native_source_observation_history`, which holds the key id and is written in the same
+transaction as the floor. The floor row stays the revision of the whole set: it may not go down, and it
+is the row that is locked. A key without an observation inside the five seconds is refused as today. The
+trust guard has the same limit of one row, so its content is compared by key in the same way.
+
+*What is stored.* The operation of the login stays byte for byte as composed. A retry and the
+reconciliation compare the stored one with the original (`fresh_admission/commit.rs:222`,
+`reconciliation.rs:126`, `foundation/fresh_admission_durability.rs:488`), so a current trust row inside
+it would turn an exact retry into a conflict. The row that was really current is recorded on its own, and
+**not as a new column** of the receipts: `restore_receipt` (`commit.rs:254-284`) compares the whole row
+with an expected list, so an older binary would refuse every receipt with an extra column. It goes into a
+small table of its own, keyed by the replay key, written in the same transaction. An older binary does
+not see it, so the packet can still be reverted.
+
+This changes an authority check. It needs its own review and tests for: revoked, key replaced, rolled
+back, older than five seconds, unchanged, out of order, two keys at the same time, exact retry after the
+trust row moved, and a revocation between check and commit on two connections (5.3).
 
 **3.1b Share one trust read per node.** One task keeps the trust observation young, and logins use the
 stored one while it is young enough (proposal: refresh at 2 s of age; never use past the five-second
@@ -155,6 +207,7 @@ rule). Two hundred logins then cost one or two trust reads instead of 200.
   seen. With sharing it may be seen up to the refresh age later. This stays inside the five-second
   window the contract already accepts. As soon as one read sees the revocation, every login still
   waiting to commit is refused.
+- The one task is also the only writer of the trust floor and guard. Logins only read them, `FOR SHARE`.
 - The current decision forbids background refresh and shared waiters
   (`OTERYN_GAME_NATIVE_SOURCE_RESOURCE_ENVELOPE_DECISION_2026-09-06.md:93`), so 3.1b needs the owner.
 
@@ -167,15 +220,57 @@ A login holds one of two slots from before the call to Platform until its last p
 demand gets `slots_retained` and must retry. Each observation costs five passes: pending check, pending
 check again, checkpoint, accept, clear.
 
-Proposal: accept the observation in **one** pass, together with the guard publication and the
-composition. The checkpoint exists to resolve an unclear publication. Accepting is already idempotent
+Proposal: accept the **account** observation in **one** pass, together with the guard publication and
+the composition. The checkpoint exists to resolve an unclear publication. Accepting is already idempotent
 by revision, and after an unclear commit the floor row itself shows whether it landed. This turns 12
 passes per round (evidence, publish, compose) into one or two, and a slot is then held only for the
 call to Platform.
 
-`fence_custody` takes the single registration row `FOR UPDATE` (`native_admission_source.rs:298`), and
-so does the accept itself. With several connections this one row would again serialise all logins. Only
-a change of custody needs the exclusive lock; the evidence path needs `FOR SHARE`.
+**The trust observation is not part of that pass.** Its floor and guard are shared by all logins. A
+login that wrote them would hold them exclusively until its commit, and all others would wait. This is
+why 3.2 depends on 3.1b: one task accepts trust in its own short transaction. If the owner declines
+3.1b, each login accepts trust in a separate short transaction before its account pass, and those run
+one after another.
+
+**The registration row and the floors.** `fence_custody` takes the single registration row `FOR UPDATE`
+(`native_admission_source.rs:308`), and so does the accept (`:511`). With several connections this one
+row would again serialise all logins. But it cannot simply become `FOR SHARE`: today it is the **only**
+fence of the floors. `load_floor` (`fresh_admission_composition.rs:130-158`) reads the floor without a
+lock and relies on the writer needing the registration row alone. With `FOR SHARE` on both sides, a
+login could read trust revision 10, a revocation could commit as revision 11, and the login would still
+commit. The guard rows have the same gap: `load_locked` (`admission_authority_guards.rs:714-732,766`)
+takes no row lock and relies on the table lock. So these change **together**, in stage 3 and never
+apart:
+
+| Row | Compose and commit of a login | Writer |
+|---|---|---|
+| Registration | `FOR SHARE` | `FOR SHARE` to accept, `FOR UPDATE` only to change custody |
+| Trust floor, trust guard | `FOR SHARE` until commit | trust task, `FOR UPDATE` |
+| Account floor | `FOR SHARE`; `FOR UPDATE` at once in the pass that accepts it | the same |
+| Runtime guard | `FOR SHARE` | assignment owner, `FOR UPDATE` |
+| Account guard, character guard | `FOR SHARE` in a pass that only composes; `FOR UPDATE` in the commit | the same |
+
+The last row differs from "`FOR SHARE` for all four": the commit writes the presence and the holder into
+these two rows. A lock taken as shared and raised later can deadlock with a second login of the same
+account. A pass that will write a row locks it `FOR UPDATE` from the start.
+
+A first row cannot be locked before it exists. The account and character locks of 5.3 cover their own
+rows. The first trust row has one writer, and a login without it is refused.
+
+PostgreSQL may let new shared locks pass a writer that waits, so a stream of logins could hold up a
+revocation. The trust task therefore announces its write in memory first. New commits of this node wait
+for it, and those already running end within their pass deadline. A test proves that a revocation gets
+through under a continuous stream of logins.
+
+**The publication lane goes.** Each node has one lock around all publications, with a wait of at most
+1 s (`fresh_evidence.rs:42-43,203-230`). Two hundred accepts through one lane miss that limit. It exists
+to protect the two checkpoint slots. When account evidence no longer uses them, the lane is keyed by
+account: two demands of one account follow each other, others do not wait.
+
+**Slots left over from before.** The table `game_durability_native_source_publication_slots` stays, with
+its check for two slots (migration 0004:92), and is no longer written. A new binary first resolves what
+an old one left in it. So stage 3 needs no migration of this table and an old binary can come back. If
+the owner keeps the checkpoint (decision 3), more slots do need a migration of that check.
 
 ### 3.3 Limits the owner decides
 
@@ -188,7 +283,9 @@ No limit is changed by this document.
 | Unclear publications `NSRC-PENDING-PUBLICATION` | 2 | same, line 68; also a database check in migration 0004:90 | Bound to the two slots | not needed with 3.2 | same | same |
 | Shared waiters and background refresh | forbidden | same, line 93 | Not in the first slice | trust only | trust only | trust only |
 | Connections before admission `NET03-PREADMISSION-CONNECTIONS` | 256 | First-slice limits decision 2026-08-25, line 49 | Conservative first value | 256 | 500 | 1000 |
+| Listener stop: refuse at 256 open connections | 256 | same decision; the listener enforces it | same number | 256 | 500 | 1000 |
 | Players online on one node | same 256, no limit of its own | `mod.rs:384-387` | None registered | own limit | own limit | own limit |
+| Platform: admissions of all players per minute, `PORTAL_NATIVE_ADMISSION_REQUESTS_PER_MINUTE` | 120, may be set from 1 to 600 | Platform configuration, reported by the Platform lane, not read here | Not known here | 200 or more | 500 or more | **above 600, the setting must be widened** |
 | Handshakes at once `NET03-HANDSHAKE-AUTH-WORK` | 64 | same decision, line 50 | Conservative first value | 64 | measure | measure |
 
 How the values were chosen (estimate):
@@ -202,8 +299,10 @@ How the values were chosen (estimate):
   1 MiB per session, so 1000 players could need 1 GiB in the worst case.
 - **Handshakes** wait and are not refused, so 64 may be enough; processor time is the real limit.
 
-Platform must carry the same burst: each observation is a durable write there. Its capacity was not
-checked, because its repository is outside this lane.
+**Platform limits every burst today.** Its admission budget covers all players together. At the default
+of 120 per minute, at most 120 of 200 players can enter in that minute, whatever Game does. The first
+target cannot be met or measured before the owner sets this number. Each observation is also a durable
+write there. That capacity was not checked, because its repository is outside this lane.
 
 ## 4. Read pool
 
@@ -225,18 +324,32 @@ today's writer, without touching the lock.
 **A pooled read never decides a write.** It may fill the login, a window or a snapshot. A write proves
 its own facts again under its own locks, and compares the revision it was given.
 
+**"Nothing to write" is a write decision too.** If a pooled read says that the starter items are there or
+the home town is right, and the write is skipped, the read has decided. This is allowed only under these
+conditions:
+
+- All pooled reads of one login run in **one** read-only transaction, so they see one moment. It is short
+  and holds one read connection once.
+- The login holds its place in the character queue (5.7) from before that snapshot until memory was
+  filled. No other task of this node changes the character in between.
+- After the snapshot, the first write pass of the login checks the root revision, the session generation
+  and the revision of each skipped fact under its lock. If one moved, the read is repeated. A login that
+  has no write of its own makes this check once, as a locked read on a write connection.
+- A pooled read refuses a character or account that 5.6 has blocked, because the result of its last
+  commit is not known yet. It waits on that key and not on a connection.
+
 A read that starts after a commit was acknowledged sees that commit, because it is the same database
 and not a copy. A read that started earlier may be older. Anything put into live memory therefore
 carries its revision, and live memory drops a value older than the one it has.
 
 ### 4.3 Login on the read pool
 
-The 31 first-entry passes become a few reads: one for the session, assignment, root, interpretation and
-build, one for conditions, spells, stance and progression, one for equipment and items. Only real
+The 31 first-entry passes become a few reads in one transaction: the session, assignment, root,
+interpretation and build; conditions, spells, stance and progression; equipment and items. Only real
 writes stay on the writer: starter items once, a home town that really changed, and the arrival or
-respawn that is used up. A check "is there anything to write" is a read.
+respawn that is used up. A check "is there anything to write" is a read, under the conditions of 4.2.
 
-Start with 4 read connections. The number is configuration.
+Start with 6 read connections. The number is configuration.
 
 ## 5. Several write connections
 
@@ -247,8 +360,8 @@ Start with 4 read connections. The number is configuration.
 | Account guard, account ban, account services | None, if the accounts differ | Lock per account |
 | Character root, guard, session, use ledger | None | Lock per character |
 | Items and equipment | None | Lock per character |
-| Signing trust guard | **Yes**, one shared row | 3.1a and 3.1b |
-| Native source registration | **Yes**, one row `FOR UPDATE` | `FOR SHARE` (3.2) |
+| Signing trust floor and guard | **Yes**, shared rows | One writer (3.1b); logins lock them `FOR SHARE` (3.2) |
+| Native source registration | **Yes**, one row `FOR UPDATE` | `FOR SHARE`, only together with locks on the floors and guards (3.2) |
 | Scope assignment, runtime guard, node incarnation | Only read; shared locks agree with each other | Keep `FOR SHARE` |
 | Recovery gate | Only shared by logins | Keep |
 | Number of players on the channel | **Yes**, a count | The place is reserved in memory (`reserve_runtime_player`); the channel read is a second check |
@@ -266,21 +379,51 @@ of table-lock sites is not enough to find everything that depends on being alone
 
 The gate makes the safe case the default. It has two parts.
 
-**Inside the node:** a lock in memory, taken where a pass is handed out (`checkout_semantic_measured`
-and the background checkout in `db.rs`), before any SQL.
+**Inside the node:** a lock in memory, taken in `checkout_idle_holder` (`db.rs`), before any SQL, and
+released when the connection returns. Every checkout of the shared pool ends in this one function: the
+passes, the background checkout, and the raw ones. A gate at the pass would miss the raw ones. These
+hand out the bare connection through `checkout_ready`:
+
+- `node/admin_socket.rs:342,516`, `admin_socket/character_rescue.rs:57`, `admin_socket/gpo_3.rs:80`,
+  `admin_socket/raid/schedule.rs:242`, `admin_socket/spawn.rs:328,545`;
+- `node/admin_outfit_correction/socket.rs:44,80`, `node/offline_admin.rs:201`,
+  `node/serve/world_reset.rs:242,254`;
+- `drome_cube_use/kooldown_aid.rs:438`; and `try_issue_semantic_pass_by`, which goes through
+  `checkout_ready_at`.
+
+A test scans the source and fails when a connection of the shared pool is taken anywhere else.
 
 - A pass handed out in the ordinary way takes the gate **alone**.
 - A **converted** pass asks for the gate **shared**, and names its keys.
 - Result: an unconverted pass is alone in the node, exactly as today. Converted ones run side by side.
   No one has to find a place before it is safe; a place that was missed is only slow.
 
-The gate sits at the checkout and not at the start of the transaction on purpose. Some code starts a
-transaction directly on the connection (for example `node/admin_socket.rs:363`), and some passes may
-send single statements without one. All of them need a checkout first. The gate costs no statement.
+The gate sits at the checkout and not at the start of the transaction on purpose. The raw users above
+start a transaction directly on the connection, and some passes may send single statements without one.
+All of them need a checkout first. The gate costs no statement.
+
+**Connections that never go through the gate.** Some parts open their own connection to the game
+database. They run next to the holder today already, so conversion takes nothing from them. But they are
+not alone and not held by the gate:
+
+| Connection | What it does | Why it is safe, or what it needs |
+|---|---|---|
+| Retained receipts (`db.rs:1799-1825`, `character_command/retained_receipts.rs:56-60,139-150`) | reads pages; writes a stop row per operation | Fences recovery and node in its transaction; unique key with "do nothing". Member lock |
+| Detached spell item read (`spell_item_transaction.rs:1310`, same pool) | reads, then rolls back | Writes nothing, fences the scope. Member lock, because the pool is shared |
+| Recovery locator (`node/recovery_locator.rs:81`) | marks outbox rows | Row lock with `SKIP LOCKED`, and the revision in the write. Member lock |
+| Analytics spool (`node/serve/analytics_spool.rs:31`) | appends through one SQL function | Own stream per process; no game rows. Member lock |
+| Chat relay (`serving.rs:314`) | extends a lease per world, sends notices | One row with "on conflict update". Member lock |
+| Party icon listener (`serving.rs:416`) | listens only | Writes nothing; needs no lock |
+
+"Member lock" is the lock from 5.8, so that a node that lost its slot stops writing here as well. The
+reasons in the table come from reading the code. Stage 4 turns each into a test or a corrected row.
 
 **Towards everyone else** (another node, SQL functions, admin tools): these are held off by the table
-lock today, and stay so. A converted transaction that touches the 17 relations takes them in
-`ROW EXCLUSIVE` mode. PostgreSQL lets `ROW EXCLUSIVE` run next to itself and blocks it against
+lock today, and stay so. **A site that takes the table lock today takes `ROW EXCLUSIVE` on the 17
+relations when it is converted, always, and before anything else, also if it only reads them.** A plain
+read would conflict with nothing and would no longer wait for an old writer on another node. No helper
+below it may take the `EXCLUSIVE` lock: raising the mode while another converted transaction holds the
+same one is a deadlock. The debug check of 5.3 refuses it. PostgreSQL lets `ROW EXCLUSIVE` run next to itself and blocks it against
 `EXCLUSIVE`, so every old table lock keeps excluding converted work without being changed. The locks on
 account and character are database locks, not memory locks, so that they also hold between nodes.
 
@@ -293,18 +436,56 @@ the frequent background passes (soulpits, raids, projections) come first.
 Every converted transaction takes its locks in this order and skips what it does not need. Within one
 level, keys are sorted.
 
-1. Gate in memory, shared
+0. Place in the character queue, in memory (5.7)
+1. Gate in memory, shared; then a connection
 2. Recovery admission, shared
 3. The 17 relations, `ROW EXCLUSIVE`, in the present lexical order
 4. World and content state, shared (world reset, active content)
 5. Accounts
 6. Characters (advisory key, then the root row)
 7. Sessions, transports, attempts
-8. Scopes: channel, house, ground
+8. Scopes: channel, house, ground (**always before items**)
 9. Groups: party, guild, market side
 10. Items, by id
 11. Shared single rows
 12. Feed numbers and outboxes, last
+
+**Waiting for the gate.** A checkout never waits today. It answers "busy" at once, and the caller lets go
+of its lane before it tries again (`without_holder_wait`, `mod.rs:1897-1903`; `attack/ranged/commit.rs:512`;
+the reservation in `db.rs:2289`; `equipment_move.rs:229`; `composed_admission/resume.rs:95`). This is what
+prevents a deadlock between a lane and the holder. A queue that waits would remove it. Therefore:
+
+- Level 0, the gate and a connection are **never waited for** while a lane, the runtime lock or another
+  guard is held. Such a caller uses the variant that answers "busy" at once, lets go, and tries again.
+- `holder_wait_forbidden` marks these places today. The waiting variant refuses to start there, and a
+  test covers it.
+- A task that has a connection never asks for a second one, nor for level 0.
+- A caller that waits for something else gives up its reservation, as
+  `without_holder_reservation` does today.
+- Memory is updated under the runtime lock while level 0 is held. This is safe only because nobody waits
+  for level 0 under the runtime lock.
+
+**Triggers and foreign keys take locks too.** A site can follow the list and still break it in SQL. There
+are 1,493 triggers in the migrations, and 238 migration files refer to the character roots. Two examples:
+
+- Item rows are written first and the insert of a ground place then takes the channel lock in a trigger
+  (migration 0034:21-33). Converted code takes the channel lock itself, before items.
+- An entry in the VIP list refers to the other character's root (migration 0163:14). The check takes a
+  key share lock there. If A adds B while B adds A, and both hold their own root `FOR UPDATE`, this is a
+  cycle.
+
+Rules: converted code locks a root with `FOR NO KEY UPDATE`, which does not conflict with that check. For
+each module, the list from 5.4 also names the locks its triggers and foreign keys take. Where the key
+share lock would still conflict, the transaction names the other character at level 6. Old code on
+another node still uses `FOR UPDATE` (a search on single lines finds about 59 places outside tests, 5 of them
+with `NO KEY`), so a cycle stays possible until all is converted. Every converted transaction therefore
+repeats a deadlock error (`40P01`) from the start, a bounded number of times, inside its deadline. The
+server has rolled it back, so this is safe.
+
+**Read after the lock, not with it.** At `READ COMMITTED` a statement that waited for a lock still works
+with the snapshot from before the wait. A lock is taken in its own statement, and the facts are read in
+the next one, as `recovery_fence_is_current` does (`character_authority.rs:887-889`). This also holds for
+counts and for "no such row yet".
 
 Today's code does not have one order. `checkout_initial_carried_view` takes recovery first and the
 relations second; `publish_fresh_admission_sources` does it the other way round. With one connection
@@ -320,11 +501,16 @@ character is only found later, the transaction ends and starts again with the fu
 1. The gate makes every place safe before it is looked at.
 2. A source scan writes the list of unconverted places. A test holds the number, and it may only go
    down.
-3. Per module, in one change: list the tables it reads and writes; for each rule that spans several rows
+   The scan lists three more things: every helper named `..._locked` that takes no row lock itself (first
+   ones: `load_locked`, `guard_projection_locked`, `load_floor`), every trigger and foreign key on the
+   written tables, and every writing transaction at `REPEATABLE READ`.
+3. Per module, in one change: list the tables it reads and writes; give each of those helpers a real
+   lock; for each rule that spans several rows
    (a count, a `max + 1`, "no such row yet", a sum), name the lock or the unique index that holds it;
    then switch the module.
 4. Per module, one test with **two** connections that are stopped between check and write. It must fail
-   when the key is left out.
+   when the key is left out. For the login this includes a revocation of trust and of the account that
+   commits between the check and the commit.
 5. A module whose rule cannot be named stays unconverted. This is a normal outcome.
 
 Order: login and logout; soulpits, raids and projections; movement of items; combat rewards; market and
@@ -357,7 +543,9 @@ several connections:
 1. Only the affected connection is closed. The others go on.
 2. The keys of that transaction (account, characters) are blocked in memory, and no unconverted pass
    starts, because it would rely on the old transaction being over.
-3. Each work connection holds a session lock with its own number. Another connection asks for the lock
+3. Each work connection holds a session lock with its own number. The number comes from a sequence in the
+   database and is **never used again**, not after a restart either. With a reused number, a new connection
+   could hold the lock and look like the lost one. Another connection asks for the lock
    of the lost one. It is granted only when the old server process has ended, and with it the
    transaction. Then the receipt is read: present means done, absent means it did not happen.
 4. The keys are released and unconverted passes may start again.
@@ -370,14 +558,17 @@ transaction can outlive its connection.
 
 **Live memory.** With one connection, results reach memory in commit order. With several, two results
 for the same character could arrive in the wrong order. The rule: the task takes a place in a queue for
-the character **before** it takes a connection, and leaves it only after memory was updated. Different
-characters do not wait for each other. Memory also compares the revision and drops an older one.
+the character **before** the gate and before it takes a connection (level 0 in 5.3), and leaves it only
+after memory was updated. A task that needs several characters takes all places at once, sorted.
+Different characters do not wait for each other. Memory also compares the revision and drops an older
+one. The rules about waiting in 5.3 apply.
 
 **Feeds and outboxes.** Several readers use "give me everything after number X". With parallel
 transactions number 8 may be committed before number 7. A reader that has seen 8 never sees 7. Known
 examples are the guild war notices (`guild_war.rs:50`), the enforcement position (migrations 0835 and
-2835), the delivery order (0998), the analytics spool (4131), the gold movements (3620) and the market
-end sequence (0191). Two solutions:
+2835), the delivery order (0998), the analytics spool (4131), the gold movements (3620), the market
+end sequence (0191) and the scan of retained creates, which pages by `scan_key` up to a maximum it read
+before (`retained_receipts.rs:94-98`). Two solutions:
 
 - feeds with few entries: a lock per feed, taken last (level 12), so numbers follow commits;
 - busy feeds: the row stores its transaction id, and the reader stops at the oldest transaction that is
@@ -391,8 +582,11 @@ with `max + 1` for each character are safe under the character lock.
 Today the only connection holds a session lock on the node's slot, so a second node with the same slot
 cannot write (`db/holder_recovery.rs`). With several connections:
 
-- One **fence connection** holds the slot lock, exclusive. It does no other work.
-- Every write and read connection holds a second lock, the **member lock** of the slot, shared.
+- One **fence connection** holds the slot lock, exclusive. It does no other work. An idle connection does
+  not notice that it is lost, so the node sends a small query over it at a fixed interval (proposal: 5 s)
+  and treats no answer as lost.
+- Every write and read connection, and each of the side connections marked in 5.2, holds a second lock,
+  the **member lock** of the slot, shared.
 - A new owner of the slot takes the slot lock, then the member lock exclusive. It gets the second only
   when every connection of the old owner is gone. It then raises a slot number in the database and
   releases the member lock.
@@ -405,37 +599,56 @@ are still safe in that moment: their connections hold the member lock, so no new
 
 If a single work connection is lost, its transaction is gone with it. Only that connection is replaced.
 
+**This must be shipped before it is needed.** A binary of today takes only the slot lock
+(`db/holder_recovery.rs:135`). If stage 5 were taken back to such a binary, it would get the slot as soon
+as the fence connection is gone, while work connections of the old process still write. Member lock and
+slot number therefore ship **one release earlier** (stage 4b), still with one connection, and that
+release already follows the whole procedure as a new owner. From then on:
+
+- Stage 5 may go back to the 4b release at any time.
+- **Rollback floor:** nothing older than 4b may start while a process of stage 5 or later has a
+  connection. Going below needs this order: stop admission, end all sessions, stop every node of the new
+  version, check in the database that no member lock is held, and only then start the old version.
+
 A dead process is noticed by the server after about 30 s through the keepalive settings, as today. All
 connections need the same settings.
 
 ### 5.9 Size and memory
 
-Start with 1 fence, 4 write and 4 read connections; the numbers are configuration, and one write
-connection gives today's behaviour. The runtime for database work has one worker thread today and needs
+Stage 5 starts with 1 fence, 2 write and 6 read connections. Stage 6 goes to 4 write and 6 read, the 10
+working connections of 2.1. The first target is therefore claimed after stage 6 at the earliest and not
+after stage 5. The numbers are configuration, and one write connection gives today's behaviour. The side
+connections of 5.2 come on top, as today. The runtime for database work has one worker thread today and needs
 more. The 12 MiB budget of the present decision assumes one connection (`I + max(R, T) + Q + A`), so it
 has to be replaced by a base plus an amount per connection. The amount has to be measured.
 
 Waiting for a connection becomes a queue in arrival order that wakes the next task directly, not a loop
-of refused attempts. It replaces the mechanism behind the long waits with an idle holder.
+of refused attempts. Only callers that hold nothing may enter it (5.3). It replaces the mechanism behind the long waits with an idle holder.
 
 ## 6. Stages
 
-Each stage can be shipped and taken back alone.
+Each stage can be shipped alone. "Way back" says what taking it back needs.
 
 | Stage | Content | Needs the owner | Way back |
 |---|---|---|---|
-| 0 | Pass ledger and pinned-count test | no | remove |
-| 1 | 3.1a (newer trust that says the same); fewer passes in the login; background passes give way to logins | no | revert |
-| 2 | Read pool; first entry and join on it | yes: more connections, new memory budget | pool size 0 |
-| 3 | Evidence in one pass, shared trust read, new evidence limits, own limit for players online | yes: chapter 3.3 | old limits |
-| 4 | Gate and lock order, still **one** write connection | yes: chapter 5 | revert |
-| 5 | Fence connection and second write connection, for the login only | same approval | write connections = 1 |
+| 0 | Pass ledger, pinned-count test and statement-time probe | no | remove |
+| 1 | Fewer passes in the login; background passes give way to logins | no | revert |
+| 1a | 3.1a with accept and publish in one transaction; one new table | review and approval of this document | revert; the table stays, unused |
+| 2 | Read pool; first entry and join on it; character queue (5.7) | yes: more connections, new memory budget | pool size 0 |
+| 3 | Account evidence in one pass, one trust task, row locks on floors and guards, new evidence limits, own limit for players online | yes: chapter 3.3 | old limits and revert; the slot table was kept |
+| 4 | Gate, lock order, waiting rules, still **one** write connection | yes: chapter 5 | revert |
+| 4b | Member lock, slot number, connection numbers, still one write connection; one migration | same approval | revert, as long as stage 5 has not run |
+| 5 | Fence connection and second write connection, for the login only | same approval | write connections = 1, or the 4b release; not below 4b without the drain in 5.8 |
 | 6 | Module after module, four and more write connections | same approval | per module |
 | T | One task per connection (chapter 7) | no | revert |
 | M | Shared map snapshot (chapter 8) | no | revert |
 
-Stage 4 changes nothing visible. It proves with tests on two connections that the gate and the order
-hold, before a second connection exists in production. T and M do not depend on the database stages.
+Stages 4 and 4b change nothing visible. They prove with tests on two connections that the gate, the order
+and the change of owner hold, before a second connection exists in production.
+
+T needs the character queue of stage 2 first. Today the single listener task keeps results of one
+character in order by accident. With one task per connection only the queue does. M depends on no other
+stage.
 
 **What proves each stage.** The pass count of one login. Then a real burst: all logins released at the
 same moment, with 10, 50, 100 and 200 players; the report gives admitted, refused, and the time at 50%
@@ -481,20 +694,48 @@ of the view. Step 1 also helps a login burst, because every new player makes its
 
 ## 9. Decisions asked of the owner
 
-1. The limits in 3.3, and a separate limit for players online.
-2. One shared trust read per node, with the trade-off in 3.1b.
-3. Evidence accepted in one pass without the checkpoint slots (3.2).
-4. A read pool and several write connections in place of the single connection, with a new memory
-   budget (chapters 4 and 5).
+1. The limits in 3.3. This includes the 256 connections of the listener and a separate limit for players
+   online.
+2. Platform's budget of 120 admissions per minute for all players. Without a higher number the first
+   target cannot be reached.
+3. One shared trust read per node, with the trade-off in 3.1b.
+4. Evidence accepted in one pass without the checkpoint slots (3.2). It builds on decision 3.
+5. Newer trust that says the same is accepted at commit (3.1a).
+6. A read pool and several write connections in place of the single connection, with a new memory
+   budget, and a rollback floor from stage 5 on (chapters 4 and 5).
 
 ## 10. Not known yet
 
 - The statement count of the join snapshot, and the open leaves in chapter 2.
-- Why one statement takes 3 to 5 ms.
+- Why one statement takes 3 to 5 ms, and how long the flush at commit takes. The probe of stage 0 answers
+  both when it runs in CI.
 - How long the call to Platform takes alone, and what burst Platform can carry.
+- The share of time that unconverted passes will have the node to themselves (E in 2.1).
 - Memory per additional connection.
-- Which writing transactions use `REPEATABLE READ`. Such a transaction keeps the snapshot from before
-  it waited for a lock, so it may not be converted as it is.
+- All writing transactions at `REPEATABLE READ`. Such a transaction keeps the snapshot from before it
+  waited for a lock, so it may not be converted as it is. Two openers are known:
+  `begin_locking_observation_transaction` (`db.rs:3058`) and `highscore_snapshot.rs:311`.
 - Which item writes have no compare on owner and revision.
+- Which locks the triggers and foreign keys of each module take.
 
-The last two are lists that a source scan can produce. They are the first work of stage 4.
+The last three are lists that a source scan can produce. They are the first work of stage 4.
+
+## 11. Answers to the first review
+
+The review of `ef2191a3` ended with "approve with changes". Each point was checked in the code first.
+
+| Point | Answer | Where |
+|---|---|---|
+| B1 shared registration row removes the fence of floors and guards | **Changed.** One difference: the account and character guards are locked `FOR UPDATE` in the commit, because the commit writes them and raising a shared lock can deadlock | 3.2, 5.1, 5.4 |
+| B2 raw checkouts bypass the gate | **Changed.** Gate in `checkout_idle_holder`. Three more places found: `spawn.rs:545`, `admin_outfit_correction/socket.rs:44,80` | 5.2 |
+| M1 writers that never use the holder | **Changed.** Listed with reason and member lock. One more user of the receipt pool found: `spell_item_transaction.rs:1310` | 5.2, 5.8 |
+| M2 waiting can deadlock | **Changed.** Level 0 and rules for waiting | 5.3, 5.7, 5.9 |
+| M3 3.1a names too few places | **Changed.** All places in a table; accept and publish in one transaction in the same packet; a lower revision uses the newer row | 3.1a |
+| M4 one floor row for the key set | **Changed.** Newest observation per key, floor as revision of the set | 3.1a |
+| M5 do not change the stored operation | **Changed.** Its own table and not a column, because an older binary refuses a receipt with an extra column | 3.1a |
+| M6 stage 5 cannot be reverted alone | **Changed.** Stage 4b, rollback floor, drain order. The migration for stage 3 is **declined** as long as decision 4 is accepted: the slot table is then kept and no longer written, so its check is no obstacle. Without decision 4 it is needed | 3.2, 5.8, 6 |
+| M7 triggers and foreign keys | **Changed.** `FOR NO KEY UPDATE`, scan per module, channel before items, repeat on `40P01` | 5.3, 5.4 |
+| M8 converted reads take no conflicting lock | **Changed.** `ROW EXCLUSIVE` always and first; no raising | 5.2 |
+| M9 pooled reads decide writes | **Changed.** One snapshot per login **and** a check of the revisions afterwards; blocked keys also stop pooled reads | 4.2, 4.3 |
+| M10 publication lane and estimate | **Changed.** Lane keyed by account; flush, exclusive stops and Platform in the estimate; 10 working connections in both places | 2.1, 3.2, 5.9 |
+| Minor: `REPEATABLE READ` openers, lock then read, connection number, probe of the fence, retained create scan, T after the queue, Platform budget, listener limit | **Changed**, all | 10, 5.3, 5.6, 5.8, 5.7, 6, 3.3, 9 |
