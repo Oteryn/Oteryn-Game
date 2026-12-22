@@ -131,17 +131,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if (row.0, row.1, row.2, row.3, row.4) != expected || row.5 != at.x || row.6 != at.y {
         return Err(format!("step=durable observed={row:?};needed={expected:?}").into());
     }
-    let refused = report(&mut client, &request(wire::MAX_BUG_CATEGORY + 1, (0, 0, 0))).await;
-    // The shared client rejects an unknown category before sending; either an `Invalid` reply or
-    // an encode refusal proves the negative path, but a stored row never does.
-    if let Ok(reply) = &refused {
-        let refusal = matches!(
-            reply.code,
-            wire::PlayerReportCode::Invalid | wire::PlayerReportCode::RateLimited
-        );
-        if !refusal || reply.report != 0 {
-            return Err(format!("step=invalid observed={reply:?}").into());
-        }
+    // The encoder does not check the category, so the server answers this one. Only its
+    // `Invalid` refusal proves the negative path: a rate limit or a failed send does not.
+    let refused = report(&mut client, &request(wire::MAX_BUG_CATEGORY + 1, (0, 0, 0))).await?;
+    if refused.code != wire::PlayerReportCode::Invalid || refused.report != 0 {
+        return Err(format!("step=invalid observed={refused:?};needed=invalid-refusal").into());
     }
     if rows(clients).await? != stored {
         return Err("step=invalid observed=queue-changed".into());
