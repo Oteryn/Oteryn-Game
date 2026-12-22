@@ -509,7 +509,7 @@ pub(super) fn project(
             commands.entity(entries).add_child(entry);
         }
     }
-    for (index, group) in groups.iter().enumerate() {
+    for (index, (group, keys)) in groups.iter().zip(keys).enumerate() {
         if groups.len() > 1 {
             let header = button(
                 &mut commands,
@@ -521,10 +521,7 @@ pub(super) fn project(
             );
             order.push(header);
         }
-        for (row, key) in group
-            .iter()
-            .zip(keys.into_iter().nth(index).unwrap_or_default())
-        {
+        for (row, key) in group.iter().zip(keys) {
             let entry = previous
                 .iter()
                 .position(|(old, _)| *old == key)
