@@ -800,7 +800,7 @@ async fn exchange(
                                 .find(|entry| entry.item_definition_ref == definition)
                                 .map(|entry| entry.handle)
                         };
-                        source = handle(*definition);
+                        source = Some(*definition).and_then(handle);
                         target_handle = target.and_then(handle);
                     }
                 }
