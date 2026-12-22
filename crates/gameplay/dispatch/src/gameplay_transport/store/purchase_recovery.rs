@@ -54,7 +54,7 @@ struct State {
     original: Option<(AdmittedSession, CommandRef, u32, Vec<u8>)>,
     recovering: bool,
     delivery_refused: bool,
-    /// Platform has accepted the refusal and returned the coins.
+    /// Platform has accepted the refusal. The refund appears in the coin history.
     refusal: Option<wire::StoreRefusalReason>,
     restore_conflict: bool,
     modal: Option<Completion>,

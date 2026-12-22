@@ -107,9 +107,9 @@ pub struct StoreServicePublication {
     pub kind: StoreServiceOperation,
     pub operation_id: String,
     pub receipt: Vec<u8>,
-    /// The receipt of the generation before the restore. Platform may already
-    /// hold it, when only its acknowledgement was lost.
-    pub earlier: Option<Vec<u8>>,
+    /// The receipts of the generations before each restore, oldest first. Platform
+    /// may already hold any of them, when only its acknowledgement was lost.
+    pub earlier: Vec<Vec<u8>>,
 }
 
 type Outcome<T> = Result<Result<T, StoreServiceWait>, DurabilityError>;
@@ -360,12 +360,12 @@ impl DurabilityRoot {
                     let ledger = Ledger::new(&source, &recovery);
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let rows: Vec<(Vec<u8>, String, i64, Option<Vec<u8>>)> = sqlx::query_as(
+                    let rows: Vec<(Vec<u8>, String, i64, Vec<Vec<u8>>)> = sqlx::query_as(
                         "SELECT d.intent,d.result_code,d.decided_at,
-                             (SELECT earlier.receipt FROM game_store_service_receipts earlier
+                             ARRAY(SELECT earlier.receipt FROM game_store_service_receipts earlier
                               WHERE earlier.operation_id=r.operation_id
                                 AND earlier.recovery_generation<$2::text::numeric
-                              ORDER BY earlier.recovery_generation DESC LIMIT 1)
+                              ORDER BY earlier.recovery_generation)
                          FROM game_store_service_receipts r
                          JOIN game_store_service_decisions d USING(operation_id)
                          WHERE r.acknowledged_at IS NULL AND r.operation_id>$1

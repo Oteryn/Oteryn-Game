@@ -10,6 +10,7 @@ use crate::gameplay_transport::store::service_worker::{Worker, forget_conflict};
 use crate::gameplay_transport::{
     StoreServiceRestoreError, restore_store_services, run_store_receipt_outbox,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 async fn settle(h: &Harness) -> TestResult {
@@ -111,6 +112,22 @@ async fn settle(h: &Harness) -> TestResult {
     Ok(())
 }
 
+async fn next_generation(h: &Harness, request: u8) -> TestResult {
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let previous = seal.record().recovery_generation;
+    let issued_at = seal.record().issued_at + 1;
+    drop(seal);
+    let transition = h
+        .recovery
+        .begin_recovery(previous, id(request), issued_at)
+        .map_err(debug)?;
+    h.root
+        .reconcile_character_recovery(&transition)
+        .await
+        .map_err(debug)?;
+    Ok(())
+}
+
 async fn restore(h: &Harness) -> TestResult {
     let (account, world) = buyer(h).await?;
     let unit = |seed| Unit {
@@ -122,43 +139,53 @@ async fn restore(h: &Harness) -> TestResult {
     let platform = Platform::default();
     let mut client = platform.client();
     let seal = h.recovery.seal_current().map_err(debug)?;
-    // Before the restore one refusal was decided, and its receipt got no answer.
-    let declined = unit(75);
+    // Two refusals were decided before the restores, and no receipt got an answer.
+    let (declined, conflicting) = (unit(75), unit(80));
+    platform.0.lock().expect("script").lose_receipts = true;
     {
         let authority = h
             .root
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        {
-            let mut script = platform.0.lock().expect("script");
-            script.lose_receipts = true;
-            script.listed = vec![declined.intent(revision())];
+        for refusal in [&declined, &conflicting] {
+            platform.0.lock().expect("script").listed = vec![refusal.intent(revision())];
+            let unanswered = restore_store_services(&h.root, &authority, &mut client).await;
+            assert!(unanswered.is_err(), "{unanswered:?}");
+            assert!(refusal.decided().await?);
         }
+    }
+    let first = {
+        // Platform refunded both units. It took the first receipt of one of them.
+        let mut script = platform.0.lock().expect("script");
+        script.listed.clear();
+        let first = script.lost[0].clone();
+        assert_eq!(first["operation_id"], declined.operation());
+        script.held = BTreeMap::from([
+            (declined.operation(), Some(first.clone())),
+            (conflicting.operation(), None),
+        ]);
+        script.refunded = BTreeSet::from([declined.operation(), conflicting.operation()]);
+        first
+    };
+    drop(seal);
+    next_generation(h, 181).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    {
+        // The first restore writes a receipt of its generation for each of them.
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let unanswered = restore_store_services(&h.root, &authority, &mut client).await;
         assert!(unanswered.is_err(), "{unanswered:?}");
-        assert!(declined.decided().await?);
     }
-    {
-        // Platform did take the receipt and refunded the unit.
-        let mut script = platform.0.lock().expect("script");
-        script.lose_receipts = false;
-        script.listed.clear();
-        script.refunded.insert(declined.operation());
-    }
-    let previous = seal.record().recovery_generation;
-    let issued_at = seal.record().issued_at + 1;
+    platform.0.lock().expect("script").lose_receipts = false;
     drop(seal);
-    let transition = h
-        .recovery
-        .begin_recovery(previous, id(181), issued_at)
-        .map_err(debug)?;
-    h.root
-        .reconcile_character_recovery(&transition)
-        .await
-        .map_err(debug)?;
-    drop(transition);
+    next_generation(h, 182).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
+    let generation = seal.record().recovery_generation.to_string();
     let authority = h
         .root
         .open_character_authority(&seal)
@@ -188,41 +215,44 @@ async fn restore(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     assert_eq!(settled, 2);
-    assert_eq!(
-        platform.receipts(),
-        [
-            (kept.operation().into(), "STORE_OK".into()),
+    {
+        let script = platform.0.lock().expect("script");
+        let [kept_receipt, forgotten_receipt, old_receipt] = &script.receipts[..] else {
+            return Err(format!("{:?}", script.receipts).into());
+        };
+        for (receipt, unit, code) in [
+            (kept_receipt, &kept, "STORE_OK"),
             (
-                forgotten.operation().into(),
-                "STORE_SERVICE_TARGET_INELIGIBLE".into()
+                forgotten_receipt,
+                &forgotten,
+                "STORE_SERVICE_TARGET_INELIGIBLE",
             ),
-        ]
-    );
-    let generation = (previous + 1).to_string();
-    assert!(
-        platform
-            .0
-            .lock()
-            .expect("script")
-            .receipts
-            .iter()
-            .all(|receipt| receipt["recovery_generation"] == generation.as_str())
-    );
+        ] {
+            assert_eq!(receipt["operation_id"], unit.operation());
+            assert_eq!(receipt["result_code"], code);
+            assert_eq!(receipt["recovery_generation"], generation.as_str());
+        }
+        // Platform takes only the receipt from before both restores.
+        assert_eq!(*old_receipt, first);
+    }
     assert_eq!(wildcards(h).await?, 5);
-    assert!(
-        declined
-            .check(
-                "SELECT count(*)>0 AND bool_and(acknowledged_at IS NOT NULL)
-                 FROM game_store_service_receipts WHERE operation_id='{o}'"
-            )
-            .await?
-    );
+    // Every receipt of the other refusal conflicts, and Platform says why.
+    for refusal in [&declined, &conflicting] {
+        assert!(
+            refusal
+                .check(
+                    "SELECT count(*)=3 AND bool_and(acknowledged_at IS NOT NULL)
+                     FROM game_store_service_receipts WHERE operation_id='{o}'"
+                )
+                .await?
+        );
+    }
     // Nothing is left for a second run.
     let again = restore_store_services(&h.root, &authority, &mut client)
         .await
         .map_err(debug)?;
     assert_eq!(again, 0);
-    assert_eq!(platform.receipts().len(), 2);
+    assert_eq!(platform.receipts().len(), 3);
     eprintln!("STORE_SERVICE_RESTORE_CASE_COMPLETED");
     Ok(())
 }

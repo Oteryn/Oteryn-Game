@@ -8,7 +8,7 @@ use crate::gameplay_transport::store::PLATFORM_SERVICES;
 use crate::native_admission_source::descriptor::Operation;
 use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 pub(super) const CHARACTER: u8 = 41;
@@ -24,8 +24,12 @@ pub(super) struct Script {
     pub(super) purchases: Vec<Value>,
     /// The order and the operation of the next purchase; `None` is a conflict.
     pub(super) accept: Option<(String, String)>,
-    /// Platform does not answer receipts.
+    /// Platform does not answer receipts. They are kept in `lost`.
     pub(super) lose_receipts: bool,
+    pub(super) lost: Vec<Value>,
+    /// The only receipt that Platform takes for an operation. With `None` every
+    /// receipt conflicts.
+    pub(super) held: BTreeMap<String, Option<Value>>,
 }
 
 #[derive(Clone, Default)]
@@ -125,9 +129,15 @@ impl Script {
             }
             Operation::PublishStoreDeliveryReceiptV1 => {
                 if self.lose_receipts {
+                    self.lost.push(request.clone());
                     return Err(TransportFailure::Unavailable);
                 }
                 let id = &request["operation_id"];
+                if let Some(held) = self.held.get(id.as_str().expect("operation"))
+                    && held.as_ref() != Some(request)
+                {
+                    return Err(TransportFailure::Conflict);
+                }
                 if let Some(intent) = self
                     .listed
                     .iter()

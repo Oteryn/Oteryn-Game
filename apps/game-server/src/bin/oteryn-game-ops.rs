@@ -853,7 +853,7 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                     Ok(())
                 }
                 Ok(RestoreAck::Reconciling { .. }) => Err(Failure::Unavailable(
-                    "restore notice remains reconciling; re-run with the same request".into(),
+                    "restore notice remains reconciling; Store services may be reopened: check `character restore-services`, then re-run with the same request".into(),
                 )),
                 Err(error) if error.definite() => Err(Failure::Rejected(format!(
                     "restore notice: {}",

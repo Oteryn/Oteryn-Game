@@ -1,5 +1,5 @@
 //! Store services bought in a session: the player learns that a service was applied,
-//! refused with the coins returned, or is still being processed.
+//! finally refused, or is still being processed.
 #![allow(clippy::expect_used)]
 
 use super::fixture::{Harness, debug, id, run};
@@ -215,7 +215,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert!(!refunded.reserved().await?);
     assert_eq!((buyer.sent(), wildcards(h).await?), (2, 10));
 
-    // A refusal returns the coins with its receipt, so until Platform has it the
+    // Platform refunds a refusal with its receipt, so until Platform has it the
     // purchase is being processed.
     let refused = unit(80);
     let mut intent = refused.intent(revision());
