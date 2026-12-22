@@ -691,6 +691,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             loop {
                 self.admit_loop_training(&mut admitted).await;
                 if admitted.first_entry != FirstEntryOutcome::RefusedUnavailable
+                    || !retries_training_after(trained)
                     || !budget.retries_unavailable(Unavailable).await
                 {
                     break;
