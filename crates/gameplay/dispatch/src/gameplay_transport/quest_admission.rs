@@ -97,7 +97,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut map_marks_world = None;
         let (copy, retry) = match fence {
             Ok(Some(fence)) => {
-                let mut admission =
+                // Every owner refresh holds this future, so the durable calls stay on the heap.
+                let mut admission = Box::pin(
                     crate::durability::quest_state::admit_character_quest_state_with(
                         &self.revision_sequencer,
                         self.root,
@@ -107,8 +108,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.quest_catalogue.as_ref(),
                         &self.premium_coordinator,
                         makeshift_recovery,
-                    )
-                    .await;
+                    ),
+                )
+                .await;
                 let mut retry = admission.retry || admission.copy.is_none();
                 if let Some(copy) = admission.copy.as_mut() {
                     if let Some(binding) = self.progression_binding(session) {
@@ -136,10 +138,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
                 map_marks_world = Some(fence.runtime_scope.world_id());
-                match self
-                    .root
-                    .read_character_quest_map_marks(self.character, self.holder, fence)
-                    .await
+                match Box::pin(self.root.read_character_quest_map_marks(
+                    self.character,
+                    self.holder,
+                    fence,
+                ))
+                .await
                 {
                     Ok(snapshot) => {
                         map_marks = Some(
