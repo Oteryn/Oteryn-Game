@@ -329,31 +329,45 @@ fn recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_re
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_guild_message_answer_keeps_the_notice_of_the_channel_it_ended() -> Result<(), Error> {
-    let (link, _incoming, outbox) = play_channel();
-    let mut peer = Peer {
-        member: true,
-        login_member: true,
-        close_after_leave: false,
-    };
-    outbox.chat_initialize(true);
-    outbox.guild_chat_publish(&peer);
-    assert!(link.open_guild_chat());
-    peer.member = false;
-    let edit = guild::GuildTextIntent {
-        guild: id(),
-        expected_revision: 3,
-        edit: guild::GuildTextEdit::Message("News".into()),
-    };
-    outbox
-        .guild_run(&mut peer, &GuildCommand::SetMessage(edit))
-        .await?;
-    let chat = link.chat_panel();
-    assert!(!chat.pending && chat.console.channels.is_empty());
-    assert_eq!(
-        chat.feedback.as_deref(),
-        Some("The channel closed. Unsent text was discarded.")
-    );
+async fn a_guild_message_answer_keeps_the_notice_of_a_channel_that_closed() -> Result<(), Error> {
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
+    use oteryn_session::{ChatRoom, ChatRoomSet};
+    let notice = "The channel closed. Unsent text was discarded.";
+    // The answer itself ends the Guild tab, or Help closes while the guild lives on.
+    for (member, expected) in [
+        (false, notice.to_owned()),
+        (true, format!("{notice} Guild request refused by the server")),
+    ] {
+        let (link, _incoming, outbox) = play_channel();
+        let mut peer = Peer {
+            member: true,
+            login_member: true,
+            close_after_leave: false,
+        };
+        outbox.chat_initialize(true);
+        outbox.guild_chat_publish(&peer);
+        assert!(link.open_guild_chat());
+        if member {
+            let mut rooms = ChatRoomSet::default();
+            rooms.insert(ChatRoom::Help);
+            outbox.chat_public_initialize(true, Some((rooms, Vec::new())));
+            link.chat_open_entry(&ChannelEntry::Room(ChatRoom::Help));
+            outbox.chat_public_state(ChatRoomSet::default(), Vec::new());
+        }
+        peer.member = member;
+        let edit = guild::GuildTextIntent {
+            guild: id(),
+            expected_revision: 3,
+            edit: guild::GuildTextEdit::Message("News".into()),
+        };
+        outbox
+            .guild_run(&mut peer, &GuildCommand::SetMessage(edit))
+            .await?;
+        let chat = link.chat_panel();
+        assert!(!chat.pending);
+        assert_eq!(chat.console.channels.contains(&ChannelTab::Guild), member);
+        assert_eq!(chat.feedback, Some(expected));
+    }
     Ok(())
 }
 

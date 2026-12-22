@@ -201,6 +201,28 @@ fn a_scope_handoff_discards_a_channel_draft_and_keeps_a_local_one() -> TestResul
 }
 
 #[test]
+fn a_notice_not_drawn_yet_survives_a_scope_handoff() -> TestResult {
+    // The notice comes from the server's close or from a handoff; a second handoff follows.
+    for handoff in [false, true] {
+        let mut chat = Chat::new()?;
+        chat.help()?;
+        chat.app.update();
+        chat.write("for Help only")?;
+        if handoff {
+            chat_handoff_fixture(chat.link()?);
+        }
+        chat.rooms(&[]);
+        chat_handoff_fixture(chat.link()?);
+        chat.rooms(&[]);
+        chat.app.update();
+        let feedback = chat.link()?.chat_panel().feedback;
+        assert_eq!(feedback.as_deref(), Some(NOTICE), "handoff: {handoff}");
+        assert_eq!(chat.text()?, "", "handoff: {handoff}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_line_dropped_by_a_scope_handoff_does_not_block_the_next_one() -> TestResult {
     let mut chat = Chat::new()?;
     chat.write("dropped")?;

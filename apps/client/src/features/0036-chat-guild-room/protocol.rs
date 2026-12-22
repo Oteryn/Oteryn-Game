@@ -55,12 +55,12 @@ impl Outbox {
             if code == Some(1) {
                 mailbox.chat.text.clear();
             }
-            // The answer may show that the Guild tab ended; its notice says more than the result.
-            if mailbox.chat.draft_discarded() {
-                return Ok(());
-            }
-            mailbox.chat.feedback = match code {
+            // The answer may show that the Guild tab ended: then there is nothing to retry.
+            let ended = mailbox.chat.draft_discarded()
+                && !mailbox.chat.console.channels.contains(&oteryn_client_ui::chat::ChannelTab::Guild);
+            let refusal = match code {
                 Some(1) if read => None,
+                Some(13) if read && ended => None,
                 Some(13) if read => {
                     Some(tr!("The Guild changed. Send !setmotd again to retry").into())
                 }
@@ -69,6 +69,7 @@ impl Outbox {
                 }
                 _ => Some(tr!("Guild request refused by the server").into()),
             };
+            mailbox.chat.show_answer(refusal);
         } else if !read {
             mailbox.chat.feedback = Some(tr!("Guild request refused by the server").into());
         }

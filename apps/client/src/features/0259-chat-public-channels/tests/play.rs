@@ -193,40 +193,51 @@ fn refused_public_channel_open_shows_reason_in_chat_console() -> Result<(), Erro
 }
 
 #[test]
-fn a_late_result_keeps_the_notice_of_the_channel_that_closed() {
+fn a_late_result_keeps_the_notice_of_the_channel_that_closed() -> Result<(), Error> {
     use oteryn_client_ui::chat::{ChannelEntry, Mode};
 
-    for disposition in [ChatDisposition::Ok, ChatDisposition::RoomNotOpen] {
-        let (link, _commands, outbox) = play_channel();
+    let notice = "The channel closed. Unsent text was discarded.";
+    // The line went to Local Chat, to the player Bob or to the room that closed afterwards.
+    for (line, disposition, refusal) in [
+        ("hello", ChatDisposition::Ok, ""),
+        ("hello", ChatDisposition::Muted, " Wait 9 seconds before speaking"),
+        ("*Bob* hi", ChatDisposition::Ok, ""),
+        ("*Bob* hi", ChatDisposition::NotOnline, " The named player is not online"),
+        ("room", ChatDisposition::Ok, ""),
+        ("room", ChatDisposition::RoomNotOpen, " Open the room before speaking"),
+    ] {
+        let (link, mut commands, outbox) = play_channel();
         let mut rooms = ChatRoomSet::default();
         rooms.insert(ChatRoom::Help);
         outbox.chat_initialize(true);
         outbox.chat_public_initialize(true, Some((rooms, Vec::new())));
-        link.chat_open_entry(&ChannelEntry::Room(ChatRoom::Help));
-        link.chat_text("first line".into());
+        let help = ChannelEntry::Room(ChatRoom::Help);
+        if line == "room" {
+            link.chat_open_entry(&help);
+        }
+        link.chat_text(line.into());
         link.chat_request(Mode::Say, "");
-        assert!(link.chat_panel().pending);
+        assert!(link.chat_panel().pending, "{line}");
+        let sent = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| {
+            match command {
+                crate::combat_input::PlayCommand::ChatPublic(intent) => Some(intent),
+                _ => None,
+            }
+        });
+        let intent = sent.ok_or("nothing was sent")?;
+        link.chat_open_entry(&help);
         outbox.chat_public_state(ChatRoomSet::default(), Vec::new());
-        let intent = ChatIntent::Room {
-            room: ChatRoom::Help,
-            text: "first line".into(),
+        let outcome = ChatOutcome {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            disposition,
+            wait_seconds: 9,
+            result_server_sequence: 1,
         };
-        outbox.chat_public_result(
-            &intent,
-            &ChatOutcome {
-                command_id: 1,
-                status: CommandStatus::Accepted,
-                disposition,
-                wait_seconds: 0,
-                result_server_sequence: 1,
-            },
-        );
+        outbox.chat_result(&intent, &outcome);
         let chat = link.chat_panel();
         assert!(!chat.pending);
-        assert_eq!(
-            chat.feedback.as_deref(),
-            Some("The channel closed. Unsent text was discarded."),
-            "{disposition:?}"
-        );
+        assert_eq!(chat.feedback, Some(format!("{notice}{refusal}")), "{line}");
     }
+    Ok(())
 }

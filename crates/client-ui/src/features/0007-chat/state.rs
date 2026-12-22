@@ -547,11 +547,25 @@ impl ChatPanel {
             self.feedback = Some(tr!("The channel closed. Unsent text was discarded.").into());
         }
     }
-    /// Whether that notice is still shown. Every request clears it, so a result that finds it
-    /// belongs to a line sent before the channel closed and leaves it alone.
+    /// Whether that notice is still shown.
     #[must_use]
     pub fn draft_discarded(&self) -> bool {
-        self.feedback.as_deref() == Some(tr!("The channel closed. Unsent text was discarded."))
+        let notice = tr!("The channel closed. Unsent text was discarded.");
+        self.feedback
+            .as_ref()
+            .is_some_and(|text| text.starts_with(notice))
+    }
+    /// Shows the answer to a sent line. Every request clears the feedback, so a notice found here
+    /// came after the line: it stays, and a refusal, perhaps for another channel, follows it.
+    pub fn show_answer(&mut self, refusal: Option<String>) {
+        let notice = self
+            .draft_discarded()
+            .then(|| self.feedback.take())
+            .flatten();
+        self.feedback = match (notice, refusal) {
+            (Some(notice), Some(refusal)) => Some(format!("{notice} {refusal}")),
+            (notice, refusal) => notice.or(refusal),
+        };
     }
     /// A scope handoff starts a new console on Local Chat. The counts go on from the old one, so
     /// nothing waits for an answer to a line the handoff dropped. A draft typed for the selected
