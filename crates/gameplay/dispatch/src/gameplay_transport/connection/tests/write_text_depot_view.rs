@@ -44,7 +44,11 @@ impl FreshAdmissionAuthority for DepotAuthority {
         _: Option<ItemKey>,
     ) -> Option<DepotObservation> {
         self.calls.set(self.calls.get() + 1);
-        self.reply.borrow().clone()
+        let reply = self.reply.borrow().clone();
+        if reply.is_none() {
+            crate::durability::note_refused_checkout_for_test();
+        }
+        reply
     }
 
     async fn depot_at(
@@ -342,6 +346,44 @@ fn write_text_depot_view_preserves_only_exact_native_page_selection() -> Result<
             );
             assert_eq!(authority.selected_item.get(), expected);
         }
+        // A withdrawal the busy holder refused runs again and resolves the same displayed item.
+        // Without that refusal the unanswered attempt drops the view.
+        let payload = encode_depot_intent(DepotIntent {
+            town: Some(7),
+            box_number: 17,
+            page: 0,
+            action: DepotAction::Withdraw(91),
+        })
+        .map_err(|e| format!("{e:?}"))?;
+        let command = oteryn_protocol_oteryn::ClientCommandView {
+            payload: &payload,
+            ..command
+        };
+        let view = views.as_mut().ok_or("view")?;
+        view.open_depot = Some((7, 17));
+        view.depot_items = observed.items.clone();
+        *authority.reply.borrow_mut() = None;
+        for _ in 0..2 {
+            authority.selected_item.set(None);
+            assert!(
+                crate::durability::track_holder_use(routing::depot::route(
+                    &authority, actor, &admitted, command, &mut views,
+                ))
+                .await
+                .is_none()
+            );
+            assert_eq!(
+                authority.selected_item.get(),
+                Some(ItemKey::Instance([7; 16]))
+            );
+        }
+        assert!(
+            routing::depot::route(&authority, actor, &admitted, command, &mut views)
+                .await
+                .is_none()
+        );
+        let view = views.as_ref().ok_or("view")?;
+        assert!(view.open_depot.is_none() && view.depot_items.is_empty());
         Ok(())
     })
 }

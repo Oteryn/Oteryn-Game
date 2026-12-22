@@ -121,6 +121,15 @@ tokio::task_local! {
     static PASS_ISSUANCE_DEADLINE: Option<TokioInstant>;
     static HOLDER_CONTENTION: Option<Arc<AtomicBool>>;
     static CHECKOUT_REFUSED: Option<Arc<AtomicBool>>;
+    static HOLDER_USE: std::cell::Cell<HolderUse>;
+}
+
+/// What one command attempt did with the holder: whether it ever had it, and whether its
+/// latest request for it was refused.
+#[derive(Clone, Copy, Default)]
+struct HolderUse {
+    acquired: bool,
+    refused_last: bool,
 }
 
 pub(super) use holder_queue::NoHolderWait;
@@ -144,7 +153,38 @@ pub async fn observe_checkout_refusal<F: Future>(
     )
 }
 
+/// Follow the holder requests of one command attempt, so its caller can ask
+/// [`checkout_refusal_ended_attempt`] why the attempt has no result.
+pub fn track_holder_use<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    HOLDER_USE.scope(std::cell::Cell::default(), Box::pin(future))
+}
+
+/// The refusal that ended a tracked attempt: its latest holder request was refused. An attempt
+/// that had the holder before may have issued a write, so it counts only when `read_only`.
+pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBusy> {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.refused_last && (read_only || !used.acquired))
+        .then_some(super::HolderBusy(()))
+}
+
+fn note_holder_use(acquired: bool) {
+    let _ = HOLDER_USE.try_with(|used| {
+        used.set(HolderUse {
+            acquired: used.get().acquired || acquired,
+            refused_last: !acquired,
+        });
+    });
+}
+
+/// Record a refused holder request without a root, for owners replaced by a test double.
+#[cfg(any(test, feature = "test-support"))]
+pub fn note_refused_checkout_for_test() {
+    note_holder_use(false);
+}
+
 fn note_checkout_refusal() {
+    note_holder_use(false);
     let _ = CHECKOUT_REFUSED.try_with(|refused| {
         if let Some(refused) = refused {
             refused.store(true, Ordering::Relaxed);
@@ -2124,6 +2164,7 @@ impl DurabilityRoot {
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
+            note_holder_use(false);
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
@@ -2184,6 +2225,7 @@ impl DurabilityRoot {
         let connection = (generation != 0).then(|| self.pool.try_acquire()).flatten();
         note_holder_contention(connection.is_none() && current.is_some() && !self.pool.is_closed());
         let mut connection = connection?;
+        note_holder_use(true);
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
             generations: holder_generations(),

@@ -630,7 +630,11 @@ where
                 view.remember_plain_use(command.command_id, handle);
             }
             session.commands.track_reply_receipt(command);
-            let route = route::execute(stream, authority, session, command, outcome);
+            let selected = session.selected_capabilities;
+            let route = crate::durability::track_holder_use(async {
+                let dispatch = route::execute(stream, authority, session, command, outcome).await;
+                park_refused_route(command, selected.as_slice(), dispatch)
+            });
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(
                     deadline,
@@ -655,6 +659,47 @@ where
             }
         }),
     ))
+}
+
+/// An owner that found the holder busy has no result to report, which used to end the connection
+/// although nothing was wrong with the command. Such an attempt is parked and repeated like every
+/// other busy command, within the command's unchanged deadline. A read may repeat whatever it
+/// read before. Any other command repeats only if the attempt never had the holder, so it issued
+/// nothing.
+fn park_refused_route(
+    command: ClientCommandView<'_>,
+    selected: &[u32],
+    dispatch: Result<Dispatch, ServeEnd>,
+) -> Result<Dispatch, ServeEnd> {
+    if !matches!(
+        dispatch,
+        Err(ServeEnd::Disconnected)
+            | Ok(Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None))
+    ) || !repeats_after_refused_checkout(command.command_type)
+        || !crate::gameplay_transport::current_write().is_not_issued()
+    {
+        return dispatch;
+    }
+    match crate::durability::checkout_refusal_ended_attempt(is_read_request(command, selected)) {
+        Some(busy) => Ok(Dispatch::Retry(busy)),
+        None => dispatch,
+    }
+}
+
+/// Speech, NPC dialogue and casts change runtime state before their durable pass, and NPC trades
+/// keep their own result across holder waits. Their owners park a busy holder themselves.
+fn repeats_after_refused_checkout(command_type: u32) -> bool {
+    !matches!(
+        command_type,
+        COMMAND_TYPE_CHAT_INTENT
+            | wire::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | wire::actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
+            | wire::chat::console::COMMAND
+            | wire::npc_service::COMMAND_TYPE_NPC_TALK_INTENT
+            | wire::npc_service::COMMAND_TYPE_NPC_TRADE_INTENT
+            | wire::npc_shop::COMMAND_TYPE_NPC_SHOP
+            | wire::player_typing::COMMAND_TYPE_PLAYER_TYPING
+    )
 }
 
 async fn execute_inner<S, A>(
