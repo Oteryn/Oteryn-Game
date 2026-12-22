@@ -139,8 +139,14 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
     }
     let rules = tile_tick::rules();
     let mut next_tick = None;
-    for visible in runtime.visible_entities().creatures {
-        let actor = visible.actor;
+    // A World holds tens of thousands of creatures; only the few that a rule names
+    // leave the owner's scan.
+    let healed = runtime.visible_creatures_identified_by(|identity| {
+        rules
+            .iter()
+            .any(|rule| rule.creature.as_bytes() == identity)
+    });
+    for (actor, position) in healed {
         let Ok(identity) = runtime.current_live_creature_identity(actor) else {
             continue;
         };
@@ -174,7 +180,7 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
                 .live_creature_health(actor)
                 .is_some_and(|hp| rule.eligible_health(hp, maximum))
             || map
-                .source_has_any_item(runtime, visible.position, &[rule.item_id])
+                .source_has_any_item(runtime, position, &[rule.item_id])
                 .await
                 != Some(true)
         {
@@ -218,7 +224,7 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
         if result.applied
             && result.health_after > result.health_before
             && let NativeMovementCollisionIndex::Bundle(bundle) = room.movement_cells().index()
-            && let Some(position) = super::native_callbacks::visual_position(visible.position)
+            && let Some(position) = super::native_callbacks::visual_position(position)
         {
             let name = profile.details.as_ref().and_then(|details| {
                 oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(&details.display_name)

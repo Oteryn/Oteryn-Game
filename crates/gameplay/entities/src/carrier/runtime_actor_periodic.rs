@@ -23,6 +23,18 @@ pub struct CreatureFieldEntry {
     pub occurrence: oteryn_simulation_determinism::DecisionOccurrenceId,
 }
 
+/// One live creature of the periodic field pass, read without copying its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreaturePeriodicCensus {
+    pub actor: ExactActorRef,
+    pub position: MovementLocalPosition,
+    pub revision: u64,
+    /// A condition, a cleanse immunity or a committed field entry is held.
+    pub periodic: bool,
+    /// The condition clock has not passed the requested time.
+    pub accepts_time: bool,
+}
+
 #[derive(Debug)]
 pub struct PreparedCreaturePeriodicTurn {
     impacts: Vec<CreaturePeriodicImpact>,
@@ -77,6 +89,70 @@ impl ChannelRuntimeV1 {
                 if *generation == actor.0.actor_local_generation.0
                     && (committed.field_entry.is_some() || state.conditions.has_periodic_state())
         )
+    }
+
+    /// One scan of the live creatures the periodic field owner may turn at `now_us`.
+    /// Encounter-hooked and spell-reserved actors stay with their own owners, and a
+    /// creature without a condition or field entry is only marked: its turn can change
+    /// nothing unless a field lies on its cell.
+    pub fn creature_periodic_census(&self, now_us: u64) -> Vec<CreaturePeriodicCensus> {
+        let context = self.pinned_position_context();
+        let carrier = &self.carrier;
+        let hooks = self.encounter_hooks();
+        carrier
+            .occupied
+            .iter()
+            .filter_map(|index| carrier.slots.get(usize::try_from(*index).ok()?))
+            .filter_map(|slot| {
+                let Slot::CreatureOccupied {
+                    health,
+                    committed,
+                    companion,
+                    position: Some(version),
+                    ..
+                } = slot
+                else {
+                    return None;
+                };
+                if *health <= 0 || version.context != context {
+                    return None;
+                }
+                let state = companion.as_ref()?;
+                let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
+                    carrier.runtime_scope,
+                    carrier.scope_generation,
+                    version.actor_local_id,
+                    version.actor_local_generation,
+                ));
+                if self.actor_spell_reserved(actor)
+                    || hooks.is_some_and(|hooks| hooks.contains(actor))
+                {
+                    return None;
+                }
+                Some(CreaturePeriodicCensus {
+                    actor,
+                    position: MovementLocalPosition {
+                        x: version.position.x,
+                        y: version.position.y,
+                        floor: version.position.floor,
+                    },
+                    revision: version.revision,
+                    periodic: committed.field_entry.is_some()
+                        || state.conditions.has_periodic_state(),
+                    accepts_time: state.conditions.accepts_time(now_us),
+                })
+            })
+            .collect()
+    }
+
+    /// Account for `count` creature turns with no condition, field entry or field on
+    /// the cell. Each keeps its place in the shared work order that later damage
+    /// stamps continue; no creature state is read or written.
+    pub fn pass_empty_creature_periodic_turns(&mut self, count: u64) -> Result<(), CarrierError> {
+        self.carrier.validate_current_continuity(&self.continuity)?;
+        self.owner_cycle
+            .accept_unstamped_inputs(self.binding.scope_generation, count)
+            .map_err(|_| CarrierError::WrongScope)
     }
 
     /// Install entry once per actual position successor, before its due HP
@@ -229,43 +305,6 @@ impl ChannelRuntimeV1 {
             true,
         )?;
         self.commit_creature_periodic_turn(prepared)
-    }
-
-    /// Preserve the empty turn's shared work stamp and condition clock without
-    /// staging damage or copying the complete slot and contributor ledger.
-    pub fn advance_empty_creature_periodic_turn(
-        &mut self,
-        actor: ExactActorRef,
-        now_us: u64,
-        observation: Option<&super::native_health_change::NativeHealthChangeObservation>,
-    ) -> Result<(), CarrierError> {
-        let before = self.creature_periodic_predecessor(actor, now_us)?;
-        if before.state.conditions.has_periodic_state() {
-            return Err(CarrierError::PlanConflict);
-        }
-        let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
-        let stamp = self.issue_owner_work()?;
-        self.soul_war_health_callback(actor)?;
-        if !self.owner_fence()?.accepts_stamp(stamp) {
-            return Err(CarrierError::PlanConflict);
-        }
-        if let Some(observation) = observation {
-            self.validate_native_health_change_observation(observation)?;
-        }
-        if let Some(master) = before.state.master {
-            self.carrier
-                .player_slot_index(&self.continuity, master.actor.0, master.session)?;
-        }
-        let Slot::CreatureOccupied {
-            companion: Some(state),
-            ..
-        } = &mut self.carrier.slots[index]
-        else {
-            return Err(CarrierError::NotCreature);
-        };
-        // No instances or cleanse immunities remain and only the pass clock advances.
-        let _ = state.conditions.take_due(now_us, TickFacts::default());
-        Ok(())
     }
 
     fn creature_periodic_predecessor(
@@ -1769,7 +1808,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_periodic_turn_preserves_work_stamp_and_rejects_clock_regression() {
+    fn empty_periodic_turns_preserve_work_stamps_and_the_census_marks_clock_regression() {
         let (mut runtime, owner, session) = owner();
         let creature = runtime
             .create_companion(
@@ -1787,19 +1826,29 @@ mod tests {
             )
             .unwrap();
         assert!(!runtime.has_creature_periodic_state(creature));
+        let census = runtime.creature_periodic_census(100);
+        assert_eq!(census.len(), 1, "the player is no creature");
+        assert_eq!(census[0].actor, creature);
+        assert!(!census[0].periodic && census[0].accepts_time);
+        let untouched = runtime.companion_snapshot(creature).unwrap();
         let before = runtime.issue_owner_work().unwrap();
-        runtime
-            .advance_empty_creature_periodic_turn(creature, 100, None)
-            .unwrap();
+        runtime.pass_empty_creature_periodic_turns(3).unwrap();
         assert_eq!(
             runtime.issue_owner_work().unwrap().ordinal().get(),
-            before.ordinal().get() + 2
+            before.ordinal().get() + 4
         );
-        assert!(
-            runtime
-                .advance_empty_creature_periodic_turn(creature, 99, None)
-                .is_err()
-        );
+        assert_eq!(runtime.companion_snapshot(creature).unwrap(), untouched);
+        // A field turn at 100 moves the creature's own clock; 99 is then in its past.
+        runtime
+            .apply_creature_periodic_turn_with_sources(
+                creature,
+                100,
+                TickFacts::default(),
+                &mut |_, _, _| Ok(None),
+            )
+            .unwrap();
+        assert!(!runtime.creature_periodic_census(99)[0].accepts_time);
+        assert!(runtime.creature_periodic_census(100)[0].accepts_time);
     }
 
     #[test]
@@ -1852,11 +1901,7 @@ mod tests {
             .commit_creature_field_entry(creature, 0, Some(&field))
             .unwrap();
         assert!(runtime.has_creature_periodic_state(creature));
-        assert!(
-            runtime
-                .advance_empty_creature_periodic_turn(creature, 0, None)
-                .is_err()
-        );
+        assert!(runtime.creature_periodic_census(0)[0].periodic);
         let original = runtime.companion_snapshot(creature).unwrap();
         let source = field.source.take();
         let lineage = field.lineage.take();
