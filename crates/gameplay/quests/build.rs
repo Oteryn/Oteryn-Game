@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "claim-sets",
             "definition-predecessors",
             "journals",
+            "kill-counters",
             "native-counterparts",
             "native-death-bindings",
             "native-reward-callbacks",
