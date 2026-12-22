@@ -378,6 +378,27 @@ pub(super) async fn assert_current_equipment_in_transaction(
         .await
 }
 
+/// The proof of [`assert_current_equipment_in_transaction`] and of the gameplay fence in one.
+pub(super) async fn assert_entry_equipment_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &super::character_progression::CurrentCharacterGameplayFence,
+    content_digest: [u8; 32],
+) -> Result<()> {
+    assert_current_equipment_with_revision(
+        tx,
+        recovery,
+        node,
+        &fence.item_fence(),
+        None,
+        content_digest,
+        Some(fence.expected_character_revision),
+    )
+    .await
+    .map(|_| ())
+}
+
 async fn assert_current_equipment_with_revision(
     tx: &mut Transaction<'_, Postgres>,
     recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,

@@ -52,7 +52,7 @@ sql_reads	sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_
 sql_reads	sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:850 game_durability_admission_signing_trust_guards
 sql_reads	sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root
 sql_reads	sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root
-sql_reads	sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2438 game_floor_transform_recipes
+sql_reads	sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2502 game_floor_transform_recipes
 sql_reads	sql-read-20 C1-STATIC crates/gameplay/durability/src/durability/character_proficiency_modification.rs:1137 game_proficiency_shaping_decision_root
 sql_reads	sql-read-06 C1-STATIC crates/gameplay/durability/src/durability/character_services/placement.rs:89 game_character_placement_reservations
 sql_reads	sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1034 game_wheel_ruleset_slot_capacities

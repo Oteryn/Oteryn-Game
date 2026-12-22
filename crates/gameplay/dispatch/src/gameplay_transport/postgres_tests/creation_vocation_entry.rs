@@ -237,6 +237,9 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                     FirstEntryOutcome::Positioned,
                     "{vocation} with_premium={with_premium}",
                 );
+                if regression.is_none() {
+                    check_entry_state(&h, &owner, active, session).await?;
+                }
                 if let Some(regression) = regression {
                     let progression = h.root.read_character_progression(&authority, character).await?
                         .ok_or("historical progression")?;
@@ -280,6 +283,56 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
             Ok(())
         })
     })
+}
+
+/// The locked read a later login uses to skip the steps the entry above just finished: it
+/// names each step done, notices one that is missing, and never answers for a stale fence.
+async fn check_entry_state(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    active: &crate::content::ActiveGeneration,
+    session: GameSessionId,
+) -> TestResult {
+    use crate::durability::login_entry_state::{EntryGrants, EntryState};
+    let digest = active
+        .native_gameplay()
+        .ok_or("native gameplay")?
+        .source_digest();
+    let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    let grants = EntryGrants {
+        main_backpack: true,
+        newhaven_kit: true,
+    };
+    let read = async |fence| {
+        h.root
+            .read_entry_state(owner.character, &h.node, fence, digest, grants)
+            .await
+    };
+    let done = read(fence).await?;
+    assert!(done.equipment && done.starter_items && done.familiar_group && done.no_pending_death);
+    let mut stale = fence;
+    stale.connection_generation =
+        crate::foundation::ConnectionGeneration::new(fence.connection_generation.get() + 1)
+            .map_err(debug)?;
+    assert_eq!(read(stale).await?, EntryState::default());
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    for table in ["game_character_starter_grants", "game_character_home_towns"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE character_id=encode($1,'hex')::uuid"
+        )))
+        .bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    let missing = read(fence).await?;
+    assert!(missing.equipment && missing.familiar_group);
+    assert!(!missing.starter_items && !missing.home_town);
+    eprintln!("PG_EXECUTED entry_state");
+    Ok(())
 }
 
 async fn seed_checkout_look(
