@@ -942,12 +942,15 @@ fn expired_gem_review_closes_once_without_a_quote_loop() -> TestResult {
 
     activate_caption(&mut app, "Reveal gem")?;
     assert!(panel(&app)?.gems.review.is_some());
+    activate_caption(&mut app, "Cancel review")?;
+    app.update();
     assert!(
         !captions(&mut app)
             .iter()
             .any(|(_, text)| text.contains("The review expired")),
         "a new review replaces the expiry notice"
     );
+    activate_caption(&mut app, "Reveal gem")?;
     activate_caption(&mut app, "Confirm reviewed operation")?;
     let PlayCommand::Wheel(command) = commands.try_recv()? else {
         return Err("reviewed atelier command".into());

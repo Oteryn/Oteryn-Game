@@ -37,23 +37,29 @@ owned_paths:
 
 - House list: a sort, or a reply that puts another house at the typed row, clears the row and
   CONFIRM; a bid names the house chosen afterwards.
+- A loaded access list stays with its house: a sort, a reload or another typed row clears the
+  members, guild rules, CONFIRM and the snapshot, and a save on another house is refused.
 - House ownership actions read only the terms they send, not a loaded access list.
 - Hireling hire: the player chooses Male (1) or Female (2); without a choice nothing can be bought.
 - Market offers use the item whose offers are open, whatever the catalogue page or filter shows.
   Choosing Sell for an item outside the page loads its depot stock; a blocked sale says why.
 - Party split: extra costs and exclusions survive a price update of a server-valued hunt.
-- Gem review: an expired review closes once and is not quoted again.
+- Gem review: an expired review closes once and is not quoted again; a new review clears
+  the expiry notice.
+- The market offer side buttons use the player's language, as the stock hint does.
 
 ## Open gaps
 
 - Without the party interval capability a price update still clears the party rows, as before.
-- The access-list save takes its house from the same chosen row as a bid; it has no payload test here.
+- A member list typed by hand, not loaded, stays when the player types another row; a sort or a
+  reload that moves the row clears it.
 - `apps/client/src/features/0195-weapon-proficiency/tests/options_forget.rs`: fails on the base
   commit too, in 4 of 4 filtered runs; likely parallel tests sharing one receipt store. Not changed.
 
 ## Validation
 
 - New tests before the fixes: 7 failed, 2 guards passed; after them: 9 passed.
+- Review follow-up tests on the code before the follow-up: 3 failed; after it: 3 passed.
 - `cargo test --locked -p oteryn-client-ui --quiet`: pass
 - `cargo test --locked -p oteryn-client --features bevy-shell --lib --quiet`: 4397 passed, 1 failed
   (the base failure named above), 2 ignored

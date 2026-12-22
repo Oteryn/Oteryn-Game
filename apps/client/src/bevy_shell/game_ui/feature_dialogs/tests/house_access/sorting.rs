@@ -225,7 +225,7 @@ fn house_access_list_loaded_for_one_house_is_never_saved_to_another() -> TestRes
         status: CommandStatus::Accepted,
         payload,
     };
-    for save in ["Save guests", "Save subowners", "Save door"] {
+    for save in ["Save guests", "Save subowners", "Save door members"] {
         for leave in [
             Leave::ServerSort,
             Leave::LocalSort,
@@ -313,7 +313,7 @@ fn house_access_list_loaded_for_one_house_is_never_saved_to_another() -> TestRes
                 let mut fields = panel.fields.clone();
                 fields[2] = row.into();
                 fields[6] = "CONFIRM".into();
-                let selection = ["Save guests", "Save subowners", "Save door"]
+                let selection = ["Save guests", "Save subowners", "Save door members"]
                     .iter()
                     .position(|name| *name == save)
                     .ok_or("selection")?
