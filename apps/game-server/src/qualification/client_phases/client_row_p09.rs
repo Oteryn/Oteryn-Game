@@ -50,6 +50,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     else {
         return Err("claim did not decode as a result".into());
     };
+    // Disposition 1 is a committed grant; the unopened shrine must refuse it.
+    if result.disposition == 1 {
+        return Err(format!("claim with an unopened shrine was not refused: {result:?}").into());
+    }
     let status = if matches!(claim.status, CommandStatus::Accepted) {
         "accepted"
     } else {

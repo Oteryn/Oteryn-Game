@@ -206,9 +206,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let too_long = write(&mut client, rewrite_item.handle.get(), "x".repeat(7_996)).await?;
     let rewrite_first = write(&mut client, rewrite_item.handle.get(), "first".into()).await?;
     let rewrite_second = write(&mut client, rewrite_item.handle.get(), "second".into()).await?;
-    if first != [2] || too_long != [10] || rewrite_first != [2] || refused == [2] {
+    if first != [2] || too_long != [10] || rewrite_first != [2] || rewrite_second != [2] || refused == [2]
+    {
         return Err(format!(
-            "I04 unexpected mail replies: first={first:?} refused={refused:?} too_long={too_long:?} rewrite_first={rewrite_first:?}"
+            "I04 unexpected mail replies: first={first:?} refused={refused:?} too_long={too_long:?} rewrite_first={rewrite_first:?} rewrite_second={rewrite_second:?}"
         )
         .into());
     }
