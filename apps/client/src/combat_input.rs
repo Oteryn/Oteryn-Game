@@ -117,3 +117,17 @@ pub enum PlayCommand {
     },
     MovementSpeech(oteryn_session::ChatIntent),
 }
+
+impl PlayCommand {
+    /// The session will never take this command: a chat editor waiting for it gets its line back.
+    pub(crate) fn discard(self) {
+        if let Self::ChatComposer(_, completion)
+        | Self::ChatGuildGuest {
+            completion: Some(completion),
+            ..
+        } = self
+        {
+            completion.finish(false);
+        }
+    }
+}

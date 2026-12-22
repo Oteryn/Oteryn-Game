@@ -318,13 +318,14 @@ impl ExchangeRegistry {
         }
         crate::play::activity_scope::discard_commands(mailbox);
         mailbox.cancel_queued_requests(&owned);
+        mailbox.release_refused_requests();
         mailbox.cancel_world_gameplay_requests_with_reservations(
             owned.contains(&ExchangeSlot::ItemMove),
             #[cfg(bevy_shell)]
             owned.contains(&ExchangeSlot::ManagedMove),
         );
         mailbox.use_with_pending = false;
-        Self::retire(mailbox, Retirement::Refusal);
+        mailbox.retire_refused_exchanges();
         for reduction in follow_ups {
             Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
         }
