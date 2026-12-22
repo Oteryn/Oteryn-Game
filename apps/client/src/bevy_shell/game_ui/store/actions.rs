@@ -85,7 +85,7 @@ pub(super) fn perform(
     let success = match action.kind {
         Kind::CoinCheckout => link.open_coin_checkout(),
         Kind::Buy => {
-            if !buy_enabled(panel, &state.fields[4]) {
+            if !buy_enabled(panel, &state.fields) {
                 return false;
             }
             let Some(quote) = store::confirmation_quote(panel) else {
@@ -105,13 +105,17 @@ pub(super) fn perform(
             let Some(confirmation) = state.confirmation.take() else {
                 return false;
             };
-            if !buy_enabled(panel, &confirmation.fields[4])
+            if !buy_enabled(panel, &confirmation.fields)
                 || panel.catalogue.as_ref() != Some(&confirmation.quote)
             {
                 return false;
             }
             let [name, sex, identity, _, _] = &confirmation.fields;
             link.store_confirm_purchase(&confirmation.quote, name, sex, identity)
+        }
+        Kind::HirelingSex(sex) => {
+            state.fields[1] = sex.to_string();
+            true
         }
         Kind::Category(index) => {
             let Some(category) = panel

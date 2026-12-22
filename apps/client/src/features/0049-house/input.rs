@@ -60,8 +60,10 @@ pub(in crate::play) fn prepare(
         panel.model.town = town.into();
     }
     if matches!(selection, 15 | 18) {
-        return oteryn_client_ui::house::query(&mut panel.model, selection == 15)
-            .map_err(str::to_owned);
+        let command = oteryn_client_ui::house::query(&mut panel.model, selection == 15)
+            .map_err(str::to_owned)?;
+        panel.unselect();
+        return Ok(command);
     }
     if selection >= 2 {
         panel.model.index = panel.fields[2]
@@ -283,6 +285,11 @@ impl PlayLink {
                 handoff(self);
             }
         });
+    }
+    /// Drops the chosen row after the window reordered or replaced the listed houses.
+    #[cfg(bevy_shell)]
+    pub(crate) fn house_unselect(&self) {
+        lock(&self.mailbox).properties.house.unselect();
     }
     pub(crate) fn house_world(&self, world: &str) {
         lock(&self.mailbox).properties.house.fields[0] = world.into();

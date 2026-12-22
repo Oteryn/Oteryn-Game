@@ -19,8 +19,13 @@ impl Panel {
             self.ownership.apply(command,result);return;
         }
         let acl_read = self.model.pending_acl_read && self.model.pending.as_ref() == Some(command);
+        let chosen = self.row_house(&self.fields[2]);
         self.model.apply(command, result);
         if !acl_read {
+            // Row numbers belong to one page: another house at the typed row is no choice.
+            if self.row_house(&self.fields[2]) != chosen {
+                self.unselect();
+            }
             return;
         }
         // The map can select a different entrance while the list is loading.
@@ -52,6 +57,15 @@ impl Panel {
                 self.fields[field].clear();
             }
         }
+    }
+    /// The house at the typed row, or none while the row names no loaded house.
+    fn row_house(&self, row: &str) -> Option<String> {
+        self.model.house_at(row).map(str::to_owned)
+    }
+    /// Drops the chosen row and its confirmation together.
+    pub(in crate::play) fn unselect(&mut self) {
+        self.fields[2].clear();
+        self.fields[6].clear();
     }
     pub(in crate::play) fn invalidate(&mut self) {
         self.activity_revision = self.activity_revision.wrapping_add(1);
