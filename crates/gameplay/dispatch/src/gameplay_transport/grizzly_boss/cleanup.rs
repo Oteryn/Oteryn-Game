@@ -7,7 +7,8 @@ async fn retry_grizzly_lookup(
     mut acquire: impl AsyncFnMut() -> Option<SpellLanePermit>,
     mut lookup: impl AsyncFnMut() -> Result<Option<GrizzlyBossEntry>, CharacterProgressionError>,
 ) -> Result<Option<GrizzlyBossEntry>, AdmissionRefusal> {
-    AdmissionRetryBudget::for_command(root)
+    // This runs while a connection resumes, before it has any state to fall back on.
+    AdmissionRetryBudget::for_initial_read(root)
         .retry_unavailable(async || {
             let Some(_lookup_permit) = acquire().await else {
                 return Err(AdmissionRefusal::Rejected);
