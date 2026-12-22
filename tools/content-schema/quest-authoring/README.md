@@ -1,5 +1,7 @@
 # Quest authoring tools
 
+For a new ordinary Quest start with [data-only-quests.md](data-only-quests.md).
+
 Offline tooling for the CANDIDATE quest format
 (`docs/architecture/OTERYN_QUEST_AUTHORING_FORMAT_V1.md`). Evidence only: the server does not read
 these files, and every source-derived output is `OTS_HYPOTHESIS_ONLY`.
@@ -224,8 +226,6 @@ raw quantities are not interpreted as charges. Donor alternatives remain conflic
 evidence, including the extra Crystal Inquisition reward.
 
 Canonical Quest DATA now includes284 pinned donor definitions, including explicitly partial components. Storyline/script_only records retain typed `source_data` missions, progress, interactions and source gaps; `quest_native_lowering_missing` prevents treating these imported records as executable Native quests. Regenerate with `quest_tree_authoring.py content` and qualify with `run_checks.py`.
-
-For a new ordinary Quest start with [data-only-quests.md](data-only-quests.md).
 
 ## Complete373-title wiki SOURCE inventory
 
