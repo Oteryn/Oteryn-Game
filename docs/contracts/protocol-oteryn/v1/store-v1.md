@@ -150,7 +150,7 @@ client. This is name-syntax preflight for the Character Name Change input.
 Crystal 201189f8 `data/modules/scripts/gamestore/init.lua:1779–1817` and the
 [Fandom archive](https://tibia.fandom.com/wiki/Name_Change) document a
 Store-supplied new name. Game applies its existing CharacterName policy
-revision 1.
+revision 1 and the reserved and blocked names of revision 2.
 
 ### Character name input request
 
@@ -160,7 +160,8 @@ and single interior spaces, 2–29 bytes). It never trims or rewrites the input.
 
 ### Character name input result
 
-One byte, 1 for syntactically valid and 0 for invalid. Invalid UTF-8 or
+One byte, 1 for a name that a Character may newly take and 0 for one that the
+naming policy refuses. Invalid UTF-8 or
 oversize framing yields Rejected without a payload. This request neither
 reserves a name nor checks availability. It cannot debit the Wallet, rename
 a Character, or activate the offline Platform-issued rename service. The

@@ -511,7 +511,10 @@ pub(super) async fn execute(
             let Ok(name) = wire::decode_name_input(payload) else {
                 return reject(RefusalDetail::InvalidRequest);
             };
-            let valid = crate::domain::character_name::CharacterName::parse(name).is_ok();
+            let valid =
+                crate::domain::character_name::CharacterName::parse(name).is_ok_and(|name| {
+                    crate::domain::character_name_policy::check_new_name(&name).is_ok()
+                });
             Ok(vec![u8::from(valid)])
         }
         wire::COMMAND_TYPE_STORE_INBOX_CLAIM => {

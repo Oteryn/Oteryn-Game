@@ -6,6 +6,7 @@ use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
+use crate::domain::character_name_policy::check_new_name;
 use crate::native_admission_source::character_commands::{
     Decision, Input, character_service_command_enabled, source_authority_valid,
     uuid_v7,
@@ -820,6 +821,9 @@ pub(super) async fn check_rename(
     let Ok(parsed) = CharacterName::parse(requested) else {
         return Ok(Err("CHAR_CMD_NAME_INVALID"));
     };
+    if check_new_name(&parsed).is_err() {
+        return Ok(Err("CHAR_CMD_NAME_INVALID"));
+    }
     let key = parsed.comparison_key();
     if key == root.try_get::<String, _>("name_key")? {
         return Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"));

@@ -50,6 +50,7 @@ async fn exercise(h: &Harness) -> TestResult {
     sales.hireling_change().await?;
     sales.character_waits_for_its_session().await?;
     sales.character_changes_offline().await?;
+    sales.refused_names_are_final().await?;
     sales.restored_session_does_not_block().await?;
     eprintln!("STORE_SERVICE_CUSTOMIZED_CASE_COMPLETED");
     Ok(())
@@ -355,6 +356,20 @@ impl Sales<'_, '_, '_> {
             ServiceCode::Ok,
         )?;
         assert!(!again.fresh);
+        // It does so also when naming policy revision 2 refuses the name.
+        self.case
+            .force(
+                unit,
+                "UPDATE game_store_character_service_reservations SET requested_name='Gamemaster'
+                 WHERE purchase_request_id='{p}'",
+            )
+            .await?;
+        let refused_today = decided(
+            self.deliver(unit, NAME, rename(), self.session(1)?).await?,
+            ServiceCode::Ok,
+        )?;
+        assert!(!refused_today.fresh);
+        assert_eq!(refused_today.receipt, again.receipt);
         assert!(
             self.holds(
                 unit,
@@ -414,6 +429,35 @@ impl Sales<'_, '_, '_> {
             self.holds(
                 unit,
                 "SELECT name='Decided Hero' AND sex=1 AND character_revision=3
+                 FROM game_character_roots WHERE character_id='{c}'",
+            )
+            .await?
+        );
+        Ok(())
+    }
+
+    /// A purchase from before naming policy revision 2 can hold a name that it refuses.
+    async fn refused_names_are_final(&self) -> TestResult {
+        for (unit, name) in [(Unit(130), "Kurwa"), (Unit(135), "Gamemaster")] {
+            self.reserve_character(unit, Some(name), (0, 0)).await?;
+            decided(
+                self.deliver(
+                    unit,
+                    NAME,
+                    StoreServiceEffect::CharacterRename,
+                    StoreServicePresence::Worker,
+                )
+                .await?,
+                ServiceCode::NameUnavailable,
+            )?;
+            assert!(self.state(unit, 3).await?);
+        }
+        assert!(
+            self.holds(
+                Unit(135),
+                "SELECT name='Decided Hero' AND character_revision=3
+                     AND NOT EXISTS (SELECT 1 FROM game_character_name_reservations
+                                     WHERE name_key IN ('kurwa','gamemaster'))
                  FROM game_character_roots WHERE character_id='{c}'",
             )
             .await?

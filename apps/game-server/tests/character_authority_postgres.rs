@@ -1751,7 +1751,7 @@ async fn intent_matrix(database: &Database) -> TestResult {
     )
     .execute(&pool)
     .await?;
-    let after_failure = intent(64, 72, 13)?;
+    let after_failure = intent(69, 72, 13)?;
     assert!(matches!(
         root.bootstrap_character(&authority, &node, &after_failure)
             .await,
@@ -1981,6 +1981,42 @@ async fn name_matrix(database: &Database) -> TestResult {
     ));
     assert_eq!(totals(&pool).await?, before);
     assert_eq!(floor(&pool).await?, 1);
+    // Naming policy revision 2 refuses a blocked name and a reserved one.
+    for (operation, name) in [(94, "Kurwa"), (97, "Gamemaster")] {
+        assert!(matches!(
+            root.bootstrap_character(&authority, &node, &named(operation, 83, 2, name)?)
+                .await,
+            Err(CharacterAuthorityError::Rejected)
+        ));
+    }
+    assert_eq!(totals(&pool).await?, before);
+    assert_eq!(floor(&pool).await?, 1);
+    // A bootstrap committed before that revision is still answered.
+    let refused_today = named(80, 81, 1, "Gamemaster")?;
+    let rebind = async |binding: Vec<u8>| -> TestResult {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        let rebound = sqlx::query(
+            "UPDATE game_character_operation_receipts SET command_binding = $2
+             WHERE operation_id = $1::uuid",
+        )
+        .bind(uuid(id(80)))
+        .bind(binding)
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(rebound.rows_affected(), 1);
+        Ok(tx.commit().await?)
+    };
+    rebind(refused_today.binding()).await?;
+    assert_eq!(
+        root.bootstrap_character(&authority, &node, &refused_today)
+            .await
+            .map_err(|e| format!("{e:?}"))?,
+        first
+    );
+    rebind(first_intent.binding()).await?;
     // A different key commits.
     root.bootstrap_character(&authority, &node, &named(85, 83, 2, "Aldrik")?)
         .await
@@ -3154,6 +3190,10 @@ fn proficiency_read_public_consumers_reject_current_recovery_provenance_substitu
     })
 }
 
+/// Names that policy revision 2 refuses and that these cases request.
+const POLICY_REFUSED_RESERVATIONS: &str = "SELECT count(*) FROM game_character_name_reservations
+     WHERE name_key IN ('kurwa','gamemaster')";
+
 /// CHAR-CMD-CONSUMER-1: a Platform `CreateCharacter` intent (contract §4.2).
 fn create_intent(
     operation: u8,
@@ -3331,6 +3371,17 @@ async fn character_commands_flow(database: &Database) -> TestResult {
             create_intent(61, 41, 90, 12, "Hero Ch", live),
             "CHAR_CMD_INTENT_INVALID",
         ),
+        // Naming policy revision 2: a blocked name and a reserved one.
+        (
+            75,
+            create_intent(75, 41, 90, 14, "Kurwa", live),
+            "CHAR_CMD_NAME_INVALID",
+        ),
+        (
+            76,
+            create_intent(76, 41, 90, 15, "Gamemaster", live),
+            "CHAR_CMD_NAME_INVALID",
+        ),
     ] {
         let first = decide(operation, Input::Intent(raw.as_bytes())).await;
         assert_eq!(code(&first), expected, "{operation}");
@@ -3369,7 +3420,31 @@ async fn character_commands_flow(database: &Database) -> TestResult {
             "SELECT count(*) FROM game_character_command_receipts"
         )
         .await?,
-        13
+        15
+    );
+    assert_eq!(count(&pool, POLICY_REFUSED_RESERVATIONS).await?, 0);
+
+    // A create accepted before policy revision 2 is answered from its receipt.
+    let refused_today = raw.replace("Hero Ca", "Gamemaster");
+    let mut accepted = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *accepted)
+        .await?;
+    let rebound = sqlx::query(
+        "UPDATE game_character_command_receipts SET command_binding = $2
+         WHERE operation_id = $1::uuid",
+    )
+    .bind(uuid(id(61)))
+    .bind(crate::durability::character_command::intent_binding(
+        refused_today.as_bytes(),
+    ))
+    .execute(&mut *accepted)
+    .await?;
+    assert_eq!(rebound.rows_affected(), 1);
+    accepted.commit().await?;
+    assert_eq!(
+        decide(61, Input::Intent(refused_today.as_bytes())).await,
+        committed
     );
 
     // The 65th listed Character of an account is refused.

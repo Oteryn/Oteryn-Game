@@ -276,7 +276,7 @@ fn declining_the_last_invitation_closes_the_leader_only_inviting_party() -> Test
             .fetch_one(&h.pool)
             .await?;
         let mut characters = Vec::new();
-        for (character, account, session) in [(60, 62, 70), (61, 63, 71), (64, 65, 72)] {
+        for (character, account, session) in [(60, 62, 70), (61, 63, 71), (66, 65, 72)] {
             let current = committed_fresh_player(h, character, account, session, now).await?;
             characters.push(*current.current_character_lease().character_id().as_bytes());
         }
