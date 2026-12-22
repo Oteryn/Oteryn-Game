@@ -155,7 +155,7 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
     let mut target_damage = false;
-    let mut attributed = None;
+    let mut attributed: Option<u64> = None;
     let mut armor_block = ArmorObservation::new(creature, own);
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
