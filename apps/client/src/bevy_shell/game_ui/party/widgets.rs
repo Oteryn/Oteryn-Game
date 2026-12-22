@@ -8,6 +8,8 @@ use oteryn_client_ui::social_channel::{
     channel_text, party_member_on_other_channel, party_member_text,
 };
 use std::borrow::Cow;
+// The reused control entities join the widget inputs; bundling them would add a type for one call.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
@@ -411,6 +413,8 @@ fn take(kept: &mut Vec<(Kind, Entity)>, kind: Kind) -> Option<Entity> {
     let index = kept.iter().position(|(held, _)| *held == kind)?;
     Some(kept.swap_remove(index).1)
 }
+// The reused control entities join the widget inputs; bundling them would add a type for one call.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn button(
     commands: &mut Commands,
     skin: &Skins,
