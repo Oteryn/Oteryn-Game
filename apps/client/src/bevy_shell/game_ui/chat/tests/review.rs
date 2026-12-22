@@ -143,24 +143,20 @@ fn auto_mode_enter_with_an_edit_in_the_same_frame_still_sends() -> TestResult {
         .set(editor, FocusCause::Navigated);
     app.update();
     app.update();
-    app.world_mut()
+    let mut text = app
+        .world_mut()
         .get_mut::<EditableText>(editor)
-        .ok_or("editor")?
-        .queue_edit(TextEdit::Insert("!".into()));
+        .ok_or("editor")?;
+    text.queue_edit(TextEdit::TextEnd(false));
+    text.queue_edit(TextEdit::Insert("!".into()));
     press_enter(&mut app);
     app.update();
-    // The edit is applied after the keyboard system has seen Enter.
-    app.world_mut()
-        .get_mut::<EditableText>(editor)
-        .ok_or("editor")?
-        .pending_edits
-        .clear();
     app.update();
     let sent = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
         PlayCommand::ChatComposer(intent, _) => Some(intent),
         _ => None,
     });
-    assert!(matches!(sent, Some(ChatIntent::Say { ref text, .. }) if text == "pasted"));
+    assert!(matches!(sent, Some(ChatIntent::Say { ref text, .. }) if text == "pasted!"));
     assert_eq!(app.world().resource::<InputFocus>().get(), None);
     Ok(())
 }
@@ -259,6 +255,13 @@ fn the_mirrored_tab_follows_new_messages_and_scales_with_the_chat() -> TestResul
     let node = app.world().get::<Node>(pane).ok_or("pane")?;
     assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5));
     assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5));
+
+    // Another mirrored tab starts at its end, wherever the last one was left.
+    long_content(&mut app, pane, 0.);
+    link(&app)?.chat_open_entry(&ChannelEntry::Local(ChannelTab::ServerLog));
+    assert!(link(&app)?.chat_console_mirror());
+    app.update();
+    assert!(scrolled(&app, pane)?.y >= 900.);
     Ok(())
 }
 
@@ -309,6 +312,21 @@ fn the_guild_tab_shows_the_message_of_the_day() -> TestResult {
         ..default()
     };
     panel.console.open_channel(ChannelTab::Guild);
+    let mut cleared = panel.clone();
+    cleared.clear_current_transcript();
+    app.world_mut()
+        .run_system_once(move |mut commands: Commands, skins: Res<Skins>| {
+            for row in widgets::transcript_rows(&cleared) {
+                widgets::message_row(&mut commands, &skins, 1, &row);
+            }
+        })
+        .map_err(|error| format!("cleared rows: {error:?}"))?;
+    assert!(
+        !app.world_mut()
+            .query::<&EditableText>()
+            .iter(app.world())
+            .any(|text| text.value().to_string().contains("Message of the Day"))
+    );
     app.world_mut()
         .run_system_once(move |mut commands: Commands, skins: Res<Skins>| {
             for row in widgets::transcript_rows(&panel) {
@@ -338,7 +356,7 @@ fn report_is_offered_only_when_a_report_can_open() -> TestResult {
     let (mut app, _commands, outbox) = fixture()?;
     bevy_chat_fixture(&outbox, ChatRoomSet::default(), vec![line("row")]);
     app.update();
-    let mut offered = |app: &mut App| -> TestResult<bool> {
+    let offered = |app: &mut App| -> TestResult<bool> {
         let row = *app
             .world()
             .resource::<ChatState>()

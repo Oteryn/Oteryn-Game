@@ -58,6 +58,10 @@ pub(super) fn apply(
         }
         return panel.situation_attacker;
     }
+    // A request made during this poll was not sent; the window's own poll asks again.
+    if panel.feedback == tr!("Waiting for the server") {
+        panel.feedback.clear();
+    }
     if busy {
         set_icon_query_error(panel, tr!("The server is busy. Party icons will retry shortly."));
         return false;

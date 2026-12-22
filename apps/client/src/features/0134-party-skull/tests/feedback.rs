@@ -24,5 +24,15 @@ fn the_icon_poll_keeps_the_pvp_feedback_of_an_open_window() -> Result<(), Box<dy
     };
     apply_to_mailbox(&mut lock(&link.mailbox), &query, &reply);
     assert_eq!(link.party_skull_panel().feedback, "PvP status updated");
+
+    // A PvP request during the next poll leaves no waiting text behind its reply.
+    link.party_skull_request(Intent::Query);
+    let crate::combat_input::PlayCommand::Feature(query) = commands.try_recv()? else {
+        return Err("icon query".into());
+    };
+    link.party_skull_request(Intent::PvpStatus);
+    assert_eq!(link.party_skull_panel().feedback, "Waiting for the server");
+    apply_to_mailbox(&mut lock(&link.mailbox), &query, &reply);
+    assert_eq!(link.party_skull_panel().feedback, "");
     Ok(())
 }
