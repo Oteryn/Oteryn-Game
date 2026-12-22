@@ -207,11 +207,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if log_deferred {
             operator_event("quest_experience_deferred reason=no_progression_binding");
         }
-        self.refresh_grizzly_kill_snapshot(session).await;
-        let _ = self.bounty_talisman_for_session(session).await;
-        self.refresh_native_objective_snapshot(session).await;
-        let disguise_retry = self.refresh_quest_disguise(session).await;
-        if (self.refresh_quest_guardians(session).await || disguise_retry)
+        Box::pin(self.refresh_grizzly_kill_snapshot(session)).await;
+        let _ = Box::pin(self.bounty_talisman_for_session(session)).await;
+        Box::pin(self.refresh_native_objective_snapshot(session)).await;
+        let disguise_retry = Box::pin(self.refresh_quest_disguise(session)).await;
+        if (Box::pin(self.refresh_quest_guardians(session)).await || disguise_retry)
             && let Ok(mut sessions) = self.states.quest_sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
         {
