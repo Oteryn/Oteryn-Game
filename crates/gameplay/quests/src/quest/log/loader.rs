@@ -339,9 +339,6 @@ fn parse(
     }
     entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
     entries.push(super::super::monk_shrines::journal());
-    if let Some(journal) = drift_watch_journal(lowered) {
-        entries.push(journal);
-    }
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
     entries.push(super::super::kill_objectives::journal());
     if let Some(journal) = annual_vintage_journal(lowered) {
@@ -363,15 +360,7 @@ fn parse(
         entries.retain(|entry| entry.key != costume_journal.key);
         entries.push(costume_journal);
     }
-    entries.extend(courtyard_sightline_journal(lowered));
-    if let Some(journal) = illuminated_commission_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
     if let Some(journal) = make_believe_journal(lowered) {
-        entries.push(journal);
-    }
-    if let Some(journal) = lantern_standard_journal(lowered) {
         entries.push(journal);
     }
     if let Some(journal) = cook_quest_journal(lowered) {
@@ -447,9 +436,6 @@ fn parse(
     }
     if let Some(journal) = podzilla_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
-    if let Some(journal) = royal_bounacean_journal(lowered) {
         entries.push(journal);
     }
     let journal = measuring_tibia_journal()?;
@@ -601,98 +587,6 @@ fn bewitched_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                 ]
                 .into_iter()
                 .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
-fn lantern_standard_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/lantern-standard/stage")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "The Lantern Standard".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Clear the signal yard".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Inspect the yard four paces west and one south of Zella.",
-                    ),
-                    (2, "The yard is clear. Return to Zella and say report."),
-                    (3, "Zella signed the signal book for the next watch."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
-fn courtyard_sightline_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/courtyard-sightline/stage")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "A Line in the Paving".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Read the mason's marks".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 2,
-            journal: QuestJournal::PerStage([
-                (1, super::JournalText::Text("Follow the mark three paces south and inspect the northeast corner of the sundial.".into())),
-                (2, super::JournalText::Text("I found the second notch on the rim. The paving preserves the line the masons used to set the dial.".into())),
-            ].into()),
-        }],
-    })
-}
-
-fn illuminated_commission_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::JournalText;
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/questpc7/illuminated/programme")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Illuminated Warrior Outfits Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 0)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Wayland’s commission".into(),
-            track: track.key.clone(),
-            start_value: 0,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        0,
-                        "Bring Wayland 2,500 scraps of a radiant attire for the basic outfit.",
-                    ),
-                    (1, "Bring Wayland 1,250 scraps for the insignia."),
-                    (2, "Bring Wayland 1,250 scraps for the halo."),
-                    (3, "Wayland completed the commission and awarded the halo."),
-                ]
-                .into_iter()
-                .map(|(stage, line)| (stage, JournalText::Text(line.into())))
                 .collect(),
             ),
         }],
@@ -943,36 +837,6 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     })
 }
 
-fn drift_watch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/drift-watch/phase")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Drift Watch".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Watch the rat trail".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "Use Neris Vale's wooden whistle on a live rat south of her post."),
-                    (2, "The rat turned toward the bank. Return to Neris Vale and say survey report."),
-                    (3, "Neris Vale recorded your observation and paid you 12 gold."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
 fn cartography_journal(lowered: &LoweredQuestState) -> Result<Option<QuestLogQuest>, String> {
     use super::super::world_callbacks;
     use super::{JournalPiece, JournalText};
@@ -1161,39 +1025,6 @@ fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                         };
                         (stage, JournalText::Text(text.into()))
                     })
-                    .collect(),
-            ),
-        }],
-    })
-}
-
-fn royal_bounacean_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::JournalText;
-    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage";
-    let quest = &lowered.catalogue().track(track)?.quest;
-    let stages = [
-        "Report your victory over Megasylvan Yselda to Kesar the Younger.",
-        "Defeat Megasylvan Yselda again and keep all four Megasylvan Saplings alive.",
-        "Tell John the Carpenter about Yselda at night to claim the first addon.",
-        "Finish the Order of the Stag and ask Kesar about your role as advisor.",
-        "You earned both addons for the Royal Bounacean Advisor outfit.",
-    ];
-    Some(QuestLogQuest {
-        key: quest.clone(),
-        title: "Royal Bounacean Advisor Outfits Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Royal Bounacean Advisor".into(),
-            track: track.into(),
-            start_value: 1,
-            end_value: 5,
-            journal: QuestJournal::PerStage(
-                (1..)
-                    .zip(stages)
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
                     .collect(),
             ),
         }],
