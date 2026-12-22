@@ -31,7 +31,6 @@ pub mod loader;
 mod playable_journals;
 mod source_texts;
 mod travelling_trader;
-mod venore_daily;
 
 use std::collections::BTreeMap;
 

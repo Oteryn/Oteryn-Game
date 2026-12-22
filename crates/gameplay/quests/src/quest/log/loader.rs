@@ -321,8 +321,6 @@ fn parse(
             missions,
         });
     }
-    entries.retain(|entry| entry.key != super::super::lightbearer::QUEST);
-    entries.push(super::super::lightbearer::journal());
     if !sea_serpent_missions.is_empty() {
         let key = super::super::sea_serpent::QUEST;
         entries.retain(|entry| entry.key != key);
@@ -369,10 +367,6 @@ fn parse(
     if let Some(journal) = pirate_torch_journal(lowered) {
         entries.push(journal);
     }
-    if let Some(journal) = marapur_research_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
     if lowered
         .catalogue()
         .track(super::super::fire_feathered_native::PERSONAL_COMPLETION)
@@ -384,10 +378,6 @@ fn parse(
     let carried = super::super::carried_demand::journal();
     entries.retain(|entry| entry.key != carried.key);
     entries.push(carried);
-    if let Some(journal) = nomads_camp_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
     if let Some(journal) = cartography_journal(lowered)? {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
@@ -395,15 +385,6 @@ fn parse(
     if let Some(journal) =
         super::super::world_callbacks::event_minigames::orcsoberfest_journal(lowered.catalogue())
     {
-        entries.push(journal);
-    }
-    if lowered
-        .catalogue()
-        .track(super::super::pick_quest::TRACK)
-        .is_some()
-    {
-        let journal = super::super::pick_quest::journal();
-        entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
     if lowered
@@ -417,7 +398,6 @@ fn parse(
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
-    super::venore_daily::append_journal(lowered.catalogue(), &mut entries);
     super::super::world_change_journals::append_journals(&mut entries)?;
     expeditions::append_iceberg(lowered.catalogue(), &mut entries);
     super::civic::append(&mut entries)?;
@@ -1112,54 +1092,6 @@ fn ape_city_mission(name: String) -> QuestLogMission {
 #[path = "loader_tests.rs"]
 mod tests;
 
-fn nomads_camp_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = "oteryn:quest-progress/nomads_mini/stage";
-    lowered.catalogue().track(track)?;
-    let title = "Nomads Mini World Change";
-    Some(QuestLogQuest {
-        key: "oteryn:quest.authored.nomads_mini_world_change".into(),
-        title: title.into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.into(), 0)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Nomad Supply Caches".into(),
-            track: track.into(),
-            start_value: 0,
-            end_value: 5,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        0,
-                        "Open the ham cache at the camp northeast of Ancient Ruins Tomb.",
-                    ),
-                    (
-                        1,
-                        "Find the camp northeast of Shadow Tomb when it is active.",
-                    ),
-                    (
-                        2,
-                        "Open the fish cache at the camp northeast of Shadow Tomb.",
-                    ),
-                    (
-                        3,
-                        "Find the camp south of Ancient Ruins Tomb when it is active.",
-                    ),
-                    (
-                        4,
-                        "Open the fur bag cache at the camp south of Ancient Ruins Tomb.",
-                    ),
-                    (5, "You recovered supplies from all three Nomad camps."),
-                ]
-                .into_iter()
-                .map(|(stage, text)| (stage, super::JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
 #[cfg(test)]
 #[test]
 fn cartography_survey_counts_each_landmark_once_and_requires_full_report() -> Result<(), String> {
@@ -1330,185 +1262,6 @@ fn pirate_torch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             progress("Spectral Scum captured", CAPTURES, 5),
             progress("Lower deck pirates defeated", PIRATES, 3),
             progress("Ghost Rats dismissed", RATS, 3),
-        ],
-    })
-}
-
-fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.authored.shards_of_a_broken_moon_quest";
-    const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
-    let track = lowered
-        .catalogue()
-        .track(STORY)
-        .filter(|track| track.quest == QUEST)?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Shards of a Broken Moon".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![
-            QuestLogMission {
-                name: "Research in Marapur".into(),
-                track: track.key.clone(),
-                start_value: 1,
-                end_value: 3,
-                journal: QuestJournal::PerStage(
-                    [
-                        (1, "Speak to Sundara. Measure the tides for Tarisu and examine both plants for Dhira, then report to Saraki or Nilavarna."),
-                        (2, "Tell Udu about the lunar fragment."),
-                        (3, "Udu directed you to the Emerald Gardens to find Sharai."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "The Sunken Citadel".into(),
-                track: track.key.clone(),
-                start_value: 3,
-                end_value: 7,
-                journal: QuestJournal::PerStage(
-                    [
-                        (3, "Find the crater in the shallows of the Emerald Gardens."),
-                        (4, "Tell Sharai about the crater."),
-                        (5, "Use the stones painted with silver runes on the coast south of the crater."),
-                        (6, "Explore the sunken citadel and find what fell from the sky."),
-                        (7, "You found the moon shard in the sunken citadel."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "A Dangerous Alliance".into(),
-                track: track.key.clone(),
-                start_value: 7,
-                end_value: 10,
-                journal: QuestJournal::PerStage(
-                    [
-                        (7, "Try the stone door in the eastern passage of the citadel."),
-                        (8, "Follow the voice to Javala."),
-                        (9, "Use Javala's key to open the stone door and enter the lower halls."),
-                        (10, "You used Javala's key to enter the lower halls."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "The Citadel Laboratory".into(),
-                track: track.key.clone(),
-                start_value: 10,
-                end_value: 11,
-                journal: QuestJournal::PerStage(
-                    [
-                        (10, "Read the crystal plinth, open the sealed door, and inspect both sizes of apparatus. Report your findings to Sharai."),
-                        (11, "Sharai sent you to Niral in Oskayaat to learn how to seal the moonsilver."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "Defeat Rakesh Moonfang".into(),
-                track: track.key.clone(),
-                start_value: 11,
-                end_value: 14,
-                journal: QuestJournal::PerStage(
-                    [
-                        (11, "Speak to Niral in Oskayaat about the moonsilver."),
-                        (12, "Enter the portal in the southern wing of the temple and defeat Rakesh Moonfang."),
-                        (13, "Report Rakesh's defeat to Niral."),
-                        (14, "Niral showed you how to seal the moonsilver. Bring a crystal flask of blue lava from the volcano for Niral to bless."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "Blue Lava".into(),
-                track: track.key.clone(),
-                start_value: 14,
-                end_value: 16,
-                journal: QuestJournal::PerStage(
-                    [
-                        (14, "Take an empty crystal flask from the wreck. Equip the Moon Mirror in your Extra slot before collecting blue lava at the Oskayaat volcano."),
-                        (15, "Bring the flask of blue lava to Niral for consecration."),
-                        (16, "Niral blessed the blue lava. Return to the Citadel and draw the four runes beside the large apparatus."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "Sabotage".into(),
-                track: track.key.clone(),
-                start_value: 16,
-                end_value: 17,
-                journal: QuestJournal::PerStage(
-                    [
-                        (16, "Use the blessed blue lava on the four plates one tile south of the large crystal apparatus."),
-                        (17, "The runes sealed the moonsilver. Beyond the eastern portal, you can confront the princess."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "Defeat the Princess".into(),
-                track: track.key.clone(),
-                start_value: 17,
-                end_value: 18,
-                journal: QuestJournal::PerStage(
-                    [
-                        (17, "Enter the eastern chamber and defeat the Moonsnow Magnolia."),
-                        (18, "The princess has fallen and the entrance has collapsed. Recover the lit torch and the icicle chisel."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "Escape".into(),
-                track: track.key.clone(),
-                start_value: 18,
-                end_value: 20,
-                journal: QuestJournal::PerStage(
-                    [
-                        (18, "Take the lit torch from the skeleton and an icicle to use as a chisel. Warm the north wall with the torch."),
-                        (19, "Use the icicle chisel on the warmed wall."),
-                        (20, "Follow the north corridor to the rope spot, then return to Nilavarna."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "A Danger Averted".into(),
-                track: track.key.clone(),
-                start_value: 20,
-                end_value: 21,
-                journal: QuestJournal::PerStage(
-                    [
-                        (20, "Tell Nilavarna in Marapur that the moonsilver is sealed."),
-                        (21, "Nilavarna awarded you a Skewered Fish and Amati’s Echo."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
         ],
     })
 }
