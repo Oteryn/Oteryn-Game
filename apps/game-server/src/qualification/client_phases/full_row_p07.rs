@@ -95,6 +95,191 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     full_row_p05::logout_after_combat(client).await
 }
 
+/// Gives the row its own untouched Sorcerer: promoted, level 300 and holding the gold that the
+/// reveals and the grade-up debit. The wheel build and the coins are declared seeding.
+async fn prepare_atelier_character(clients: &SeamClients<'_>) -> TestResult {
+    full_row_p06::prepare_wheel_character(
+        clients,
+        "P07.full",
+        "level-300-premium-sorcerer,two-crystal-coins,three-hundred-crystal-coins",
+    )
+    .await?;
+    // One grant per session and at most one hundred coins per grant.
+    for _ in 0..3 {
+        let mut seed = connect_world(clients, 0xa6).await?;
+        character_prep::grant_items(&seed, &[(3043, 100)]).await?;
+        logout(&mut seed).await?;
+    }
+    Ok(())
+}
+
+fn gold(resources: &atelier::resources::ResourceBalances) -> u64 {
+    resources.bank_gold.saturating_add(resources.carried_gold)
+}
+
+async fn mutate(
+    client: &mut DevClientSession,
+    occurrence: [u8; 16],
+    expected_revision: u64,
+    mutation: atelier::Mutation,
+) -> TestResult<wheel_allocation::WheelResponse> {
+    let request = atelier::MutateRequest {
+        occurrence,
+        expected_revision,
+        mutation,
+    };
+    raw(
+        client,
+        atelier::COMMAND_TYPE_ATELIER_MUTATE,
+        atelier::encode_mutate(&request).map_err(|e| format!("mutate encode: {e:?}"))?,
+    )
+    .await
+}
+
+fn committed(response: &wheel_allocation::WheelResponse) -> TestResult {
+    let reply = atelier_reply(response)?;
+    if response.status != CommandStatus::Accepted || reply.refused {
+        return Err(format!("status={:?} reply={reply:?}", response.status).into());
+    }
+    Ok(())
+}
+
+/// One Lesser reveal, proven from the live query: exactly one new Lesser gem, the next
+/// revision and the quoted gold debit.
+async fn reveal_lesser(
+    client: &mut DevClientSession,
+    occurrence: [u8; 16],
+) -> TestResult<[u8; 16]> {
+    let (before, before_resources) = query(client).await?;
+    let price = before
+        .quality_quotes
+        .iter()
+        .find(|quote| quote.quality == 0)
+        .map(|quote| quote.reveal_gold)
+        .ok_or("need=served-Lesser-quality-quote")?;
+    let response = mutate(
+        client,
+        occurrence,
+        before.revision,
+        atelier::Mutation::Reveal { quality: 0 },
+    )
+    .await?;
+    committed(&response)?;
+    let (after, after_resources) = query(client).await?;
+    let new = after
+        .gems
+        .iter()
+        .filter(|gem| before.gems.iter().all(|old| old.id != gem.id))
+        .collect::<Vec<_>>();
+    match new.as_slice() {
+        [gem]
+            if gem.quality == 0
+                && after.gems.len() == before.gems.len() + 1
+                && before.revision.checked_add(1) == Some(after.revision)
+                && gold(&before_resources).checked_sub(gold(&after_resources)) == Some(price) =>
+        {
+            Ok(gem.id)
+        }
+        _ => Err(format!(
+            "reveal delta mismatch price={price} before={before:?}/{before_resources:?} after={after:?}/{after_resources:?}"
+        )
+        .into()),
+    }
+}
+
+/// Dismantle, proven from the live query: the gem is gone and the Basic fragments rose by a
+/// yield inside the quoted range.
+async fn dismantle_lesser(
+    client: &mut DevClientSession,
+    occurrence: [u8; 16],
+    gem: [u8; 16],
+) -> TestResult {
+    let (before, before_resources) = query(client).await?;
+    let (low, high) = before
+        .quality_quotes
+        .iter()
+        .find(|quote| quote.quality == 0)
+        .map(|quote| (u64::from(quote.fragment_min), u64::from(quote.fragment_max)))
+        .ok_or("need=served-Lesser-quality-quote")?;
+    let response = mutate(
+        client,
+        occurrence,
+        before.revision,
+        atelier::Mutation::Dismantle { gem },
+    )
+    .await?;
+    committed(&response)?;
+    let (after, after_resources) = query(client).await?;
+    let gained = after_resources
+        .basic_fragments
+        .checked_sub(before_resources.basic_fragments);
+    if after.gems.iter().any(|row| row.id == gem)
+        || before.revision.checked_add(1) != Some(after.revision)
+        || !gained.is_some_and(|gained| (low..=high).contains(&gained))
+    {
+        return Err(format!(
+            "dismantle delta mismatch range={low}..={high} before={before_resources:?} after={after_resources:?} state={after:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Grade the first served Basic modifier by one, after dismantling enough further gems for the
+/// quoted fragments; expect the grade, fragment and gold deltas of the quote.
+async fn grade_up_basic(
+    client: &mut DevClientSession,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    let (mut state, mut resources) = query(client).await?;
+    let (mod_id, grade) = state
+        .grades
+        .iter()
+        .find(|row| row.kind == 0)
+        .map(|row| (row.mod_id, row.grade))
+        .ok_or("need=served-Basic-modifier-grade")?;
+    let quote = state
+        .grade_quotes
+        .iter()
+        .find(|quote| quote.kind == 0 && quote.grade == grade + 1)
+        .cloned()
+        .ok_or("need=served-Basic-grade-quote")?;
+    for round in 0..4_u8 {
+        if resources.basic_fragments >= u64::from(quote.fragments) {
+            break;
+        }
+        let gem = reveal_lesser(client, occurrence(session, 10 + 2 * round)).await?;
+        dismantle_lesser(client, occurrence(session, 11 + 2 * round), gem).await?;
+        (state, resources) = query(client).await?;
+    }
+    let response = mutate(
+        client,
+        occurrence(session, 3),
+        state.revision,
+        atelier::Mutation::GradeUp { kind: 0, mod_id },
+    )
+    .await?;
+    committed(&response)?;
+    let (after, after_resources) = query(client).await?;
+    if !after
+        .grades
+        .iter()
+        .any(|row| row.kind == 0 && row.mod_id == mod_id && row.grade == quote.grade)
+        || state.revision.checked_add(1) != Some(after.revision)
+        || resources
+            .basic_fragments
+            .checked_sub(after_resources.basic_fragments)
+            != Some(u64::from(quote.fragments))
+        || gold(&resources).checked_sub(gold(&after_resources)) != Some(quote.gold)
+    {
+        return Err(format!(
+            "grade delta mismatch mod={mod_id} quote={quote:?} before={resources:?} after={after_resources:?} state={after:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 pub(super) async fn live_wheel_effects(
     client: &mut DevClientSession,
     allocation: &wheel::WheelAllocationReply,
@@ -135,6 +320,14 @@ pub(super) async fn live_wheel_effects(
 }
 
 async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResult {
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P07_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    prepare_atelier_character(clients).await?;
     let mut client = connect_world(clients, 0xa7).await?;
     let session = client.join_snapshot().game_session_id;
     let (initial, initial_resources) = match query(&mut client).await {
@@ -163,111 +356,30 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         }
     };
 
-    let mut revision = initial.revision;
     let mut gem = [0; 16];
-    let reveal = atelier::MutateRequest {
-        occurrence: occurrence(session, 1),
-        expected_revision: revision,
-        mutation: atelier::Mutation::Reveal { quality: 0 },
-    };
-    let response = raw(
-        &mut client,
-        atelier::COMMAND_TYPE_ATELIER_MUTATE,
-        atelier::encode_mutate(&reveal).map_err(|e| format!("reveal encode: {e:?}"))?,
-    )
-    .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision
-                && !reply.gems.is_empty() =>
-        {
-            revision = reply.revision;
-            gem = reply.gems[0].id;
+    match verdict::observe(reveal_lesser(&mut client, occurrence(session, 1))).await {
+        Ok(revealed) => {
+            gem = revealed;
             seen.pass("2-reveal");
         }
-        observed => seen.fail("2-reveal", (&response.status, observed)),
+        Err(error) => seen.fail("2-reveal", &error),
     }
-
-    let dismantle = atelier::MutateRequest {
-        occurrence: occurrence(session, 2),
-        expected_revision: revision,
-        mutation: atelier::Mutation::Dismantle { gem },
-    };
-    let response = raw(
-        &mut client,
-        atelier::COMMAND_TYPE_ATELIER_MUTATE,
-        atelier::encode_mutate(&dismantle).map_err(|e| format!("dismantle encode: {e:?}"))?,
-    )
-    .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision =>
-        {
-            revision = reply.revision;
-            seen.pass("3-dismantle-fragments");
-        }
-        observed => seen.fail("3-dismantle-fragments", (&response.status, observed)),
+    match verdict::observe(dismantle_lesser(&mut client, occurrence(session, 2), gem)).await {
+        Ok(()) => seen.pass("3-dismantle-fragments"),
+        Err(error) => seen.fail("3-dismantle-fragments", &error),
     }
-
-    let grade = initial
-        .grades
-        .first()
-        .map(|row| (row.kind, row.mod_id))
-        .unwrap_or((0, 0));
-    let request = atelier::MutateRequest {
-        occurrence: occurrence(session, 3),
-        expected_revision: revision,
-        mutation: atelier::Mutation::GradeUp {
-            kind: grade.0,
-            mod_id: grade.1,
-        },
-    };
-    let response = raw(
-        &mut client,
-        atelier::COMMAND_TYPE_ATELIER_MUTATE,
-        atelier::encode_mutate(&request).map_err(|e| format!("grade encode: {e:?}"))?,
-    )
-    .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision =>
-        {
-            revision = reply.revision;
-            seen.pass("4-grade");
-        }
-        observed => seen.fail("4-grade", (&response.status, observed)),
+    match verdict::observe(grade_up_basic(&mut client, session)).await {
+        Ok(()) => seen.pass("4-grade"),
+        Err(error) => seen.fail("4-grade", &error),
     }
-
-    let reveal = atelier::MutateRequest {
-        occurrence: occurrence(session, 4),
-        expected_revision: revision,
-        mutation: atelier::Mutation::Reveal { quality: 0 },
-    };
-    let response = raw(
-        &mut client,
-        atelier::COMMAND_TYPE_ATELIER_MUTATE,
-        atelier::encode_mutate(&reveal).map_err(|e| format!("second reveal encode: {e:?}"))?,
-    )
-    .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision
-                && !reply.gems.is_empty() =>
-        {
-            revision = reply.revision;
-            gem = reply.gems[0].id;
+    match verdict::observe(reveal_lesser(&mut client, occurrence(session, 4))).await {
+        Ok(revealed) => {
+            gem = revealed;
             seen.pass("5-reveal-socket-candidate");
         }
-        observed => seen.fail("5-reveal-socket-candidate", (&response.status, observed)),
+        Err(error) => seen.fail("5-reveal-socket-candidate", &error),
     }
+    let mut revision = query(&mut client).await?.0.revision;
 
     let lock = atelier::SetLockRequest {
         occurrence: occurrence(session, 5),
@@ -365,11 +477,14 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
             }
         }
     };
+    // Fifty points in the top-left Vessel Resonance slice open the first vessel.
+    let mut points = wheel_state.points;
+    points[14] = 50;
     let socket = wheel::WheelAllocationRequest {
         action: 1,
         occurrence: occurrence(session, 8),
         expected_revision: wheel_state.revision,
-        points: wheel_state.points,
+        points,
         vessels: Some([Some(gem), None, None, None]),
     };
     let response = raw(

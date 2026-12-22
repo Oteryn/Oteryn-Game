@@ -540,7 +540,7 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
     observed.require(
         "committed-track-revision-unavailable",
         false,
-        "browse, catalogue and selection replies omit the committed track revision required by Modify; source=crates/protocol-oteryn/src/weapon_proficiency.rs:163",
+        "needed: a served committed track revision; browse, catalogue and selection replies omit the revision required by Modify; source=crates/protocol-oteryn/src/weapon_proficiency.rs:163",
     );
 
     full_row_p05::logout_after_combat(&mut client).await?;
@@ -559,7 +559,7 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
     observed.require(
         "6-shaped-slot-catalyst-durability",
         false,
-        "fresh browse matches XP/selections, but exposes neither shaped slots nor catalyst inventory consumption",
+        "needed: served shaped slots and catalyst consumption; fresh browse matches XP/selections but exposes neither",
     );
     full_row_p05::logout_after_combat(&mut fresh).await?;
     Ok(())

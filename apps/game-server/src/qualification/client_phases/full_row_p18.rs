@@ -173,6 +173,14 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // An untouched Character, so the first Forge history is empty whatever ran before.
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P18_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut client = connect_world(clients, 0xd8).await?;
     let session = client.join_snapshot().game_session_id;
     let first_history = command(&mut client, Operation::QueryHistory, [0; 16], None, 50).await?;

@@ -263,7 +263,7 @@ async fn walk_path(
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("step=route;observed=no-landing")?;
-        let outcome = client.step(direction).await?;
+        let outcome = client.step_retrying(direction).await?;
         if outcome.status != CommandStatus::Accepted
             || outcome.disposition != StepDisposition::Moved
         {

@@ -259,7 +259,10 @@ async fn oressa(
     if initial.1 >= 8 {
         return Err(format!("step=oressa-under-level need=unchosen-character-below-level-8 observed={initial:?}; source:apps/game-server/src/qualification/client_phases/full_e2ef6.rs:1267").into());
     }
-    check_vocation(client, initial.1, "no vocation").await?;
+    // Platform intents always bind a vocation, so no provisioned Character has none.
+    check_vocation(client, initial.1, "no vocation")
+        .await
+        .map_err(|error| format!("step=oressa-vocation need=character-born-without-vocation observed={error}; source:crates/gameplay/durability/src/durability/character_command.rs:145"))?;
     let npc = approach_npc(client, world, &metadata.npcs, KEY).await?;
     expect_oressa(client, npc, "hi", Accepted, GREETING).await?;
     expect_oressa(client, npc, "yes", Rejected, UNQUOTED).await?;
