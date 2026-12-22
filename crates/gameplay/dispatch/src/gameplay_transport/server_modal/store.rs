@@ -276,6 +276,8 @@ async fn complete(
         reply,
         paid_awaiting_delivery: admitted.continuity.selected_capabilities
             .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
+        refusal_reason: admitted.continuity.selected_capabilities
+            .contains(wire::CAPABILITY_STORE_REFUSAL_REASON_V1),
     };
     Some(super::ServerModalOutcome::Receipt(
         super::super::store::purchase_recovery::execute(
@@ -298,6 +300,7 @@ pub(in crate::gameplay_transport) struct Completion {
     answer: Answer,
     reply: Vec<u8>,
     paid_awaiting_delivery: bool,
+    refusal_reason: bool,
 }
 impl Completion {
     pub(in crate::gameplay_transport) fn settle(
@@ -327,7 +330,9 @@ impl Completion {
         if status != CommandStatus::Accepted && bytes.is_empty() {
             return (status, Vec::new());
         }
-        let Ok(result) = wire::decode_purchase_result_selected(self.paid_awaiting_delivery, &bytes) else {
+        let Ok((result, reason)) = wire::decode_purchase_result_with_reason(
+            self.paid_awaiting_delivery, self.refusal_reason, &bytes,
+        ) else {
             return (CommandStatus::Rejected, Vec::new());
         };
         // Notification is presentation; a lost connection cannot erase a committed result.
@@ -336,7 +341,10 @@ impl Completion {
             Dialog {
                 id: 1,
                 title: "Store purchase".into(),
-                message: format!("Purchase: {:?}", result.code),
+                message: match reason {
+                    Some(reason) => format!("Purchase refused: {reason:?}. Your coins were returned."),
+                    None => format!("Purchase: {:?}", result.code),
+                },
                 choices: Vec::new(),
                 buttons: vec![(1, "Close".into())],
                 default_button: Some(1),

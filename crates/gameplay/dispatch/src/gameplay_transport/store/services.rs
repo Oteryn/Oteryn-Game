@@ -97,6 +97,10 @@ pub(super) async fn resume_old_quote(
         release(owner, journal).await.ok()?;
         return Some(refusal(code));
     }
+    if platform_unit(service, &binding)?.0 == service_session::UNIT_KIND {
+        let ids = service_session::ids(&answer)?;
+        return service_session::settle(owner, admitted, platform, &binding, ids).await;
+    }
     let ids = prey_retry::delivery_ids(&answer)?;
     deliver(
         owner,
@@ -131,6 +135,7 @@ pub(super) fn platform_unit(
     let kind = match unit["unit_kind"].as_str()? {
         "ITEM" => "ITEM",
         "COSMETIC" => "COSMETIC",
+        "SERVICE" => "SERVICE",
         _ => return None,
     };
     Some((kind, unit["product_id"].as_str()?, unit["grant_key"].as_str()?))

@@ -188,3 +188,24 @@ the existing `OfferUnavailable` Store result (code 3). This tells the native
 client to clear its saved confirmation and allow another purchase. Without
 capability 753, the restore conflict reply is an empty rejection.
 Store history has no pending-delivery field; this extension does not add one.
+
+## Refusal reason of a paid service (capability 802)
+
+`STORE_REFUSAL_REASON_V1` (802, requires STORE_V1) adds varint field 4 to the
+result of command 185. It is present only with `OfferUnavailable` (code 3), when
+Game refused a paid service after Platform charged it. Platform has then accepted
+that refusal and returned the coins in full.
+
+| Value | Reason |
+|---|---|
+| 1 | the name is taken, reserved or not allowed |
+| 2 | the service is already owned or active |
+| 3 | the whole unit does not fit under a limit |
+| 4 | the Character, the Hireling or the Account cannot receive it |
+| 5 | the purchase was refunded before it was applied |
+| 6 | another refusal |
+
+Until Platform has accepted the refusal, the purchase is still being processed:
+the client gets code 7 with capability 753, and an empty rejection without it. The
+same purchase request ID returns the final result later. Clients without 802
+receive the plain code 3. All other result encodings are unchanged.

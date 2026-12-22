@@ -8,7 +8,28 @@ use super::super::{
 use super::character_services::StoreCharacterService;
 use super::hireling_model::HirelingStoreAction;
 use super::{PurchaseRequest, StoreDurabilityError, StorePurchaseHistoryEntry};
+use oteryn_gameplay_native_admission_source::store::service::ServiceCode;
 use sqlx::{Row, types::Uuid};
+
+/// The purchase whose decision a buyer asks for.
+#[derive(Clone, Debug)]
+pub struct StoreServicePurchase {
+    pub purchase_id: [u8; 16],
+    pub account_id: [u8; 16],
+    pub character_id: [u8; 16],
+    pub offer_key: String,
+    pub catalog_revision: String,
+    pub price: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreServiceOutcome {
+    pub order_id: [u8; 16],
+    pub operation_id: [u8; 16],
+    pub code: ServiceCode,
+    /// Platform accepted the receipt, or it refunded the unit itself.
+    pub published: bool,
+}
 
 /// One purchase that holds a reservation and has no decision.
 pub struct OpenStoreServicePurchase {
@@ -173,6 +194,63 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         self.retain_store_answer(request, answer, history, Some((recovery, None)))
+            .await
+    }
+
+    /// The decision of a service purchase that this store already made. A request
+    /// that was linked to an earlier purchase answers for that purchase.
+    pub async fn read_store_service_outcome(
+        &self,
+        purchase: &StoreServicePurchase,
+    ) -> Result<Option<StoreServiceOutcome>, DurabilityError> {
+        let purchase = purchase.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let row: Option<(Uuid, Uuid, String, bool)> = sqlx::query_as(
+                        "SELECT h.order_id,d.operation_id,d.result_code,
+                                d.local_only OR EXISTS (
+                                    SELECT 1 FROM game_store_service_receipts r
+                                    WHERE r.operation_id=d.operation_id
+                                      AND r.acknowledged_at IS NOT NULL)
+                         FROM store_purchase_requests p
+                         JOIN game_store_purchase_history h
+                             ON h.purchase_request_id=p.purchase_request_id
+                         JOIN game_store_service_decisions d
+                             ON d.operation_id=game_store_accepted_operation(p.answer)
+                         WHERE p.purchase_request_id=COALESCE((
+                                 SELECT original_id FROM game_store_purchase_retries
+                                 WHERE retry_id=$1),$1)
+                           AND p.state=2 AND p.account_id=$2 AND p.character_id=$3
+                           AND h.offer_key=$4
+                           AND (p.purchase_request_id<>$1
+                                OR (h.catalog_revision=$5 AND h.price=$6))",
+                    )
+                    .bind(Uuid::from_bytes(purchase.purchase_id))
+                    .bind(Uuid::from_bytes(purchase.account_id))
+                    .bind(Uuid::from_bytes(purchase.character_id))
+                    .bind(&purchase.offer_key)
+                    .bind(&purchase.catalog_revision)
+                    .bind(
+                        i64::try_from(purchase.price)
+                            .map_err(|_| DurabilityError::InvalidConfiguration)?,
+                    )
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    row.map(|(order, operation, code, published)| {
+                        Ok(StoreServiceOutcome {
+                            order_id: *order.as_bytes(),
+                            operation_id: *operation.as_bytes(),
+                            code: ServiceCode::parse(&code)
+                                .ok_or(DurabilityError::InvalidStoredState)?,
+                            published,
+                        })
+                    })
+                    .transpose()
+                })
+            })
             .await
     }
 

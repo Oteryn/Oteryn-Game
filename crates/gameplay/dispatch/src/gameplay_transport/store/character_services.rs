@@ -2,7 +2,7 @@
 use super::{
     AdmittedSession, CATALOGUE, ComposedFreshAdmission, PREDECESSOR_CATALOGUES, RetainedAnswer,
     delivery_intent, gameplay_fence, platform_currency, platform_unit_kind, publish,
-    request_platform_purchase, retain_platform_answer, rules, uuid_bytes, wire,
+    request_platform_purchase, retain_platform_answer, rules, service_session, uuid_bytes, wire,
 };
 use crate::durability::store::{
     CHARACTER_SEX_CHANGE_OFFER, DeliveryIdentity, PurchaseRequest, PurchaseRequestState,
@@ -142,7 +142,16 @@ async fn recover_pending(
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&bytes).ok()?;
-    if answer.code()? == wire::StorePurchaseCode::Accepted {
+    if answer.code()? != wire::StorePurchaseCode::Accepted {
+        return Some(());
+    }
+    if service_session::sold(&binding.catalog_revision, key) {
+        let ids = service_session::ids(&answer)?;
+        let result = service_session::settle(owner, admitted, platform, &binding, ids).await?;
+        if result.code == wire::StorePurchaseCode::Accepted {
+            retain_name(admitted, &action);
+        }
+    } else {
         fulfil(
             owner,
             admitted,
@@ -222,12 +231,17 @@ pub(super) async fn fulfil(
             return None;
         }
     };
+    retain_name(admitted, action);
+    publish(owner, platform, operation_id, &intent, &receipt).await?;
+    Some(Ok(()))
+}
+
+/// A join that is still being answered shows the new name.
+fn retain_name(admitted: AdmittedSession, action: &StoreCharacterService) {
     if let StoreCharacterService::Rename(name) = action
         && let Some(actor) = admitted.runtime_actor
         && let Ok(name) = oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(name)
     {
         super::super::connection::join_recovery::retain_join_name(actor, name);
     }
-    publish(owner, platform, operation_id, &intent, &receipt).await?;
-    Some(Ok(()))
 }

@@ -27,7 +27,8 @@ pub use service_decision::{
     StoreServicePresence, StoreServicePublication, StoreServiceWait,
 };
 pub use service_recovery::{
-    OpenStoreServicePurchase, OpenStoreServiceState, UnansweredStoreService,
+    OpenStoreServicePurchase, OpenStoreServiceState, StoreServiceOutcome, StoreServicePurchase,
+    UnansweredStoreService,
 };
 pub use services::{StorePreyPack, StoreService, StoreServiceDelivery};
 mod storage;

@@ -22,7 +22,7 @@ use crate::native_admission_source::store::{
     PurchaseStoreOffer, StoreClient, StoreOperation,
     service::{PRODUCT, ServiceCode, ServiceDelivery, ServiceIntent, ServiceRequest},
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Mutex};
 
 type Authority<'a, 'b, 'c> = &'a ReconciledCharacterAuthority<'b, 'c>;
 
@@ -142,6 +142,26 @@ fn sold_as_service(offer: &serde_json::Value) -> bool {
     listed(offer).is_some_and(|(_, unit)| unit["unit_kind"] == "SERVICE")
 }
 
+/// Whether an offer sells Prey wildcards or the permanent Prey slot as a service.
+/// The Prey v2 offers sell the same.
+pub(super) fn sells_prey(offer: &serde_json::Value) -> bool {
+    sold_as_service(offer)
+        && offer["offer_key"]
+            .as_str()
+            .zip(listed(offer).and_then(|(_, unit)| unit["grant_key"].as_str()))
+            .and_then(|(offer, grant)| effect(offer, grant))
+            .is_some_and(|effect| {
+                matches!(
+                    effect,
+                    StoreServiceEffect::PreyWildcards(_) | StoreServiceEffect::PermanentPreySlot
+                )
+            })
+}
+
+pub(super) fn prey_service(revision: &str, offer_key: &str) -> bool {
+    platform_offer(revision, offer_key).is_some_and(sells_prey)
+}
+
 fn bought(
     purchase: [u8; 16],
     account: [u8; 16],
@@ -204,24 +224,15 @@ pub(super) fn resolve(
 
 /// Decide a DELIVER and publish its receipt. A receipt that could not be sent
 /// stays in the outbox.
-pub(super) async fn deliver(
+async fn deliver(
     root: &DurabilityRoot,
     authority: Authority<'_, '_, '_>,
     client: &mut StoreClient,
     intent: &ServiceIntent,
     presence: StoreServicePresence,
-) -> Result<StoreServiceDecision, Unsettled> {
-    let ServiceRequest::Deliver(delivery) = intent.request() else {
-        return Err(Unsettled::Alarm("INTENT_KIND_UNEXPECTED"));
-    };
-    let offer = resolve(intent, delivery)?;
+) -> Result<(), Unsettled> {
     let source = client.source_authority().to_owned();
-    let decision = root
-        .decide_store_service(authority, &source, intent, offer, presence)
-        .await??;
-    if decision.fresh && decision.code == ServiceCode::IntentInvalid {
-        alarm(intent.operation_id(), "INTENT_CONTRADICTS_PURCHASE");
-    }
+    let decision = decide(root, authority, &source, intent, presence).await?;
     publish(
         root,
         authority,
@@ -229,7 +240,27 @@ pub(super) async fn deliver(
         intent.operation_id(),
         &decision.receipt,
     )
-    .await?;
+    .await
+}
+
+/// Decide a DELIVER. Its receipt waits in the outbox.
+pub(super) async fn decide(
+    root: &DurabilityRoot,
+    authority: Authority<'_, '_, '_>,
+    source: &str,
+    intent: &ServiceIntent,
+    presence: StoreServicePresence,
+) -> Result<StoreServiceDecision, Unsettled> {
+    let ServiceRequest::Deliver(delivery) = intent.request() else {
+        return Err(Unsettled::Alarm("INTENT_KIND_UNEXPECTED"));
+    };
+    let offer = resolve(intent, delivery)?;
+    let decision = root
+        .decide_store_service(authority, source, intent, offer, presence)
+        .await??;
+    if decision.fresh && decision.code == ServiceCode::IntentInvalid {
+        alarm(intent.operation_id(), "INTENT_CONTRADICTS_PURCHASE");
+    }
     Ok(decision)
 }
 
@@ -270,7 +301,7 @@ async fn refund(
     .await
 }
 
-async fn close(
+pub(super) async fn close(
     root: &DurabilityRoot,
     authority: Authority<'_, '_, '_>,
     kind: StoreServiceOperation,
@@ -281,7 +312,7 @@ async fn close(
     Ok(())
 }
 
-async fn publish(
+pub(super) async fn publish(
     root: &DurabilityRoot,
     authority: Authority<'_, '_, '_>,
     client: &mut StoreClient,
@@ -337,9 +368,6 @@ pub(in crate::gameplay_transport) struct Worker {
     alarms: Alarms,
     receipts: Option<String>,
     purchases: [u8; 16],
-    /// Purchases whose request Platform answered with a conflict. The stored
-    /// answer may be ACCEPTED, so the reservation stays and nothing is repeated.
-    conflicted: BTreeSet<[u8; 16]>,
     ticks: u32,
 }
 
@@ -456,13 +484,10 @@ impl Worker {
                     }
                 }
                 OpenStoreServiceState::Unanswered(unanswered) => {
-                    if self.conflicted.contains(&open.purchase_id) {
+                    if in_conflict(&open.purchase_id) {
                         continue;
                     }
                     let outcome = answer(root, authority, client, &open, unanswered).await;
-                    if outcome == Err(PURCHASE_CONFLICT) {
-                        self.conflicted.insert(open.purchase_id);
-                    }
                     self.alarms.note(&uuid_text(&open.purchase_id), outcome);
                 }
             }
@@ -470,7 +495,30 @@ impl Worker {
     }
 }
 
-pub(super) const PURCHASE_CONFLICT: Unsettled = Unsettled::Alarm("PURCHASE_CONFLICT");
+/// Purchases whose request Platform answered with a conflict. The stored answer may
+/// be ACCEPTED, so the reservation stays, and this process does not ask again.
+static CONFLICTED: Mutex<BTreeSet<[u8; 16]>> = Mutex::new(BTreeSet::new());
+
+pub(super) fn in_conflict(purchase: &[u8; 16]) -> bool {
+    CONFLICTED
+        .lock()
+        .is_ok_and(|conflicted| conflicted.contains(purchase))
+}
+
+pub(super) fn conflict(purchase: [u8; 16]) -> Unsettled {
+    if let Ok(mut conflicted) = CONFLICTED.lock() {
+        conflicted.insert(purchase);
+    }
+    Unsettled::Alarm("PURCHASE_CONFLICT")
+}
+
+/// What a restart does.
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn forget_conflict(purchase: &[u8; 16]) {
+    if let Ok(mut conflicted) = CONFLICTED.lock() {
+        conflicted.remove(purchase);
+    }
+}
 
 /// Repeat the exact purchase request that was sent and never answered. Platform
 /// answers a request it knows from its journal.
@@ -502,7 +550,7 @@ async fn answer(
         )
         .await
         .map_err(|error| match error {
-            ProtocolError::Conflict => PURCHASE_CONFLICT,
+            ProtocolError::Conflict => conflict(open.purchase_id),
             _ => Unsettled::Later,
         })?;
     let history = match &result {
@@ -643,15 +691,16 @@ pub async fn restore_store_services(
     }
     for intent in &reopened {
         match intent.request() {
-            ServiceRequest::Deliver(_) => deliver(
-                root,
-                authority,
-                client,
-                intent,
-                StoreServicePresence::Restore,
-            )
-            .await
-            .map(|_| ()),
+            ServiceRequest::Deliver(_) => {
+                deliver(
+                    root,
+                    authority,
+                    client,
+                    intent,
+                    StoreServicePresence::Restore,
+                )
+                .await
+            }
             ServiceRequest::Refund { .. } => refund(root, authority, client, intent).await,
         }
         .map_err(|reason| StoreServiceRestoreError::unsettled(intent.operation_id(), reason))?;
