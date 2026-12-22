@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 
 const NPC: &str = "oteryn:npc.entry_test";
 const NAME: &str = "r4_entry_test.json";
-/// Authored bindings name both. Atui has no dialogue; Wyda has one greeting line of her own.
+/// Authored bindings name both. Atui has no dialogue, so the model generates his replies;
+/// Wyda has one greeting line of her own.
 const ATUI: &str = "oteryn:npc.atui";
 const WYDA: &str = "oteryn:npc.wyda";
 /// The boot admits her for her carried demand.
@@ -120,8 +121,19 @@ fn entry_greeting_opens_an_npc_known_only_through_a_binding() -> Result<(), Stri
         "Bye."
     );
 
-    // A contact without a greeting stays closed.
-    assert!(book(&model, &[ATUI], &greeting())?.get(ATUI).is_none());
+    // Another NPC's greeting changes nothing for a contact without dialogue: he keeps the
+    // replies that the model generates.
+    let generated = model
+        .npcs()
+        .iter()
+        .find(|(reference, _)| reference.key == ATUI)
+        .and_then(|(_, npc)| npc.generated_replies.as_ref())
+        .ok_or("generated replies")?;
+    let other = book(&model, &[ATUI], &greeting())?;
+    let atui = other.get(ATUI).ok_or(ATUI)?;
+    assert_eq!(atui.greeting_reply, generated.greeting.text);
+    assert_ne!(atui.greeting_reply, "Hello, |PLAYERNAME|.");
+    assert!(atui.matches_greeting("hi") && !atui.matches_greeting("ashari"));
     // An NPC that no document names: a greeting alone admits nobody, and a hand-listed
     // greeting still needs its own native reward contact.
     let mut rows = load_reward_messages(&[(NAME, &greeting().to_string())])?;
