@@ -367,5 +367,7 @@ fn ground_floor_presentation_wire_events_reach_native_scene() -> Result<(), Box<
     Ok(())
 }
 
+#[path = "native_basis.rs"]
+mod native_basis;
 #[path = "tibia_graphics.rs"]
 mod tibia_graphics;

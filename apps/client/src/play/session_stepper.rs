@@ -34,6 +34,7 @@ pub(super) fn publish<T: Stepper>(
     outbox.depot_publish(session);
     outbox.item_forge_publish(session);
     outbox.stash_publish(session);
+    outbox.npc_purchases_publish(session);
     if let Some(inventory) = session.inventory() {
         outbox.browse_field_inventory(inventory);
     }

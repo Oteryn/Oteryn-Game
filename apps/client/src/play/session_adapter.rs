@@ -407,6 +407,12 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         Session::actor_cooldown_snapshot(self).cloned()
     }
+    fn next_command_id(&self) -> u64 {
+        Session::next_command_id(self)
+    }
+    fn take_delivered_npc_purchases(&mut self) -> Vec<u64> {
+        Session::take_delivered_npc_purchases(self)
+    }
     fn next_receipt_key(&self) -> Option<oteryn_session::command_receipt::ReceiptKey> {
         self.next_command_receipt_key().ok()
     }
@@ -548,5 +554,12 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         intent: &oteryn_session::ChatIntent,
     ) -> Result<oteryn_session::ChatOutcome, SessionError> {
         self.chat(intent).await
+    }
+    async fn guild_guest_say(
+        &mut self,
+        guild: [u8; 16],
+        text: &str,
+    ) -> Result<oteryn_session::ChatOutcome, SessionError> {
+        Session::guild_guest_say(self, guild, text).await
     }
 }

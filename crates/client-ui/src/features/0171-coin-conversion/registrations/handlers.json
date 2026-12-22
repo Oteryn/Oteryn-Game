@@ -1,15 +1,22 @@
 {
   "mechanic": "0171-coin-conversion",
   "kind": "handlers",
-  "id": "0171-coin-conversion-unsupported",
-  "status": "unsupported",
-  "reason": "Native USE sends the coin conversion and shows the result. The server reports multiple conversion failures with the same disposition.",
+  "id": "0171-coin-conversion-handler",
+  "status": "supported",
   "commands": [],
+  "direction": "client_to_server",
+  "capability": 171,
+  "entry_owner": "native",
+  "entry": "features/0011-world-interaction/protocol.rs::Outbox::world_context_run",
+  "test": "bevy_shell/game_ui/inventory/world_drag/tests/item_use.rs::native_coin_stack_use_shows_both_conversions_and_refusals",
+  "shared_commands": [
+    2
+  ],
   "not_applicable": {
-    "state": "The mechanic owns no client state domain.",
-    "protocol": "The capability adds no wire fields or command types.",
-    "view": "Inventory deltas show the new coins and the inventory and HUD show conversion feedback.",
-    "input": "Choose Use on a carried coin stack.",
-    "settings": "The mechanic has no client setting."
+    "state": "Inventory deltas carry the converted coins.",
+    "protocol": "Session decodes the negotiated conversion dispositions on core USE.",
+    "view": "Inventory and HUD feedback show each conversion and refusal.",
+    "input": "Use on a carried coin stack queues core USE.",
+    "settings": "This capability adds no client settings."
   }
 }
