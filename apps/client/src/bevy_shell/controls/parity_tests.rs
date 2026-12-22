@@ -179,6 +179,11 @@ fn a_plain_loot_click_on_a_creature_over_a_corpse_still_attacks()
                 }],
                 false,
             );
+            // A left click on a creature is queued; the frame's tick sends it.
+            let play = owner.play.as_mut().ok_or("play")?;
+            play.view
+                .tick(&play.link)
+                .map_err(|error| format!("{error:?}"))?;
             assert!(
                 matches!(
                     commands.try_recv()?,

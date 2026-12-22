@@ -556,6 +556,15 @@ mod gift_of_life_replacement_tests {
         app.update();
         let clear = named(&mut app, "action_bars.clear_bottom_1")?;
         app.world_mut().trigger(Activate { entity: clear });
+        // Clear Bar edits the draft; OK accepts it and the next frame projects it on the bars.
+        let ok = named(&mut app, "options.ok")?;
+        app.world_mut().trigger(Activate { entity: ok });
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let owner = &mut *owner;
+            let play = owner.play.as_ref().ok_or("play")?;
+            owner.settings.sync_bar_actions(&play.link);
+        }
         let link = &app
             .world()
             .non_send::<HostOwner>()

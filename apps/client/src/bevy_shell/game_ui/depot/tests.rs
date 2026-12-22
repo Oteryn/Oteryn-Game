@@ -514,13 +514,15 @@ fn a_rebuild_keeps_the_typed_town_and_the_scroll_offsets() -> TestResult {
     {
         scroll.0.y = 12.;
     }
+    // Not box 17: "Previous" on its first page is a disabled button with the same request.
     click(
         &mut app,
         Kind::Request(Intent::Browse {
-            box_number: 17,
+            box_number: 1,
             page: 0,
         }),
     )?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Depot(..)));
     app.update();
     let (rebuilt, text) = app
         .world_mut()
