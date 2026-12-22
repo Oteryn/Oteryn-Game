@@ -1822,7 +1822,7 @@ fn embedded_document(native: &[(&str, &str)], npc: &[(&str, &str)]) -> Result<Do
         .map_err(|error| crate::r4_entries::name_entries(error, &owners))
 }
 
-fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
+pub(super) fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
     match (&left.world_claim, &right.world_claim) {
         (Some(left), Some(right)) => return left.key == right.key,
         (Some(_), None) | (None, Some(_)) => return false,

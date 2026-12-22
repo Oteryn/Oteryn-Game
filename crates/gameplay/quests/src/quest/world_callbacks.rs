@@ -1606,7 +1606,7 @@ fn validate_definition_targets(callbacks: &[Callback]) -> Result<(), String> {
 }
 
 /// The keys of two rows that accept one tool on one target definition.
-fn shared_definition_target(callbacks: &[Callback]) -> Option<(&str, &str)> {
+pub(super) fn shared_definition_target(callbacks: &[Callback]) -> Option<(&str, &str)> {
     let mut owners = BTreeMap::new();
     for callback in callbacks {
         if let (Some(target), Some(tool)) = (
@@ -1628,32 +1628,7 @@ fn validate_entry_ownership<'a>(
     peers: impl Iterator<Item = &'a Callback>,
 ) -> Result<(), String> {
     for peer in peers {
-        let same_mount = callback
-            .effects
-            .mount_reward
-            .as_ref()
-            .is_some_and(|reward| {
-                peer.effects
-                    .mount_reward
-                    .as_ref()
-                    .is_some_and(|other| reward.mount == other.mount)
-            });
-        let same_outfit = callback
-            .effects
-            .outfit_reward
-            .as_ref()
-            .is_some_and(|reward| {
-                peer.effects
-                    .outfit_reward
-                    .as_ref()
-                    .is_some_and(|other| reward == other)
-            });
-        if callback.key == peer.key
-            || same_mount
-            || same_outfit
-            || (callback.trigger == peer.trigger
-                && selectors_share_event(&callback.selector, &peer.selector))
-        {
+        if shares_ownership(callback, peer) || shares_event(callback, peer) {
             return Err(format!(
                 "callback {} conflicts with {}",
                 callback.key, peer.key
@@ -1661,6 +1636,28 @@ fn validate_entry_ownership<'a>(
         }
     }
     Ok(())
+}
+
+/// Both rows claim one key, mount or outfit.
+pub(super) fn shares_ownership(left: &Callback, right: &Callback) -> bool {
+    let mounts = left
+        .effects
+        .mount_reward
+        .as_ref()
+        .zip(right.effects.mount_reward.as_ref());
+    let outfits = left
+        .effects
+        .outfit_reward
+        .as_ref()
+        .zip(right.effects.outfit_reward.as_ref());
+    left.key == right.key
+        || mounts.is_some_and(|(left, right)| left.mount == right.mount)
+        || outfits.is_some_and(|(left, right)| left == right)
+}
+
+/// Both rows can answer one World event.
+pub(super) fn shares_event(left: &Callback, right: &Callback) -> bool {
+    left.trigger == right.trigger && selectors_share_event(&left.selector, &right.selector)
 }
 
 fn selectors_share_event(left: &Selector, right: &Selector) -> bool {
@@ -3174,6 +3171,8 @@ mod qc_twenty_miles_tests;
 
 #[cfg(test)]
 mod scene_tests;
+#[cfg(test)]
+mod shared_event_tests;
 
 #[cfg(test)]
 mod tests {

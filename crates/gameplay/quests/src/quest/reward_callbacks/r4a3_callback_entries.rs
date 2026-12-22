@@ -120,3 +120,43 @@ fn entry_errors_name_the_entry_file() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn an_entry_cannot_answer_the_word_of_a_binding_row() -> Result<(), String> {
+    use super::super::authored_bindings::{Bindings, embedded::shared_events as shared};
+
+    let [bindings, ..] = shared::shipped_documents();
+    let (_, drift_watch) = bindings
+        .1
+        .iter()
+        .find(|(name, _)| name.ends_with("/drift-watch.json"))
+        .ok_or("Drift Watch binding")?;
+    let source = Bindings::parse(drift_watch.as_bytes())?;
+    let start = source
+        .reward_callbacks()
+        .find(|row| row.key == "oteryn:quest-reward/drift-watch-start")
+        .ok_or("Drift Watch start")?;
+    // Naming the Quest of the binding does not put the entry in its record.
+    let mut entry = serde_json::to_value(start).map_err(|error| error.to_string())?;
+    entry["key"] = json!("oteryn:quest-reward/r4a3-test-survey");
+    let entry = self::source(&entry);
+    let compose = |entries: &[(&str, &str)]| {
+        let mut rows = embedded_document(&[], entries)?.callbacks;
+        rows.extend(source.reward_callbacks().cloned());
+        Ok::<_, String>(rows)
+    };
+    let accepted = shared::shared_event_lines(&source, &[], &compose(&[])?);
+    let entries = [("r4_survey.json", entry.as_str())];
+    let error = shared::refuse_shared_events(
+        &source,
+        &[],
+        &compose(&entries)?,
+        &accepted,
+        &[bindings, ("npc-callbacks/", &entries)],
+    )
+    .err()
+    .ok_or("a shared word was accepted")?;
+    assert!(error.contains("npc-callbacks/r4_survey.json"), "{error}");
+    assert!(error.contains("/drift-watch.json"), "{error}");
+    Ok(())
+}

@@ -14,6 +14,10 @@ const ORIGINAL_SHARDS: &[(&str, &str)] = &[(
 )];
 #[path = "native_claim_item_evidence.rs"]
 mod native_claim_item_evidence;
+// Boot calls this check together with the reviewed list of the shipped pairs.
+#[cfg(test)]
+#[path = "shared_events.rs"]
+pub(in crate::quest) mod shared_events;
 
 impl Bindings {
     /// Combine a complete trusted binding snapshot; names never imply another source document.
