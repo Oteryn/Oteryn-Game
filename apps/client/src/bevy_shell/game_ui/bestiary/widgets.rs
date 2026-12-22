@@ -4,6 +4,13 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
+/// One scroll position per catalogue category and page, search results apart.
+fn scroll_key(catalogue: &oteryn_client_ui::charm_progression::catalogue::Catalogue) -> u32 {
+    (u32::from(catalogue.search.is_some()) << 24)
+        | (u32::from(catalogue.category) << 16)
+        | u32::from(catalogue.cursor)
+}
+
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
@@ -161,7 +168,10 @@ pub(super) fn build(
     let body = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("bestiary", 0),
+            crate::bevy_shell::game_ui::install::RememberScroll(
+                "bestiary",
+                scroll_key(&panel.catalogue),
+            ),
             Node {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.,

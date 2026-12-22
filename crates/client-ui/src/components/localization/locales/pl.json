@@ -1048,5 +1048,7 @@
  "Exclude chat guest": "Wyklucz gościa czatu",
  "This guild action is unavailable in this session": "Ta akcja gildii jest niedostępna w tej sesji",
  "That character has no open invitation to your guild": "Ta postać nie ma otwartego zaproszenia do twojej gildii",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Lista gości czatu gildii nie zmieniła się. Sprawdź swoją rangę, nazwę postaci i czy gracz jest online."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Lista gości czatu gildii nie zmieniła się. Sprawdź swoją rangę, nazwę postaci i czy gracz jest online.",
+ "Highest heal": "Największe leczenie",
+ "Highest hit": "Najmocniejsze trafienie"
 }

@@ -1048,5 +1048,7 @@
  "Exclude chat guest": "Chatgast ausschließen",
  "This guild action is unavailable in this session": "Diese Gildenaktion ist in dieser Sitzung nicht verfügbar",
  "That character has no open invitation to your guild": "Dieser Charakter hat keine offene Einladung in deine Gilde",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Die Gäste des Gildenchats wurden nicht geändert. Prüfe deinen Gildenrang, den Namen und ob der Spieler online ist."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Die Gäste des Gildenchats wurden nicht geändert. Prüfe deinen Gildenrang, den Namen und ob der Spieler online ist.",
+ "Highest heal": "Höchste Heilung",
+ "Highest hit": "Höchster Treffer"
 }

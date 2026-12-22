@@ -1048,5 +1048,7 @@
  "Exclude chat guest": "Excluir del chat",
  "This guild action is unavailable in this session": "Esta acción de gremio no está disponible en esta sesión",
  "That character has no open invitation to your guild": "Ese personaje no tiene ninguna invitación pendiente a tu gremio",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Los invitados del chat del gremio no han cambiado. Comprueba tu rango, el nombre y si el jugador está conectado."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Los invitados del chat del gremio no han cambiado. Comprueba tu rango, el nombre y si el jugador está conectado.",
+ "Highest heal": "Curación máxima",
+ "Highest hit": "Golpe máximo"
 }

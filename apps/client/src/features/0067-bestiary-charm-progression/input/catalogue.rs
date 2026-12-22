@@ -250,6 +250,16 @@ pub(in crate::play) fn submit(
     }
 }
 
+/// A refused or unusable search page keeps its cursor: it is not the last page.
+fn keep_search_page(panel: &mut Panel, request: wire::Request) {
+    if request.race == 0
+        && let Some(search) = &mut panel.catalogue.search
+    {
+        search.next = Some(request.after);
+        search.refusals = search.refusals.saturating_add(1);
+    }
+}
+
 pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,
@@ -278,13 +288,7 @@ pub(in crate::play) fn apply(
     }
     if !crate::play::feature_0115_mail::protocol::accepted(result) {
         panel.feedback = "The server refused the creature catalogue request".into();
-        // A refused search page keeps its cursor: it is not the last page.
-        if request.race == 0
-            && let Some(search) = &mut panel.catalogue.search
-        {
-            search.next = Some(request.after);
-            search.refusals = search.refusals.saturating_add(1);
-        }
+        keep_search_page(panel, request);
         return true;
     }
     let page = if drops_requested {
@@ -295,12 +299,14 @@ pub(in crate::play) fn apply(
     };
     let Ok((page, references)) = page else {
         panel.feedback = "Invalid creature catalogue reply".into();
+        keep_search_page(panel, request);
         return true;
     };
     if page.next.is_some_and(|next| next <= request.after)
         || usize::from(request.category) > page.categories.len()
     {
         panel.feedback = "Invalid creature catalogue cursor or category".into();
+        keep_search_page(panel, request);
         return true;
     }
     let confirmed_names: Vec<_> = page
@@ -314,6 +320,7 @@ pub(in crate::play) fn apply(
             .is_some_and(|next| page.cards.last().is_none_or(|card| next != card.race))
         {
             panel.feedback = "Invalid creature catalogue page boundary".into();
+            keep_search_page(panel, request);
             return true;
         }
         if page
@@ -322,6 +329,7 @@ pub(in crate::play) fn apply(
             .is_some_and(|card| card.race <= request.after)
         {
             panel.feedback = "Invalid creature catalogue order".into();
+            keep_search_page(panel, request);
             return true;
         }
         if let Some(search) = &mut panel.catalogue.search {

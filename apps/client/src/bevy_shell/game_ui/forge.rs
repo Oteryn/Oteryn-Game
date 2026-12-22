@@ -42,6 +42,17 @@ impl Tab {
             Self::History => "History",
         }
     }
+    /// The operation this tab forges with, while the panel still holds the other one.
+    fn wanted(self, operation: Operation) -> Option<Operation> {
+        use Operation::{ConvergenceFusion, ConvergenceTransfer, Fusion, Transfer};
+        match self {
+            Self::Fusion if !matches!(operation, Fusion | ConvergenceFusion) => Some(Fusion),
+            Self::Transfer if !matches!(operation, Transfer | ConvergenceTransfer) => {
+                Some(Transfer)
+            }
+            _ => None,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Key {
@@ -176,6 +187,14 @@ fn project(
             Tab::Fusion
         };
     }
+    // A tab opened while nothing could be edited takes its operation now.
+    if let Some(operation) = state.tab.wanted(panel.operation)
+        && panel.editing()
+        && let Some(play) = &owner.play
+    {
+        play.link
+            .forge_dispatch_bound(&panel, Intent::Operation(operation));
+    }
     let last = history_last_page(&panel);
     state.history_page = state.history_page.min(last);
     if state.snapshot.as_ref().is_some_and(|(key, old)| {
@@ -273,6 +292,8 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
             }
             return;
         }
+        // Never quote or submit the operation of another tab.
+        Kind::Quote | Kind::Submit if state.tab.wanted(panel.operation).is_some() => return,
         Kind::Close => Intent::Close,
         Kind::CurrentDust => Intent::CurrentDust,
         Kind::Convergence => Intent::Convergence,
