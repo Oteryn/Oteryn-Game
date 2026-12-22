@@ -402,10 +402,13 @@ async fn journey(
                 if own.name != own_name {
                     return Err("ranking own row names another character".into());
                 }
-                if let Some(listed) = all.iter().find(|entry| entry.name == own.name)
-                    && listed != own
-                {
+                let listed = all.iter().find(|entry| entry.name == own.name);
+                if listed.is_some_and(|listed| listed != own) {
                     return Err("own rank differs from listed row".into());
+                }
+                // A list under the cap holds every ranked character, the own one included.
+                if listed.is_none() && all.len() < wire::MAX_HIGHSCORES_LIST_ROWS as usize {
+                    return Err("own rank is missing from the complete list".into());
                 }
                 observed_own = true;
             }

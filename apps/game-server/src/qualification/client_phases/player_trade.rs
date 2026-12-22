@@ -166,18 +166,42 @@ async fn exchange(
         client.service_liveness(Duration::from_millis(20)).await?;
         partner.service_liveness(Duration::from_millis(20)).await?;
     }
-    if client.inventory().is_none_or(|inventory| {
-        !inventory
+    // Exact units per definition: both offers can name the same one, so presence proves nothing.
+    let units = |inventory: &oteryn_dev_client::CharacterInventory,
+                 of: &oteryn_protocol_oteryn::item_view::ItemEntry|
+     -> u64 {
+        inventory
             .entries
             .iter()
-            .any(|entry| entry.item_definition_ref == counter.item_definition_ref)
-    }) || partner.inventory().is_none_or(|inventory| {
-        !inventory
-            .entries
-            .iter()
-            .any(|entry| entry.item_definition_ref == item.item_definition_ref)
-    }) {
-        return Err("completed trade inventories lack exchanged definitions".into());
+            .filter(|entry| entry.item_definition_ref == of.item_definition_ref)
+            .map(|entry| u64::from(entry.count.get()))
+            .sum()
+    };
+    let after = client.inventory().ok_or("trade own inventory after")?;
+    let counter_after = partner
+        .inventory()
+        .ok_or("trade counter inventory after")?;
+    for (side, was, is, given, taken) in [
+        ("own", &before, after, &item, &counter),
+        ("partner", &counter_before, counter_after, &counter, &item),
+    ] {
+        for of in [given, taken] {
+            let mut expected = units(was, of);
+            if of.item_definition_ref == given.item_definition_ref {
+                expected = expected.saturating_sub(u64::from(given.count.get()));
+            }
+            if of.item_definition_ref == taken.item_definition_ref {
+                expected += u64::from(taken.count.get());
+            }
+            if units(is, of) != expected {
+                return Err(format!(
+                    "completed trade {side} units of {} are {}, expected {expected}",
+                    of.item_definition_ref,
+                    units(is, of)
+                )
+                .into());
+            }
+        }
     }
     evidence(
         "mechanic=player_trade completion=committed both_inventories=changed exchanged_definitions=present",
