@@ -225,6 +225,8 @@ evidence, including the extra Crystal Inquisition reward.
 
 Canonical Quest DATA now includes284 pinned donor definitions, including explicitly partial components. Storyline/script_only records retain typed `source_data` missions, progress, interactions and source gaps; `quest_native_lowering_missing` prevents treating these imported records as executable Native quests. Regenerate with `quest_tree_authoring.py content` and qualify with `run_checks.py`.
 
+For a new ordinary Quest start with [data-only-quests.md](data-only-quests.md).
+
 ## Complete373-title wiki SOURCE inventory
 
 `wiki_all_source_inventory.py --check` validates all373 exact catalogue titles. Prior105 detailed entries remain equal JSON objects;268 additional entries retain729 pinned structured wiki fieldsets, requirements/rewards/locations/headings and unresolved expressions. Detail levels remain explicit; headings do not become executable mission steps. No record asserts complete definition or runtime readiness. Inputs are portable captured structured facts, not new rawbody captures. Access observations record current Fandom HTTP402/BR403 and offline approved browser fallback; historical captures retain their actual provenance.
