@@ -160,7 +160,7 @@ pub(super) const BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES: &[OfferedCapability]
 
 /// Bound of one session's selection. The shipped client selects 256 on a fully composed bundle,
 /// and a selection over the bound refuses every login. Keep it below the wire limit and equal to
-/// the PostgreSQL bound of retained selections (migration 5210).
+/// the PostgreSQL bound of retained selections (migration 5215).
 pub const SELECTED_CAPACITY: usize = 384;
 const _: () = {
     assert!(BUNDLE_WORLD_OFFERED_CAPABILITIES.len() <= SELECTED_CAPACITY);

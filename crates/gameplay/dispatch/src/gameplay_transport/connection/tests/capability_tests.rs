@@ -342,7 +342,17 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
             "fully composed bundle selected {} of {SELECTED_CAPACITY} capabilities",
             selected.as_slice().len()
         );
-        assert!(selected.as_slice().len() <= SELECTED_CAPACITY);
+        // A selection over the bound refuses every login, so the bound is raised while new
+        // capabilities still fit.
+        const HEADROOM: usize = 16;
+        for (name, selection) in [("registry", selected), ("shipped client", shipped)] {
+            let count = selection.as_slice().len();
+            assert!(
+                count + HEADROOM <= SELECTED_CAPACITY,
+                "the {name} selects {count} of {SELECTED_CAPACITY} capabilities; raise \
+                 SELECTED_CAPACITY and the PostgreSQL bound together"
+            );
+        }
         Ok(())
     })
 }
