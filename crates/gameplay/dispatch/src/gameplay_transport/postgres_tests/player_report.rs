@@ -14,6 +14,9 @@ use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use crate::gameplay_transport::{
     ComposedFreshAdmission, ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, item_fence_of,
 };
+use oteryn_protocol_oteryn::animus_mastery::{
+    AnimusPage, CAPABILITY_ANIMUS_MASTERY_V1, COMMAND_TYPE_ANIMUS_MASTERY_QUERY, decode_page,
+};
 use oteryn_protocol_oteryn::player_report::*;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
@@ -140,12 +143,25 @@ fn busy_holder_scenario() -> TestResult {
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[CAPABILITY_PLAYER_REPORT_V1])
-                .ok_or("selection")?;
+            SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[CAPABILITY_PLAYER_REPORT_V1, CAPABILITY_ANIMUS_MASTERY_V1],
+            )
+            .ok_or("selection")?;
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_ANIMUS_MASTERY_V1)
+        {
+            return Err("the animus mastery query was not selected".into());
+        }
 
         let mut stored = 0;
         // The first command parks while the second waits behind it. Both run once, in order.
-        let replies = while_holder_is_busy(&h, &owner, &mut admitted, [1, 2], Pace::Together).await?;
+        let replies = while_holder_is_busy(
+            &h, &owner, &mut admitted, &[busy_report(1)?, busy_report(2)?], Pace::Together,
+        )
+        .await?;
         for (id, (answered, status, payload)) in (1..).zip(replies) {
             assert_eq!((answered, status), (id, CommandStatus::Accepted));
             let reply = decode_player_report_reply(&payload).map_err(debug)?;
@@ -158,13 +174,35 @@ fn busy_holder_scenario() -> TestResult {
         // refusal. The report is not stored later, and the connection serves the next command.
         let first = Turn::default();
         let replies =
-            while_holder_is_busy(&h, &owner, &mut admitted, [3, 4], Pace::AfterFirst(&first)).await?;
+            while_holder_is_busy(
+                &h,
+                &owner,
+                &mut admitted,
+                &[busy_report(3)?, busy_report(4)?],
+                Pace::AfterFirst(&first),
+            )
+            .await?;
         let [(refused, status, _), (served, next, _)] = replies.as_slice() else {
             return Err(format!("expected two replies: {replies:?}").into());
         };
         assert_eq!((*refused, *status), (3, CommandStatus::Rejected));
         assert_eq!((*served, *next), (4, CommandStatus::Accepted));
         assert_eq!(stored_reports(&h).await?, stored + 1);
+
+        // An owner without a result for the busy holder reports a rejection without a reason.
+        // That query parks too, so its client gets the page and not a refusal.
+        let page = AnimusPage { offset: 0, limit: 1 }.encode().ok_or("page")?;
+        let query = (5, COMMAND_TYPE_ANIMUS_MASTERY_QUERY, page.to_vec());
+        let replies = while_holder_is_busy(
+            &h, &owner, &mut admitted, &[query, busy_report(6)?], Pace::Together,
+        )
+        .await?;
+        let [(query, status, page), (report, next, _)] = replies.as_slice() else {
+            return Err(format!("expected two replies: {replies:?}").into());
+        };
+        assert_eq!((*query, *status), (5, CommandStatus::Accepted));
+        assert!(decode_page(page).is_some());
+        assert_eq!((*report, *next), (6, CommandStatus::Accepted));
         drop(owner);
         drop(authority);
         drop(seal);
@@ -176,7 +214,7 @@ async fn while_holder_is_busy(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-    ids: [u64; 2],
+    commands: &[Command],
     pace: Pace<'_>,
 ) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
     let guards = std::sync::Arc::new(Turn::default());
@@ -186,22 +224,25 @@ async fn while_holder_is_busy(
         Pace::AfterFirst(turn) => Some(turn),
     };
     let holding = hold_until_parked(h, &guards, parks, outlast);
-    let mut commands = Vec::new();
-    for id in ids {
-        let request = encode_player_report_request(&bug(&format!("busy {id}"))).map_err(debug)?;
-        commands.push((id, request));
-    }
     let reporting = ROPE_HOLDER_REGISTRATIONS.scope(
         parked,
         AFTER_COMMAND_INPUT_GUARDS.scope(
             std::sync::Arc::clone(&guards),
-            exchange_all(owner, admitted, &commands, pace),
+            exchange_all(owner, admitted, commands, pace),
         ),
     );
     tokio::select! {
         replies = reporting => replies,
         ended = holding => Err(format!("holder fixture ended: {ended:?}").into()),
     }
+}
+
+/// Command id, type and payload.
+type Command = (u64, u32, Vec<u8>);
+
+fn busy_report(id: u64) -> TestResult<Command> {
+    let request = encode_player_report_request(&bug(&format!("busy {id}"))).map_err(debug)?;
+    Ok((id, COMMAND_TYPE_PLAYER_REPORT, request))
 }
 
 async fn stored_reports(h: &Harness) -> TestResult<i64> {
@@ -243,7 +284,7 @@ async fn exchange(
     id: u64,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    let commands = [(id, payload.to_vec())];
+    let commands = [(id, COMMAND_TYPE_PLAYER_REPORT, payload.to_vec())];
     let (answered, status, payload) = exchange_all(owner, admitted, &commands, Pace::Together)
         .await?
         .pop()
@@ -256,7 +297,7 @@ async fn exchange(
 async fn exchange_all(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-    commands: &[(u64, Vec<u8>)],
+    commands: &[Command],
     pace: Pace<'_>,
 ) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
     let before = *admitted;
@@ -281,14 +322,14 @@ async fn exchange_all(
                 Pace::Together => commands.len(),
                 Pace::AfterFirst(_) => replies.len() + 1,
             };
-            for (id, payload) in &commands[sent..due] {
+            for (id, command_type, payload) in &commands[sent..due] {
                 write_frame(
                     &mut client,
                     &encode_client_command(
                         before.continuity.connection_generation,
                         &ClientCommandValue {
                             command_id: *id,
-                            command_type: COMMAND_TYPE_PLAYER_REPORT,
+                            command_type: *command_type,
                             payload,
                         },
                     )

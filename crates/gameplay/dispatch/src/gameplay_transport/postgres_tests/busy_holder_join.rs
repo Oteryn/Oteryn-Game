@@ -322,10 +322,20 @@ async fn exercise(
         assert!(matches!(
             end,
             Err(ConnectionEnd::AdmissionRefused(
-                crate::gameplay_transport::connection::AdmissionRefusal::Unavailable
+                crate::gameplay_transport::connection::AdmissionRefusal::PostgresHolderUnavailable { .. }
             ))
         ));
         drop(server);
+        // The client is told to come back; nothing else is sent before the close.
+        let refusal = read_frame(&mut peer).await?;
+        let refusal = crate::foundation::decode_wire_envelope(&refusal).map_err(debug)?;
+        assert_eq!(refusal.message_type(), MessageType::ProtocolError);
+        assert_eq!(
+            oteryn_protocol_oteryn::decode_protocol_error(refusal.payload())
+                .map_err(debug)?
+                .error_code,
+            oteryn_protocol_oteryn::FoundationProtocolError::AdmissionRootUnavailable.code(),
+        );
         assert!(
             matches!(read_frame(&mut peer).await, Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof)
         );

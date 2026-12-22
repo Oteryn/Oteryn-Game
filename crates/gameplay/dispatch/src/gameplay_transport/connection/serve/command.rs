@@ -663,19 +663,27 @@ where
 
 /// An owner that found the holder busy has no result to report, which used to end the connection
 /// although nothing was wrong with the command. Such an attempt is parked and repeated like every
-/// other busy command, within the command's unchanged deadline. A read may repeat whatever it
-/// read before. Any other command repeats only if the attempt never had the holder, so it issued
-/// nothing.
+/// other busy command, within the command's unchanged deadline. The same holds for an owner that
+/// turned the busy holder into a rejection without a reason. A read may repeat whatever it read
+/// before. Any other command repeats only if each earlier pass of the attempt ended as a read, so
+/// it issued nothing.
 fn park_refused_route(
     command: ClientCommandView<'_>,
     selected: &[u32],
     dispatch: Result<Dispatch, ServeEnd>,
 ) -> Result<Dispatch, ServeEnd> {
-    if !matches!(
-        dispatch,
+    let unexplained = match &dispatch {
         Err(ServeEnd::Disconnected)
-            | Ok(Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None))
-    ) || !repeats_after_refused_checkout(command.command_type)
+        | Ok(Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None)) => true,
+        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason)) => {
+            reason.is_empty()
+        }
+        // A STEP parks its own busy holder and carries a typed result for every other refusal.
+        Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        _ => false,
+    };
+    if !unexplained
+        || !repeats_after_refused_checkout(command.command_type)
         || !crate::gameplay_transport::current_write().is_not_issued()
     {
         return dispatch;
@@ -2493,5 +2501,73 @@ mod consumable_recovery_tests {
         let (guard, _) = channel.split_once("fn guards").unwrap_or_default();
         assert!(guard.contains("ledger.awaiting_use_receipt("));
         assert!(include_str!("house_transfer.rs").contains("check_pending_use_receipt("));
+    }
+}
+
+#[cfg(test)]
+mod refused_route_tests {
+    use super::*;
+
+    async fn parks(command_type: u32, dispatch: fn() -> Result<Dispatch, ServeEnd>) -> bool {
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type,
+            payload: &[],
+        };
+        crate::durability::track_holder_use(async {
+            crate::durability::note_refused_checkout_for_test();
+            matches!(
+                park_refused_route(command, &[], dispatch()),
+                Ok(Dispatch::Retry(_))
+            )
+        })
+        .await
+    }
+
+    fn unexplained() -> Result<Dispatch, ServeEnd> {
+        Ok(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
+    }
+
+    fn unregistered() -> Result<Dispatch, ServeEnd> {
+        Ok(Dispatch::Unregistered)
+    }
+
+    #[tokio::test]
+    async fn a_busy_holder_parks_every_outcome_without_a_reason() {
+        let query = wire::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_QUERY;
+        assert!(parks(query, unexplained).await);
+        assert!(parks(query, unregistered).await);
+        assert!(parks(query, || Err(ServeEnd::Disconnected)).await);
+        // A result that says something is the command's answer.
+        assert!(
+            !parks(query, || Ok(Dispatch::Reply(
+                CommandStatus::Rejected,
+                vec![1]
+            )))
+            .await
+        );
+        assert!(
+            !parks(query, || Ok(Dispatch::Reply(
+                CommandStatus::Accepted,
+                Vec::new()
+            )))
+            .await
+        );
+        // These owners park a busy holder themselves.
+        assert!(!parks(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, unregistered).await);
+        assert!(!parks(COMMAND_TYPE_CHAT_INTENT, unexplained).await);
+        // Without a refused holder a rejection is final.
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: query,
+            payload: &[],
+        };
+        assert!(matches!(
+            crate::durability::track_holder_use(async {
+                park_refused_route(command, &[], unexplained())
+            })
+            .await,
+            Ok(Dispatch::Reply(CommandStatus::Rejected, _))
+        ));
     }
 }

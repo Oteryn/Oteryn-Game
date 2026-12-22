@@ -4,7 +4,7 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{GameSessionId, GameSessionState, RuntimeScopeRefV1};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, QUEST_OBLIGATION_RETRY,
+    AdmissionRetryBudget, ComposedFreshAdmission, QUEST_OBLIGATION_RETRY,
     connection::{AdmissionRefusal, AdmittedSession},
     item_fence_of,
 };
@@ -176,8 +176,9 @@ async fn current_destination(
         .runtime_actor
         .ok_or(AdmissionRefusal::Unavailable)?;
     let controller = admitted.controller.ok_or(AdmissionRefusal::Unavailable)?;
-    let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
-        .current_session_at(admitted.game_session_id)
+    let store = FreshAdmissionStore::from_root(owner.root.clone());
+    let (current, _) = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root)
+        .retry_command_guard(async || store.current_session_at(admitted.game_session_id).await)
         .await
         .map_err(|_| AdmissionRefusal::Unavailable)?;
     if admitted.world_id != owner.world_id
