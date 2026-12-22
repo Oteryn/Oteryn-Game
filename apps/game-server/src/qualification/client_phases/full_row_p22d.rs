@@ -597,7 +597,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         characters: &characters,
         ..*clients
     };
-    let best = tr::COMMAND_TYPE_BESTIARY_TRACKER;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
