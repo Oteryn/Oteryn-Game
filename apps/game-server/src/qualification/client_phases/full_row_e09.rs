@@ -257,7 +257,33 @@ async fn acquire(
     count: u32,
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop;
-    for npc in &npcs.npcs {
+    // Say "trade" only to authored sellers: a non-trader publishes no window to wait for.
+    let index = provisioning::item_index()?;
+    let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
+    let sellers: std::collections::BTreeSet<String> = trades["records"]
+        .as_array()
+        .ok_or("trade records absent")?
+        .iter()
+        .filter_map(|record| {
+            let declaration = &record["declaration"];
+            declaration["offers"]
+                .as_array()?
+                .iter()
+                .any(|offer| {
+                    offer["direction"] == "SellToPlayer"
+                        && offer["item"]["key"].as_str().is_some_and(|key| {
+                            index.revision(key).and_then(|revision| {
+                                index.definition_ref("Item", key, revision)
+                            }) == Some(definition)
+                        })
+                })
+                .then(|| declaration["identity"]["key"].as_str())
+                .flatten()?
+                .strip_prefix("oteryn:service.trade.")
+                .map(|name| format!("oteryn:npc.{name}"))
+        })
+        .collect();
+    for npc in npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key)) {
         let Some(path) = route(world, tile(client.world_spatial().actor_position)?, |at| {
             npc.placements
                 .iter()
