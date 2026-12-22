@@ -176,7 +176,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if after.xp <= before.xp || after.level < before.level || !first_hunt_debit_valid(before.stamina, after.stamina) {
         return Err(format!("step-3 kill settlement mismatch: before={before:?} after={after:?}").into());
     }
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
 
     verdict::Harness::global().bounded_wait(tokio::time::Instant::now() + Duration::from_secs(780), "offline-recovery");
