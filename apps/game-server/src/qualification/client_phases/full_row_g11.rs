@@ -6,7 +6,7 @@
 //!    the bounded success chance, which only the server's imbuement catalogue can produce.
 //! 4. Log out, freshly admit and re-query the same item definition: the quotes must be equal.
 //!
-//! The row never grants items; with no imbuable item carried it fails naming that precondition.
+//! The fixture grants the imbuable sword (3264); the quotes come only from the server.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -67,6 +67,8 @@ async fn finish(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// A sword with an imbuement slot, the item of the PostgreSQL imbuement fixtures.
+const IMBUABLE_SWORD: u32 = 3264;
 const CAPABILITY: u32 = wire::CAPABILITY_IMBUEMENT_DETAILS_V1;
 
 fn quotes_ok(quotes: &[wire::Quote]) -> bool {
@@ -162,7 +164,13 @@ async fn verify(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0x70).await?;
+    character_prep::declare_seeded(
+        "G11.full",
+        "one carried imbuable sword (3264)",
+        "the starter loadout has no item with an imbuement allowance",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0x70, &[(IMBUABLE_SWORD, 1)]).await?;
     let outcome = verdict::observe(body(&mut client, clients)).await;
     let closed = verdict::observe(finish(&mut client)).await;
     let data = outcome?;
