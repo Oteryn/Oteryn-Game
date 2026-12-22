@@ -401,11 +401,31 @@ fn the_own_light_stays_on_the_player_in_the_smooth_mesh() -> TestResult {
     view.set_own_identity([3; 16]);
     let mut own = other_player(100)?;
     own.light = Some((3, 215));
-    view.apply_pushed(&midnight(vec![own]))?;
+    let mut pushed = midnight(vec![own]);
+    // Object markers around the player stand for the ground: they are lit and scroll with it.
+    pushed.markers = [99_u64, 100, 102]
+        .map(|x| oteryn_session::WorldObjectOverlayEntry {
+            content_generation: [0; 32],
+            placement: (x << 32 | 100 << 16 | 7 << 8).to_be_bytes().to_vec(),
+            state: Vec::new(),
+            revision: 1,
+        })
+        .to_vec();
+    view.apply_pushed(&pushed)?;
     view.apply(&stepped_to(101, 60_000))?;
     let scene = view.scene();
     let first = scene.tiles().instances().len();
     let own = scene.player_quads().first().ok_or("own quads")?.clone();
+    let marker = scene.atlas().uv_rect(crate::map::MARKER_CELL)?;
+    let markers: Vec<_> = scene
+        .sprites()
+        .instances()
+        .iter()
+        .enumerate()
+        .filter(|(index, quad)| quad.uv == marker && !own.contains(index))
+        .map(|(index, _)| (first + index) as f32 * 0.001)
+        .collect();
+    assert_eq!(markers.len(), 3);
     let tile = scene.view().tile_px() as f32;
     let [x, y] = scene.view().tile_to_screen(view.own());
     let (w, h) = scene.view().viewport_px();
@@ -426,14 +446,14 @@ fn the_own_light_stays_on_the_player_in_the_smooth_mesh() -> TestResult {
         })
         .ok_or("own vertices")?;
     assert!(brightest[0] > 0.9, "{brightest:?}");
-    // The backdrop has no texture of its own, so it shows where the world is lit.
     let ground = world
         .iter()
-        .filter(|(at, _)| at[2] < first as f32 * 0.001)
+        .filter(|(at, _)| markers.contains(&at[2]))
         .max_by(|a, b| a.1[0].total_cmp(&b.1[0]))
         .ok_or("ground")?;
+    // The light is sampled every 8 pixels, so the brightest sample is the one next to the player.
     assert!(
-        (Vec2::new(ground.0[0], ground.0[1]) - centre).length() < tile / 2.,
+        (Vec2::new(ground.0[0], ground.0[1]) - centre).length() < 8.,
         "{ground:?} {centre:?}"
     );
     Ok(())

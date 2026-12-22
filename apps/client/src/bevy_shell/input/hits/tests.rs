@@ -673,6 +673,14 @@ fn a_release_over_a_panel_does_not_leave_the_mouse_in_the_next_chord() -> TestRe
     f.app.update();
     while f.commands.try_recv().is_ok() {}
     press_key(&mut f, key(30, true, false))?;
+    {
+        // The key queues the cast; the frame's tick sends it.
+        let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        play.view
+            .tick(&play.link)
+            .map_err(|error| format!("{error:?}"))?;
+    }
     let mut cast = false;
     while let Ok(command) = f.commands.try_recv() {
         cast |= matches!(

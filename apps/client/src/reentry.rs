@@ -56,6 +56,8 @@ pub struct Reentry {
     pending: Option<Receiver<Result<AdmittedSession, GameplayEntryError>>>,
     revocations: Vec<device::Revocation>,
     admitted_target: Option<crate::character_selection::TopologySelection>,
+    /// The character of the last admission: a Channel switch keeps it.
+    admitted_character: Option<String>,
     training_completion: Option<Box<dyn Fn() -> bool + Send>>,
     #[cfg(bevy_shell)]
     training_roster: Vec<crate::character_selection::CharacterRow>,
@@ -97,6 +99,7 @@ impl Reentry {
             pending: None,
             training_completion: None,
             admitted_target: None,
+            admitted_character: None,
             #[cfg(bevy_shell)]
             training_roster: Vec::new(),
             #[cfg(bevy_shell)]
@@ -230,11 +233,19 @@ impl Reentry {
     }
 
     /// chsw (capability 512): the fresh admission of a Channel switch, into `channel_id` of the
-    /// same World for `character_id`, without the character picker.
+    /// same World for `character_id`, without the character picker. A character other than the
+    /// admitted one is refused before any request leaves the client.
     pub fn request_switch(&mut self, character_id: String, channel_id: String) -> bool {
         let Some(config) = self.client.native_login.as_mut() else {
             return false;
         };
+        if self
+            .admitted_character
+            .as_ref()
+            .is_some_and(|admitted| *admitted != character_id)
+        {
+            return self.refuse_entry();
+        }
         config.switch_world = self
             .admitted_target
             .as_ref()
@@ -246,6 +257,17 @@ impl Reentry {
             config.switch_world = None;
         }
         started
+    }
+
+    /// An attempt that ends as a refusal at the next poll, without any network work.
+    fn refuse_entry(&mut self) -> bool {
+        if !self.state.begin() {
+            return false;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let _ = sender.send(Err(GameplayEntryError::Rejected(PublicClass::RetryLogin)));
+        self.pending = Some(receiver);
+        true
     }
 
     /// Emits only changed countdown text, so a slow form cannot accumulate frame-rate updates.
@@ -361,9 +383,11 @@ impl Reentry {
                 world_id: admitted.world_id().to_owned(),
                 channel_id: admitted.channel_id().to_owned(),
             };
+            let character = admitted.character_id().to_owned();
             let details = project(&admitted);
             let (view, link) = self.client.start_play(admitted)?;
             self.admitted_target = Some(target);
+            self.admitted_character = Some(character);
             #[cfg(bevy_shell)]
             if self.world_info_text().is_none()
                 && let Some(updates) = self.world_info.take()

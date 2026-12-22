@@ -141,7 +141,10 @@ fn crv10_store_purchase_keeps_the_bought_product_selected() -> ResultTest {
             assert!(text(&mut app).contains("› Second product"));
         } else {
             assert!(panel.catalogue.is_none(), "another product took its place");
-            assert!(!text(&mut app).contains("› "));
+            // Only the open category is marked; no product is.
+            let shown = text(&mut app);
+            let marked: Vec<_> = shown.lines().filter(|line| line.contains("› ")).collect();
+            assert_eq!(marked, ["› Cosmetics"]);
             assert_ne!(enabled(&mut app, Kind::Buy), Some(true));
         }
         assert!(rx.try_recv().is_err(), "one purchase reads the page once");
