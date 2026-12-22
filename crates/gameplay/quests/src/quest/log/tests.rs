@@ -1031,6 +1031,53 @@ fn wayland_journal_shows_each_radiant_attire_price_and_the_finished_commission()
     Ok(())
 }
 
+/// The journal shows every mission without asking the state, so its writers must be shipped.
+#[test]
+fn make_believe_journal_missions_have_shipped_writers() -> Result<(), String> {
+    use crate::quest::make_believe::{CULT_CORPSE_USE, QUEST};
+    let state = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    for transition in [
+        CULT_CORPSE_USE,
+        "oteryn:quest-reward/make-believe/marrow-helping",
+        "oteryn:quest-transition/native-kills/make-believe-maior",
+        "oteryn:quest-callback/authored-make-believe/step-into-light-portal",
+        "oteryn:quest-reward/make-believe/wayland-fate-forge",
+    ] {
+        let writer = state.catalogue().transition(transition);
+        assert!(writer.is_some_and(|it| it.quest == QUEST), "{transition}");
+    }
+    Ok(())
+}
+
+#[test]
+fn nightmare_isles_journal_counts_the_island_kill_goal() -> Result<(), String> {
+    let goal = crate::quest::native_kill_goals::load()?
+        .iter()
+        .find(|goal| goal.quest == "oteryn:quest.nightmare_isles_mini_world_change")
+        .ok_or("island kill goal")?;
+    let state = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = loader::load_embedded_quest_log(&state)?.content;
+    let mission = log
+        .active()
+        .quests()
+        .iter()
+        .find(|journal| journal.key == goal.quest)
+        .and_then(|journal| {
+            journal
+                .missions
+                .iter()
+                .find(|row| row.track == goal.counter)
+        })
+        .ok_or("island kill mission")?;
+    assert_eq!(
+        (mission.start_value, mission.end_value),
+        (0, i64::from(goal.count))
+    );
+    Ok(())
+}
+
 #[test]
 fn make_believe_journal_follows_the_salgadora_defence_through_pocaros_report() -> Result<(), String>
 {

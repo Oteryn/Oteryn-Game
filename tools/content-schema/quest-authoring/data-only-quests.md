@@ -39,8 +39,8 @@ still need Rust:
    rows (key, title, kind, start, missions). A mission has one text per stage value, or
    one text for its whole range; either can be made of pieces that show a track's value or
    percentage. A row must name admitted tracks of its own Quest and stay inside their
-   bounds, and every value of a mission's range needs a text. A key that already has a
-   journal is refused; only a row with `"replaces_source": true` takes over a source
+   bounds, and every value of a mission's range needs a text or `"blank": true`. A key that
+   already has a journal is refused; only a row with `"replaces_source": true` takes over a source
    journal that has no start and no mission, and it must find one. Errors name the file,
    those of the shared title and text bounds included.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from

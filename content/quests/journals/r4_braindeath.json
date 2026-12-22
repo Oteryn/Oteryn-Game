@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.braindeath_quest",
+      "title": "Braindeath Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/chosen/braindeath/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Defeat the Braindeath",
+          "track": "oteryn:quest-progress/chosen/braindeath/kills",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Defeat the Braindeath by the lava passage below Beregar."
+            },
+            {
+              "value": 1,
+              "text": "You defeated the Braindeath."
+            }
+          ]
+        },
+        {
+          "name": "Open the right coffin",
+          "track": "oteryn:quest-progress/chosen/braindeath/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Open the right coffin after defeating the Braindeath."
+            },
+            {
+              "value": 2,
+              "blank": true
+            },
+            {
+              "value": 3,
+              "text": "You opened the right coffin and took its reward."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

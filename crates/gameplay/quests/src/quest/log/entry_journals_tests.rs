@@ -129,6 +129,30 @@ fn journal_mission_takes_one_text_or_pieces_for_its_whole_range() -> Result<(), 
 }
 
 #[test]
+fn journal_stage_can_state_that_it_shows_no_text() -> Result<(), String> {
+    let text = |value: i64| (value, JournalText::Text("Look.".into()));
+    assert_eq!(
+        journal_of(&json!({"start_value": 0, "stages": [
+            {"value": 0, "text": "Look."},
+            {"value": 1, "blank": true},
+            {"value": 2, "text": "Look."}
+        ]}))?,
+        QuestJournal::PerStage(BTreeMap::from([text(0), text(2)]))
+    );
+    // One value past the track: the mission stays open at the last value that the track holds.
+    let open = json!({"end_value": 3, "stages": [
+        {"value": 1, "text": "Look."},
+        {"value": 2, "text": "Look."},
+        {"value": 3, "blank": true}
+    ]});
+    assert_eq!(
+        journal_of(&open)?,
+        QuestJournal::PerStage(BTreeMap::from([text(1), text(2)]))
+    );
+    Ok(())
+}
+
+#[test]
 fn invalid_journal_texts_are_refused_with_their_file_name() -> Result<(), String> {
     const ABSENT: &str = "oteryn:quest-progress/entry-test/absent";
     const FOREIGN: &str = "oteryn:quest-progress/other/stage";
@@ -152,6 +176,15 @@ fn invalid_journal_texts_are_refused_with_their_file_name() -> Result<(), String
             {"value": 1, "text": "Look.", "pieces": pieces},
             {"value": 2, "text": "Seen."}
         ]}),
+        json!({"stages": [
+            {"value": 1, "blank": true, "text": "Look."},
+            {"value": 2, "text": "Seen."}
+        ]}),
+        json!({"stages": [
+            {"value": 1, "blank": true, "pieces": pieces},
+            {"value": 2, "text": "Seen."}
+        ]}),
+        json!({"stages": [{"value": 1, "blank": false}, {"value": 2, "text": "Seen."}]}),
     ] {
         refused(&form, ONE_FORM);
     }
@@ -168,6 +201,19 @@ fn invalid_journal_texts_are_refused_with_their_file_name() -> Result<(), String
             "InvalidMission",
         ),
         (json!({"text": "Look.", "end_value": 3}), "outside track"),
+        (
+            json!({"stages": [{"value": 1, "blank": true}, {"value": 2, "blank": true}]}),
+            "no journal text",
+        ),
+        (
+            json!({"end_value": 4, "stages": [
+                {"value": 1, "text": "Look."},
+                {"value": 2, "text": "Look."},
+                {"value": 3, "blank": true},
+                {"value": 4, "blank": true}
+            ]}),
+            "outside track",
+        ),
     ] {
         refused(&form, reason);
     }

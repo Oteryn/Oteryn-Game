@@ -1,0 +1,208 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.make_believe_quest",
+      "title": "Make Believe",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/make-believe/story",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Passage to Thalassara",
+          "track": "oteryn:quest-progress/make-believe/story",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Ask Wayland about infiltration to hear the Venore storehouse briefing."
+            },
+            {
+              "value": 2,
+              "text": "Enter the Venore storehouse and use the cargo crate."
+            },
+            {
+              "value": 3,
+              "text": "You reached Salgadora. Speak to Mayor Pocaro."
+            }
+          ]
+        },
+        {
+          "name": "Venore Storehouse",
+          "track": "oteryn:quest-progress/make-believe/storehouse",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "You are disguised as a cargo crate. Keep out of sight."
+            },
+            {
+              "value": 2,
+              "text": "You boarded the supply ship and reached Salgadora."
+            }
+          ]
+        },
+        {
+          "name": "Return to the Storehouse",
+          "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Talk to Wayland about infiltration and pay 500 gold to try again."
+            },
+            {
+              "value": 2,
+              "blank": true
+            }
+          ]
+        },
+        {
+          "name": "Defend Salgadora",
+          "track": "oteryn:quest-progress/make-believe/thalassara",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Damage a Moonspawn Juggernaut during Salgadora’s next invasion."
+            },
+            {
+              "value": 2,
+              "text": "Tell Mayor Pocaro about your part in the defence."
+            },
+            {
+              "value": 3,
+              "text": "Pocaro trusts you to investigate the white-robed cult in Recifar."
+            }
+          ]
+        },
+        {
+          "name": "Infiltrate the Cult",
+          "track": "oteryn:quest-progress/make-believe/thalassara",
+          "start_value": 3,
+          "end_value": 6,
+          "stages": [
+            {
+              "value": 3,
+              "text": "Use the body of a Cult Initiate in Recifar to borrow its robes."
+            },
+            {
+              "value": 4,
+              "text": "While wearing the cult robes, enter the camp's teleport."
+            },
+            {
+              "value": 5,
+              "text": "Strike the gong and use the three coloured mechanisms in the order shown."
+            },
+            {
+              "value": 6,
+              "text": "The cult now admits you to the eastern excavation."
+            }
+          ]
+        },
+        {
+          "name": "Find Doctor Marrow",
+          "track": "oteryn:quest-progress/make-believe/thalassara",
+          "start_value": 7,
+          "end_value": 8,
+          "stages": [
+            {
+              "value": 7,
+              "text": "Enter the cult's castle and speak to Doctor Marrow in his prison cell."
+            },
+            {
+              "value": 8,
+              "text": "Doctor Marrow asked you to defeat Maior Domus and open the inner sanctum."
+            }
+          ]
+        },
+        {
+          "name": "Breach the Inner Sanctum",
+          "track": "oteryn:quest-progress/make-believe/thalassara",
+          "start_value": 8,
+          "end_value": 9,
+          "stages": [
+            {
+              "value": 8,
+              "text": "Knights and monks charge the shield by defeating guardians. Sorcerers, druids and paladins charge the fire. Once both are full, stand together on each of the three energy floors to expose Maior Domus."
+            },
+            {
+              "value": 9,
+              "text": "Maior Domus fell. The north passage leads into the inner sanctum."
+            }
+          ]
+        },
+        {
+          "name": "Step into the Light",
+          "track": "oteryn:quest-progress/make-believe/thalassara",
+          "start_value": 9,
+          "end_value": 10,
+          "stages": [
+            {
+              "value": 9,
+              "text": "Petrify all eight guardians and push them onto the ornate floors before they recover."
+            },
+            {
+              "value": 10,
+              "text": "The north portal has opened the way to Phosphorus."
+            }
+          ]
+        },
+        {
+          "name": "Twilight of the God",
+          "track": "oteryn:quest-progress/make-believe/thalassara",
+          "start_value": 10,
+          "end_value": 15,
+          "stages": [
+            {
+              "value": 10,
+              "text": "Use the lever to enter Phosphorus's trial."
+            },
+            {
+              "value": 11,
+              "text": "Defeat the five Rivals on their matching pedestals to expose Phosphorus."
+            },
+            {
+              "value": 12,
+              "text": "Phosphorus retreated. Follow him through the ice portal and defeat Maior Domus."
+            },
+            {
+              "value": 13,
+              "text": "Defeat Mimar Haffar to open the passage to Phosphorus."
+            },
+            {
+              "value": 14,
+              "text": "Defeat Phosphorus in his final form."
+            },
+            {
+              "value": 15,
+              "text": "Phosphorus has fallen. Return to the castle and find Wayland Smythers."
+            }
+          ]
+        },
+        {
+          "name": "Return to Wayland",
+          "track": "oteryn:quest-progress/make-believe/thalassara",
+          "start_value": 15,
+          "end_value": 16,
+          "stages": [
+            {
+              "value": 15,
+              "text": "Use the castle's left portal to reach Wayland Smythers."
+            },
+            {
+              "value": 16,
+              "text": "Wayland opened the Fate Forge and the three boss shortcuts."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

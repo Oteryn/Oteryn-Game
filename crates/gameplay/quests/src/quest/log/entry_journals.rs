@@ -68,6 +68,9 @@ struct Mission {
 #[serde(deny_unknown_fields)]
 struct Stage {
     value: i64,
+    /// Stands in place of a text: the mission shows none at this value.
+    #[serde(default)]
+    blank: bool,
     #[serde(default, deserialize_with = "present")]
     text: Option<String>,
     #[serde(default, deserialize_with = "present")]
@@ -172,7 +175,14 @@ fn lower_mission(
     mission: Mission,
 ) -> Result<QuestLogMission, String> {
     let track = admitted(state, &mission.track, quest)?;
-    if mission.start_value < track.min || mission.end_value > track.max {
+    // One blank value past the track keeps a mission open at the last value of the track.
+    let past = mission
+        .stages
+        .iter()
+        .flatten()
+        .any(|stage| stage.blank && stage.value == mission.end_value);
+    let last = mission.end_value.saturating_sub(past.into());
+    if mission.start_value < track.min || last > track.max {
         return Err(format!("journal range outside track {}", mission.track));
     }
     let name = &mission.name;
@@ -196,7 +206,8 @@ fn lower_mission(
     })
 }
 
-/// Every value of the range needs a text: the log shows a value without one as a blank mission.
+/// Every value of the range needs a row: the log shows a value without a text as a blank mission,
+/// so the entry says where it means that.
 fn lower_stages(
     state: &QuestStateCatalogue,
     quest: &str,
@@ -205,14 +216,16 @@ fn lower_stages(
     rows: Vec<Stage>,
 ) -> Result<QuestJournal, String> {
     let mut stages = BTreeMap::new();
-    for Stage {
-        value,
-        text,
-        pieces,
-    } in rows
-    {
+    for stage in rows {
+        let value = stage.value;
         let invalid = |error: &str| format!("invalid journal stage {value} of {mission}: {error}");
-        let text = lower_text(state, quest, text, pieces).map_err(|error| invalid(&error))?;
+        let text = match (stage.blank, stage.text, stage.pieces) {
+            (true, None, None) => None,
+            (true, ..) => return Err(invalid(ONE_FORM)),
+            (false, text, pieces) => {
+                Some(lower_text(state, quest, text, pieces).map_err(|error| invalid(&error))?)
+            }
+        };
         if !range.contains(&value) || stages.insert(value, text).is_some() {
             return Err(invalid("outside the range or repeated"));
         }
@@ -221,6 +234,13 @@ fn lower_stages(
     let covered = stages.len().checked_sub(1).map(u64::try_from);
     if covered != Some(Ok(range.end().abs_diff(*range.start()))) {
         return Err(format!("missing journal stage of {mission}"));
+    }
+    let stages: BTreeMap<_, _> = stages
+        .into_iter()
+        .filter_map(|(value, text)| Some((value, text?)))
+        .collect();
+    if stages.is_empty() {
+        return Err(format!("no journal text of {mission}"));
     }
     Ok(QuestJournal::PerStage(stages))
 }

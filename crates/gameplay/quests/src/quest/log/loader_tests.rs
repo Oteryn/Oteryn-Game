@@ -145,8 +145,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "The Winter Bloom",
             ]
         } else if key == "oteryn:quest.nightmare_isles_mini_world_change" {
-            // q115 train 2: the native journal (log/loader.rs nightmare_isles_journal) binds
-            // the three entrance tracks and the island kill goal; the source has no missions.
+            // q115 train 2: the entry journal (r4_nightmare_isles.json) binds the three entrance
+            // tracks and the island kill goal; the source has no missions.
             vec![
                 "Nightmare River",
                 "Nightmare Coast",
