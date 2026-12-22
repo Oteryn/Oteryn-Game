@@ -27,13 +27,15 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             "Join selected",
             "Leave guild",
             "Kick selected",
-            "Revoke selected",
+            "Revoke invitation",
             "Found guild",
             "Invite",
             "Set rank",
             "Guild chat",
             "Activity",
             "More activity",
+            "Invite chat guest",
+            "Exclude chat guest",
         ],
         snapshot: |mailbox| {
             let panel = &mailbox.guild;
@@ -83,9 +85,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 6 => row
                     .and_then(|row| guild.roster.get(row))
                     .map(|member| Intent::Kick(member.character)),
-                7 => row
-                    .and_then(|row| guild.roster.get(row))
-                    .map(|member| Intent::RevokeInvite(member.character)),
+                7 => Some(Intent::RevokeInvite(field(&values, 0).to_owned())),
                 8 => Some(Intent::Found(field(&values, 0).to_owned())),
                 9 => Some(Intent::Invite(field(&values, 0).to_owned())),
                 10 => row
@@ -97,6 +97,8 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                     }),
                 12 => Some(Intent::Activity),
                 13 => Some(Intent::MoreActivity),
+                14 => Some(Intent::InviteGuest(field(&values, 0).to_owned())),
+                15 => Some(Intent::ExcludeGuest(field(&values, 0).to_owned())),
                 _ => None,
             };
             let Some(intent) = intent else {

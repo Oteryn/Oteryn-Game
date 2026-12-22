@@ -154,3 +154,113 @@ fn guild_semantic_refusals_show_the_server_reason() {
         );
     }
 }
+
+fn own_guild(by_name: bool) -> GuildPanel {
+    GuildPanel {
+        selected: true,
+        by_name,
+        own: Some(guild::GuildSummary {
+            guild: [1; 16],
+            name: "Knights".into(),
+            state: 1,
+            revision: 3,
+            own_rank: 1,
+            title: String::new(),
+            message: String::new(),
+            ranks: vec!["Leader".into()],
+        }),
+        ..GuildPanel::default()
+    }
+}
+
+#[test]
+fn an_action_by_name_that_cannot_be_sent_says_why() {
+    let long = "a".repeat(30);
+    let mut outsider = own_guild(true);
+    outsider.own = None;
+    for (panel, name, reason) in [
+        (
+            own_guild(false),
+            "Bryn",
+            "This guild action is unavailable in this session",
+        ),
+        (outsider, "Bryn", "You are not in a guild"),
+        (own_guild(true), "  ", "Enter a valid character name"),
+        (own_guild(true), "Br\nyn", "Enter a valid character name"),
+        (
+            own_guild(true),
+            long.as_str(),
+            "Enter a valid character name",
+        ),
+    ] {
+        for intent in [
+            Intent::RevokeInvite(name.into()),
+            Intent::InviteGuest(name.into()),
+            Intent::ExcludeGuest(name.into()),
+        ] {
+            let mut panel = panel.clone();
+            assert_eq!(request(&mut panel, intent), None);
+            assert!(!panel.pending);
+            assert_eq!(panel.feedback.as_deref(), Some(reason));
+        }
+    }
+    let longest = "a".repeat(29);
+    assert_eq!(
+        request(&mut own_guild(true), Intent::InviteGuest(longest.clone())),
+        Some(GuildCommand::GuestEdit {
+            name: longest,
+            invite: true,
+        })
+    );
+}
+
+#[test]
+fn a_missing_invitation_is_explained_for_the_named_character_only() {
+    let refused = GuildReply::Intent {
+        status: oteryn_client_runtime::guild::CommandStatus::Accepted,
+        result: Some(guild::GuildIntentResult {
+            code: 5,
+            guild: [1; 16],
+            revision: None,
+        }),
+    };
+    let mut panel = own_guild(true);
+    for (intent, reason) in [
+        (
+            Intent::RevokeInvite("Bryn".into()),
+            "That character has no open invitation to your guild",
+        ),
+        (
+            Intent::Join([2; 16]),
+            "You have not been invited to this guild",
+        ),
+    ] {
+        assert!(request(&mut panel, intent).is_some());
+        apply_result(&mut panel, &refused);
+        assert!(!panel.pending);
+        assert_eq!(panel.feedback.as_deref(), Some(reason));
+    }
+}
+
+#[test]
+fn a_guest_change_shows_the_server_answer() {
+    use oteryn_client_runtime::guild::ChatDisposition;
+    let mut panel = own_guild(true);
+    for (disposition, shown) in [
+        (ChatDisposition::Ok, "Guild action accepted"),
+        (
+            ChatDisposition::NotAllowed,
+            "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.",
+        ),
+        (ChatDisposition::ChatUnavailable, "Chat is unavailable"),
+        (
+            ChatDisposition::Muted,
+            "Guild request refused by the server",
+        ),
+    ] {
+        assert!(request(&mut panel, Intent::InviteGuest("Bryn".into())).is_some());
+        apply_result(&mut panel, &GuildReply::GuestEdit(disposition));
+        assert!(!panel.pending);
+        assert_eq!(panel.feedback.as_deref(), Some(shown));
+    }
+}

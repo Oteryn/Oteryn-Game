@@ -300,6 +300,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     // Guild message of the day text intent (763).
     guild::CAPABILITY_GUILD_TEXT_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
+    // Guild invitation and chat guest actions by character name (801, requires 36, 40 and 656).
+    guild::CAPABILITY_GUILD_BY_NAME_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
