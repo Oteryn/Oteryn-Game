@@ -29,9 +29,6 @@ pub(super) async fn pair(
     client: &mut oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<()> {
-    use oteryn_dev_client::{
-        client_runtime::player_trade as runtime, client_ui::player_trade as ui,
-    };
     let Some(item) = client
         .inventory()
         .and_then(|inventory| inventory.entries.first())
@@ -57,6 +54,25 @@ pub(super) async fn pair(
             "mechanic=player_trade skipped=second_platform_created_character_has_no_carried_offer_item source=crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission.rs:373",
         );
         return Ok(());
+    };
+    // The partner is logged out whatever the exchange returns.
+    let exchanged = exchange(client, &mut partner, item, counter).await;
+    let (result, logout, attempts, busy_timed_out) =
+        client_world::fixture_logout_retrying_busy(&mut partner).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("trade partner logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}; exchange={exchanged:?}").into());
+    }
+    exchanged
+}
+
+async fn exchange(
+    client: &mut oteryn_dev_client::DevClientSession,
+    partner: &mut oteryn_dev_client::DevClientSession,
+    item: oteryn_protocol_oteryn::item_view::ItemEntry,
+    counter: oteryn_protocol_oteryn::item_view::ItemEntry,
+) -> TestResult<()> {
+    use oteryn_dev_client::{
+        client_runtime::player_trade as runtime, client_ui::player_trade as ui,
     };
     let own = client
         .world_entities()
@@ -166,11 +182,6 @@ pub(super) async fn pair(
     evidence(
         "mechanic=player_trade completion=committed both_inventories=changed exchanged_definitions=present",
     );
-    let (result, logout, attempts, busy_timed_out) =
-        client_world::fixture_logout_retrying_busy(&mut partner).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("trade partner logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
-    }
     Ok(())
 }
 

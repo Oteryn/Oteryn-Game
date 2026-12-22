@@ -262,10 +262,11 @@ async fn wire_bank_gold(client: &mut DevClientSession) -> TestResult<u64> {
 // Gold is an allowed starting fixture. Seed the opening Bank deposit chain
 // before the first placement. Every debit and return after it is native.
 pub(super) async fn seed_gold(clients: &SeamClients<'_>) -> TestResult {
-    if bank_balance(clients, 1).await? != 0 {
+    let short = 10_000_u64.saturating_sub(bank_balance(clients, 1).await?);
+    if short == 0 {
         return Ok(());
     }
-    deposit_gold(clients, 1, "E06", 10_000).await
+    deposit_gold(clients, 1, "E06", i64::try_from(short)?).await
 }
 
 /// Append one opening deposit to the bank chain of character `index`.

@@ -2,10 +2,8 @@ use super::*;
 pub(super) async fn stash(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     use oteryn_dev_client::{client_runtime::stash, client_ui::stash as ui};
     if !client.selected_capabilities().contains(&62) {
-        evidence(
-            "mechanic=stash skipped=capability_62_not_selected source=crates/gameplay/dispatch/src/gameplay_transport/world_required_capabilities.rs:126",
-        );
-        return Ok(());
+        // The bundle World offers this capability and the client supports it.
+        return Err("needed: capability 62 selected on the bundle World".into());
     }
     let mut panel = ui::StashPanel {
         selected: true,

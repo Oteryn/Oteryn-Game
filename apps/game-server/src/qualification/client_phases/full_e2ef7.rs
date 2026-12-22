@@ -1886,11 +1886,45 @@ async fn additional_rows(clients: &SeamClients<'_>) {
     drop(light);
     row.finish(&result);
 
+    character_prep::declare_seeded(
+        "S13a",
+        "level-100-sorcerer",
+        "party spells need level 32; invitation, casts, ranges and refusals are played",
+    );
+    // S13a and S13b cast from a dedicated Premium Sorcerer in slot 1.
+    let prepared = async {
+        let (accounts, characters) =
+            character_prep::dedicated_character(clients, "NODE_BOOT_S13_CASTER_ACCOUNT")
+                .await?
+                .replace_slot(clients, 1)?;
+        let scoped = SeamClients {
+            accounts: &accounts,
+            characters: &characters,
+            ..*clients
+        };
+        character_prep::prepare_build(&scoped, 1, 100, "sorcerer").await?;
+        TestResult::Ok((accounts, characters))
+    }
+    .await;
     let mut gate = JourneyRow::new("S13a", PARTY_GATE_ACTIONS);
     let mut cost = JourneyRow {
         actions: verdict::Row::new("E2EF7", "S13b", PARTY_COST_ACTIONS)
             .gap_lines()
             .sharing(&gate.actions),
+    };
+    let (accounts, characters) = match prepared {
+        Ok(slots) => slots,
+        Err(error) => {
+            let failed = Err(verdict::not_started("fixture-prepared", &*error));
+            gate.finish(&failed);
+            cost.finish(&failed);
+            return;
+        }
+    };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
     };
     let mut pair = [None, None];
     let world = qualification_world(clients);

@@ -88,7 +88,7 @@ pub(super) async fn connect_bots<'p, 'a>(
     (bots, result)
 }
 
-async fn connect_into<'p, 'a>(
+pub(super) async fn connect_into<'p, 'a>(
     roles: &[(&'p SeamClients<'a>, usize, Option<&str>)],
     bots: &mut Vec<Bot<'p, 'a>>,
 ) -> TestResult {
