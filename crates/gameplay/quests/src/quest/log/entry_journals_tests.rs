@@ -176,6 +176,45 @@ fn invalid_journal_entries_are_refused_with_their_file_name() -> Result<(), Stri
 }
 
 #[test]
+fn journal_entry_replaces_only_an_unbound_source_journal_on_request() -> Result<(), String> {
+    let state = state()?;
+    let unbound = QuestLogQuest {
+        key: QUEST.into(),
+        title: "Entry Test".into(),
+        kind: QuestLogKind::ScriptOnly,
+        shown_in_quest_log: false,
+        start: None,
+        hide_when_completed: false,
+        missions: Vec::new(),
+    };
+    let mut replacing = document();
+    replacing["journals"][0]["replaces_source"] = json!(true);
+    let replacing = replacing.to_string();
+
+    let mut journals = vec![unbound.clone()];
+    append(&[(NAME, &replacing)], &state, &mut journals)?;
+    assert_eq!(journals.len(), 1);
+    assert!(journals[0].shown_in_quest_log);
+    assert_eq!(journals[0].start, Some((TRACK.into(), 1)));
+
+    // Without the field the unbound journal stays and the row is refused.
+    let mut journals = vec![unbound];
+    let error = append(&[(NAME, &document().to_string())], &state, &mut journals)
+        .err()
+        .unwrap_or_default();
+    assert!(error.contains("duplicate journal"), "{error}");
+
+    // A journal with a start or a mission is never taken over.
+    let mut bound = Vec::new();
+    append(&[(NAME, &document().to_string())], &state, &mut bound)?;
+    let error = append(&[(NAME, &replacing)], &state, &mut bound)
+        .err()
+        .unwrap_or_default();
+    assert!(error.contains("duplicate journal"), "{error}");
+    Ok(())
+}
+
+#[test]
 fn embedded_journal_entries_load() -> Result<(), String> {
     let state = crate::quest::loader::load_embedded_quest_state("entry-journals")
         .map_err(|error| format!("{error:?}"))?;

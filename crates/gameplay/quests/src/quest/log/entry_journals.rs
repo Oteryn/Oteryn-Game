@@ -24,6 +24,9 @@ struct Row {
     kind: Kind,
     start: Start,
     missions: Vec<Mission>,
+    /// Takes over the source document's journal of this key, which has no start and no mission.
+    #[serde(default)]
+    replaces_source: bool,
 }
 
 #[derive(Deserialize)]
@@ -58,7 +61,8 @@ struct Stage {
     text: String,
 }
 
-/// Add every entry row to the hand-listed journals. A row never replaces a journal.
+/// Add every entry row to the hand-listed journals. A row never replaces a journal with a start
+/// or a mission.
 pub(super) fn append(
     documents: &[(&str, &str)],
     state: &QuestStateCatalogue,
@@ -71,6 +75,13 @@ pub(super) fn append(
             return Err(format!("{name}: journal schema"));
         }
         for row in document.journals {
+            if row.replaces_source {
+                journals.retain(|journal| {
+                    journal.key != row.key
+                        || journal.start.is_some()
+                        || !journal.missions.is_empty()
+                });
+            }
             if journals.iter().any(|journal| journal.key == row.key) {
                 return Err(format!("{name}: duplicate journal {}", row.key));
             }

@@ -38,8 +38,9 @@ still need Rust:
 2. New directory `content/quests/journals/`: `r4_<name>.json` holds typed journal
    rows (key, title, kind, start, missions, per-stage text). A row must name an
    admitted track of its own Quest and stay inside its bounds, and every value of a
-   mission's range needs a text. A key that already has a journal is refused. Errors
-   name the file, those of the shared title and text bounds included.
+   mission's range needs a text. A key that already has a journal is refused; only a row
+   with `"replaces_source": true` takes over a source journal that has no start and no
+   mission. Errors name the file, those of the shared title and text bounds included.
 3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
    `content/dialogues/quests/`, through the shared generator, as `quests` does. An entry
    greeting also opens an NPC known only through the native contacts that the boot passes,
