@@ -1,8 +1,8 @@
-mod by_name;
 mod input;
-use by_name::{guest_edit_feedback, named_character};
+mod state;
 pub use input::open_key;
 pub use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
+use state::{guest_edit_feedback, named_character};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
