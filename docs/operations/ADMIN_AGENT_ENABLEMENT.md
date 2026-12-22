@@ -146,4 +146,6 @@ the old key and restart again. Pin each change through a controlled restart.
   recovery before destructive operations.
 - Signed fleet deployments and destructive world delete or merge require
   their own owner decisions. Host restart and deployment authority follow
-  ADM-03 and use separate credentials.
+  ADM-03 and use separate credentials. The test/staging host supervisor
+  is installed separately, as `deploy/admin-host-lifecycle/README.md` describes.
+  This agent neither starts it nor issues its delegations.

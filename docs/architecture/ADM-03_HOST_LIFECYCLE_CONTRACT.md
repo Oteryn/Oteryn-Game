@@ -1,7 +1,7 @@
 # ADM-03: Host lifecycle contract
 
 Status: **accepted for test/staging only** (owner, 2026-12-07); production needs
-a separate owner decision. ImplementationStatus: **IN_PROGRESS** (executor pending). PR-B defines wire conformance only; PR-F owns executors.
+a separate owner decision. ImplementationStatus: **IN_PROGRESS** (test/staging executors for every verb; runtime drain-receipt and ADM-01 delegation issuers pending).
 Owner/coordinator decisions accepted on 2026-12-06: stop/restart are R4 with
 four eyes; deploy is R3 for test and R4 for production; the closed verb enum
 uses nested `action: {verb, arguments}`. These decisions are accepted contract
@@ -65,7 +65,7 @@ command and preview; approver identity cannot come from an editable form.
 | start | empty object | R2 | no | D | before-effect | running or failed; existing running state is no-op |
 | stop | drain_receipt SHA-256 | R4 | yes | D/P | before-effect, after-drain, after-save | stopped only after process exit |
 | restart | drain_receipt SHA-256 | R4 | yes | D/P | before-effect, after-drain, after-save, after-switch | running only after old process exit and new readiness |
-| deploy | signed release, forward/rollback, drain_receipt | R3 test / R4 production | production | D; P production | before-effect, after-drain, after-save, after-switch | pinned release switch and readiness recorded |
+| deploy | signed release, forward/rollback, drain_receipt (null only for a rollback of a stopped unit) | R3 test / R4 production | production | D; P production | before-effect, after-drain, after-save, after-switch | pinned release switch and readiness recorded |
 | apply-nodespec | nodespec_digest, expected_revision | R3 | no | D | before-effect, after-switch | revision installed atomically |
 | provision-node | profile_id, nodespec_digest | R4 | yes | D/P | before-effect, reconciled | configured local node root; real provisioning out of scope |
 | install-cert | certificate_digest, spki_digest | R3 | no | D | before-effect, after-switch | staged certificate validated, atomic replacement |
@@ -121,10 +121,24 @@ it does not implement socket admission, durable retries or an executor.
 The dedicated Game release signer signs the JCS release object with only its
 own top-level signature removed. All of image digest, Git SHA, package digest,
 rules ABI, migration scope (`none`, `expand-only`, `maintenance`), rollback_safe
-and release signer key id are bound. Both forward and rollback require a
+and release signer key id are bound. The release-signing pipeline checks the
+image digest before signing; the host records it as provenance and relies on the
+package digest. Both forward and rollback require a
 trusted release signature; rollback additionally requires rollback_safe=true
 on the destination release. Local compatibility/migration preconditions must
 also hold; the flag cannot reverse an irreversible database migration.
+
+A deploy also selects the node configuration for the content of the release
+(owner, 2026-12-21, test/staging). The package, and so the release signature,
+carries the content, map and World bundle pins. The host replaces only those pins
+in the selected nodespec and switches both links under one lock. A rollback
+returns to the pins of its release. Every other key still needs `apply-nodespec`.
+
+A rollback may set `drain_receipt` to null when the unit is proven stopped or failed
+(owner, 2026-12-21, test/staging). There is no process to drain. The host refuses it
+while the unit runs or its state is unknown, and while a reconciliation is open. A
+rollback of a running node and every forward deploy still need a current receipt.
+Every other release, launch and approval rule is unchanged.
 
 Pins are provisioned out of band by the owner, scoped by purpose and inventory.
 Rotation installs the new key id/public key with an explicit validity interval,
@@ -259,7 +273,7 @@ seal gameplay and save through the owning runtime. It grants no root authority.
 The supplied drain_receipt digest must resolve locally to a verified current
 runtime receipt for this node, generation and saved revision, with no admission
 reopened since; a hash alone is not proof. Stop/restart/deploy refuse stale or
-missing evidence. `world.restart` keeps its countdown/drain/save/reopen ledger,
+missing evidence, except the stopped rollback of §3. `world.restart` keeps its countdown/drain/save/reopen ledger,
 requests a separately signed ADM-03 transition and waits for its verified
 terminal receipt before reopening. Its R3 orchestration envelope cannot lower
 the R4 host-transition controls. The console obtains approval for the disruptive

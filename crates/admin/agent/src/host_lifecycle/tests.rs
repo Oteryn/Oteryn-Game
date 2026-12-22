@@ -4,6 +4,14 @@ use oteryn_admin_contracts::{HostHash, sign};
 use serde_json::json;
 use std::{cell::Cell, fs, path::Path};
 
+mod delegation;
+mod deploy;
+pub(crate) mod evidence;
+mod install;
+mod provision;
+mod reconcile;
+mod transitions;
+
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {
@@ -451,6 +459,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         &command,
         &digest,
         (HostReceiptStatus::Accepted, HostState::Unknown, None),
+        HostSafePoint::BeforeEffect,
         &audit_id,
         None,
         now,
@@ -459,6 +468,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         &command,
         &digest,
         (HostReceiptStatus::InProgress, HostState::Stopped, None),
+        HostSafePoint::BeforeEffect,
         &audit_id,
         None,
         now,
@@ -469,6 +479,8 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         admitted_at: now,
         final_receipt: None,
         in_progress: Some(in_progress),
+        boundaries: Vec::new(),
+        planned: None,
         effect: None,
     });
     executor.journal.persist(&directory.0)?;
@@ -707,6 +719,13 @@ fn socket_activation_allows_requests_during_database_outage() {
                 && line.contains("oteryn-check-postgres-socket")),
         "the PostgreSQL probe blocks quiescent status and journal replay before the request handler"
     );
+    // Two release checks, a stop, a start and the reads between them.
+    let longest = RELEASE_BUDGET * 2 + STOP_BUDGET + START_BUDGET;
+    let limit = unit
+        .lines()
+        .find_map(|line| line.strip_prefix("RuntimeMaxSec=")?.parse().ok())
+        .map(Duration::from_secs);
+    assert!(limit.is_some_and(|limit| longest < limit && limit < socket::COMMAND_TIMEOUT));
 }
 
 #[tokio::test]
@@ -904,6 +923,7 @@ pub(crate) async fn postgres_start(
             target,
             read_pool,
             use_sudo: false,
+            store: None,
         },
         event,
         reads: Cell::new(0),

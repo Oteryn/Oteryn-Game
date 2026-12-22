@@ -1,6 +1,6 @@
 # Host lifecycle v1 (candidate)
 
-Accepted for test/staging only (owner, 2026-12-07); production needs a separate decision. ImplementationStatus: IN_PROGRESS (executor pending). Executors: PR-F.
+Accepted for test/staging only (owner, 2026-12-07); production needs a separate decision. ImplementationStatus: IN_PROGRESS (test/staging executors for every verb; runtime drain and delegation issuers pending).
 Normative contract: [ADM-03](../../../architecture/ADM-03_HOST_LIFECYCLE_CONTRACT.md).
 This directory is separate from the frozen admin-control v1 contract.
 
@@ -22,7 +22,8 @@ Signatures are unpadded base64url. Content digests are lowercase hex SHA-256;
 image digests represent the SHA-256 portion of an immutable OCI digest.
 
 Five schemas cover commands, receipts, impact previews, audit records and Game
-releases. Nine valid vectors cover every verb; invalid vectors cover TTL,
+releases. Nine valid vectors cover every verb, and one covers a rollback of a
+stopped unit without a drain receipt; invalid vectors cover TTL,
 expiry, ordering, admission-key confusion, unknown fields/verbs, approvals,
 target binding, preview binding and step-up. Delegation vectors bind ADM-01
 world.restart/node.drain to a parent request, approved world, owning node and exact approved host verb,

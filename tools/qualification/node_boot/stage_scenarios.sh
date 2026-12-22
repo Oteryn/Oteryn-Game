@@ -194,19 +194,32 @@ node_complete_assignment() {
 
 control_socket_peer() {
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
-    python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
+    timeout 30s python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
 import json
 import socket
 import sys
+import time
 
-with socket.socket(socket.AF_UNIX) as peer:
-    peer.settimeout(5)
-    peer.connect(sys.argv[1])
-    peer.sendall(b"health\n")
-    peer.shutdown(socket.SHUT_WR)
-    with peer.makefile("rb") as response:
-        if json.load(response).get("readiness") is not True:
-            raise SystemExit("qualification peer did not receive ready health")
+deadline = time.monotonic() + 25
+while True:
+    with socket.socket(socket.AF_UNIX) as peer:
+        peer.settimeout(3)
+        peer.connect(sys.argv[1])
+        peer.sendall(b"health\n")
+        peer.shutdown(socket.SHUT_WR)
+        with peer.makefile("rb") as response:
+            line = response.readline(65537)
+    if len(line) > 65536 or not line.endswith(b"\n"):
+        raise SystemExit("qualification peer received an incomplete health response")
+    health = json.loads(line)
+    if not isinstance(health, dict) or type(health.get("readiness")) is not bool:
+        raise SystemExit("qualification peer received invalid readiness")
+    if health["readiness"]:
+        break
+    # The pool can briefly have no idle connections while the node is ready.
+    if time.monotonic() >= deadline:
+        raise SystemExit("qualification peer did not receive ready health")
+    time.sleep(0.05)
 PY_PEER
     evidence "control_socket current_uid_peer=accepted service_user_isolation=unverified"
     return 0
@@ -355,6 +368,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    if [[ -n "${OTERYN_QUALIFICATION_CLOCK_FILE:-}" ]]; then
+      test_env+=("NODE_BOOT_STEP_CLOCK_LOG=$node_log")
+    fi
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")

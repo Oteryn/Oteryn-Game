@@ -131,14 +131,14 @@ fn postgres_host_supervisor_is_scoped_to_its_assignment() -> Result<(), WireErro
     })
 }
 
-fn assert_denied<T>(result: Result<T, sqlx::Error>) {
+pub(super) fn assert_denied<T>(result: Result<T, sqlx::Error>) {
     assert!(matches!(
         result,
         Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("42501")
     ));
 }
 
-async fn seed_launch(pool: &sqlx::PgPool, binding: &str, secret: &[u8]) -> Result<(), WireError> {
+pub(super) async fn seed_launch(pool: &sqlx::PgPool, binding: &str, secret: &[u8]) -> Result<(), WireError> {
     let mut tx = pool.begin().await?;
     tx.execute("SET LOCAL ROLE oteryn_game_control").await?;
     sqlx::query(
@@ -153,7 +153,7 @@ async fn seed_launch(pool: &sqlx::PgPool, binding: &str, secret: &[u8]) -> Resul
     Ok(())
 }
 
-async fn with_supervisor(
+pub(super) async fn with_supervisor(
     pool: &sqlx::PgPool,
     scope: (&str, Uuid, Uuid),
     check: impl AsyncFnOnce(sqlx::PgPool) -> Result<(), WireError>,
