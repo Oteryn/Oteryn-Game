@@ -221,7 +221,25 @@ async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
     Ok(())
 }
 
+/// Stage characters 0 and 1 on the town temple tile before a two-player journey, because the
+/// journeys need them to see each other and earlier rows move them. The admission before the
+/// write gives each a saved position and consumes a pending respawn.
+pub(super) async fn gather_pair_at_town(clients: &SeamClients<'_>, row: &str) -> TestResult {
+    for index in [0, 1] {
+        let mut setup = connect_character(clients, 0x9e, index).await?;
+        let (result, detail, ..) = fixture_logout_retrying_busy(&mut setup).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!("{row} fixture logout refused: {detail}").into());
+        }
+        drop(setup);
+        character_prep::place_released_character(clients, index, row, TOWN, "peer-visibility")
+            .await?;
+    }
+    Ok(())
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    gather_pair_at_town(clients, "S04a").await?;
     let mut watcher = connect_character(clients, 0xb0, 0).await?;
     let mut target = connect_character(clients, 0xb1, 1).await?;
     for capability in [7, 43, 258] {
