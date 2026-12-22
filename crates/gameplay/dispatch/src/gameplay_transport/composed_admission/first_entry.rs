@@ -463,13 +463,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             let latest = match budget
                 .retry_durability("entry_character", async || {
-                    self.root
+                    match self
+                        .root
                         .read_current_character(self.character, character_id)
                         .await
+                    {
+                        Err(
+                            crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                                error,
+                            ),
+                        ) => Err(error),
+                        current => Ok(current),
+                    }
                 })
                 .await
             {
-                Ok(character) => character,
+                Ok(Ok(character)) => character,
+                Ok(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
                 Err(error) => return phase.unavailable(format_args!("{error:?}")),
             };
             if latest.revision != character_revision {
