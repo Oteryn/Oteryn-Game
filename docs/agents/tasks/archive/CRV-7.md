@@ -45,7 +45,21 @@ owned_paths:
 
 ## Validation
 
-To be filled after the final run.
+PC runs (focused; the lead runs the full tests and clippy on all branches together):
+
+- Red against the unfixed source: 26 client and 3 client-ui new or changed tests failed; after the
+  test set-ups were corrected, the quest, forge (2), level filter, short history, price, delivery,
+  tracker rebuild and Kill Tracker cases failed again on their own assertions.
+- Green: client filtered set 576 passed with one faulty level test, replaced by an assertion in
+  `item_equipment_filters_match_confirmed_attributes_and_player_stats`; final run of
+  `layout_scroll_cases` and `cyclopedia_items` 20 passed, 0 failed.
+- At 608262357578: full client-ui tests 0 failed; clippy (default and `bevy-shell`), `cargo fmt
+  --check` and workspace architecture check passed; later commits change tests only.
+- `chat::tests::export::message_menu_exports_to_chosen_path_with_append_or_overwrite` and
+  `cgap_0066_refusal_detail` failed once in a full client run and passed in the filtered run.
+
+Changed existing tests: the Cyclopedia history fixtures hold a full page of 20 rows, the analyser
+caption reads "Highest heal", and the Bosstiary modal fixture registers the removal resource.
 
 ## Review and merge
 
