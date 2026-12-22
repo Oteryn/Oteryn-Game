@@ -39,7 +39,7 @@ pub(super) async fn assert_ring_status(
     )
     .ok_or("condition-status capability")?;
     let command_id = admitted.continuity.next_command_id;
-    let (status, bytes) = super::super::cyclopedia_fixtures::support::exchange(
+    let (status, bytes) = super::cyclopedia_fixtures::support::exchange(
         owner,
         &mut admitted,
         command_id,
