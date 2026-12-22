@@ -66,6 +66,10 @@ mod e2e_c03;
 mod e2e_c20a;
 
 #[cfg(test)]
+#[path = "tests/e2e_p12b.rs"]
+mod e2e_p12b;
+
+#[cfg(test)]
 #[path = "tests/e2e_c15.rs"]
 mod e2e_c15;
 

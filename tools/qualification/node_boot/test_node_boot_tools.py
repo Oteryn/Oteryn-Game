@@ -544,7 +544,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 31), ('W11.full', 32)):
+        for w11_rows, count in (('', 32), ('W11.full', 33)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -555,7 +555,7 @@ WORK=.
                 for row in ("C05_EXIVA_ACCOUNT", "C05_TARGET_ACCOUNT", "C06_CASTER_ACCOUNT",
                             "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT", "C20D_ACCOUNT",
                             "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT", "G13_MONK_ACCOUNT",
-                            "I17_ACCOUNT"):
+                            "I17_ACCOUNT", "P22D_ACCOUNT"):
                     account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
                     self.assertIn(account, accounts)
 
