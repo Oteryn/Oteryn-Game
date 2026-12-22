@@ -9,7 +9,7 @@
   "direction": "client_to_server",
   "capability": 607,
   "entry_owner": "native",
-  "entry": "features/0098-quick-loot/input.rs::PlayLink::quick_loot_action",
+  "entry": "features/0098-quick-loot/view.rs::PlayLink::send_quick_loot_destination",
   "test": "bevy_shell/game_ui/quick_loot/tests.rs::manage_containers_reads_and_edits_saved_destinations",
   "not_applicable": {
     "state": "The managed containers panel keeps the confirmed destinations.",

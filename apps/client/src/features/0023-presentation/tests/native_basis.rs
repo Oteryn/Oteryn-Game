@@ -25,21 +25,20 @@ async fn native_cue() -> Result<(), Error> {
     let (link, commands, outbox) = play_channel();
     let task = tokio::spawn(run_session(session, commands, outbox));
 
+    // The ground floor is 7 in the native Global z and 0 in a floor count from the ground.
+    assert_eq!(floor, 7);
+    let position = ActorPosition { x: own.x + 1, y: own.y, floor };
     let payload = native_map_cues::encode_native_map_presentation_batch(&[PresentationEvent {
         decision_ordinal: 1,
         emission_ordinal: 1,
         kind: PresentationEventKind::MagicEffect {
-            position: ActorPosition {
-                x: own.x + 1,
-                y: own.y,
-                floor,
-            },
+            position,
             effect_id: 13,
             source: oteryn_session::PresentationSource::Creatures,
         },
     }])
     .map_err(|error| format!("{error:?}"))?;
-    let quiet = view.scene().sprites().len();
+    let quiet = view.scene().sprites().instances().to_vec();
     let delta = wire::encode_state_delta(
         1,
         41,
@@ -51,7 +50,7 @@ async fn native_cue() -> Result<(), Error> {
     )?;
     oteryn_session::write_frame(&mut peer, &delta).await?;
     tokio::time::timeout(Duration::from_secs(5), async {
-        while view.scene().sprites().len() == quiet {
+        while view.scene().sprites().len() == quiet.len() {
             view.tick(&link).map_err(|error| format!("{error:?}"))?;
             tokio::task::yield_now().await;
         }
@@ -59,7 +58,24 @@ async fn native_cue() -> Result<(), Error> {
     })
     .await
     .map_err(|_| "the native cue was never drawn")??;
+    assert!(matches!(
+        view.visuals.as_slice(),
+        [cue] if matches!(cue.kind, PresentationEventKind::MagicEffect { position: at, effect_id: 13, .. } if at == position)
+    ));
+    // The cue is a ring around the middle of its own tile.
+    let [x, y] = view
+        .scene()
+        .view()
+        .tile_to_screen(oteryn_renderer::TileCoord::new(position.x, position.y));
+    let side = view.scene().view().tile_px() as f32;
+    let quads = view.scene().sprites().instances();
+    let ring: Vec<_> = quads.iter().filter(|quad| !quiet.contains(*quad)).collect();
+    assert_eq!(ring.len(), quads.len() - quiet.len());
+    for quad in ring {
+        let at = [quad.position[0] - x, quad.position[1] - y];
+        assert!(at.iter().all(|at| (0.0..side).contains(at)), "drawn on another tile: {at:?}");
+    }
     drop(link);
-    task.await?;
+    tokio::time::timeout(Duration::from_secs(5), task).await??;
     Ok(())
 }

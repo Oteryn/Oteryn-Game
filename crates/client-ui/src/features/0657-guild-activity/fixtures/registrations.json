@@ -8,7 +8,7 @@
     "direction": "client_to_server",
     "capability": 657,
     "entry_owner": "native",
-    "entry": "features/0040-guild/input.rs::PlayLink::guild_request",
+    "entry": "features/0040-guild/view.rs::form",
     "test": "features/0040-guild/tests/play.rs::guild_panel_buttons_page_through_the_member_activity",
     "shared_commands": [
       41

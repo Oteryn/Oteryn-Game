@@ -383,7 +383,7 @@ fn guild_panel_buttons_page_through_the_member_activity() -> Result<(), Error> {
                 assert!(shown.contains("changed the rank"), "{shown}");
                 assert!(!shown.contains("Older guild activity"), "{shown}");
                 drop(link);
-                task.await?;
+                tokio::time::timeout(Duration::from_secs(3), task).await??;
                 Ok::<(), Error>(())
             })?
         })?

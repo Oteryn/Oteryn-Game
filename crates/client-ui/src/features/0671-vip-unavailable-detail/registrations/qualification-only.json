@@ -7,12 +7,12 @@
   "direction": "server_to_client",
   "capability": 671,
   "entry_owner": "native",
-  "entry": "features/0043-vip/protocol.rs::Outbox::vip_result",
+  "entry": "features/0043-vip/protocol.rs::send_vip",
   "test": "features/0043-vip/tests/play.rs::vip_unavailable_detail_reaches_the_panel_and_keeps_the_list",
   "push_messages": [
     "VipResponse"
   ],
-  "reducer": "features/0043-vip/protocol.rs::Outbox::vip_result",
+  "reducer": "features/0043-vip/protocol.rs::Outbox::publish_vip",
   "not_applicable": {
     "state": "The VIP list stays as it was after the refusal.",
     "protocol": "Session decodes the negotiated unavailable detail.",

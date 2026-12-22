@@ -251,3 +251,30 @@ fn an_announced_change_leaves_a_later_page_and_its_selection_in_place() {
         assert!(refresh(&mut panel).is_some());
     }
 }
+
+#[test]
+fn a_failed_reading_again_leaves_no_rows_to_act_on() {
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+    for (status, payload) in [
+        (CommandStatus::Rejected, vec![]),
+        (CommandStatus::DuplicateOutcomeExpired, vec![]),
+        (CommandStatus::Accepted, vec![255]),
+    ] {
+        let mut panel = Panel {
+            open: true,
+            refresh_due: true,
+            ..browse(None)
+        };
+        assert!(refresh(&mut panel).is_some() && panel.handle().is_some());
+        let reply = ServerMechanicResponse {
+            command_id: 1,
+            status,
+            server_sequence: 1,
+            payload,
+        };
+        assert!(!apply_result(&mut panel, &reply));
+        assert_eq!(panel.result, None, "{status:?}");
+        assert_eq!(member(&mut panel, false), None);
+        assert!(!panel.feedback.is_empty());
+    }
+}

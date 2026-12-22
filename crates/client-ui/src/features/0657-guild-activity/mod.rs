@@ -5,6 +5,9 @@ use oteryn_client_runtime::guild::guild::activity::{
     ActivityCursor, ActivityEntry, ActivityKind, ActivityPage, ActivityQuery,
 };
 
+/// The panel keeps this many entries, ten full pages, and then offers no older one.
+const MAX_ENTRIES: usize = 300;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildActivity {
     pub selected: bool,
@@ -52,7 +55,8 @@ pub fn apply_result(
     } else {
         return;
     }
-    activity.next = page.next;
+    let kept = activity.entries.as_ref().map_or(0, Vec::len);
+    activity.next = page.next.filter(|_| kept < MAX_ENTRIES);
     panel.feedback = None;
 }
 

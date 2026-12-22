@@ -9,11 +9,11 @@
     "capability": 386,
     "entry_owner": "native",
     "entry": "features/0006-world-spatial-entities/view.rs::PlayView::set_presentations",
-    "test": "features/0006-world-spatial-entities/tests/scene.rs::srx3_native_object_pixels_use_explicit_resource_not_opaque_definition_reference",
+    "test": "features/0023-presentation/tests/visual_sprites.rs::visible_corpse_sprite_is_painted_only_on_its_own_floor",
     "push_messages": [
       "WorldSpatialEntities"
     ],
-    "reducer": "features/0006-world-spatial-entities/protocol.rs::entities",
+    "reducer": "features/0006-world-spatial-entities/protocol.rs::Outbox::appearances",
     "not_applicable": {
       "state": "The domain 1 object snapshot and delta own the state.",
       "protocol": "Session decodes the negotiated appearance field of domain 1 objects.",

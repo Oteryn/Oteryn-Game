@@ -80,11 +80,16 @@ pub fn leader(panel: &mut Panel, action: u8) -> Option<ServerMechanicCommand> {
     };
     request(panel, 446, encode_leader_action(action).ok()?)
 }
-/// Applies a Team Finder reply; `true` when it stored a fresh page from the server.
+/// Applies a Team Finder reply; `true` when it stored a fresh page from the server. A list read
+/// that failed leaves no rows, so nobody acts on a page the server no longer vouches for.
 pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> bool {
     let Some(kind) = panel.pending.take() else {
         return false;
     };
+    let selected = panel.handle();
+    if kind == 444 {
+        panel.result = None;
+    }
     panel.feedback = match response.status {
         CommandStatus::Rejected if kind == 444 => {
             if panel.applicants {
@@ -107,7 +112,6 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                     "The server returned the wrong Team Finder list. Refresh to try again."
                 }
                 Ok(result) => {
-                    let selected = panel.handle();
                     panel.result = Some(result);
                     panel.select_handle(selected);
                     panel.feedback = tr!("Page received").into();

@@ -8,14 +8,14 @@
   "capability": 275,
   "entry_owner": "native",
   "entry": "features/0006-world-spatial-entities/view.rs::PlayView::set_presentations",
-  "test": "features/0006-world-spatial-entities/tests/scene.rs::live_outfit_uses_server_look_and_empty_outfit_suppresses_pixels",
+  "test": "features/0006-world-spatial-entities/tests/play.rs::a_published_empty_outfit_hides_the_body_until_the_look_returns",
   "push_messages": [
     "Appearance"
   ],
-  "reducer": "features/0006-world-spatial-entities/protocol.rs::spatial",
+  "reducer": "features/0006-world-spatial-entities/protocol.rs::Outbox::appearances",
   "not_applicable": {
     "state": "The session appearance reducer owns the domain 21 state.",
-    "protocol": "Session decodes the capability-gated empty look.",
+    "protocol": "Session decodes the empty look; the server sends it only to a session that selected 275.",
     "view": "The world scene draws no body for the empty look.",
     "input": "The projection is server-owned and has no client input.",
     "settings": "This capability adds no client settings."

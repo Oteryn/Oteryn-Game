@@ -168,3 +168,24 @@ fn every_kind_names_who_did_what() {
         assert_eq!(entry_text(&entry(kind), &ranks), expected);
     }
 }
+
+#[test]
+fn the_kept_history_is_bounded() {
+    let mut panel = panel();
+    let full = |next| ActivityPage {
+        entries: vec![entry(ActivityKind::Joined); 30],
+        ..page(ActivityKind::Joined, Some(cursor(next)))
+    };
+    apply_result(&mut panel, &reply(None, Some(full(100))));
+    let mut pages = 1;
+    while let Some(before) = panel.activity.next {
+        pages += 1;
+        assert!(pages <= 10, "the history grows without a bound");
+        let next = full(before.occurred_at_ms - 1);
+        apply_result(&mut panel, &reply(Some(before), Some(next)));
+    }
+    assert_eq!(pages, 10);
+    assert_eq!(panel.activity.entries.as_ref().map(Vec::len), Some(300));
+    assert_eq!(request(&mut panel, Intent::MoreActivity), None);
+    assert!(!panel_text(&panel).contains("Older guild activity"));
+}

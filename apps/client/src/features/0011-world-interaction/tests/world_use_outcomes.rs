@@ -333,15 +333,19 @@ async fn scenario(case: Case) -> Result<(), Error> {
         Commit::Refused(disposition) => disposition,
         _ => UseDisposition::Committed,
     };
-    exchange(
-        &mut server,
-        0,
-        COMMAND_TYPE_USE_INTENT,
-        &intent(&case)?,
-        CommandStatus::Accepted,
-        &encode_use_result(disposition).map_err(debug)?,
+    tokio::time::timeout(
+        LIMIT,
+        exchange(
+            &mut server,
+            0,
+            COMMAND_TYPE_USE_INTENT,
+            &intent(&case)?,
+            CommandStatus::Accepted,
+            &encode_use_result(disposition).map_err(debug)?,
+        ),
     )
-    .await?;
+    .await
+    .map_err(|_| "the use command was never sent")??;
     if let Some((domain, base, kind, payload)) = committed(case.commit)? {
         let delta = wire::encode_state_delta(1, 42, domain, base, base + 1, kind, &payload)?;
         oteryn_session::write_frame(&mut server, &delta).await?;
@@ -352,7 +356,9 @@ async fn scenario(case: Case) -> Result<(), Error> {
     })
     .await?;
     drop(link);
-    task.await?;
+    tokio::time::timeout(LIMIT, task)
+        .await
+        .map_err(|_| "the play session never ended")??;
     Ok(())
 }
 

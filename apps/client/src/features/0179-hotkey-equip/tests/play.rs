@@ -181,3 +181,114 @@ fn t041_object_selector_and_smart_option_persist() -> Result<(), Box<dyn std::er
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn an_item_key_equips_a_nested_carried_item_over_the_carried_capability()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| oteryn_client_runtime::ClientRuntime::new()?.block_on(nested_equip())?)?
+        .join()
+        .map_err(|_| "nested equip test thread panicked")?
+}
+
+async fn nested_equip() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::play::tests::tests_audit::wire_admission;
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    use oteryn_protocol_oteryn::{self as wire, container_tree, item_view};
+    use oteryn_session::item_movement::{EquipmentSlot, EquippedItem};
+    use std::time::Duration;
+    const LIMIT: Duration = Duration::from_secs(10);
+    const HELMET: u32 = 3351;
+    let item = |handle: u64, definition: u32| -> Result<_, std::num::TryFromIntError> {
+        Ok(oteryn_session::ItemEntry {
+            handle: handle.try_into()?,
+            item_definition_ref: definition.try_into()?,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+            appearance_id: 0,
+        })
+    };
+    let views = |entries| container_tree::ContainerViews {
+        views: vec![container_tree::ContainerView {
+            view_id: 0,
+            container_handle: std::num::NonZeroU64::MIN,
+            parent_handle: None,
+            capacity: 8,
+            entries,
+            browse: None,
+        }],
+    };
+    let (session, mut peer) = wire_admission(1, &[4, 6, 12, 14, 179, 180], None).await?;
+    let (link, commands, outbox) = play_channel();
+    let task = tokio::spawn(crate::play::run_session(session?, commands, outbox));
+    // The helmet lies in an opened bag, neither in the main backpack nor worn.
+    let nested = container_tree::encode_container_views(&views(vec![item(2, HELMET)?]))
+        .map_err(|error| format!("{error:?}"))?;
+    let frame = wire::encode_state_delta(
+        1, 41, container_tree::STATE_DOMAIN_CONTAINER_VIEWS, 1, 2,
+        container_tree::DELTA_TYPE_CONTAINER_VIEWS_V1, &nested,
+    )?;
+    oteryn_session::write_frame(&mut peer, &frame).await?;
+    tokio::time::timeout(LIMIT, async {
+        while !link.hotkey_equip_assign(0, HELMET) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .map_err(|_| "the nested item was never offered")?;
+    assert!(link.hotkey_equip_panel().smart_active);
+    assert!(link.hotkey_equip_input(&[NormalizedInputEvent::Key {
+        code: KeyCode::new(58)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    }]));
+    let sent = tokio::time::timeout(LIMIT, oteryn_session::read_frame(&mut peer)).await??;
+    let sent = wire::decode_wire_envelope(&sent)?;
+    let sent = sent.client_command(1)?;
+    assert_eq!((sent.command_type, sent.payload), (348, &HELMET.to_be_bytes()[..]));
+    // The server takes the nested helmet and puts it on.
+    let worn = item_view::CharacterInventory {
+        equipment: vec![EquippedItem { slot: EquipmentSlot::Head, item: item(2, HELMET)? }],
+        ..Default::default()
+    };
+    let worn = item_view::encode_character_inventory_with_equip_drop(&worn, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let emptied = container_tree::encode_container_views(&views(vec![]))
+        .map_err(|error| format!("{error:?}"))?;
+    let moved = item_view::encode_item_move_result(oteryn_session::ItemMoveOutcome::Moved)
+        .map_err(|error| format!("{error:?}"))?;
+    for frame in [
+        wire::encode_state_delta(
+            1, 42, item_view::STATE_DOMAIN_CHARACTER_INVENTORY, 1, 2,
+            item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1, &worn,
+        )?,
+        wire::encode_state_delta(
+            1, 43, container_tree::STATE_DOMAIN_CONTAINER_VIEWS, 2, 3,
+            container_tree::DELTA_TYPE_CONTAINER_VIEWS_V1, &emptied,
+        )?,
+        wire::encode_command_result(
+            1, 44, sent.command_id, oteryn_session::CommandStatus::Accepted, &moved,
+        )?,
+    ] {
+        oteryn_session::write_frame(&mut peer, &frame).await?;
+    }
+    tokio::time::timeout(LIMIT, async {
+        while link.hotkey_equip_panel().outcome != Some(oteryn_session::ItemMoveOutcome::Moved)
+            || link.inventory_panel().inventory.is_none_or(|carried| {
+                carried
+                    .equipment
+                    .iter()
+                    .all(|worn| worn.item.item_definition_ref.get() != HELMET)
+            })
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .map_err(|_| "the equipped helmet was never shown")?;
+    drop(link);
+    tokio::time::timeout(LIMIT, task).await??;
+    Ok(())
+}

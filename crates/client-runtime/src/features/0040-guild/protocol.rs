@@ -64,17 +64,23 @@ async fn activity_page<S: SessionStream>(
     query: &ActivityQuery,
 ) -> Result<GuildReply, SessionError> {
     let capability = activity::CAPABILITY_GUILD_ACTIVITY_V1;
-    let payload = activity::encode_activity_query(query)
-        .map_err(|_| SessionError::CapabilityNotSelected { capability })?;
+    let payload =
+        activity::encode_activity_query(query).map_err(|_| SessionError::SessionUnusable)?;
     let result = query_extension(session, capability, &payload)
         .await?
         .map(|payload| activity::decode_activity_page(&payload))
         .transpose()
         .map_err(|_| SessionError::SessionUnusable)?;
-    if result
-        .as_ref()
-        .is_some_and(|page| page.guild != query.guild)
-    {
+    // The decoder keeps one page in order; the page as a whole must lie before its cursor.
+    if result.as_ref().is_some_and(|page| {
+        page.guild != query.guild
+            || query
+                .before
+                .zip(page.entries.first())
+                .is_some_and(|(before, first)| {
+                    (first.occurred_at_ms, first.event) >= (before.occurred_at_ms, before.event)
+                })
+    }) {
         return Err(SessionError::SessionUnusable);
     }
     Ok(GuildReply::Activity {
@@ -83,12 +89,15 @@ async fn activity_page<S: SessionStream>(
     })
 }
 
-/// Reads the whole room list: a full page continues after its last guild.
+/// One read of the room list stops here; a character is invited to far fewer guilds.
+const MAX_GUEST_ROOM_PAGES: usize = 4;
+
+/// Reads the room list: a full page continues after its last guild, within the page bound.
 async fn guest_rooms<S: SessionStream>(
     session: &mut Session<S>,
 ) -> Result<GuildReply, SessionError> {
     let mut rooms: Vec<GuestRoom> = Vec::new();
-    loop {
+    for _ in 0..MAX_GUEST_ROOM_PAGES {
         let after = rooms.last().map(|room| room.guild);
         let payload = guild_guest::encode_rooms_query(after)?;
         let Some(payload) = query_extension(
@@ -111,11 +120,12 @@ async fn guest_rooms<S: SessionStream>(
         let more = page.len() == guild_guest::MAX_GUEST_ROOMS;
         rooms.extend(page);
         if !more {
-            return Ok(GuildReply::GuestRooms {
-                result: Some(rooms),
-            });
+            break;
         }
     }
+    Ok(GuildReply::GuestRooms {
+        result: Some(rooms),
+    })
 }
 
 pub async fn send<S: SessionStream>(

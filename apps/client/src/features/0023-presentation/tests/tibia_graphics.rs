@@ -380,10 +380,13 @@ fn a_perfect_shot_hit_names_itself_above_its_damage() -> TestResult {
     assert!(bottom(&marked[plain.len()..]) < bottom(&marked[..plain.len()]));
     // Hits merged into one number keep the marker, whichever hit carried it.
     let total = drawn(vec![hit(1, false), hit(2, false)])?;
-    let merged = drawn(vec![hit(1, true), hit(2, false)])?;
-    assert_eq!(
-        drawn_pixels(&merged[total.len()..]).len(),
-        drawn_pixels(&marked[plain.len()..]).len()
-    );
+    for order in [[true, false], [false, true]] {
+        let merged = drawn(vec![hit(1, order[0]), hit(2, order[1])])?;
+        assert_eq!(
+            drawn_pixels(&merged[total.len()..]).len(),
+            drawn_pixels(&marked[plain.len()..]).len(),
+            "{order:?}"
+        );
+    }
     Ok(())
 }

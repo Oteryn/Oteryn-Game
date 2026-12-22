@@ -225,7 +225,7 @@ impl Console {
     pub fn select(&mut self, tab: ConsoleTab) {
         self.tab_filters[self.tab as usize] = self.show_messages;
         self.tab = tab;
-        self.current = None;
+        let left = self.current.take();
         self.show_messages = self.tab_filters[tab as usize];
         if tab == ConsoleTab::All {
             self.unread_local = false;
@@ -233,6 +233,7 @@ impl Console {
                 *local_unread = false;
             }
         }
+        crate::chat_guild_guest::left_channel(self, left);
     }
     pub(super) fn has_conversation(&self, name: &str) -> bool {
         self.channels.iter().any(
@@ -284,7 +285,8 @@ impl Console {
             self.pending_private_receipts
                 .retain(|(sender, _)| !sender.eq_ignore_ascii_case(name));
         }
-        self.current = Some(channel);
+        let left = self.current.replace(channel);
+        crate::chat_guild_guest::left_channel(self, left);
     }
     /// Open a channel tab (once) and select it.
     pub fn open_channel(&mut self, channel: ChannelTab) {

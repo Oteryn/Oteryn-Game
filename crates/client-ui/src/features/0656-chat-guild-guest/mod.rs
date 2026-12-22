@@ -64,16 +64,43 @@ pub fn replace_rooms(console: &mut Console, rooms: Vec<GuestRoom>) {
     }
 }
 
-/// A member hears the guild in its own channel, so a room listed before joining closes.
+/// A member hears the guild in its own channel, so a room listed before joining closes. A player
+/// who has it selected moves to that channel: a draft for the guild stays with the guild.
 pub fn close_own_guild(panel: &mut ChatPanel) {
     let GuildRoomState::Member { guild_id, .. } = &panel.guild else {
         return;
     };
-    if room(&panel.console, *guild_id).is_some() {
-        let mut rooms = std::mem::take(&mut panel.console.guests.rooms);
-        rooms.retain(|room| room.guild != *guild_id);
-        replace_rooms(&mut panel.console, rooms);
+    let own = ChannelTab::GuildGuest(*guild_id);
+    let mut rooms = std::mem::take(&mut panel.console.guests.rooms);
+    rooms.retain(|room| ChannelTab::GuildGuest(room.guild) != own);
+    replace_rooms(&mut panel.console, rooms);
+    if panel.console.current == Some(own) && crate::chat_guild_room::available(panel) {
+        panel.guild_open = true;
+        panel.console.open_channel(ChannelTab::Guild);
+        crate::chat_guild_room::show_motd_notice(panel);
     }
+}
+
+/// Closes a guest tab the player just left if its invitation has ended.
+pub(crate) fn left_channel(console: &mut Console, left: Option<ChannelTab>) {
+    if let Some(ChannelTab::GuildGuest(guild)) = left
+        && room(console, guild).is_none()
+    {
+        let tab = ChannelTab::GuildGuest(guild);
+        if console.current.as_ref() != Some(&tab) {
+            console.drop_channel(&tab);
+        }
+    }
+}
+
+/// The server's text rule: at most 1,020 bytes as received, no control characters and 1 to 255
+/// characters once trimmed.
+fn sendable(text: &str) -> bool {
+    let trimmed = text.trim();
+    text.len() <= 1_020
+        && !text.chars().any(char::is_control)
+        && !trimmed.is_empty()
+        && trimmed.chars().count() <= 255
 }
 
 /// A guest's lines carry the guest rank in every guild chat they are heard in.
@@ -103,8 +130,8 @@ pub fn request(panel: &mut ChatPanel) -> Option<Option<([u8; 16], String)>> {
         panel.feedback = Some(tr!("Chat unavailable or waiting for the server").into());
         return Some(None);
     }
-    if panel.text.trim().is_empty() || panel.text.len() > 1_020 || panel.text.contains('\0') {
-        panel.feedback = Some(tr!("Enter a message of at most 1,020 bytes").into());
+    if !sendable(&panel.text) {
+        panel.feedback = Some(tr!("Enter one line of 1 to 255 characters").into());
         return Some(None);
     }
     panel.pending = true;

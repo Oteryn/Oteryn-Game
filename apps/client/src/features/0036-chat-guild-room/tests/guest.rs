@@ -1,7 +1,7 @@
 //! A guest in another guild's chat: the native client against the production codecs.
 use super::wire_tests::{Error, GUILD_ID, admit_with, scenario, start_with, wait_for};
 use oteryn_client_runtime::guild::guild::activity::{
-    self, ActivityEntry, ActivityKind, ActivityPage, ActivityQuery,
+    self, ActivityCursor, ActivityEntry, ActivityKind, ActivityPage, ActivityQuery,
 };
 use oteryn_client_runtime::guild::{GuildCommand, GuildReply, send};
 use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, Mode, panel_text};
@@ -233,6 +233,87 @@ fn guild_activity_is_read_only_when_selected_and_only_for_the_asked_guild() -> R
                         result: Some(page)
                     }
                 );
+            } else {
+                assert!(matches!(result, Err(SessionError::SessionUnusable)));
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_room_list_that_never_ends_stops_after_four_pages() -> Result<(), Error> {
+    scenario(|| async {
+        let (mut session, mut peer) = admit_with(CAPS, GuildRoomState::Absent).await?;
+        let full = u16::try_from(guild_guest::MAX_GUEST_ROOMS)?;
+        let (rooms, served) = tokio::join!(
+            async { send(&mut session, &GuildCommand::GuestRooms).await },
+            async {
+                for page in 0..4_u16 {
+                    let query = command(&mut peer).await?;
+                    let rooms: Vec<_> = (0..full)
+                        .map(|at| {
+                            let mut guild = GUILD_ID;
+                            guild[14..].copy_from_slice(&(page * full + at).to_be_bytes());
+                            GuestRoom { guild, name: "Night Watch".into() }
+                        })
+                        .collect();
+                    let payload = guild_guest::encode_rooms(&rooms).map_err(SessionError::from)?;
+                    reply(&mut peer, u64::from(page) + 1, &query, &payload).await?;
+                }
+                Ok::<(), Error>(())
+            }
+        );
+        served?;
+        let GuildReply::GuestRooms { result: Some(rooms) } = rooms? else {
+            return Err("room list".into());
+        };
+        assert_eq!(rooms.len(), 4 * usize::from(full));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_following_activity_page_must_lie_before_its_cursor() -> Result<(), Error> {
+    scenario(|| async {
+        let caps = &[7, 36, 40, activity::CAPABILITY_GUILD_ACTIVITY_V1];
+        let (mut session, mut peer) = admit_with(caps, GuildRoomState::Absent).await?;
+        let cursor = ActivityCursor {
+            guild: GUILD_ID,
+            occurred_at_ms: 1_797_000_000_000,
+            event: guild(5),
+        };
+        let asked = GuildCommand::Activity(ActivityQuery {
+            guild: GUILD_ID,
+            before: Some(cursor),
+        });
+        let at = cursor.occurred_at_ms;
+        for (sequence, (occurred_at_ms, event, older)) in
+            [(at, guild(4), true), (at - 1, guild(9), true), (at, guild(5), false), (at + 1, guild(1), false)]
+                .into_iter()
+                .enumerate()
+        {
+            let page = ActivityPage {
+                guild: GUILD_ID,
+                entries: vec![ActivityEntry {
+                    occurred_at_ms,
+                    event,
+                    kind: ActivityKind::Founded,
+                    actor: "Alice".into(),
+                    target: "Alice".into(),
+                    previous_rank: None,
+                    rank: None,
+                }],
+                next: None,
+            };
+            let (result, served) = tokio::join!(send(&mut session, &asked), async {
+                let sent = command(&mut peer).await?;
+                let payload = activity::encode_activity_page(&page).map_err(|_| "activity page")?;
+                reply(&mut peer, sequence as u64 + 1, &sent, &payload).await
+            });
+            served?;
+            if older {
+                assert!(matches!(result?, GuildReply::Activity { result: Some(shown), .. } if shown == page));
             } else {
                 assert!(matches!(result, Err(SessionError::SessionUnusable)));
             }

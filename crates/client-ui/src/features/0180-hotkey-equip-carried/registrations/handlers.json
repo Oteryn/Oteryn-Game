@@ -8,7 +8,7 @@
   "capability": 180,
   "entry_owner": "native",
   "entry": "features/0179-hotkey-equip/input.rs::PlayLink::hotkey_equip_input",
-  "test": "features/0179-hotkey-equip/tests/play.rs::item_hotkeys_persist_per_character_and_negotiate_smart_sources",
+  "test": "features/0179-hotkey-equip/tests/play.rs::an_item_key_equips_a_nested_carried_item_over_the_carried_capability",
   "shared_commands": [
     348
   ],

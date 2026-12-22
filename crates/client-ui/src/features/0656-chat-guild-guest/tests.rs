@@ -72,7 +72,14 @@ fn a_guest_line_goes_to_the_selected_room_only() {
     panel.console.open_channel(ChannelTab::GuildGuest(HOST));
     panel.text = "#w psst".into();
     assert_eq!(request(&mut panel), None, "an inline command wins");
-    for refused in [" ".to_owned(), "x".repeat(1_021), "bad\0text".to_owned()] {
+    for refused in [
+        " ".to_owned(),
+        "x".repeat(256),
+        format!("{}x", " ".repeat(1_020)),
+        "bad\0text".to_owned(),
+        "two\nlines".to_owned(),
+        "hidden\u{85}".to_owned(),
+    ] {
         panel.text = refused;
         assert_eq!(request(&mut panel), Some(None));
         assert!(panel.feedback.take().is_some());
@@ -80,6 +87,13 @@ fn a_guest_line_goes_to_the_selected_room_only() {
     panel.text = "hello".into();
     assert_eq!(request(&mut panel), Some(Some((HOST, "hello".into()))));
     assert_eq!(request(&mut panel), Some(None), "one line at a time");
+    panel.pending = false;
+    panel.text = format!(" {} ", "ż".repeat(255));
+    assert!(
+        matches!(request(&mut panel), Some(Some(_))),
+        "{:?}",
+        panel.feedback
+    );
 }
 
 #[test]
@@ -100,6 +114,7 @@ fn an_unknown_guild_line_asks_for_the_rooms_again() {
 fn joining_the_host_guild_moves_its_lines_to_the_guild_channel() {
     let mut panel = panel();
     panel.console.open_channel(ChannelTab::GuildGuest(HOST));
+    panel.text = "thanks".into();
     panel.lines = vec![line(HOST, 2, "welcome")];
     panel.recipients = vec![None];
     close_own_guild(&mut panel);
@@ -107,11 +122,16 @@ fn joining_the_host_guild_moves_its_lines_to_the_guild_channel() {
     panel.guild = GuildRoomState::Member {
         guild_id: HOST,
         rank: 3,
-        motd: String::new(),
+        motd: "Raid at eight".into(),
     };
     close_own_guild(&mut panel);
     assert!(room(&panel.console, HOST).is_none());
-    panel.console.open_channel(ChannelTab::Guild);
+    // The selected guest tab hands over to the guild channel, with the draft for the same guild.
+    assert_eq!(panel.console.current, Some(ChannelTab::Guild));
+    assert_eq!(panel.console.channels, [ChannelTab::Guild]);
+    assert!(panel.guild_open);
+    assert_eq!(panel.text, "thanks");
+    assert_eq!(panel.guild_motd_notice.as_deref(), Some("Raid at eight"));
     assert!(panel_text(&panel).contains("[Guild] Ada: welcome"));
 }
 
@@ -125,8 +145,20 @@ fn a_draft_for_an_ended_invitation_never_reaches_another_channel() {
     assert_eq!(panel.console.current, Some(tab.clone()));
     assert_eq!(request(&mut panel), Some(None));
     assert!(panel.feedback.is_some() && !panel.pending);
-    // The tab closes with the next room list after the player left it.
+    // The tab closes as soon as the player leaves it, whichever tab comes next.
+    let mut fixed = panel.console.clone();
+    fixed.select(crate::chat::ConsoleTab::All);
+    assert!(fixed.current.is_none() && !fixed.channels.contains(&tab));
     panel.console.open_channel(ChannelTab::Guild);
-    replace_rooms(&mut panel.console, Vec::new());
-    assert!(!panel.console.channels.contains(&tab));
+    assert_eq!(panel.console.channels, [ChannelTab::Guild]);
+}
+
+#[test]
+fn an_open_invitation_keeps_its_tab_when_the_player_looks_elsewhere() {
+    let mut panel = panel();
+    let tab = ChannelTab::GuildGuest(HOST);
+    panel.console.open_channel(tab.clone());
+    panel.console.open_channel(ChannelTab::Guild);
+    panel.console.select(crate::chat::ConsoleTab::All);
+    assert!(panel.console.channels.contains(&tab));
 }
