@@ -88,7 +88,7 @@ impl Table {
         }
         match (row.kind, row.settles_from) {
             (Kind::PhaseSettlement, Some([minimum, maximum]))
-                if 0 <= minimum && minimum <= maximum && maximum < row.maximum => {}
+                if (0..=maximum).contains(&minimum) && maximum < row.maximum => {}
             (Kind::PhaseSettlement, _) | (_, Some(_)) => {
                 return Err("invalid settles_from".to_owned());
             }

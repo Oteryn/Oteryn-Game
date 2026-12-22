@@ -87,6 +87,7 @@ still need Rust:
    pre-NPC defaults and train successors).
 9. `content/quests/kill-counters/` holds the fixed native kill counters and, per row, their
    rule. A new rule kind needs Rust.
+10. `content/quests/kill-objectives/` holds the native kill objectives and the Spike party hunts.
 
 Hand lists of existing Quests keep their order: it is a precedence.
 

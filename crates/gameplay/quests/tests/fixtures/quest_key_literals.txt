@@ -40,7 +40,7 @@ quest/ice_islands_seals.rs 4
 quest/ice_seal_paint.rs 4
 quest/isle_of_evil.rs 4
 quest/item_disguises.rs 2
-quest/kill_objectives.rs 24
+quest/kill_objectives.rs 3
 quest/koshei_amulet.rs 5
 quest/last_creep_native.rs 2
 quest/lightbearer.rs 2
