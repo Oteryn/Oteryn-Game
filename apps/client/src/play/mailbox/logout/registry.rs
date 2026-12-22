@@ -318,6 +318,7 @@ impl ExchangeRegistry {
         }
         crate::play::activity_scope::discard_commands(mailbox);
         mailbox.cancel_queued_requests(&owned);
+        mailbox.release_refused_requests();
         mailbox.cancel_world_gameplay_requests_with_reservations(
             owned.contains(&ExchangeSlot::ItemMove),
             #[cfg(bevy_shell)]

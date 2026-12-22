@@ -145,6 +145,12 @@ pub(in crate::play) async fn wire_admission_with_scope(
                     entries: Vec::new(),
                 })
                 .map_err(|error| format!("{error:?}"))?;
+            let combat = wire::attack::encode_actor_combat_state(&wire::attack::ActorCombatState {
+                target: None,
+                modes: wire::attack::FightModes::DEFAULT,
+                in_fight: false,
+            })
+            .map_err(SessionError::Attack)?;
             let mut domains = vec![DomainSnapshot {
                 domain_id: 1,
                 revision: 1,
@@ -165,6 +171,14 @@ pub(in crate::play) async fn wire_admission_with_scope(
                     revision: 1,
                     snapshot_type: 1,
                     payload: inventory,
+                });
+            }
+            if caps.contains(&wire::attack::CAPABILITY_ATTACK_V1) {
+                domains.push(DomainSnapshot {
+                    domain_id: wire::attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
+                    revision: 1,
+                    snapshot_type: wire::attack::SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
+                    payload: &combat,
                 });
             }
             if let Some(views) = &container_views {
@@ -538,3 +552,6 @@ fn elite_bounty_completion_projects_platinum_reward_balances() -> Result<(), Str
 
 #[path = "tests_audit/logout.rs"]
 mod logout;
+
+#[path = "tests_audit/server_answers.rs"]
+mod server_answers;
