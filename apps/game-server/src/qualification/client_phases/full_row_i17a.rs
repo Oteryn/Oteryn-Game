@@ -1,5 +1,6 @@
 //! I17a: hotkey equip, a worn item by definition id from the backpack and from a loot pouch.
-//! Buys a leather helmet (3355) and a bag (2853) from an NPC seller with the character's own gold,
+//! Uses the worn starter leather helmet (3355), taken off first, or buys one when the character
+//! has none, and buys a bag (2853) from an NPC seller with the character's own gold. It then
 //! equips the helmet from the backpack (Moved, Head slot, backpack debit), toggles it back,
 //! then moves it into the bag and equips from there: with capability 180 (carried selection)
 //! the server must equip it; without it the server must refuse `NotSupported` with no change
@@ -277,13 +278,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let helmet = reference(3355)?;
     let bag = reference(2853)?;
     let mut client = connect_world(clients, 0xe1).await?;
-    // A spare helmet in the backpack would be picked by the hotkey instead of the pouch one.
+    // A second helmet would be picked by the hotkey instead of the pouch one.
     let spare = quantity(&client, helmet)?;
-    if spare != 0 || worn(&client, helmet).is_some() {
+    let wearing = worn(&client, helmet).is_some();
+    if spare + u64::from(wearing) > 1 {
         logout(&mut client).await?;
-        return Err(format!("step=precondition observed=helmet-backpack:{spare};needed:character-without-leather-helmet").into());
+        return Err(format!("step=precondition observed=helmet-backpack:{spare},worn:{wearing};needed:at-most-one-leather-helmet").into());
     }
-    buy(&mut client, world, 3355, 1).await?;
+    if wearing {
+        expect(&mut client, helmet, "starter-toggle-off", Out::Moved).await?;
+        settle(&mut client, helmet, false).await?;
+        wait_quantity(&mut client, helmet, 1).await?;
+    } else if spare == 0 {
+        buy(&mut client, world, 3355, 1).await?;
+    }
     buy(&mut client, world, 2853, 1).await?;
     expect(&mut client, helmet, "equip-from-backpack", Out::Moved).await?;
     settle(&mut client, helmet, true).await?;
