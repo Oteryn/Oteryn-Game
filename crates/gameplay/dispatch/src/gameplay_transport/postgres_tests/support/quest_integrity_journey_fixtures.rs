@@ -245,11 +245,18 @@ async fn play(h: &Harness, catalogue: &Arc<QuestStateCatalogue>, quest: &BoundQu
         owner.admit_premium(id(40), admitted.game_session_id);
     }
     owner.admit_quest_session(&admitted).await;
-    super::qd_world_fixtures::select_talk_capabilities(
-        &owner,
-        &mut admitted,
-        &[3, 4, 6, 11, 12, 14, 15, 16, 18],
-    )?;
+    // This owner has no bundle map, so its own offer lacks NPC service (3) and
+    // every talk command would be refused. Production Worlds always offer it.
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[3, 4, 6, 11, 12, 14, 15, 16, 18],
+        )
+        .ok_or("capabilities")?;
+    assert!(
+        admitted.continuity.selected_capabilities.contains(3),
+        "native journeys talk to NPCs"
+    );
     let mut state = BTreeMap::new();
     let mut command = 20_000;
     for stage in &quest.stages {
