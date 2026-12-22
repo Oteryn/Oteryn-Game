@@ -52,7 +52,7 @@ These tests pinned the old behaviour or a state that the session loop cannot rea
   reply was on its way, so it is delivered.
 - `held_paid_imbue_result_is_visible_after_logout_refusal`: the confirmed quote stays.
 - `gift_of_life_chat_namespace_and_session_end_fence_status`: a refused logout is not a session end;
-  the reply arrives before the refusal and its status stays.
+  the status read still counts after it.
 - `f_read_preserves_registry_owned_cleanup_slots`: it marked panels without any request; now only the
   panel of the registered read is marked. The assertions are unchanged.
 - `a_death_after_a_refused_logout_can_be_acknowledged`: it took a query from the queue and never

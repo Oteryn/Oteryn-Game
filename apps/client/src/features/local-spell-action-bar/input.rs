@@ -653,11 +653,7 @@ mod gift_of_life_tests {
                     read(&mut commands)?;
                     link.request_logout();
                     assert!(matches!(commands.try_recv()?, PlayCommand::Logout));
-                    // The session goes on: the reply already on its way is this session's status.
-                    outbox.wheel_result(&response(STATUS, CommandStatus::Accepted, payload(3, 0)));
                     outbox.logout_refused(None);
-                    assert!(link.spell_slot_tooltips()[0].contains("Stage 3 · Ready"));
-                    continue;
                 }
                 "logout" => outbox.logged_out(),
                 _ => outbox.end(PublicClass::SessionUnavailable),
@@ -665,7 +661,7 @@ mod gift_of_life_tests {
             outbox.wheel_result(&response(STATUS, CommandStatus::Accepted, payload(3, 0)));
             let label = &link.spell_slot_tooltips()[0];
             assert!(
-                !label.contains("Inactive") && !label.contains("Ready"),
+                !label.contains("Inactive") && label.contains("Ready") == (end == "logout refusal"),
                 "{end}: {label}"
             );
             let (fresh, mut fresh_commands, fresh_outbox) = play_channel();
