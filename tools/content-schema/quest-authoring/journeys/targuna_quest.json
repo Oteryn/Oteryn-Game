@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "quest": "oteryn:quest.targuna_quest",
-  "coverage": "journey",
-  "scope": "Arrival on the island and both chests on foot, once each.",
+  "coverage": "slice",
+  "scope": "Arrival on the island and both chests on foot, once each. The later Targuna missions (NPC talks and kills) are not played.",
   "start": [31936, 31928, -7],
   "steps": [
     {"step": "north", "at": [31936, 31927, -7], "tracks": {"oteryn:quest-progress/crystalserver/quest/u15_24/targuna/main_continent_hint": 1, "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/questline": 1, "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/mission": 1, "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/daily_reward": 1, "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/deposit_gold": 1, "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/stash_item": 1, "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/take_from_stash": 1, "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/withdraw_gold": 1}},
