@@ -935,16 +935,22 @@ handshake to the end of its admission. In a burst of 200, 136 logins waited behi
 evidence queue of 200 could never fill. The place protects against peers nobody has authenticated: the
 processor time of handshakes, and entry frames of up to 1 MiB each.
 
-A login now gives the place back when the handshake is done and its entry frame is read, if the frame has at
-most 32 KiB. Every valid login fits in that. The handshakes stay at 64 at once, and the frames retain at most
+A connection now gives the place back as soon as its handshake is done, and waits for its entry frame without
+one. A frame of at most 32 KiB is read without a place; every valid login fits in that. A larger frame takes a
+place again before its buffer exists. The handshakes stay at 64 at once, and the frames retain at most
 72 MiB instead of 64. What follows is bounded by the 256 connections before admission and by the evidence
-queue. Larger frames, cast viewers and World login probes keep the place, because they have no queue of their
+queue. Larger frames, cast viewers and World login probes take a place, because they have no queue of their
 own. The test `two_hundred_logins_wait_for_no_handshake_unit` holds 200 logins in the admission at once.
 
 **Silent peers.** 64 peers that connect and send nothing used to hold all places until the entry deadline,
-20 s in the node configuration. A peer now has 5 s with a place for the handshake and its entry frame
-(`listener.handshake_deadline_ms`, 5000 when absent). The entry deadline still covers the wait for the place.
-The test `silent_peers_keep_a_login_out_for_the_handshake_deadline_only` holds all 64 places that way.
+20 s in the node configuration. A peer now has 5 s with a place for its handshake
+(`listener.handshake_deadline_ms`, 5000 when absent). After the handshake a peer may stay silent until the
+entry deadline, because a client may open its next connection ahead of its login. It holds one of the 256
+connections before admission in that time, but no place. The tests are
+`silent_peers_keep_a_login_out_for_the_handshake_deadline_only`,
+`peers_silent_after_tls_keep_no_login_from_its_handshake_unit` and
+`a_connection_opened_ahead_keeps_no_unit_and_may_speak_after_the_handshake_deadline`. The change that lets the
+silent peer wait without a place is not compiled or run yet.
 
 **Forged grants.** A login checks the signature, bindings and times of its grant in memory before its first
 database read, while the node has a trust answer about the key that is younger than 2 s. Under load that is
@@ -956,8 +962,12 @@ evidence is unchanged, so the early one can refuse a login but never admit one.
 What stays open:
 
 - A login still waits while 64 handshakes run. That is processor time, about as long as the handshakes take.
-- Silent peers that keep coming back can still take places, for 5 s each. Only a limit per address in front
-  of the node stops that.
+- **Limit per address before admission, configurable.** The listener has none, so one address can hold all 256
+  connections before admission until the entry deadline. The listener cannot tell the addresses apart today:
+  the Platform edge passes the raw TCP stream on and sends no PROXY protocol header (ADR-0024), so by reading
+  every player arrives from the address of the edge. The limit therefore belongs in the edge, or the edge must
+  send the header first. A small fixed number would also hit load tests and players who share one address.
+  To be decided before the server is open to the public.
 - Logins with an unknown key id read the database before their grant is checked, at most 256 at once.
 - The slots and the queue together hold 232 logins. With more than 232 in the evidence step at once, the rest
   are refused for the moment and retry inside their admission.
