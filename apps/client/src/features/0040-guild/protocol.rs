@@ -15,6 +15,26 @@ impl Outbox {
         );
     }
 
+    /// The capabilities on top of the guild panel: guest chats (656), member activity (657) and
+    /// actions by character name (801).
+    pub(in crate::play) fn guild_extensions_initialize(
+        &self,
+        guests: bool,
+        activity: bool,
+        by_name: bool,
+    ) {
+        let mut mailbox = lock(&self.0);
+        mailbox.guild.by_name = by_name;
+        mailbox.guild.activity.selected = activity;
+        let chats = &mut mailbox.chat.console;
+        chats.guests.selected = guests;
+        chats.guests.refresh();
+        if !guests {
+            oteryn_client_ui::chat_guild_guest::replace_rooms(chats, Vec::new());
+            mailbox.chat.discard_ended_draft();
+        }
+    }
+
     /// Refresh membership views after opening or an accepted membership change.
     pub(in crate::play) async fn guild_run(
         &self,
@@ -26,6 +46,13 @@ impl Outbox {
             return self.guild_motd_run(session, command).await;
         }
         let reply = session.guild(command).await?;
+        if let GuildReply::GuestRooms { result } = reply {
+            let chat = &mut lock(&self.0).chat;
+            let now = std::time::Instant::now();
+            oteryn_client_ui::chat_guild_guest::rooms_result(&mut chat.console, result, now);
+            chat.discard_ended_draft();
+            return Ok(());
+        }
         let refresh =
             matches!(&reply, GuildReply::Intent { result: Some(result), .. } if result.code == 1);
         let own = matches!(command, GuildCommand::Query(guild::GuildQuery::Own));
@@ -68,6 +95,9 @@ impl Outbox {
             }
         }
         let mut mailbox = lock(&self.0);
+        if refresh {
+            mailbox.chat.console.guests.refresh();
+        }
         let mut refusal = None;
         for reply in &replies {
             oteryn_client_ui::guild::apply_result(&mut mailbox.guild, reply);

@@ -69,7 +69,9 @@ impl RollingFile {
             .read(true)
             .write(true)
             .open(self.directory.join(".lock"))?;
-        lock.try_lock().map_err(io::Error::from)?;
+        with_lock(&lock, || self.append(date, text, &mut capped_date))
+    }
+    fn append(&self, date: &str, text: &str, capped_date: &mut Option<String>) -> io::Result<()> {
         let name = format!("client-{date}.log");
         let mut file = fs::File::options()
             .create(true)
@@ -115,6 +117,15 @@ impl RollingFile {
         }
         Ok(total)
     }
+}
+
+/// Unlocks explicitly: a child process that is being spawned holds a copy of the handle until
+/// it executes its program, and closing only this handle would leave the file locked until then.
+pub(super) fn with_lock(lock: &fs::File, write: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    lock.try_lock().map_err(io::Error::from)?;
+    let written = write();
+    let unlocked = lock.unlock();
+    written.and(unlocked)
 }
 
 type LogWrite = (SystemTime, String);

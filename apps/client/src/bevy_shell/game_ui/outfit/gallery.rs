@@ -250,6 +250,13 @@ impl State {
 }
 
 #[cfg(test)]
+#[test]
+fn outfit_owned_familiar_is_saved_and_reloaded()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    tests::owned_familiar_is_saved_and_reloaded()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use oteryn_client_runtime::cyclopedia_character::gallery::{
@@ -501,8 +508,7 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn outfit_owned_familiar_is_saved_and_reloaded() -> Result<(), Error> {
+    pub(super) fn owned_familiar_is_saved_and_reloaded() -> Result<(), Error> {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| {

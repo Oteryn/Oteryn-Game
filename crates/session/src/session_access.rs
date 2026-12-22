@@ -334,6 +334,12 @@ impl<S: SessionStream> Session<S> {
         &self.inventory_npc_purchase_ids
     }
 
+    /// Returns (and clears) the purchase command IDs whose items reached the inventory since the
+    /// last call; unlike the view above it survives later inventory deltas.
+    pub fn take_delivered_npc_purchases(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.delivered_npc_purchases)
+    }
+
     /// The open corpse after every delta applied so far (the default means nothing is open);
     /// `Some` exactly when capability 4 is selected.
     pub fn open_container(&self) -> Option<&OpenContainer> {

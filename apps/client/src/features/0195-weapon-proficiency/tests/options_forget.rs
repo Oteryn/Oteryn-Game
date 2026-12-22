@@ -418,10 +418,14 @@ fn proficiency_projected_notice_retires_after_options_marker_failure() -> TestRe
 fn check_projected_notice_after_options(marker_failure: bool) -> TestResult {
     use crate::play::{PlayEvent, feature_0195_weapon_proficiency::protocol::receipt};
 
-    for (remember, character) in [
-        (true, "projected-options-remember"),
-        (false, "projected-options-stay"),
-    ] {
+    // Forgetting retires the notices of the named character in the whole process, so the two
+    // parallel tests must not share one.
+    let characters = if marker_failure {
+        ["projected-marker-remember", "projected-marker-stay"]
+    } else {
+        ["projected-options-remember", "projected-options-stay"]
+    };
+    for (remember, character) in [true, false].into_iter().zip(characters) {
         proficiency_recovery_thread(move || {
             let (link, commands, outbox) =
                 crate::play::PlayLink::proficiency_notice_test_channel(character, !remember)?;

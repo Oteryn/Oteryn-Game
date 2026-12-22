@@ -99,6 +99,8 @@ pub fn request(panel: &mut NpcShopPanel, intent: Intent) -> Option<NpcShopComman
     panel.pending = true;
     panel.result = None;
     panel.feedback = None;
+    // The next reply belongs to this action, not to the purchase before it.
+    panel.live.purchase = None;
     Some(NpcShopCommand(value))
 }
 

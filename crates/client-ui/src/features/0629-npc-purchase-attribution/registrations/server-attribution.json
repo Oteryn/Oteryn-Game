@@ -2,15 +2,22 @@
   "mechanic": "0629-npc-purchase-attribution",
   "kind": "handlers",
   "id": "0629-npc-purchase-attribution-server",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
   "direction": "server_to_client",
-  "reason": "Session applies command attribution and exposes it to the client. The NPC shop panel does not show per-command attribution.",
+  "capability": 629,
+  "entry_owner": "native",
+  "entry": "features/0081-npc-shop/protocol.rs::Outbox::npc_purchases_publish",
+  "test": "features/0081-npc-shop/tests/lifecycle.rs::npc_shop_names_the_purchase_each_result_and_delivery_belongs_to",
+  "push_messages": [
+    "CharacterInventory"
+  ],
+  "reducer": "features/0081-npc-shop/protocol.rs::Outbox::npc_purchases_publish",
   "not_applicable": {
-    "state": "The Session owns attribution on the inventory view.",
-    "protocol": "The Session decodes attributed inventory replacements.",
-    "view": "The existing shop panel shows the resulting inventory.",
+    "state": "The live shop state keeps the last purchase and its command.",
+    "protocol": "Session decodes attributed inventory replacements and reports their commands.",
+    "view": "The trade panel names the purchase of each result and delivery.",
     "input": "Attribution adds no client input.",
-    "settings": "Attribution is negotiated with the session."
+    "settings": "This capability adds no client settings."
   }
 }
