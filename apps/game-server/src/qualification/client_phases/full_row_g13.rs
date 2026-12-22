@@ -5,7 +5,7 @@
 //! 3. Open the Cyclopedia offence augment page (command 388) and require at least one augment
 //!    row from an equipped source.
 //!
-//! The fixture prepares the C12 monk build and grants the Fists of Enlightenment (50271); the row
+//! The fixture gives the row's own Character the C12 monk build and grants the Fists of Enlightenment (50271); the row
 //! equips them over the ordinary hotkey command, so the augment rows come from the worn item.
 
 use super::*;
@@ -227,11 +227,11 @@ async fn equip(client: &mut DevClientSession) -> TestResult {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let identity =
-        character_prep::dedicated_character(clients, "NODE_BOOT_C12_MONK_ACCOUNT").await?;
+        character_prep::dedicated_character(clients, "NODE_BOOT_G13_MONK_ACCOUNT").await?;
     let clients = &identity.clients(clients);
     character_prep::declare_seeded(
         "G13.full",
-        "level 80 monk build and one carried item 50271",
+        "level 80 monk build with items 3276, 3003 and 3457, and one carried item 50271",
         "spell augments need a worn augment source",
     );
     let mut seed = connect_character(clients, 0x74, 0).await?;
