@@ -39,9 +39,9 @@ const STEPS: [&str; 10] = [
     "admission", "tabs", "baseline", "critical", "leech", "reflect", "cleave", "perfect-shot", "fatal", "refusal-relog",
 ];
 const FIGHT_SECONDS: u64 = 25;
-/// The attributed damage frames carry no critical, fatal or perfect-shot mark, so the client
-/// cannot tell those hits from ordinary damage.
-const UNMARKED: &str = "needed=server-mark-on-the-hit;ValueText-has-no-critical-fatal-or-perfect-shot-mark;source=crates/protocol-oteryn/src/presentation.rs:101";
+/// The server marks these hits (critical effect 173, fatal effect 230, the perfect-shot text),
+/// but this row neither grants the gear that produces them nor asserts those marks yet.
+const UNMARKED: &str = "needed=marking-gear-and-assertion-of-the-server-hit-marks;source=crates/gameplay/dispatch/src/gameplay_transport/attack/equipped_offence.rs:157";
 
 struct Row {
     started: std::time::Instant,
