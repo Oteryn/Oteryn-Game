@@ -22,9 +22,28 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             .all(|entry| entry.mission.as_deref() != Some("paw_and_fur_hunting_elite"))
     );
     // M03 admits the anniversary journal ahead of the existing alphabetical entries.
+    let entries: Vec<_> = crate::r4_entries::rows("journals", "journals")
+        .expect("journal entries")
+        .iter()
+        .map(|row| row["key"].as_str().expect("journal key").to_owned())
+        .collect();
     assert_eq!(
-        loaded.content.active().quests()[0].key,
-        "oteryn:quest.25_years_of_tibia_quest"
+        loaded
+            .content
+            .active()
+            .quests()
+            .iter()
+            .map(|quest| &quest.key)
+            .find(|key| !entries.contains(key))
+            .map(String::as_str),
+        Some("oteryn:quest.25_years_of_tibia_quest")
+    );
+    assert!(
+        loaded
+            .content
+            .active()
+            .quests()
+            .is_sorted_by(|left, right| left.key < right.key)
     );
     let first = loaded
         .content
@@ -232,7 +251,51 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
         super::super::super::loader::load_embedded_quest_state("content-1").expect("state");
     let mut texts: serde_json::Value = serde_json::from_str(TEXTS).expect("texts");
     texts["texts"][0]["text"] = "corrupted".into();
-    assert!(parse(QUESTS, &texts.to_string(), &lowered).is_err());
+    assert!(
+        parse(
+            QUESTS,
+            &texts.to_string(),
+            crate::r4_entries::R4_JOURNALS,
+            &lowered
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn quest_log_content_names_the_entry_document_of_a_refused_journal() {
+    const NAME: &str = "r4_refused.json";
+    let lowered =
+        super::super::super::loader::load_embedded_quest_state("content-1").expect("state");
+    let valid = json_file("r4_quarry_survey.json");
+    let load = |document: &serde_json::Value| {
+        parse(QUESTS, TEXTS, &[(NAME, &document.to_string())], &lowered)
+    };
+    let loaded = load(&valid).expect("unchanged entry journal");
+    let quests = loaded.content.active().quests();
+    assert!(quests.iter().any(|quest| {
+        quest.key == "oteryn:quest.authored.quarry_survey" && quest.title == "Quarry Survey"
+    }));
+    for (pointer, bytes) in [
+        ("/journals/0/title", 0),
+        ("/journals/0/title", 129),
+        ("/journals/0/missions/0/name", 0),
+        ("/journals/0/missions/0/name", 129),
+        ("/journals/0/missions/0/stages/1/text", 1025),
+    ] {
+        let mut bad = valid.clone();
+        *bad.pointer_mut(pointer).expect(pointer) = "x".repeat(bytes).into();
+        let error = load(&bad).err().unwrap_or_default();
+        assert!(error.starts_with(NAME), "{pointer} {bytes}: {error}");
+    }
+}
+
+fn json_file(name: &str) -> serde_json::Value {
+    let (_, text) = crate::r4_entries::R4_JOURNALS
+        .iter()
+        .find(|(entry, _)| *entry == name)
+        .expect("journal entry");
+    serde_json::from_str(text).expect("journal document")
 }
 
 #[test]

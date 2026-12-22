@@ -985,9 +985,26 @@ impl Callback {
 #[serde(deny_unknown_fields)]
 struct Document {
     schema: u32,
+    #[serde(default, deserialize_with = "present_provenance")]
+    provenance: Option<Provenance>,
     callbacks: Vec<Callback>,
     #[serde(default)]
     light_period_items: Vec<light_period::Binding>,
+}
+
+/// An entry document names its own provenance. Hand-listed documents take it
+/// from their registration and refuse the field.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Provenance {
+    Authored,
+}
+
+/// Only an absent field means no provenance; a written `null` is refused.
+fn present_provenance<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Provenance>, D::Error> {
+    Provenance::deserialize(deserializer).map(Some)
 }
 
 const NEW_FRONTIER_PRISON_CALLBACKS: &str =
@@ -1428,14 +1445,6 @@ fn load_callback_documents(
         include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
         true,
     )?);
-    callbacks.extend(parse_with_provenance(
-        include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
-        true,
-    )?);
-    callbacks.extend(parse_with_provenance(
-        include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
-        true,
-    )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/the-first-dragon.json"
     ))?);
@@ -1556,7 +1565,7 @@ fn load_callback_documents(
     callbacks.extend(parse(spike_mound::DOCUMENT)?);
     let shared_count = callbacks.len();
     for (name, text) in entries {
-        let added = parse(text).map_err(|error| format!("{name}: {error}"))?;
+        let added = parse_entry(text).map_err(|error| format!("{name}: {error}"))?;
         if callbacks.len() + added.len() > MAX_EMBEDDED_CALLBACKS {
             return Err(format!("{name}: callback runtime registry bounds"));
         }
@@ -1858,7 +1867,24 @@ fn validate_feaster_vengoth(callback: &Callback) -> Result<(), String> {
 }
 
 fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, String> {
-    let mut document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if document.provenance.is_some() {
+        return Err("callback provenance outside an entry document".into());
+    }
+    validate_document(text, document, authored)
+}
+
+fn parse_entry(text: &str) -> Result<Vec<Callback>, String> {
+    let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let authored = matches!(document.provenance, Some(Provenance::Authored));
+    validate_document(text, document, authored)
+}
+
+fn validate_document(
+    text: &str,
+    mut document: Document,
+    authored: bool,
+) -> Result<Vec<Callback>, String> {
     if text == cradle::SOURCE {
         cradle::expand(document.callbacks.first_mut().ok_or("Cradle lever")?)?;
     }
@@ -3144,6 +3170,15 @@ mod tests {
         assert!(loaded.contains(&added));
         assert!(loaded.contains(original));
 
+        // A written null is neither a donor row nor an authored one, in both document kinds.
+        parse(&valid)?;
+        let null = valid.replacen('{', "{\"provenance\":null,", 1);
+        assert!(parse(&null).is_err());
+        let error = load_callback_documents(&[("null.json", &null)], &[])
+            .err()
+            .ok_or("null provenance was admitted")?;
+        assert!(error.starts_with("null.json"), "{error}");
+
         parse(&collision)?;
         let error = load_callback_documents(&[("collision.json", &collision)], &[])
             .err()
@@ -4149,6 +4184,67 @@ mod tests {
     }
 
     #[test]
+    fn authored_world_entry_registers_from_its_document_alone() -> Result<(), String> {
+        let mut document = serde_json::json!({
+            "schema": 1,
+            "provenance": "authored",
+            "callbacks": [{
+                "key": "oteryn:quest-callback/authored-entry-test/inspect",
+                "quest": "oteryn:quest.authored.entry_test",
+                "trigger": "step_in",
+                "selector": {
+                    "position": {"x": 1, "y": 1, "floor": -9},
+                    "unique": null, "action": null, "appearance": null
+                },
+                "lever": null,
+                "reversible": false,
+                "passages": [],
+                "teleport": null,
+                "storage": [{
+                    "track": "oteryn:quest-progress/entry-test/stage",
+                    "minimum": 1, "maximum": 1, "set": 2
+                }],
+                "offerings": [],
+                "return_on_failure": false,
+                "success_message": "Noted.",
+                "requires_world_admission": true,
+                "sources": ["oteryn-authored:content/quests/authored-recipes/entry-test.json"]
+            }]
+        });
+        let load = |document: &serde_json::Value| {
+            load_callback_documents(&[("r4_entry_test.json", &document.to_string())], &[])
+        };
+        let key = "oteryn:quest-callback/authored-entry-test/inspect";
+        let callbacks = load(&document)?;
+        assert!(callbacks.iter().any(|callback| callback.key == key));
+        // Only an entry names its provenance.
+        for authored in [false, true] {
+            assert!(parse_with_provenance(&document.to_string(), authored).is_err());
+        }
+
+        for (pointer, value) in [
+            ("/provenance", serde_json::json!("donor")),
+            ("/provenance", serde_json::Value::Null),
+            (
+                "/callbacks/0/key",
+                serde_json::json!("oteryn:quest-callback/entry-test/inspect"),
+            ),
+            (
+                "/callbacks/0/sources/0",
+                serde_json::json!("oteryn:content/quests/authored-recipes/entry-test.json"),
+            ),
+        ] {
+            let mut bad = document.clone();
+            *bad.pointer_mut(pointer).ok_or(pointer)? = value;
+            let error = load(&bad).err().ok_or(pointer)?;
+            assert!(error.starts_with("r4_entry_test.json: "), "{error}");
+        }
+        document["callbacks"][0]["unknown"] = true.into();
+        assert!(load(&document).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn lane_qengine_shared_access_rejects_ambiguous_or_unbounded_effects() -> Result<(), String> {
         let source: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../content/quests/shared-access-callbacks.json"
@@ -4247,6 +4343,27 @@ mod tests {
                 "read-only USE acquired a write transition"
             );
             assert!(catalogue.track(&callback.storage[0].track).is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn world_document_tracks_equal_the_registered_ones() -> Result<(), String> {
+        let held: serde_json::Value = serde_json::from_str(include_str!("../../../../../tools/content-schema/quest-authoring/batch3_c/held-world/the_order_of_the_stag.json")).map_err(|e| e.to_string())?;
+        let gate = serde_json::json!({"schema": 1, "callbacks": [held["callbacks"][1].clone()]});
+        let quarry: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/quests/world-callbacks/r4_quarry_survey.json"
+        ))
+        .map_err(|e| e.to_string())?;
+        let mut catalogue = QuestStateCatalogue::empty("content-1").ok_or("catalogue")?;
+        let mut expected = BTreeSet::new();
+        // The second gate finds its track registered and creates nothing.
+        for (document, created) in [(&gate, true), (&gate, false), (&quarry, true)] {
+            let known = catalogue.tracks.len();
+            catalogue = extend_callbacks(catalogue, &parse_entry(&document.to_string())?)?;
+            expected.extend(crate::r4_entries::document_tracks(document));
+            assert_eq!(catalogue.tracks.len() > known, created);
+            assert!(catalogue.tracks.keys().eq(&expected));
         }
         Ok(())
     }

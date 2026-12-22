@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[
             "authored-bindings",
             "claim-sets",
+            "journals",
             "native-counterparts",
             "native-death-bindings",
             "native-reward-callbacks",

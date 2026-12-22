@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.quarry_survey",
+      "title": "Quarry Survey",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/quarry-survey/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Inspect the quarry floor",
+          "track": "oteryn:quest-progress/quarry-survey/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Enter the quarry below the Warrens and inspect the floor."
+            },
+            {
+              "value": 2,
+              "text": "Report the fresh spoil to Neris Vale. Say quarry report."
+            },
+            {
+              "value": 3,
+              "text": "Neris logged the fresh spoil in the survey ledger."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

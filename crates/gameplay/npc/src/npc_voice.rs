@@ -29,6 +29,8 @@ const PURPOSE: &str = "NPC_VOICE";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoiceError {
     ContentSourceMismatch,
+    /// An embedded Quest contact or greeting document is invalid; the text names it.
+    QuestDocument(&'static str),
     NotCurrentNpc,
     OccurrenceSuperseded,
     Draw,
