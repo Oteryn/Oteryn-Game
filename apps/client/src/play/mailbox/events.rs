@@ -165,8 +165,12 @@ impl Mailbox {
                         delta.server_sequence != sequence
                             || delta.base_revision != delta.new_revision
                     } else {
-                        // Presentation cues are transient and never part of a join snapshot.
-                        matches!(event, SessionEvent::Presentation(_))
+                        // Presentation cues and notice categories are transient and never part
+                        // of a join snapshot.
+                        matches!(
+                            event,
+                            SessionEvent::Presentation(_) | SessionEvent::ServerMessageCategory(_)
+                        )
                     }
                 })
                 .for_each(drop);
@@ -189,6 +193,10 @@ impl Mailbox {
         crate::play::feature_local_spell_action_bar::protocol::vitals_events(self, &events);
         self.death_protection_events(&events);
         self.dialogue_events(&events);
+        crate::play::feature_0232_team_finder_members::protocol::notices(
+            &mut self.discovery.teams,
+            &events,
+        );
         self.npc_shop_events(&events);
         for event in &events {
             if let SessionEvent::ServerSaveCountdown(delta) = event {

@@ -1,10 +1,10 @@
 //! Numbers merge only within the initial 40% of the original cue's lifetime.
 use super::*;
 pub(super) fn merge(cues: &mut [VisualCue], kind: PresentationEventKind, now: Instant) -> bool {
-    let PresentationEventKind::ValueText { position, primary, secondary, .. } = kind else { return false; };
+    let PresentationEventKind::ValueText { position, primary, secondary, perfect_shot, .. } = kind else { return false; };
     for cue in cues.iter_mut().rev() {
         if now.saturating_duration_since(cue.received) > std::time::Duration::from_millis(400) { continue; }
-        let PresentationEventKind::ValueText { position: at, primary: old, secondary: extra, .. } = &mut cue.kind else { continue; };
+        let PresentationEventKind::ValueText { position: at, primary: old, secondary: extra, perfect_shot: marked, .. } = &mut cue.kind else { continue; };
         if *at != position || old.color != primary.color { continue; }
         let Some(sum) = old.value.checked_add(primary.value) else { continue; };
         let merged_extra = match (*extra, secondary) {
@@ -17,6 +17,8 @@ pub(super) fn merge(cues: &mut [VisualCue], kind: PresentationEventKind, now: In
         };
         old.value = sum;
         *extra = merged_extra;
+        // A sum that contains a Perfect Shot keeps its marker.
+        *marked |= perfect_shot;
         return true;
     }
     false

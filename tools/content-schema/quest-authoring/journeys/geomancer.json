@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.geomancer_quest",
+  "coverage": "journey",
+  "scope": "Cave entry, six floors down on foot, and the cache once.",
+  "start": [32419, 32017, -7],
+  "sites": [[32390, 32008]],
+  "steps": [
+    {"step": "west", "at": [32418, 32017, -7], "tracks": {"oteryn:quest-progress/chosen-source/geomancer_quest/s1": 1, "oteryn:quest-progress/chosen-source/geomancer_quest/s1/visited/entry": 1}},
+    {"walk": [32456, 32008, -13], "reach": 1},
+    {"claim": [32456, 32008, -13], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3028", "quantity": 1}, {"item": "oteryn:item.tibia.i3029", "quantity": 1}, {"item": "oteryn:item.tibia.i3097", "quantity": 1}]}]}
+  ],
+  "end": {"completes": false, "tracks": {"oteryn:quest-progress/chosen-source/geomancer_quest/s1": 1, "oteryn:quest-progress/chosen-source/geomancer_quest/s1/visited/entry": 1}}
+}

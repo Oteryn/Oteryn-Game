@@ -7,18 +7,19 @@ mode: IMPLEMENT
 status: implementing
 repository: Oteryn/Oteryn-Game
 base_branch: staging
-branch: claude/happy-davinci-ijz3wy-qmod
+branch: claude/happy-davinci-ijz3wy-qjd
 issue: 1622
-pr: null
-base_sha: f807b679a4a6cdae64dd37fcef5c09265601fc8d
+pr: 4133
+base_sha: 3dc7c9cd74db8d465a3c58a2b7c02dec08e6e8fe
 head_sha: null
 final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-21T23:55:00Z
+updated_at: 2026-12-22T09:35:00Z
 execution_policy: continuous_progress
 owned_paths:
+  - crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
   - crates/gameplay/quests/
   - crates/gameplay/npc/
   - content/quests/
@@ -26,7 +27,7 @@ owned_paths:
   - docs/agents/tasks/active/OTV2-20261221-quest-content-modules.md
   - docs/reference/quest-journey-coverage.md
   - tools/content-schema/cosmetics-authoring/s06_population.py
-  - tools/content-schema/quest-authoring/test_reward_greeting_ownership.py
+  - tools/content-schema/quest-authoring/
   - tools/content-schema/world-authoring/banner_survey_room.py
   - tools/content-schema/world-authoring/test_banner_survey_room.py
 public_contracts: []
@@ -43,92 +44,43 @@ starting with this design and step 1; the approved order is below. ADR-0019
 (*Change-impact objective*) already asks that a data-only change be a new Content
 revision. No ADR changes here.
 
-## Evidence (base SHA above)
+The durable description (entry files, covered shapes, journey documents, the rule for later
+Quests) is `tools/content-schema/quest-authoring/data-only-quests.md`.
 
-- #3788 added one small Quest: three JSON files and eight Rust files. Three are
-  production edits: `quest/log/loader.rs`, `quest/reward_callbacks.rs` and
-  `quest/world_callbacks.rs`. Five are tests or fixtures: `quest/loader.rs`,
-  `resolved_world.rs`, `embedded_tests.rs` and two `dispatch` files.
-- PC measurements of the `dispatch` lib test build. Another session shared the CPU
-  during part of the run, so absolute times may be inflated.
+## Step 1: Quests register from data files
 
-  | build | `CARGO_INCREMENTAL=0` | `CARGO_INCREMENTAL=1` |
-  |---|---|---|
-  | full, cold | 694 s | rustc OOM at about 47 GB |
-  | full, one test edit | 571 s | - |
-  | full, one Quest JSON edit | 672 s | - |
-  | shard 1/6, one Quest JSON edit | 346 s | 75 s (fill 319 s) |
-  | `cargo check`, one Quest JSON edit | - | 32 s |
+Merged in #4130; its evidence and measurements are in that PR. World and NPC callbacks,
+greetings and journals load from `r4_<name>.json` entries. Pilots: Windward Survey and
+Quarry Survey.
 
-- Per-entry registration exists: `generate_r4_entries`
-  (`crates/gameplay/quests/build_authored_bindings.rs`) embeds every
-  `r4_<name>.json` of a listed directory in sorted order. Nine files used it on the
-  base. `quests` packs World, NPC and native reward callbacks, bindings, claim sets,
-  counterparts and native deaths; `dispatch` packs only `npc-offers`.
+## Step 2: one ownership check and file names in errors
 
-## What forced a Rust edit for a new Quest on the base
+Base `3dc7c9cd74`. No row, field or order changes, so every definition hash must stay.
 
-1. World callbacks: entries parse in the donor mode, which also admits canonical
-   and some qualified native sources. A purely Oteryn-authored row needs
-   `parse_with_provenance(.., true)`, reachable only from the hand list.
-2. Journal: a survey-style Quest needs a Rust function in `quest/log/loader.rs`. Only
-   some families, such as the World-change journals, already come from data.
-3. NPC talk: `crates/gameplay/npc/src/npc_talk.rs` keeps its own hand lists
-   `REWARD_CALLBACKS` and `REWARD_GREETINGS` and does not read entries.
-4. Unit tests assert whole-registry totals, so each Quest edits them.
+1. `composed_capture_tests.rs` writes each active definition hash, before and after the
+   published mapping, and the ordered composed row keys, to compare two commits.
+2. Loader errors name the binding, NPC, reward, World, counterpart, claim set or native
+   death file. A repeated Quest or transition names both binding files.
+3. `refuse_shared_events` (`quest/authored_bindings/shared_events.rs`) compares every
+   binding row with the whole composed registry: shared events outside a reviewed pair
+   list, a shared mount or outfit, and one tool on one target definition.
 
-## Step 1: an ordinary Quest touches no Rust source file
+Enabled at boot. `shared_event_pairs.txt` holds the 110 pairs of the shipped documents,
+written by the capture test, which also compares it. A Quest PR never adds a line.
 
-In step 1 an ordinary Quest is made of World callbacks, NPC callbacks with their
-tracks, NPC offers, plain greetings, journals, authored bindings, claim sets, native
-counterparts, native deaths and native reward callbacks, each in an entry file. These
-still need Rust:
+## Step 3: a Quest journey is a JSON document
 
-- a new original definition shard: `ORIGINAL_SHARDS`
-  (`quest/authored_bindings/embedded.rs:10`), checked against its index;
-- a new `DeathObjective` document: list in `quest/death_objectives.rs:279`;
-- standalone lowered state: one embedded `missions/quest-state.json`
-  (`quest/loader.rs:30`);
-- supplemental NPC rules: list and program filter in `quest/npc_rules.rs:560`;
-- a conditional greeting: selector in `npc/src/quest_greetings.rs:109`;
-- a native counterpart on a World row with only `oteryn-authored:` sources:
-  `quest/world_callbacks/counterparts.rs:92` parses the row again in the donor mode,
-  which refuses those sources;
-- a changed definition of a published Quest: its predecessor pin.
+Loader, runner and 32 fixed slices are written. Pilots: `geomancer` (journey) and
+`windward_survey` (slice). Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then a PR
+with two documents and no `.rs` file.
 
-1. The World entry loader accepts an optional top-level `"provenance": "authored"`
-   and then applies the existing authored rules. The hand-listed source documents
-   refuse the field, so authored rows cannot enter the pinned source registry. A written
-   `null` is refused in both.
-2. New directory `content/quests/journals/`: `r4_<name>.json` holds typed journal
-   rows (key, title, kind, start, missions, per-stage text). A row must name an
-   admitted track of its own Quest and stay inside its bounds, and every value of a
-   mission's range needs a text. A key that already has a journal is refused. Errors
-   name the file, those of the shared title and text bounds included.
-3. `npc` reads the same `npc-callbacks` entries, and greeting entries from
-   `content/dialogues/quests/`, through the shared generator, as `quests` does. An entry
-   greeting also opens an NPC known only through the native contacts that the boot passes,
-   such as an authored binding. A hand-listed greeting still needs a reward contact, and an
-   NPC's own single greeting line still wins over the quest greeting. A `greeting_words`
-   alias without a letter or digit is refused. Such an NPC talks as a quest contact, so
-   Wyda, who has literal lore topics, would lose them with an entry greeting.
-   An invalid contact or greeting document fails the boot: `bind_source_voices`, which the
-   boot calls on every new talk book, returns `VoiceError::QuestDocument` with the file
-   name. The boot error itself says only `NPC source voices`. That each entry greeting has
-   a contact is checked in `quests` (`npc_keys.rs`), because `npc` has no direct
-   dependency on it and cannot see the native contacts.
-4. Registry totals become the exact existing total plus the entry rows, which the tests
-   read from the content directories, not from the packed data. Only `map_use` and
-   `step_in` stages of a binding entry are World rows. The lowered tracks are compared as an
-   exact key set: `tests/fixtures/embedded_tracks.txt` (`quests`) and the tracks that the
-   entries name. A sum cannot work, because an entry may only read a track, or may create
-   one by an NPC storage write without a declaration. A new hand-listed track is one
-   sorted line there. No assertion is loosened.
-5. Pilot: move Windward Survey and Quarry Survey to entries and delete their Rust
-   registrations and journal functions.
+Backlog of the reviews of the joined branch (P2):
 
-Hand lists of existing Quests stay in place. Their order is a precedence, so they
-are not re-sorted here.
+- Toothless Tim's `yes` at topic 3482 has two callbacks that differ only in the creation sex,
+  so the talk is refused as ambiguous. Smaralda's two `join` rows can both qualify. Both are
+  older content defects that the pair list made visible.
+- The server boot reports only `quest state catalogue` for a refused overlap.
+- The pair list test compares bytes, so it fails on a CRLF checkout.
 
 ## Invariants and checks
 
@@ -150,12 +102,6 @@ are not re-sorted here.
 - No SQL, wire, protocol or `dispatch` production change. The PostgreSQL journeys of
   both pilot Quests must pass unchanged.
 
-## Consumers
-
-`quests` registries are read by `dispatch`, `durability` and `game-server` through
-the existing accessors, whose signatures do not change. `npc_talk` is read by
-`dispatch`. S5 owns both edited crates.
-
 ## Known gaps
 
 - **Overlap with bound callbacks.** Entry rows are checked for a shared event against
@@ -164,7 +110,7 @@ the existing accessors, whose signatures do not change. `npc_talk` is read by
   (`reward_callbacks.rs:1486`, `authored_bindings.rs:699`). An entry for Neris Vale
   with topic 0 and `survey` loads beside Drift Watch; when both are eligible neither
   is selected (`accepts_npc_match`, `unique_eligible`). The gap existed before.
-  Step 2 closes it.
+  Step 2 closes the gap: the boot calls its check.
 - **BLOCKER for the first deploy that changes the served Content revision.** It is
   independent of step 5. Such a deploy strands existing Characters. The operator sets
   `readiness.content_revision` in `node.toml`; it is not derived from content. The boot
@@ -196,12 +142,20 @@ authorised.
 
 ## Validation
 
+- Step 3 on `6fca718783`: format, check and Clippy (`-D warnings`, every PostgreSQL shard
+  mounted) pass. Both pilot documents play through on PostgreSQL, the second login included.
+  Four wrong copies (item, end track, missing `at`, track after a refused talk) each fail with
+  the file and the step. The other journey and chest cases run on the same head; their result
+  is on the PR. `tools/ci/pg_test_durations.json` cannot mark an estimate, so the new tests
+  are absent until they are measured.
+- Step 2: the composed capture (hashes and row keys) and the whole registry dump are identical
+  between the capture base `6f6b51d51f` and `607b50c0f3`. All 1,198 `quests` tests pass on
+  `318d40514d`.
 - Step 1 items 1 to 5 are written. Nothing was compiled in the authoring container, and
   the commit after the last fixture capture not at all before CI.
 - Captured with `OTERYN_QUEST_CAPTURE` and committed: `quest_entry_pilot.txt` (`quests`)
   and `npc_entry_pilot.txt` (`npc`) on the base, and `embedded_tracks.txt` (`quests`,
   2,781 lines: the last total, 2,789, less the eight tracks that the entries name).
-- Pending: the PostgreSQL journeys of both pilots on this head.
 - An entry-only Quest (World step-in, NPC accept and report with a new track, offer,
   greeting, journal) was traced through every whole-registry assertion in `quests`, `npc`
   and `dispatch`. Each takes its rows from the entry files or compares only named rows.

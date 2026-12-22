@@ -1,6 +1,8 @@
 //! Live server quotes. Display positions are never trade identities.
 mod options;
+mod purchase;
 pub use options::ShopOptions;
+pub use purchase::Purchase;
 
 use super::{EntityRef, NpcIntentDisposition, NpcTradeSide, npc_service};
 use oteryn_client_runtime::npc_shop::{CharacterInventory, container_tree, resources};
@@ -34,6 +36,9 @@ pub struct LiveShop {
     pub inventory: Option<CharacterInventory>,
     pub pending: bool,
     pub feedback: String,
+    pub attribution_selected: bool,
+    /// The latest purchase, followed to its result and into the inventory by command id.
+    pub purchase: Option<Purchase>,
 }
 impl LiveShop {
     pub fn apply_window(&mut self, window: npc_service::NpcTradeWindow) {
@@ -41,7 +46,9 @@ impl LiveShop {
             self.weights.clear();
         }
         self.window = window;
-        if self.window.open.is_none() {
+        if let Some((npc, _)) = self.window.open {
+            self.purchase = self.purchase.take().filter(|purchase| purchase.npc == npc);
+        } else {
             self.finish_trade();
         }
     }
@@ -239,14 +246,20 @@ impl LiveShop {
         npc_service::encode_npc_trade_intent_for(&intent, packed).ok()?;
         self.pending_pack_in_backpacks = self.options_selected.then_some(packed);
         self.pending = true;
+        self.purchase = (self.attribution_selected && quote.side == NpcTradeSide::Buy)
+            .then(|| Purchase::new(quote.npc, self.units_text(quote, amount)));
         self.feedback = tr!("Trade pending").into();
         Some(intent)
     }
     pub fn finish_trade(&mut self) {
         self.pending = false;
         self.pending_pack_in_backpacks = None;
+        self.purchase = self.purchase.take().filter(Purchase::is_settled);
     }
     pub fn result(&mut self, result: NpcIntentDisposition) {
+        if let Some(purchase) = &mut self.purchase {
+            purchase.settle(result == NpcIntentDisposition::Ok);
+        }
         self.finish_trade();
         self.feedback = match result {
             NpcIntentDisposition::Ok | NpcIntentDisposition::InsufficientFunds => {
@@ -301,8 +314,11 @@ impl LiveShop {
             || tr!("Free slots: unknown").into(),
             |free| lfmt!("Free main-backpack slots: {free}", free = free),
         );
+        let purchase = self
+            .purchase_text()
+            .map_or_else(String::new, |line| format!("\n{line}"));
         format!(
-            "{state}\n{}\n{gold}\n{slots}\n{}",
+            "{state}\n{}{purchase}\n{gold}\n{slots}\n{}",
             self.feedback,
             if self.options_selected {
                 "Pack purchases for 20 gold. Sell All can include equipped items."

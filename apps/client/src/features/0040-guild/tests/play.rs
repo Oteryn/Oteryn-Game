@@ -1,5 +1,8 @@
 use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::{PlayLink, Stepper, play_channel, run_session};
+use oteryn_client_runtime::guild::guild::activity::{
+    self, ActivityCursor, ActivityEntry, ActivityKind, ActivityPage,
+};
 use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
 use oteryn_client_ui::guild::{Intent, panel_text};
 use oteryn_session::{
@@ -13,6 +16,44 @@ fn id() -> [u8; 16] {
     id[8] = 0x80;
     id
 }
+/// A full page headed by a rank change, then the founding. Only a full page can be continued.
+fn history(before: Option<ActivityCursor>) -> ActivityPage {
+    let entry = |occurred_at_ms, kind, rank: Option<u8>| ActivityEntry {
+        occurred_at_ms,
+        event: id(),
+        kind,
+        actor: "Alice".into(),
+        target: "Bryn".into(),
+        previous_rank: rank.map(|_| 3),
+        rank,
+    };
+    let newest = 1_798_000_000_000;
+    let oldest_shown = newest + 1 - activity::ACTIVITY_PAGE_ENTRIES as u64;
+    let next = ActivityCursor {
+        guild: id(),
+        occurred_at_ms: oldest_shown,
+        event: id(),
+    };
+    let Some(before) = before else {
+        let mut entries = vec![entry(newest, ActivityKind::RankChanged, Some(2))];
+        entries.extend(
+            (oldest_shown..newest)
+                .rev()
+                .map(|at| entry(at, ActivityKind::Invited, None)),
+        );
+        return ActivityPage {
+            guild: id(),
+            entries,
+            next: Some(next),
+        };
+    };
+    assert_eq!(before, next);
+    ActivityPage {
+        guild: id(),
+        entries: vec![entry(1_797_000_000_000, ActivityKind::Founded, None)],
+        next: None,
+    }
+}
 struct Peer {
     member: bool,
     login_member: bool,
@@ -20,7 +61,7 @@ struct Peer {
 }
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
-        matches!(capability, 7 | 36 | 40)
+        matches!(capability, 7 | 36 | 40 | 657 | 763)
     }
     fn guild_chat_state(&self) -> oteryn_session::GuildRoomState {
         if self.login_member {
@@ -39,6 +80,22 @@ impl Stepper for Peer {
     }
     async fn guild(&mut self, command: &GuildCommand) -> Result<GuildReply, SessionError> {
         match command {
+            GuildCommand::GuestRooms => Err(SessionError::SessionUnusable),
+            GuildCommand::Activity(query) => {
+                let bytes = activity::encode_activity_query(query)
+                    .map_err(|_| SessionError::SessionUnusable)?;
+                let query = activity::decode_activity_query(&bytes)
+                    .map_err(|_| SessionError::SessionUnusable)?;
+                let bytes = activity::encode_activity_page(&history(query.before))
+                    .map_err(|_| SessionError::SessionUnusable)?;
+                Ok(GuildReply::Activity {
+                    before: query.before,
+                    result: Some(
+                        activity::decode_activity_page(&bytes)
+                            .map_err(|_| SessionError::SessionUnusable)?,
+                    ),
+                })
+            }
             GuildCommand::Query(_) | GuildCommand::ChatOwn => {
                 let query = match command {
                     GuildCommand::Query(query) => *query,
@@ -105,7 +162,7 @@ impl Stepper for Peer {
                 Ok(GuildReply::Intent {
                     status: CommandStatus::Accepted,
                     result: Some(guild::GuildIntentResult {
-                        code: 2, guild: edit.guild, revision: Some(edit.expected_revision),
+                        code: if self.member { 2 } else { 13 }, guild: edit.guild, revision: Some(edit.expected_revision),
                     }),
                 })
             }
@@ -165,7 +222,8 @@ async fn ready(link: &PlayLink, text: &str) -> Result<(), Error> {
             tokio::task::yield_now().await;
         }
     })
-    .await?;
+    .await
+    .map_err(|_| format!("no `{text}` in {}", panel_text(&link.guild_panel())))?;
     Ok(())
 }
 #[test]
@@ -216,9 +274,13 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
                     link.chat_open_entry(&guild);
                     assert_eq!(link.chat_panel().console.current, Some(ChannelTab::Guild));
                     assert!(link.chat_console_mirror());
+                    link.chat_text("for the guild only".into());
                     link.guild_request(Intent::Leave);
                     ready(&link, "No guild").await?;
                     assert!(link.guild_panel().roster.is_empty());
+                    assert_eq!(link.chat_panel().text, "");
+                    link.chat_request(oteryn_client_ui::chat::Mode::Say, "");
+                    assert!(!link.chat_panel().pending, "nothing was sent");
                     let console = link.chat_panel().console.clone();
                     assert!(!console.channels.contains(&oteryn_client_ui::chat::ChannelTab::Guild));
                     assert!(console.current.is_none() && console.mirror.is_none());
@@ -266,6 +328,49 @@ fn recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_re
     Ok(())
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_guild_message_answer_keeps_the_notice_of_a_channel_that_closed() -> Result<(), Error> {
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
+    use oteryn_session::{ChatRoom, ChatRoomSet};
+    let notice = "The channel closed. Unsent text was discarded.";
+    // The answer itself ends the Guild tab, or Help closes while the guild lives on.
+    for (member, expected) in [
+        (false, notice.to_owned()),
+        (true, format!("{notice} Guild request refused by the server")),
+    ] {
+        let (link, _incoming, outbox) = play_channel();
+        let mut peer = Peer {
+            member: true,
+            login_member: true,
+            close_after_leave: false,
+        };
+        outbox.chat_initialize(true);
+        outbox.guild_chat_publish(&peer);
+        assert!(link.open_guild_chat());
+        if member {
+            let mut rooms = ChatRoomSet::default();
+            rooms.insert(ChatRoom::Help);
+            outbox.chat_public_initialize(true, Some((rooms, Vec::new())));
+            link.chat_open_entry(&ChannelEntry::Room(ChatRoom::Help));
+            outbox.chat_public_state(ChatRoomSet::default(), Vec::new());
+        }
+        peer.member = member;
+        let edit = guild::GuildTextIntent {
+            guild: id(),
+            expected_revision: 3,
+            edit: guild::GuildTextEdit::Message("News".into()),
+        };
+        outbox
+            .guild_run(&mut peer, &GuildCommand::SetMessage(edit))
+            .await?;
+        let chat = link.chat_panel();
+        assert!(!chat.pending);
+        assert_eq!(chat.console.channels.contains(&ChannelTab::Guild), member);
+        assert_eq!(chat.feedback, Some(expected));
+    }
+    Ok(())
+}
+
 #[cfg(bevy_shell)]
 #[tokio::test(start_paused = true)]
 async fn guild_leave_survives_eof_during_own_refresh() -> Result<(), Error> {
@@ -283,5 +388,71 @@ async fn guild_leave_survives_eof_during_own_refresh() -> Result<(), Error> {
     assert!(!peer.member);
     outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
     assert!(link.terminal_outcomes().contains("Guild action accepted"));
+    Ok(())
+}
+
+#[test]
+fn guild_panel_buttons_page_through_the_member_activity() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+            runtime.block_on(async {
+                let (link, incoming, outbox) = play_channel();
+                let peer = Peer {
+                    member: true,
+                    login_member: true,
+                    close_after_leave: false,
+                };
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
+                ready(&link, "No guild").await?;
+                link.open_guild();
+                ready(&link, "Alice").await?;
+                let form = crate::play::feature_0040_guild::view::form(&link);
+                let press = |label: &str| {
+                    let action = form.buttons.iter().position(|button| *button == label);
+                    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+                    action.map(|action| {
+                        (form.submit)(&mut mailbox, &link.commands, action, vec![String::new(); 3]);
+                    })
+                };
+                press("Activity").ok_or("Activity button")?;
+                ready(&link, "2026-12-23").await?;
+                let shown = panel_text(&link.guild_panel());
+                assert!(
+                    shown.contains("Alice changed the rank of Bryn from Member to Vice Leader"),
+                    "{shown}"
+                );
+                assert!(!shown.contains("founded the guild"));
+                press("More activity").ok_or("More activity button")?;
+                ready(&link, "Alice founded the guild").await?;
+                let shown = panel_text(&link.guild_panel());
+                assert!(shown.contains("changed the rank"), "{shown}");
+                assert!(!shown.contains("Older guild activity"), "{shown}");
+                drop(link);
+                tokio::time::timeout(Duration::from_secs(3), task).await??;
+                Ok::<(), Error>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "Guild activity test thread panicked")?
+}
+
+#[test]
+fn guild_form_captions_are_translated() -> Result<(), Error> {
+    let (link, _, _) = play_channel();
+    let form = crate::play::FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Guild")
+        .ok_or("missing guild form")?;
+    let view = link.feature_form_view(form);
+    assert!(view.localized_captions);
+    let polish = include_str!(
+        "../../../../../../crates/client-ui/src/components/localization/locales/pl.json"
+    );
+    for caption in view.labels.iter().chain(view.buttons) {
+        assert!(polish.contains(&format!("\"{caption}\": ")), "{caption}");
+    }
     Ok(())
 }

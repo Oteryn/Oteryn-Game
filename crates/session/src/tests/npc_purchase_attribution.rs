@@ -34,6 +34,8 @@ fn session_applies_npc_purchase_attribution_only_when_selected() -> Result<(), B
                     encode_state_delta(1, 42, STATE_DOMAIN_CHARACTER_INVENTORY, 2, 3, 1, &payload)?;
                 session.apply_state_delta(42, decode_wire_envelope(&next)?.payload())?;
                 assert!(session.inventory_npc_purchase_command_ids().is_empty());
+                assert_eq!(session.take_delivered_npc_purchases(), [7, 8]);
+                assert!(session.take_delivered_npc_purchases().is_empty());
             } else {
                 assert!(matches!(
                     outcome,

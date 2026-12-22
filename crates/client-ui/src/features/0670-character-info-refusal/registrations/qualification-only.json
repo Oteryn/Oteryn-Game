@@ -1,16 +1,23 @@
 {
   "mechanic": "0670-character-info-refusal",
   "kind": "handlers",
-  "id": "0670-character-info-refusal-qualification-only",
-  "status": "unsupported",
+  "id": "0670-character-info-refusal-handler",
+  "status": "supported",
   "commands": [],
   "direction": "server_to_client",
-  "reason": "The S7 P12c qualification client negotiates this result extension. The gameplay UI uses the base capability.",
+  "capability": 670,
+  "entry_owner": "native",
+  "entry": "features/0097-character-info/protocol.rs::apply",
+  "test": "features/0097-character-info/tests/e2e_p12c.rs::e2e_p12c_character_info_surfaces_authorization_denial",
+  "push_messages": [
+    "CharacterInfo"
+  ],
+  "reducer": "features/0097-character-info/protocol.rs::apply",
   "not_applicable": {
-    "state": "The result carries a refusal detail only.",
-    "protocol": "The P12c qualification session owns the opt-in.",
-    "view": "The gameplay UI uses the base result.",
+    "state": "The panel keeps the last confirmed summary after a refusal.",
+    "protocol": "Session passes the negotiated refusal detail with the result.",
+    "view": "The character information panel shows Permission denied.",
     "input": "The extension owns no commands.",
-    "settings": "The P12c qualification session selects the extension."
+    "settings": "This capability adds no client settings."
   }
 }

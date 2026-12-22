@@ -21,9 +21,16 @@ impl PlayLink {
         enqueue(&mut lock(&self.mailbox), &self.commands, mode, recipient);
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn submit_chat_composer(&self, mode: Mode, text: &str) -> Option<ChatSubmission> {
+    pub(crate) fn submit_chat_composer(
+        &self,
+        mode: Mode,
+        text: &str,
+        drafts: u64,
+    ) -> Option<ChatSubmission> {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.chat.pending {
+        // `drafts` is the count the editor's text belongs to: a text the server's channel close
+        // discarded since then is not sent.
+        if mailbox.chat.pending || mailbox.chat.console.drafts != drafts {
             return None;
         }
         mailbox.chat.text = text.to_owned();
@@ -104,6 +111,20 @@ fn enqueue_message(
         }
         return queued;
     }
+    if let Some(guest) = oteryn_client_ui::chat_guild_guest::request(&mut mailbox.chat) {
+        let Some((guild, text)) = guest else {
+            return false;
+        };
+        return send_composer(
+            mailbox,
+            commands,
+            PlayCommand::ChatGuildGuest {
+                guild,
+                text,
+                completion: completion.cloned(),
+            },
+        );
+    }
     // A selected channel tab receives the composer text; the fixed tabs use the speech modes.
     let intent = if mailbox.chat.console.current.is_some() {
         oteryn_client_ui::chat::channel_request(&mut mailbox.chat)
@@ -113,11 +134,19 @@ fn enqueue_message(
     let Some(intent) = intent else {
         return false;
     };
-    super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
     let command = match completion {
         Some(completion) => PlayCommand::ChatComposer(intent, completion.clone()),
         None => PlayCommand::ChatPublic(intent),
     };
+    send_composer(mailbox, commands, command)
+}
+
+fn send_composer(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    command: PlayCommand,
+) -> bool {
+    super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
     if commands.send(command).is_err() {
         mailbox.chat.pending = false;
         mailbox.chat.feedback = Some(tr!("The session has ended").into());

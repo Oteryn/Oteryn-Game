@@ -1,0 +1,21 @@
+{
+  "mechanic": "0579-familiar-appearance",
+  "kind": "handlers",
+  "id": "0579-familiar-appearance-change",
+  "status": "supported",
+  "commands": [
+    6325
+  ],
+  "direction": "client_to_server",
+  "capability": 579,
+  "entry_owner": "native",
+  "entry": "features/0579-familiar-appearance/protocol.rs::PlayLink::familiar_request",
+  "test": "bevy_shell/game_ui/outfit/gallery.rs::outfit_owned_familiar_is_saved_and_reloaded",
+  "not_applicable": {
+    "state": "The confirmed reply replaces the saved familiar and its revision.",
+    "protocol": "Session sends the change on the negotiated capability.",
+    "view": "The outfit window marks the saved familiar.",
+    "input": "Save familiar submits the selected familiar.",
+    "settings": "This capability adds no client settings."
+  }
+}

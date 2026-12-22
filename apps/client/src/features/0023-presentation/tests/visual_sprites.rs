@@ -571,9 +571,7 @@ fn visible_corpse_sprite_is_painted_only_on_its_own_floor() -> Result<(), Box<dy
         look: None,
     };
     let position = corpse.entity.position;
-    let (link, _, outbox) = play_channel();
-    outbox.appearances(vec![corpse]);
-    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    view.set_presentations(vec![corpse])?;
     assert!(view.scene().native_item_rendered_at(position, 42));
     let sprite_count = view.scene().sprites().len() - baseline;
     #[cfg(bevy_shell)]

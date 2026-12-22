@@ -109,5 +109,11 @@ pub enum PlayCommand {
     ChatClearOldest,
     ChatPublic(oteryn_session::ChatIntent),
     ChatComposer(oteryn_session::ChatIntent, ChatCompletion),
+    /// A line in the chat of a guild this session is a guest of (capability 656).
+    ChatGuildGuest {
+        guild: [u8; 16],
+        text: String,
+        completion: Option<ChatCompletion>,
+    },
     MovementSpeech(oteryn_session::ChatIntent),
 }

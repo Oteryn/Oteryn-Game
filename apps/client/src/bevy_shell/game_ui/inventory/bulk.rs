@@ -535,6 +535,12 @@ fn button(
 }
 
 #[cfg(test)]
+#[test]
+fn managed_move_previews_and_confirms_without_an_open_destination() -> tests::TestResult {
+    tests::managed_move_test(oteryn_session::CommandStatus::Accepted, false)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
@@ -550,7 +556,7 @@ mod tests {
     use std::time::Duration;
     use tokio::sync::mpsc;
 
-    type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    pub(super) type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
     const TIMEOUT: Duration = Duration::from_secs(3);
 
     struct Peer {
@@ -664,11 +670,6 @@ mod tests {
     }
 
     #[test]
-    fn managed_move_previews_and_confirms_without_an_open_destination() -> TestResult {
-        managed_move_test(CommandStatus::Accepted, false)
-    }
-
-    #[test]
     fn rem01c_managed_duplicate_replay_displays_committed_stacks() -> TestResult {
         managed_move_test(CommandStatus::DuplicateReplay, false)
     }
@@ -678,7 +679,10 @@ mod tests {
         managed_move_test(CommandStatus::Accepted, true)
     }
 
-    fn managed_move_test(confirm_status: CommandStatus, close_picker: bool) -> TestResult {
+    pub(super) fn managed_move_test(
+        confirm_status: CommandStatus,
+        close_picker: bool,
+    ) -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(move || {

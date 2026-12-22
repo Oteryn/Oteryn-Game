@@ -100,6 +100,9 @@ pub const MAX_QUEUED_EVENTS: usize = 256;
 /// queue bound sets the size).
 pub const MAX_CHAT_LOG_LINES: usize = 64;
 
+/// Delivered NPC purchase ids kept for a client that has not asked yet; the oldest go first.
+pub(crate) const MAX_DELIVERED_NPC_PURCHASES: usize = 64;
+
 /// The chat state of a session that selected capability 7: the open rooms and a ring of the last
 /// [`MAX_CHAT_LOG_LINES`] lines, oldest first. `Dropped` markers are lines like any other.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

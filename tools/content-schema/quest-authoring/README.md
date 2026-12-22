@@ -1,5 +1,7 @@
 # Quest authoring tools
 
+For a new ordinary Quest start with [data-only-quests.md](data-only-quests.md).
+
 Offline tooling for the CANDIDATE quest format
 (`docs/architecture/OTERYN_QUEST_AUTHORING_FORMAT_V1.md`). Evidence only: the server does not read
 these files, and every source-derived output is `OTS_HYPOTHESIS_ONLY`.
