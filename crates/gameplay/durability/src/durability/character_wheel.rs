@@ -1435,6 +1435,55 @@ fn stored_slots(values: &[i16]) -> std::result::Result<WheelSlots, DurabilityErr
     WheelSlots::new(points).map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+/// The Wheel facts one login of a promoted Character projects.
+pub struct LoginWheel {
+    pub allocation: WheelAllocation,
+    pub atelier: Option<oteryn_gameplay_progression::atelier::AtelierState>,
+}
+
+impl DurabilityRoot {
+    /// Allocation and gems in one snapshot from a read connection; none without a promotion or
+    /// a current allocation. It is a projection: Wheel actions prove their own rows.
+    pub async fn read_login_wheel(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        ruleset: std::sync::Arc<WheelRuleset>,
+    ) -> Result<Option<LoginWheel>> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        Ok(self
+            .run_pooled_read(&mut (), move |connection, deadline, ()| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::db::begin_observation_transaction(connection, deadline).await?;
+                    super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
+                    let promoted =
+                        super::character_promotion::read_durable_promotion(&mut tx, character)
+                            .await?;
+                    let mut wheel = None;
+                    if promoted {
+                        let stored = read_wheel_state(&mut tx, character, false).await?;
+                        let allocation = allocation_from_stored(&mut tx, stored, &ruleset).await?;
+                        if allocation.current {
+                            let atelier =
+                                super::character_atelier::load_in_transaction(&mut tx, character)
+                                    .await?;
+                            wheel = Some(LoginWheel {
+                                allocation,
+                                atelier,
+                            });
+                        }
+                    }
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(wheel)
+                })
+            })
+            .await?)
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
@@ -1598,54 +1647,5 @@ mod tests {
                 )
             )
         );
-    }
-}
-
-/// The Wheel facts one login of a promoted Character projects.
-pub struct LoginWheel {
-    pub allocation: WheelAllocation,
-    pub atelier: Option<oteryn_gameplay_progression::atelier::AtelierState>,
-}
-
-impl DurabilityRoot {
-    /// Allocation and gems in one snapshot from a read connection; none without a promotion or
-    /// a current allocation. It is a projection: Wheel actions prove their own rows.
-    pub async fn read_login_wheel(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        character: CharacterId,
-        ruleset: std::sync::Arc<WheelRuleset>,
-    ) -> Result<Option<LoginWheel>> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        Ok(self
-            .run_pooled_read(&mut (), move |connection, deadline, ()| {
-                Box::pin(async move {
-                    let mut tx =
-                        super::db::begin_observation_transaction(connection, deadline).await?;
-                    super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
-                    let promoted =
-                        super::character_promotion::read_durable_promotion(&mut tx, character)
-                            .await?;
-                    let mut wheel = None;
-                    if promoted {
-                        let stored = read_wheel_state(&mut tx, character, false).await?;
-                        let allocation = allocation_from_stored(&mut tx, stored, &ruleset).await?;
-                        if allocation.current {
-                            let atelier =
-                                super::character_atelier::load_in_transaction(&mut tx, character)
-                                    .await?;
-                            wheel = Some(LoginWheel {
-                                allocation,
-                                atelier,
-                            });
-                        }
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(wheel)
-                })
-            })
-            .await?)
     }
 }
