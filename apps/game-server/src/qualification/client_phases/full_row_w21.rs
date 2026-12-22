@@ -91,15 +91,15 @@ struct LeverCell {
     floor: i16,
 }
 
-struct Room {
-    boss: String,
-    creature: String,
-    maximum: u16,
-    start: TilePos,
-    levers: Vec<TilePos>,
+pub(super) struct Room {
+    pub(super) boss: String,
+    pub(super) creature: String,
+    pub(super) maximum: u16,
+    pub(super) start: TilePos,
+    pub(super) levers: Vec<TilePos>,
 }
 
-async fn published_room(
+pub(super) async fn published_room(
     clients: &SeamClients<'_>,
     database: &mut sqlx::PgConnection,
     world: &BundleWorld,
@@ -155,7 +155,7 @@ async fn published_room(
     }
 }
 
-async fn require_context(
+pub(super) async fn require_context(
     database: &mut sqlx::PgConnection,
     context: [u8; 16],
     chosen: u16,
@@ -177,7 +177,7 @@ async fn require_context(
     Ok(())
 }
 
-async fn fight(
+pub(super) async fn fight(
     client: &mut DevClientSession,
     database: &mut sqlx::PgConnection,
     room: &Room,

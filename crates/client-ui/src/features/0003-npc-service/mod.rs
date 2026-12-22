@@ -111,6 +111,12 @@ mod e2e_p16;
 #[path = "tests/e2e_p20.rs"]
 mod e2e_p20;
 #[cfg(test)]
+#[path = "tests/e2e_w15c.rs"]
+mod e2e_w15c;
+#[cfg(test)]
+#[path = "tests/e2e_w19c.rs"]
+mod e2e_w19c;
+#[cfg(test)]
 #[path = "tests/state.rs"]
 mod tests;
 

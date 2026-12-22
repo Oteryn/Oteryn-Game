@@ -41,7 +41,7 @@ fn auction_is_open(ends_ms: Option<u64>, now_ms: u64) -> bool {
 
 /// Populate the disposable World through the control database, as G01 does for
 /// settled ownership. An authored House is only metadata until a property exists.
-async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+pub(super) async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
     let catalogue: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../content/houses/houses-00000-00499.json"
     ))?;

@@ -87,7 +87,7 @@ async fn query(
         .map_err(|error| format!("step=decode observed={error:?}").into())
 }
 
-async fn durable(clients: &SeamClients<'_>) -> TestResult<(Option<bool>, Option<String>, String)> {
+pub(super) async fn durable(clients: &SeamClients<'_>) -> TestResult<(Option<bool>, Option<String>, String)> {
     let world = WorldId::decode(&clients.world)?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let row = sqlx::query("SELECT a.reset_epoch::text AS epoch, e.active, e.announcement FROM game_world_reset_active a LEFT JOIN game_world_event_epochs e USING(world_id,reset_epoch) WHERE a.world_id = encode($1,'hex')::uuid")

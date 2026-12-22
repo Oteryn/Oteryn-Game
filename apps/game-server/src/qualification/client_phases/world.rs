@@ -186,10 +186,15 @@ include!("client_row_w17_mount.rs");
 include!("client_row_w19a_mount.rs");
 include!("client_row_w20a_mount.rs");
 include!("client_row_w20b_mount.rs");
+include!("client_row_w21_mount.rs");
 include!("client_row_w22a_mount.rs");
 include!("client_row_w22b_mount.rs");
 include!("client_row_w23_mount.rs");
 include!("client_row_w24_mount.rs");
+include!("client_row_w_world_mount.rs");
+include!("client_row_w_npc_mount.rs");
+include!("client_row_w_panels_mount.rs");
+include!("client_row_w_use_mount.rs");
 include!("client_row_n07a_mount.rs");
 include!("client_row_n07b_mount.rs");
 include!("client_row_n07c_mount.rs");
@@ -3636,6 +3641,91 @@ pub(super) async fn journeys(
             if e2e_row_selected(327) {
                 verdict::indexed("S19.client", async {
                     client_row_s19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(328) {
+                verdict::indexed("W07.client", async {
+                    client_row_w_use::run_w07(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(329) {
+                verdict::indexed("W19b.client", async {
+                    client_row_w_use::run_w19b(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(330) {
+                verdict::indexed("W19d.client", async {
+                    client_row_w_use::run_w19d(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(331) {
+                verdict::indexed("W19e.client", async {
+                    client_row_w_use::run_w19e(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(332) {
+                verdict::indexed("W05d.client", async {
+                    client_row_w_panels::run_w05d(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(333) {
+                verdict::indexed("W08.client", async {
+                    client_row_w_panels::run_w08(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(334) {
+                client_row_w21::run_packet("W21.client", clients).await;
+            }
+            if e2e_row_selected(335) {
+                character_prep::indexed_with_position_restore(
+                    "W19c.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_w_npc::run_w19c(clients, fixture).await,
+                )
+                .await;
+            }
+            if e2e_row_selected(336) {
+                // Requires current Premium.
+                character_prep::indexed_with_position_restore(
+                    "W15c.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_w_npc::run_w15c(clients, fixture).await,
+                )
+                .await;
+            }
+            if e2e_row_selected(337) {
+                verdict::indexed("W06.client", async {
+                    client_row_w_world::run_w06(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(338) {
+                verdict::indexed("W09.client", async {
+                    client_row_w_world::run_w09(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(339) {
+                verdict::indexed("W18.client", async {
+                    client_row_w_world::run_w18(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
