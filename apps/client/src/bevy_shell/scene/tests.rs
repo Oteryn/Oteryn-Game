@@ -404,17 +404,14 @@ fn floor_fade_reaches_bevy_sprite_alpha() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> TestResult {
-    use crate::play::{PlayView, play_channel};
+/// A confirmed own step from (100, 100) that takes `duration_ms` (0: the default duration).
+pub(super) fn stepped_to(x: i32, duration_ms: u32) -> oteryn_session::StepOutcome {
     use oteryn_session::{
         ActorPosition, AppliedDelta, CommandStatus, StepDisposition, StepOutcome,
         WorldSpatialObservation,
     };
-    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
-    view.enable_touch_controls();
-    view.apply(&StepOutcome {
-        step_wait_ms: 0,
+    StepOutcome {
+        step_wait_ms: duration_ms,
         command_id: 1,
         status: CommandStatus::Accepted,
         disposition: StepDisposition::Moved,
@@ -426,7 +423,7 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
             value: WorldSpatialObservation {
                 content_generation: [0; 32],
                 actor_position: ActorPosition {
-                    x: 101,
+                    x,
                     y: 100,
                     floor: 7,
                 },
@@ -434,7 +431,47 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
         }),
         world_object_overlay_delta: None,
         gate_message_id: None,
-    })?;
+    }
+}
+
+fn other_player(x: i32) -> Result<oteryn_session::VisibleAppearance, Box<dyn std::error::Error>> {
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance,
+        WorldSpatialEntity,
+    };
+    Ok(VisibleAppearance {
+        entity: WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: EntityKind::Player,
+            entity: EntityRef {
+                identity: [3; 16],
+                generation: 1,
+            },
+            position: ActorPosition {
+                x,
+                y: 100,
+                floor: 7,
+            },
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        },
+        look: None,
+        light: None,
+        forge_stacks: None,
+    })
+}
+
+#[test]
+fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> TestResult {
+    use crate::play::{PlayView, play_channel};
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    view.enable_touch_controls();
+    view.set_presentations(vec![other_player(103)?])?;
+    view.apply(&stepped_to(101, 0))?;
     assert!(view.camera_offset(std::time::Instant::now()).is_some());
     let scene = view.scene();
     let count = scene.tiles().instances().len();
@@ -464,6 +501,33 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
     )
     .ok_or("fixed control")?
     .1;
+    let standing = |quad: &QuadInstance, order| {
+        project_quad(
+            quad,
+            [1.; 4],
+            order,
+            &Handle::default(),
+            scene.atlas(),
+            QuadViewport {
+                scale: 1.,
+                size: Vec2::new(w as f32, h as f32),
+                offset: Vec2::ZERO,
+                clip_size: Vec2::new(w as f32, h as f32),
+                scroll: Vec2::ZERO,
+            },
+        )
+        .map(|(_, transform)| transform)
+    };
+    let backdrop = standing(&scene.tiles().instances()[0], 0).ok_or("backdrop")?;
+    let actor_at = scene.view().tile_to_screen(TileCoord::new(103, 100));
+    let (actor, quad) = scene
+        .sprites()
+        .instances()
+        .iter()
+        .enumerate()
+        .find(|(_, quad)| quad.position == actor_at)
+        .ok_or("actor quad")?;
+    let actor = standing(quad, count + actor).ok_or("actor")?;
     let (link, _, _) = play_channel();
     let mut host = HostOwner::new(None)?;
     host.play = Some(super::super::owner::ActivePlay { view, link });
@@ -493,17 +557,24 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
         })
         .ok_or("projected control")?;
     assert_eq!(app.world().get::<Transform>(*entity), Some(&expected));
-    let terrain = app
-        .world()
-        .resource::<SceneCache>()
-        .entities
-        .iter()
-        .filter_map(|e| app.world().get::<Transform>(*e))
-        .find(|t| t.translation.z == 0.)
-        .ok_or("terrain")?;
+    let drawn = |z: f32| {
+        app.world()
+            .resource::<SceneCache>()
+            .entities
+            .iter()
+            .filter_map(|e| app.world().get::<Transform>(*e))
+            .find(|t| t.translation.z == z)
+            .copied()
+    };
+    assert_eq!(
+        drawn(0.),
+        Some(backdrop),
+        "the black backdrop covers the view, so it must not leave a strip"
+    );
+    let walked = drawn(actor.translation.z).ok_or("walked actor")?;
     assert!(
-        terrain.translation.x > -(w as f32) / 2. + 24.,
-        "terrain scrolls during walk"
+        walked.translation.x > actor.translation.x,
+        "the world scrolls during a walk"
     );
     Ok(())
 }
@@ -943,4 +1014,144 @@ fn native_palette_capture(
     drop(app);
     bevy::tasks::tick_global_task_pools_on_main_thread();
     Err("native palette pixel readback timed out".into())
+}
+
+/// Runs one frame of `view` and returns each smooth mesh as (position, colour) vertices:
+/// the world, then the minimap.
+fn lit_vertices(
+    view: crate::play::PlayView,
+    size: UVec2,
+) -> Result<[Vec<([f32; 3], [f32; 4])>; 2], Box<dyn std::error::Error>> {
+    let (link, _, _) = crate::play::play_channel();
+    let mut host = HostOwner::new(None)?;
+    host.play = Some(super::super::owner::ActivePlay { view, link });
+    let mut app = App::new();
+    app.insert_non_send(host)
+        .init_resource::<SceneCache>()
+        .init_resource::<Time>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<ColorMaterial>>()
+        .insert_resource(WorldViewport {
+            origin: UVec2::ZERO,
+            size,
+        })
+        .add_systems(Update, project);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.update();
+    let mut layers = [Vec::new(), Vec::new()];
+    let mut meshes = app.world_mut().query::<(&Mesh2d, &RenderLayers)>();
+    for (mesh, layer) in meshes.iter(app.world()) {
+        let mesh = app
+            .world()
+            .resource::<Assets<Mesh>>()
+            .get(&mesh.0)
+            .ok_or("mesh")?;
+        use bevy::mesh::VertexAttributeValues::{Float32x3, Float32x4};
+        let (Some(Float32x3(positions)), Some(Float32x4(colors))) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        ) else {
+            return Err("smooth vertices".into());
+        };
+        layers[usize::from(*layer == RenderLayers::layer(2))]
+            .extend(positions.iter().copied().zip(colors.iter().copied()));
+    }
+    Ok(layers)
+}
+
+fn midnight(appearances: Vec<oteryn_session::VisibleAppearance>) -> crate::play::Pushed {
+    crate::play::Pushed {
+        world_clock: Some(oteryn_session::world_clock::WorldClock {
+            tibian_minute: 0,
+            light_level: 0,
+            light_color: 215,
+        }),
+        appearances: Some(appearances),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn night_does_not_darken_the_minimap() -> TestResult {
+    use oteryn_session::{
+        ActorPosition,
+        world_map::{MapViewHeader, WorldMapViewSnapshot},
+    };
+    let folder = tempfile::tempdir()?;
+    let mut view = crate::play::PlayView::new(TileCoord::new(500, 500), 7, &[])?;
+    view.bind_test_minimap(folder.path().into());
+    view.set_live_map(&WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [1; 32],
+            bundle_digest: [2; 32],
+            reset_epoch: 1,
+            origin: ActorPosition {
+                x: 500,
+                y: 500,
+                floor: 7,
+            },
+            first_visible_floor: 7,
+        },
+        tiles: vec![],
+    })?;
+    let mut torch = other_player(500)?;
+    torch.entity.position.y = 500;
+    torch.light = Some((2, 215));
+    view.apply_pushed(&midnight(vec![torch]))?;
+    assert!(!view.scene().minimap_quad_range().is_empty());
+    let [_, minimap] = lit_vertices(view, UVec2::new(640, 480))?;
+    assert!(!minimap.is_empty());
+    assert!(
+        minimap
+            .iter()
+            .all(|(_, color)| color[..3].iter().all(|channel| *channel == 1.))
+    );
+    Ok(())
+}
+
+/// Early in a step the world is scrolled by almost a tile. The light must be brightest on the
+/// player, for its own quads and for the ground under it alike.
+#[test]
+fn the_own_light_stays_on_the_player_in_the_smooth_mesh() -> TestResult {
+    let mut view = crate::play::PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    view.set_own_identity([3; 16]);
+    let mut own = other_player(100)?;
+    own.light = Some((3, 215));
+    view.apply_pushed(&midnight(vec![own]))?;
+    view.apply(&stepped_to(101, 60_000))?;
+    let scene = view.scene();
+    let first = scene.tiles().instances().len();
+    let own = scene.player_quads().first().ok_or("own quads")?.clone();
+    let tile = scene.view().tile_px() as f32;
+    let [x, y] = scene.view().tile_to_screen(view.own());
+    let (w, h) = scene.view().viewport_px();
+    let centre = Vec2::new(x + tile / 2. - w as f32 / 2., h as f32 / 2. - y - tile / 2.);
+    let [world, _] = lit_vertices(view, UVec2::new(w, h))?;
+    let own: Vec<_> = world
+        .iter()
+        .filter(|(at, _)| {
+            own.clone()
+                .any(|index| at[2] == (first + index) as f32 * 0.001)
+        })
+        .collect();
+    let (_, brightest) = own
+        .iter()
+        .min_by(|a, b| {
+            let distance = |at: [f32; 3]| (Vec2::new(at[0], at[1]) - centre).length();
+            distance(a.0).total_cmp(&distance(b.0))
+        })
+        .ok_or("own vertices")?;
+    assert!(brightest[0] > 0.9, "{brightest:?}");
+    // The backdrop has no texture of its own, so it shows where the world is lit.
+    let ground = world
+        .iter()
+        .filter(|(at, _)| at[2] < first as f32 * 0.001)
+        .max_by(|a, b| a.1[0].total_cmp(&b.1[0]))
+        .ok_or("ground")?;
+    assert!(
+        (Vec2::new(ground.0[0], ground.0[1]) - centre).length() < tile / 2.,
+        "{ground:?} {centre:?}"
+    );
+    Ok(())
 }

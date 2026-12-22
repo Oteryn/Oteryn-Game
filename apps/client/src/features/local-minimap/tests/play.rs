@@ -641,6 +641,19 @@ fn committed_quest_markers_reach_minimap_and_snapshot_replacement_clears_them()
             map.edit_marker(31948, 31924, 7, "changed".into(), 1)
                 .is_err()
         );
+        // The player's own mark on the same tile stays the player's to edit and remove.
+        let mark = std::mem::take(&mut map.quest_markers);
+        map.edit_marker(31948, 31924, 7, "mine".into(), 1)?;
+        map.quest_markers = mark;
+        map.edit_marker(31948, 31924, 7, "renamed".into(), 2)?;
+        assert_eq!(map.markers[0].label, "renamed");
+        map.feedback.clear();
+        map.request_marker_edit((31948, 31924, 7));
+        assert_eq!(map.feedback, "", "the editor opens on the own mark");
+        map.remove_marker(31948, 31924, 7)?;
+        assert!(map.markers.is_empty());
+        map.request_marker_edit((31948, 31924, 7));
+        assert_ne!(std::mem::take(&mut map.feedback), "");
     }
     let personal = oteryn_client_ui::personal_map_marks::PersonalMapMarks(vec![
         oteryn_client_ui::personal_map_marks::PersonalMapMark {

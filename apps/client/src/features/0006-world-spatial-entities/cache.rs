@@ -478,6 +478,32 @@ mod outfit_tests {
         assert_eq!(cache.count(), cells);
         Ok(())
     }
+    /// A mount without artwork is left out; its rider stays visible.
+    #[test]
+    fn an_unknown_mount_leaves_the_rider_visible() -> Result<(), BatchError> {
+        let mut cache = PresentationCache::default();
+        let world = World::builtin()?;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        cache.begin(world.atlas(), Some(root));
+        let look = oteryn_session::Look::Outfit {
+            look_type: 128,
+            colours: [0; 4],
+            addons: 0,
+        };
+        let mut drawn = |mount| {
+            let draws = cache.animated_outfit(Some(&look), 2, (0, None), mount, None);
+            draws
+                .iter()
+                .map(|draw| {
+                    let at = usize::from(draw.cell) * CELL_RGBA_BYTES;
+                    (draw.offset, cache.pixels[at..at + CELL_RGBA_BYTES].to_vec())
+                })
+                .collect::<Vec<_>>()
+        };
+        let on_foot = drawn(0);
+        assert!(on_foot == drawn(u32::MAX), "the rider is drawn on foot");
+        Ok(())
+    }
     #[test]
     fn spatial_outfit_cache_composes_colours_addons_and_reuses_exact_looks()
     -> Result<(), BatchError> {
