@@ -490,10 +490,64 @@ mod channels {
         );
         assert_eq!(chat.console.current, Some(ChannelTab::Private(205)));
         assert!(channel_list_text(&entries, &chat.console).contains("World: closed"));
-        // The invitation withdrawn: the tab goes away with the list.
+        // The invitation withdrawn: the tab goes away once the player leaves it.
         chat.console.sync_private(Some(&list(None, &[])));
+        assert_eq!(chat.console.current, Some(ChannelTab::Private(205)));
+        chat.console.select(ConsoleTab::All);
         assert_eq!(chat.console.current, None);
         assert!(chat.console.channels.is_empty());
+    }
+
+    #[test]
+    fn a_draft_for_a_channel_the_server_took_away_is_never_sent() {
+        type End = fn(&mut ChatPanel);
+        let member = |id: u8| oteryn_client_runtime::chat_guild_room::GuildRoomState::Member {
+            guild_id: [id; 16],
+            rank: 1,
+            motd: String::new(),
+        };
+        let ends: [(ChannelTab, End); 4] = [
+            (ChannelTab::Room(ChatRoom::Help), |chat| {
+                chat.console.sync_rooms(rooms(&[ChatRoom::World]));
+            }),
+            (ChannelTab::Private(205), |chat| {
+                chat.console.sync_private(Some(&list(None, &[])));
+            }),
+            (ChannelTab::Guild, |chat| {
+                use oteryn_client_runtime::chat_guild_room::GuildRoomState;
+                crate::chat_guild_room::replace_state(chat, true, GuildRoomState::Absent);
+            }),
+            // Moving straight to another guild ends the old guild's channel too.
+            (ChannelTab::Guild, |chat| {
+                use oteryn_client_runtime::chat_guild_room::GuildRoomState;
+                let guild = GuildRoomState::Member {
+                    guild_id: [2; 16],
+                    rank: 1,
+                    motd: String::new(),
+                };
+                crate::chat_guild_room::replace_state(chat, true, guild);
+            }),
+        ];
+        for (tab, end) in ends {
+            let (mut chat, mut public, mut private) = selected();
+            public.rooms = rooms(&[ChatRoom::World, ChatRoom::Help]);
+            chat.console.sync_rooms(public.rooms);
+            crate::chat_guild_room::replace_state(&mut chat, true, member(1));
+            chat.console.open_channel(tab.clone());
+            chat.text = "for this channel only".into();
+            assert!(channel_request(&mut chat).is_some(), "{tab:?} is open");
+            chat.pending = false;
+            end(&mut chat);
+            assert_eq!(chat.console.current, Some(tab.clone()));
+            assert_eq!(channel_request(&mut chat), None, "{tab:?}");
+            assert!(chat.feedback.is_some() && !chat.pending, "{tab:?}");
+            // Leaving the tab closes it; closing it asks the server for nothing.
+            let mut left = chat.console.clone();
+            left.select(ConsoleTab::All);
+            assert!(!left.channels.contains(&tab), "{tab:?}");
+            assert_eq!(close_current(&mut chat, &mut public, &mut private), None);
+            assert!(!chat.console.channels.contains(&tab), "{tab:?}");
+        }
     }
 
     #[test]

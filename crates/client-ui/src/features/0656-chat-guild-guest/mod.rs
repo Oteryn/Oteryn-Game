@@ -80,21 +80,16 @@ pub fn rooms_result(console: &mut Console, rooms: Option<Vec<GuestRoom>>, now: I
     }
 }
 
-/// The server's room list replaces the previous one; a tab whose invitation ended closes. The
-/// selected tab stays until the player leaves it, so its draft never reaches another channel.
+/// The server's room list replaces the previous one; a tab whose invitation ended closes.
 pub fn replace_rooms(console: &mut Console, rooms: Vec<GuestRoom>) {
     console.guests.rooms = rooms;
-    let gone: Vec<ChannelTab> = console
-        .channels
-        .iter()
-        .filter(|tab| {
-            matches!(tab, ChannelTab::GuildGuest(guild) if room(console, *guild).is_none())
-                && console.current.as_ref() != Some(*tab)
-        })
-        .cloned()
-        .collect();
-    for tab in &gone {
-        console.drop_channel(tab);
+    for tab in console.channels.clone() {
+        let ChannelTab::GuildGuest(guild) = tab else {
+            continue;
+        };
+        if room(console, guild).is_none() {
+            console.end_channel(&tab);
+        }
     }
 }
 
@@ -104,26 +99,18 @@ pub fn close_own_guild(panel: &mut ChatPanel) {
     let GuildRoomState::Member { guild_id, .. } = &panel.guild else {
         return;
     };
-    let own = ChannelTab::GuildGuest(*guild_id);
+    let guild = *guild_id;
+    let own = ChannelTab::GuildGuest(guild);
+    if room(&panel.console, guild).is_none() && !panel.console.channels.contains(&own) {
+        return;
+    }
     let mut rooms = std::mem::take(&mut panel.console.guests.rooms);
-    rooms.retain(|room| ChannelTab::GuildGuest(room.guild) != own);
+    rooms.retain(|room| room.guild != guild);
     replace_rooms(&mut panel.console, rooms);
     if panel.console.current == Some(own) && crate::chat_guild_room::available(panel) {
         panel.guild_open = true;
         panel.console.open_channel(ChannelTab::Guild);
         crate::chat_guild_room::show_motd_notice(panel);
-    }
-}
-
-/// Closes a guest tab the player just left if its invitation has ended.
-pub(crate) fn left_channel(console: &mut Console, left: Option<ChannelTab>) {
-    if let Some(ChannelTab::GuildGuest(guild)) = left
-        && room(console, guild).is_none()
-    {
-        let tab = ChannelTab::GuildGuest(guild);
-        if console.current.as_ref() != Some(&tab) {
-            console.drop_channel(&tab);
-        }
     }
 }
 

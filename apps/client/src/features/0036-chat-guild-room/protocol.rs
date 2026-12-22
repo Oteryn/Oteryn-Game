@@ -38,11 +38,9 @@ impl Outbox {
         } = &query
         {
             let pending = mailbox.guild.pending;
-            let changed_guild = matches!(mailbox.chat.guild, GuildRoomState::Member { guild_id, .. }
-                if own.as_ref().is_some_and(|summary| summary.guild != guild_id));
             oteryn_client_ui::guild::apply_result(&mut mailbox.guild, &query);
             mailbox.guild.pending = pending;
-            if own.is_none() || changed_guild {
+            if own.is_none() {
                 let selected = mailbox.chat.guild_selected;
                 replace_state(&mut mailbox.chat, selected, GuildRoomState::Absent);
             }
@@ -93,9 +91,11 @@ impl Outbox {
 /// handles joining, leaving and self-removal without a new chat snapshot.
 pub(in crate::play) fn refresh_membership(mailbox: &mut Mailbox) {
     if mailbox.guild.selected && let Some(own) = &mailbox.guild.own {
-        mailbox.chat.guild = oteryn_session::GuildRoomState::Member {
+        let member = GuildRoomState::Member {
             guild_id: own.guild, rank: own.own_rank, motd: own.message.clone(),
         };
+        let selected = mailbox.chat.guild_selected;
+        replace_state(&mut mailbox.chat, selected, member);
     }
     oteryn_client_ui::chat_guild_guest::close_own_guild(&mut mailbox.chat);
 }

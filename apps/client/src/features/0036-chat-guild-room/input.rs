@@ -66,7 +66,8 @@ pub(in crate::play) fn setmotd(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
 ) -> Option<bool> {
-    if mailbox.chat.console.current != Some(ChannelTab::Guild) {
+    let console = &mailbox.chat.console;
+    if console.ended || console.current != Some(ChannelTab::Guild) {
         return None;
     }
     let text = parse_setmotd(&mailbox.chat.text)?;
@@ -205,4 +206,55 @@ fn gmotd_composer_consumes_command_before_speech() {
         Ok(PlayCommand::Guild(GuildCommand::SetMessage(edit)))
             if edit.guild == [1; 16] && edit.expected_revision == 3 && matches!(&edit.edit, oteryn_client_runtime::guild::guild::GuildTextEdit::Message(text) if text == "Open hunt")
     ));
+}
+
+#[cfg(test)]
+#[test]
+fn a_guild_draft_goes_nowhere_after_the_membership_ends() {
+    use oteryn_client_ui::chat::Mode;
+    use oteryn_client_ui::chat_guild_room::replace_state;
+    use oteryn_session::GuildRoomState;
+    let member = |guild: [u8; 16]| GuildRoomState::Member {
+        guild_id: guild,
+        rank: 1,
+        motd: String::new(),
+    };
+    let own = |guild: [u8; 16]| oteryn_client_runtime::guild::guild::GuildSummary {
+        guild,
+        name: "Guild Name".into(),
+        state: 1,
+        revision: 3,
+        own_rank: 1,
+        title: String::new(),
+        message: String::new(),
+        ranks: vec!["Leader".into(), "Vice Leader".into(), "Member".into()],
+    };
+    for next in [None, Some(own([2; 16]))] {
+        for draft in ["for the old guild", "!setmotd Old guild news"] {
+            let (link, mut incoming, outbox) = crate::play::play_channel();
+            outbox.chat_initialize(true);
+            {
+                let mut mailbox = lock(&link.mailbox);
+                mailbox.guild.selected = true;
+                mailbox.guild.own = Some(own([1; 16]));
+                replace_state(&mut mailbox.chat, true, member([1; 16]));
+            }
+            assert!(link.open_guild_chat());
+            while incoming.try_recv().is_ok() {}
+            link.chat_text(draft.into());
+            {
+                let mut mailbox = lock(&link.mailbox);
+                mailbox.guild.own.clone_from(&next);
+                if next.is_none() {
+                    replace_state(&mut mailbox.chat, true, GuildRoomState::Absent);
+                }
+                super::protocol::refresh_membership(&mut mailbox);
+            }
+            link.chat_request(Mode::Say, "");
+            assert!(incoming.try_recv().is_err(), "{next:?}: {draft}");
+            let panel = link.chat_panel();
+            assert_eq!(panel.text, draft);
+            assert_eq!(panel.feedback.as_deref(), Some("This channel is not open"));
+        }
+    }
 }

@@ -60,7 +60,7 @@ impl Outbox {
             oteryn_session::ChatIntent::OpenRoom(_) | oteryn_session::ChatIntent::CloseRoom(_)
         );
         if refused && management {
-            mailbox.chat.console.focus = None;
+            mailbox.chat.console.management_refused();
             if matches!(intent, oteryn_session::ChatIntent::OpenRoom(_)) {
                 mailbox.chat.feedback = mailbox.chat_public.feedback.clone();
             }

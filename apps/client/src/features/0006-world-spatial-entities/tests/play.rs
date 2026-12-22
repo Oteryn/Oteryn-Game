@@ -367,11 +367,10 @@ fn a_published_empty_outfit_hides_the_body_until_the_look_returns()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[]).map_err(|e| format!("{e:?}"))?;
     let bare = view.scene().sprites().len();
-    let (link, _commands, outbox) = crate::play::play_channel();
     let hidden = Some(oteryn_session::Look::EmptyOutfit);
     // Without a pinned artwork a visible body is drawn as its marker.
     for (look, bodies) in [(None, 1), (hidden, 0), (None, 1)] {
-        outbox.appearances(vec![oteryn_session::VisibleAppearance {
+        view.set_presentations(vec![oteryn_session::VisibleAppearance {
             forge_stacks: None,
             light: None,
             look: look.clone(),
@@ -387,8 +386,8 @@ fn a_published_empty_outfit_hides_the_body_until_the_look_returns()
                     health_percent: 100,
                 },
             },
-        }]);
-        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        }])
+        .map_err(|e| format!("{e:?}"))?;
         assert_eq!(view.scene().sprites().len(), bare + bodies, "{look:?}");
     }
     Ok(())
