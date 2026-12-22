@@ -5,7 +5,9 @@ use super::super::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::CurrentCharacterGameplayFence,
-    character_services::{Change, change, check_rename, in_session, sex_transition, trusted_now},
+    character_services::{
+        Change, RenameRule, change, check_rename, in_session, sex_transition, trusted_now,
+    },
     db::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
@@ -1095,7 +1097,8 @@ async fn change_character(
     let current: String = root.try_get("name")?;
     let (purpose, name) = match action {
         StoreCharacterService::Rename(name) => {
-            if check_rename(tx, &root, name, Some(subject.purchase))
+            // Platform refunds this refusal.
+            if check_rename(tx, &root, name, Some(subject.purchase), RenameRule::NewName)
                 .await?
                 .is_err()
             {
