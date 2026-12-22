@@ -146,6 +146,9 @@ pub(in crate::play) fn submit(
             }) as u8;
         }
         10 => {
+            if (panel.catalogue.search.as_ref()).is_some_and(|search| search.refusals >= 2) {
+                return;
+            }
             let Some(after) = panel
                 .catalogue
                 .search
@@ -275,6 +278,13 @@ pub(in crate::play) fn apply(
     }
     if !crate::play::feature_0115_mail::protocol::accepted(result) {
         panel.feedback = "The server refused the creature catalogue request".into();
+        // A refused search page keeps its cursor: it is not the last page.
+        if request.race == 0
+            && let Some(search) = &mut panel.catalogue.search
+        {
+            search.next = Some(request.after);
+            search.refusals = search.refusals.saturating_add(1);
+        }
         return true;
     }
     let page = if drops_requested {
@@ -316,6 +326,7 @@ pub(in crate::play) fn apply(
         }
         if let Some(search) = &mut panel.catalogue.search {
             search.next = page.next;
+            search.refusals = 0;
             search.cards.extend(page.cards.into_iter().filter(|card| {
                 card.name.to_lowercase().contains(&search.name)
                     && search

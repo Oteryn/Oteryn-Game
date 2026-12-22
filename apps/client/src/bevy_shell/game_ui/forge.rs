@@ -252,8 +252,10 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
                 Tab::Conversion => None,
                 Tab::History => Some(Intent::Convert(Operation::QueryHistory)),
             };
+            // While an attempt is unresolved nothing can be edited, but every tab stays reachable.
             if let Some(intent) = intent
                 && !play.link.forge_dispatch_bound(panel, intent)
+                && panel.editing()
             {
                 return;
             }

@@ -8,11 +8,11 @@ pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     control: Control,
-    panel: &Panel,
+    (panel, draft): (&Panel, Option<&str>),
     loot: Option<&quick_loot::Panel>,
     confirm: Option<Pending>,
     tracking: Option<Tracking>,
-) -> Entity {
+) -> (Entity, Entity) {
     let root = commands
         .spawn((
             GameModal,
@@ -94,7 +94,9 @@ pub(super) fn build(
             CreatureSearch,
             bevy::ui_widgets::TextInput,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            bevy::text::EditableText::new(panel.catalogue.search.as_ref().map_or("", |s| &s.name)),
+            bevy::text::EditableText::new(
+                draft.unwrap_or_else(|| panel.catalogue.search.as_ref().map_or("", |s| &s.name)),
+            ),
             source::font(skin.font.clone(), false),
             Node {
                 width: px(180.),
@@ -159,6 +161,7 @@ pub(super) fn build(
     let body = commands
         .spawn((
             ScrollArea,
+            crate::bevy_shell::game_ui::install::RememberScroll("bestiary", 0),
             Node {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.,
@@ -289,7 +292,7 @@ pub(super) fn build(
         }
     }
     charms(commands, skin, body, control, panel, confirm);
-    root
+    (root, editor)
 }
 fn loot_rows(
     commands: &mut Commands,

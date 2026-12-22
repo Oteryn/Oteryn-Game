@@ -42,7 +42,7 @@ pub fn panel_text(panel: &Panel) -> String {
         super::Tool::Supply => supply_text(panel, panel.clock.seconds()),
         super::Tool::Impact => impact_text(panel, panel.clock.seconds()),
         super::Tool::Input => input_text(panel, panel.clock.seconds()),
-        super::Tool::Session => session_text(panel),
+        super::Tool::Session => with_feedback(session_text(panel), panel),
         super::Tool::Party => super::party::text(panel),
         super::Tool::LootTracker => super::tracking::text(panel, panel.clock.elapsed()),
         super::Tool::Kills => super::kills::text(panel),
@@ -100,13 +100,22 @@ fn overview(panel: &Panel) -> String {
     )
 }
 
+/// Window feedback belongs to the window, never to a copied or saved report.
+fn with_feedback(mut text: String, panel: &Panel) -> String {
+    if let Some(feedback) = panel.feedback {
+        text.push_str(feedback);
+    }
+    text
+}
+
 pub(super) fn loot_text(panel: &Panel, seconds: u64) -> String {
-    loot_text_at(
+    let text = loot_text_at(
         panel,
         seconds,
         report_elapsed(panel, seconds, super::Tool::Loot),
         false,
-    )
+    );
+    with_feedback(text, panel)
 }
 fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -> String {
     use super::state::{HOUR_SECONDS, per_hour};
@@ -215,19 +224,17 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
             price = price
         );
     }
-    if let Some(feedback) = panel.feedback {
-        text.push_str(feedback);
-    }
     text
 }
 
 pub(super) fn supply_text(panel: &Panel, seconds: u64) -> String {
-    supply_text_at(
+    let text = supply_text_at(
         panel,
         seconds,
         report_elapsed(panel, seconds, super::Tool::Supply),
         false,
-    )
+    );
+    with_feedback(text, panel)
 }
 fn supply_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -> String {
     use super::state::per_hour;
@@ -284,9 +291,6 @@ fn supply_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool)
             item = item,
             price = price
         );
-    }
-    if let Some(feedback) = panel.feedback {
-        text.push_str(feedback);
     }
     text
 }
@@ -411,7 +415,8 @@ pub(super) fn impact_text(panel: &Panel, seconds: u64) -> String {
     ] {
         let _ = write!(
             text,
-            "\r\nAll-time high {label}: {}",
+            "\r\nHighest {}: {}",
+            if index == 0 { "hit" } else { "heal" },
             panel.impact_high[index]
         );
         if panel.display.visible(gauge_section) {
@@ -457,7 +462,7 @@ pub(super) fn impact_text(panel: &Panel, seconds: u64) -> String {
             text,
             "\r\n{}: {value} {}",
             element_name(*element),
-            gauge(*value, total)
+            gauge(*value, u128::from(panel.damage))
         );
     }
     text

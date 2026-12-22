@@ -26,6 +26,30 @@ enum Kind {
     Stage(u8),
     Slot,
     SlotBoss(bool),
+    ConfirmRemove,
+    CancelRemove,
+}
+
+/// The slot removal waiting for its confirmation: the slot number and the boss in it.
+#[derive(Resource, Default)]
+struct Removal(Option<(String, String)>);
+impl Removal {
+    /// The slot and fee asked about, while the panel still shows that slot and boss.
+    fn asked(
+        &self,
+        panel: &oteryn_client_ui::boss_encounter::BossEncounterPanel,
+    ) -> Option<(&str, u64)> {
+        let (slot, boss) = self.0.as_ref()?;
+        let (shown, fee) = removable(panel)?;
+        (*slot == panel.fields[1] && *boss == shown).then_some((slot.as_str(), fee))
+    }
+}
+/// The boss of the selected slot and the gold its removal costs.
+fn removable(panel: &oteryn_client_ui::boss_encounter::BossEncounterPanel) -> Option<(&str, u64)> {
+    let slots = panel.slots.as_ref()?;
+    let at = panel.fields[1].parse::<usize>().ok()?.checked_sub(1)?;
+    let boss = slots.bosses.get(at).filter(|boss| !boss.is_empty())?;
+    Some((boss, slots.remove_fee))
 }
 
 /// The "Track kills" toggle of one boss entry, by the server's boss key.
@@ -52,9 +76,13 @@ struct Snapshot(
         Tracking,
         bool,
     )>,
+    // The session generation whose restored window already asked for its catalogue.
+    Option<u64>,
 );
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Snapshot>().add_systems(Update, project);
+    app.init_resource::<Snapshot>()
+        .init_resource::<Removal>()
+        .add_systems(Update, project);
 }
 fn project(
     mut commands: Commands,
@@ -63,6 +91,7 @@ fn project(
     roots: Query<Entity, With<Window>>,
     drafts: Query<&bevy::text::EditableText, With<BossSearch>>,
     mut snapshot: ResMut<Snapshot>,
+    removal: Res<Removal>,
 ) {
     let panel = owner
         .play
@@ -89,7 +118,17 @@ fn project(
                 play.link.boss_difficulty_panel().selected,
             )
         });
-    if snapshot.0 == panel {
+    // A window restored as visible was never opened, so it asks for its catalogue itself, once.
+    if let (Some((generation, shown, ..)), Some(play)) = (&panel, &owner.play)
+        && shown.selected
+        && snapshot.1 != Some(*generation)
+    {
+        snapshot.1 = Some(*generation);
+        if shown.catalogue.is_none() && !shown.pending {
+            play.link.boss_encounter_request(Intent::Catalogue);
+        }
+    }
+    if snapshot.0 == panel && !removal.is_changed() {
         return;
     }
     let draft =
@@ -114,6 +153,7 @@ fn project(
             Window,
             crate::bevy_shell::ui::window_layout::WindowLayer("bosstiary"),
             bevy::ui_widgets::ScrollArea,
+            super::install::RememberScroll("bosstiary", 0),
             GlobalZIndex(150),
             Node {
                 position_type: PositionType::Absolute,
@@ -166,6 +206,14 @@ fn project(
         }
     }
     text.push_str(&slot_text(&panel));
+    let confirming = removal.asked(&panel);
+    if let Some((slot, fee)) = confirming {
+        text.push_str(&lfmt!(
+            "Remove the boss from slot {} for {} gold?\n",
+            slot,
+            fee
+        ));
+    }
     if !panel.summary.is_empty() {
         text.push_str(&panel.summary);
         text.push('\n');
@@ -239,8 +287,12 @@ fn project(
         ("Next slot boss", Kind::SlotBoss(false)),
         ("Equip slot", Kind::Request(Intent::SlotEquipSelected)),
         ("Remove slot", Kind::Request(Intent::SlotRemoveSelected)),
+        ("Confirm", Kind::ConfirmRemove),
+        ("Cancel", Kind::CancelRemove),
     ] {
-        if kind == Kind::Difficulty && !difficulty_selected {
+        if kind == Kind::Difficulty && !difficulty_selected
+            || matches!(kind, Kind::ConfirmRemove | Kind::CancelRemove) && confirming.is_none()
+        {
             continue;
         }
         let button = commands
@@ -418,6 +470,7 @@ fn activate(
     controls: Query<&Action>,
     search: Query<&bevy::text::EditableText, With<BossSearch>>,
     snapshot: Res<Snapshot>,
+    mut removal: ResMut<Removal>,
     owner: NonSend<HostOwner>,
     guard: WindowAccess,
 ) {
@@ -430,7 +483,25 @@ fn activate(
         && !owner.modal_active()
         && let Some(play) = &owner.play
     {
+        // Any other control withdraws the question.
+        let confirmed = (removal.0.is_some() && action.kind == Kind::ConfirmRemove)
+            && removal.asked(&play.link.boss_encounter_panel()).is_some();
+        if removal.0.is_some() {
+            removal.0 = None;
+        }
         match action.kind {
+            Kind::ConfirmRemove if confirmed => {
+                play.link.boss_encounter_request(Intent::SlotRemoveSelected)
+            }
+            Kind::ConfirmRemove | Kind::CancelRemove => {}
+            Kind::Request(Intent::SlotRemoveSelected) => {
+                let panel = play.link.boss_encounter_panel();
+                match removable(&panel) {
+                    Some((boss, _)) => removal.0 = Some((panel.fields[1].clone(), boss.to_owned())),
+                    // Nothing to remove: the request explains why.
+                    None => play.link.boss_encounter_request(Intent::SlotRemoveSelected),
+                }
+            }
             Kind::Request(intent @ (Intent::CatalogueNext | Intent::CataloguePrevious)) => {
                 if let Some((generation, displayed, _, _)) = &snapshot.0
                     && *generation == action.generation

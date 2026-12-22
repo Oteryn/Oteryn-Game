@@ -1,4 +1,12 @@
 {
+  "Search text is too long": "El texto de búsqueda es demasiado largo",
+  "Enter a price as a whole number": "Introduce el precio como número entero",
+  "Enter a level as a whole number": "Introduce el nivel como número entero",
+  "Creature race number": "Número de raza de criatura",
+  "Kill target": "Objetivo de muertes",
+  "Set kill goal": "Fijar objetivo de muertes",
+  "Remove kill goal": "Quitar objetivo de muertes",
+  "Remove the boss from slot {} for {} gold?\n": "¿Quitar al jefe de la ranura {} por {} de oro?\n",
  "Message of the Day: {motd}": "Mensaje del día: {motd}",
  "The Guild changed. Send !setmotd again to retry": "El gremio ha cambiado. Vuelve a enviar !setmotd para reintentar",
  "VIP contact removed.": "Contacto VIP eliminado.",

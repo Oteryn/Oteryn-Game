@@ -128,7 +128,7 @@ pub(super) fn filtered(
             entry(
                 &mut rows,
                 "Next fights",
-                Some(Kind::Extra(Action::Page(after))),
+                (panel.fights.pending.is_none()).then_some(Kind::Extra(Action::Page(after))),
             );
         }
         return rows;
@@ -327,6 +327,21 @@ pub(super) fn shop_confirmation(
         );
         widget(commands, skins, frame, state, "Cancel", Some(Kind::Cancel));
     }
+}
+
+pub(super) fn delivery_confirmation(
+    commands: &mut Commands,
+    skins: &Skins,
+    frame: Entity,
+    state: &State,
+) {
+    let Some(chosen) = state.delivery else {
+        return;
+    };
+    widget(commands, skins, frame, state, &chosen.prompt(), None);
+    let confirm = Some(Kind::ConfirmDeliver);
+    widget(commands, skins, frame, state, "Confirm", confirm);
+    widget(commands, skins, frame, state, "Cancel", Some(Kind::Cancel));
 }
 
 pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: Tab) {
