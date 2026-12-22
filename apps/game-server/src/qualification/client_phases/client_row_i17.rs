@@ -447,10 +447,20 @@ async fn seed(clients: &SeamClients<'_>, row: Row) -> TestResult {
             missing.push((id, least));
         }
     }
-    if !missing.is_empty() {
-        character_prep::grant_items(&client, &missing).await?;
+    // The control socket cannot mint a container; those are seeded after logout.
+    let (containers, plain): (Vec<_>, Vec<_>) = missing
+        .into_iter()
+        .partition(|&(id, _)| matches!(id, BAG | QUIVER));
+    if !plain.is_empty() {
+        character_prep::grant_items(&client, &plain).await?;
     }
-    logout(client.session_mut()).await
+    logout(client.session_mut()).await?;
+    drop(client);
+    if !containers.is_empty() {
+        let ids = containers.iter().map(|&(id, _)| id).collect::<Vec<_>>();
+        character_prep::seed_released_containers(clients, 0, &ids).await?;
+    }
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>, row: Row) -> TestResult<String> {

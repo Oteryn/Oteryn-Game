@@ -382,12 +382,18 @@ async fn seed(clients: &SeamClients<'_>, row: Row) -> TestResult<WorldTilePositi
             missing.push((id, least));
         }
     }
-    if !missing.is_empty() {
-        character_prep::grant_items(&client, &missing).await?;
+    // The control socket cannot mint a container; the basket is seeded after logout.
+    let (containers, plain): (Vec<_>, Vec<_>) =
+        missing.into_iter().partition(|&(id, _)| id == BASKET);
+    if !plain.is_empty() {
+        character_prep::grant_items(&client, &plain).await?;
     }
     let at = position(client.session_mut());
     logout(client.session_mut()).await?;
     drop(client);
+    if !containers.is_empty() {
+        character_prep::seed_released_containers(clients, 0, &[BASKET]).await?;
+    }
     let on_ground = match row {
         Row::Walk => AMULET,
         Row::Parent => BASKET,
