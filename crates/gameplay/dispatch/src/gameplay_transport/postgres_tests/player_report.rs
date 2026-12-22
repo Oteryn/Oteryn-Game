@@ -6,12 +6,15 @@ use crate::durability::guild_chat_fixture as characters;
 use crate::foundation::{MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
+    AFTER_COMMAND_INPUT_GUARDS, AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     serve_admitted,
 };
 use crate::gameplay_transport::player_report::PlayerReportOutcome;
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
-use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission, ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, fixture_checkout,
+    item_fence_of,
+};
 use oteryn_protocol_oteryn::player_report::*;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
@@ -32,6 +35,110 @@ fn player_report_postgres_real_wire_queue_replay_refusals_and_fences() -> TestRe
         .join()
         .map_err(|_| "player report E2E panicked")??;
     Ok(())
+}
+
+/// A report that meets a busy holder used to end the connection. It waits for the holder and
+/// is answered, and the report is stored once.
+#[test]
+fn a_report_that_meets_a_busy_holder_is_answered_on_the_same_connection_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| busy_holder_scenario().map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "busy holder report panicked")??;
+    Ok(())
+}
+
+/// The input guards have finished when the first notification arrives, so the holder is busy
+/// exactly for the command's own pass. It is released once the command has parked.
+async fn hold_until_parked(
+    h: &Harness,
+    guards: &(tokio::sync::Notify, tokio::sync::Notify),
+    mut parks: tokio::sync::mpsc::UnboundedReceiver<RopeHolderRegistration>,
+) -> TestResult<std::convert::Infallible> {
+    guards.0.notified().await;
+    let held = loop {
+        match fixture_checkout(h.root.checkout_semantic_pass()) {
+            Ok(held) => break held,
+            Err(_) => tokio::task::yield_now().await,
+        }
+    };
+    guards.1.notify_one();
+    while parks.recv().await.ok_or("the command never parked")? != RopeHolderRegistration::Command {}
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    loop {
+        guards.0.notified().await;
+        guards.1.notify_one();
+    }
+}
+
+fn busy_holder_scenario() -> TestResult {
+    run(async |admin| {
+        reset();
+        let h = Harness::create_with_admission_seed(admin, "player_report_busy", true, false)
+            .await
+            .map_err(|e| format!("harness: {e:?}"))?;
+        prepare_current_session(&h)
+            .await
+            .map_err(|e| format!("prepare session: {e}"))?;
+        let deps = Dependencies::new()?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(admitted.game_session_id)
+                .await?
+                .0;
+        admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let owner = deps.owner(&h, &authority);
+        deps.initialize(&owner).await;
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[CAPABILITY_PLAYER_REPORT_V1])
+                .ok_or("selection")?;
+
+        let guards = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let (parked, parks) = tokio::sync::mpsc::unbounded_channel();
+        let holding = hold_until_parked(&h, &guards, parks);
+        let request = bug("busy");
+        let reporting = ROPE_HOLDER_REGISTRATIONS.scope(
+            parked,
+            AFTER_COMMAND_INPUT_GUARDS.scope(
+                std::sync::Arc::clone(&guards),
+                report(&owner, &mut admitted, 1, &request, CommandStatus::Accepted),
+            ),
+        );
+        let reply = tokio::select! {
+            reply = reporting => reply?,
+            ended = holding => return Err(format!("holder fixture ended: {ended:?}").into()),
+        };
+        assert_eq!(reply.code, PlayerReportCode::Accepted);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_reports")
+                .fetch_one(&h.pool)
+                .await?,
+            1
+        );
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
 }
 
 fn bug(comment: &str) -> PlayerReportRequest {
