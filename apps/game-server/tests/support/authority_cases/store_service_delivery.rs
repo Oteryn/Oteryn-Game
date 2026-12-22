@@ -774,10 +774,14 @@ impl<'a> Case<'a> {
         ] {
             assert!(pending.iter().all(|(operation, _)| *operation != closed));
         }
-        let kept = Unit(60).operation();
-        assert!(pending.iter().any(|(operation, _)| *operation == kept));
+        // An applied delivery, a refusal and a settled refund stay unpublished.
+        let kept = [
+            Unit(60).operation(),
+            Unit(75).operation(),
+            Unit(90).refund(),
+        ];
         for (operation, receipt) in pending {
-            if operation == kept {
+            if kept.contains(&operation) {
                 continue;
             }
             ready(&self.h.root).await?;
@@ -788,8 +792,8 @@ impl<'a> Case<'a> {
                 .map_err(debug)?;
         }
         let left = self.pending(authority).await?;
-        assert_eq!(left.len(), 1);
-        assert_eq!(left[0].0, kept);
+        let left: Vec<_> = left.into_iter().map(|(operation, _)| operation).collect();
+        assert_eq!(left, kept);
         Ok(())
     }
 
@@ -799,9 +803,24 @@ impl<'a> Case<'a> {
         generation: u64,
     ) -> TestResult {
         let balance = self.balance().await?;
-        // One was still unpublished. One was acknowledged before the restore.
+        // Three were still unpublished. One was acknowledged before the restore.
         let unpublished = self.pending(authority).await?;
-        assert_eq!(unpublished.len(), 1);
+        assert_eq!(unpublished.len(), 3);
+        // Platform refunded two of them, so nothing is published for them again.
+        for (kind, operation) in [
+            (StoreServiceOperation::Deliver, Unit(75).operation()),
+            (StoreServiceOperation::Refund, Unit(90).refund()),
+        ] {
+            ready(&self.h.root).await?;
+            self.h
+                .root
+                .close_refunded_store_service(authority, kind, &operation)
+                .await
+                .map_err(debug)?
+                .map_err(debug)?;
+        }
+        let left = self.pending(authority).await?;
+        assert_eq!(left, unpublished[..1]);
         let unit = Unit(120);
         let again = decided(
             self.decide(authority, &self.deliver(unit)?, None).await?,

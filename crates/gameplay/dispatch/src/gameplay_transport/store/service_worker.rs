@@ -13,8 +13,8 @@ use crate::durability::{
     store::{
         CHARACTER_SEX_CHANGE_OFFER, OpenStoreServicePurchase, OpenStoreServiceState,
         PurchaseRequest, StorePurchaseHistoryEntry, StoreServiceDecision, StoreServiceEffect,
-        StoreServiceOffer, StoreServiceOperation, StoreServicePresence, StoreServiceWait,
-        UnansweredStoreService,
+        StoreServiceOffer, StoreServiceOperation, StoreServicePresence, StoreServicePublication,
+        StoreServiceWait, UnansweredStoreService,
     },
 };
 use crate::native_admission_source::store::{
@@ -330,6 +330,39 @@ pub(super) async fn publish(
     Ok(())
 }
 
+/// Publish one receipt of the outbox. A decision that survived a restore is
+/// published only after its intent was read again: Platform may have refunded the
+/// unit since, and then nothing is published for it.
+async fn publish_entry(
+    root: &DurabilityRoot,
+    authority: Authority<'_, '_, '_>,
+    client: &mut StoreClient,
+    entry: &StoreServicePublication,
+) -> Result<(), Unsettled> {
+    let operation = entry.operation_id.as_str();
+    if let Some(earlier) = &entry.earlier {
+        let kind = match entry.kind {
+            StoreServiceOperation::Deliver => OperationKind::Deliver,
+            StoreServiceOperation::Refund => OperationKind::RevokeUnclaimed,
+        };
+        match client.read_service(kind, operation).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return Err(Unsettled::Alarm("INTENT_KIND_UNEXPECTED")),
+            Err(ProtocolError::Refunded) => {
+                return close(root, authority, entry.kind, operation).await;
+            }
+            Err(_) => return Err(Unsettled::Later),
+        }
+        // Platform may hold the receipt from before the restore: only its answer
+        // was lost then, and the receipt of the new generation would conflict.
+        let outcome = publish(root, authority, client, operation, earlier).await;
+        if outcome != Err(Unsettled::Alarm("RECEIPT_CONFLICT")) {
+            return outcome;
+        }
+    }
+    publish(root, authority, client, operation, &entry.receipt).await
+}
+
 /// Publish one page of the outbox after the operation `after`. Returns the last
 /// operation of the page and the operations that Platform did not take.
 async fn publish_page(
@@ -345,17 +378,7 @@ async fn publish_page(
     let last = page.last().map(|entry| entry.operation_id.clone());
     let mut unsettled = Vec::new();
     for entry in page {
-        let operation = entry.operation_id.as_str();
-        let mut outcome = Err(Unsettled::Alarm("RECEIPT_CONFLICT"));
-        // Platform may hold the receipt from before the restore: only its answer
-        // was lost then, and the receipt of the new generation would conflict.
-        for receipt in entry.earlier.iter().chain([&entry.receipt]) {
-            outcome = publish(root, authority, client, operation, receipt).await;
-            if outcome != Err(Unsettled::Alarm("RECEIPT_CONFLICT")) {
-                break;
-            }
-        }
-        if let Err(reason) = outcome {
+        if let Err(reason) = publish_entry(root, authority, client, &entry).await {
             unsettled.push((entry.operation_id, reason));
         }
     }
