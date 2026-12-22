@@ -8,9 +8,11 @@ use super::super::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
     },
+    store_hunting_xp,
 };
 use super::purchase;
 use super::services::{self, StorePreyPack, StoreService, StoreServiceDelivery};
+use super::storage::{ReceiptPayload, write_receipt};
 use super::{
     DeliveryIdentity, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
     StorePurchaseHistoryEntry,
@@ -30,9 +32,15 @@ pub struct StoreServiceOffer {
     pub price: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum StoreServiceEffect {
     PreyWildcards(StorePreyPack),
+    /// The step of the price ladder that was sold.
+    XpBoost(i16),
+    /// The storage key of one blessing.
+    Blessing(String),
+    CharmExpansion,
+    PermanentPreySlot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -400,6 +408,15 @@ impl Subject {
         })
     }
 
+    fn identity(&self) -> DeliveryIdentity {
+        DeliveryIdentity {
+            account_id: *self.account.as_bytes(),
+            character_id: *self.character.as_bytes(),
+            world_id: *self.world.as_bytes(),
+            fulfilment_unit_id: self.entitlement.to_string(),
+        }
+    }
+
     /// The retained form of Platform's answer to the purchase of this unit.
     fn answer(&self) -> String {
         format!(
@@ -710,12 +727,116 @@ async fn decide(
     if !recorded || !standing.eligible {
         return Ok(ServiceCode::TargetIneligible);
     }
-    match offer.effect {
+    let entitlement = match offer.effect {
         StoreServiceEffect::PreyWildcards(count) => {
             let service = StoreService::PreyWildcards { count };
-            settle(tx, recovery, subject, request, service).await
+            return settle(tx, recovery, subject, request, service).await;
         }
+        StoreServiceEffect::XpBoost(tier) => {
+            let service = StoreService::XpBoost { tier };
+            return settle(tx, recovery, subject, request, service).await;
+        }
+        // The proof of the delivery row adds the copy.
+        StoreServiceEffect::Blessing(key) => format!("store-blessing:{key}"),
+        StoreServiceEffect::CharmExpansion => {
+            if let Some(refusal) = charm_expansion(tx, subject).await? {
+                return Ok(refusal);
+            }
+            "charm-expansion".into()
+        }
+        StoreServiceEffect::PermanentPreySlot => {
+            if let Some(refusal) = prey_slot_refusal(tx, subject).await? {
+                return Ok(refusal);
+            }
+            // The proof of the delivery row unlocks the slot.
+            "permanent-prey-slot".into()
+        }
+    };
+    write_receipt(
+        tx,
+        recovery,
+        *subject.operation.as_bytes(),
+        &subject.identity(),
+        ReceiptPayload {
+            purchase_request_id: Some(*subject.purchase.as_bytes()),
+            entitlement_key: Some(&entitlement),
+            ..ReceiptPayload::default()
+        },
+    )
+    .await
+    .map_err(unsettled)?;
+    close_outbox(tx, subject).await?;
+    Ok(ServiceCode::Ok)
+}
+
+/// Add the expansion that this purchase reserved, unless the Character has it.
+async fn charm_expansion(
+    tx: &mut Transaction<'_, Postgres>,
+    subject: &Subject,
+) -> Result<Option<ServiceCode>, DurabilityError> {
+    let (reserved, owned): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM game_charm_expansion_purchases
+                    WHERE purchase_id=$1 AND character_id=$2 AND world_id=$3),
+                EXISTS(SELECT 1 FROM game_character_charm_expansions WHERE character_id=$2)",
+    )
+    .bind(subject.purchase)
+    .bind(subject.character)
+    .bind(subject.world)
+    .fetch_one(&mut **tx)
+    .await?;
+    if owned {
+        return Ok(Some(ServiceCode::AlreadyOwned));
     }
+    if !reserved {
+        return Ok(Some(ServiceCode::TargetIneligible));
+    }
+    let added = sqlx::query(
+        "INSERT INTO game_character_charm_expansions(character_id) VALUES($1)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(subject.character)
+    .execute(&mut **tx)
+    .await?;
+    Ok((added.rows_affected() == 0).then_some(ServiceCode::AlreadyOwned))
+}
+
+async fn prey_slot_refusal(
+    tx: &mut Transaction<'_, Postgres>,
+    subject: &Subject,
+) -> Result<Option<ServiceCode>, DurabilityError> {
+    let (reserved, unlocked): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM game_prey_expansion_purchases
+                    WHERE purchase_id=$1 AND character_id=$2 AND world_id=$4 AND slot_account_id=$3),
+                EXISTS(SELECT 1 FROM game_account_prey_unlocks
+                    WHERE account_id=$3 AND world_id=$4
+                      AND unlock_kind='PREY_SLOT_PERMANENT' AND target=3)",
+    )
+    .bind(subject.purchase)
+    .bind(subject.character)
+    .bind(subject.account)
+    .bind(subject.world)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(if unlocked {
+        Some(ServiceCode::AlreadyOwned)
+    } else {
+        (!reserved).then_some(ServiceCode::TargetIneligible)
+    })
+}
+
+/// Platform takes the service receipt, never the delivery row's own bytes.
+async fn close_outbox(
+    tx: &mut Transaction<'_, Postgres>,
+    subject: &Subject,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "UPDATE store_receipt_outbox SET acknowledged_at=statement_timestamp()
+         WHERE operation_id=$1 AND acknowledged_at IS NULL",
+    )
+    .bind(subject.operation)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Compare the members, so that a differently spaced journal entry still matches.
@@ -734,12 +855,7 @@ async fn settle(
     service: StoreService,
 ) -> Result<ServiceCode, DurabilityError> {
     let delivery = StoreServiceDelivery {
-        identity: DeliveryIdentity {
-            account_id: request.account_id,
-            character_id: request.character_id,
-            world_id: *subject.world.as_bytes(),
-            fulfilment_unit_id: subject.entitlement.to_string(),
-        },
+        identity: subject.identity(),
         request,
         operation_id: *subject.operation.as_bytes(),
         service,
@@ -764,14 +880,7 @@ async fn settle(
     services::settle_service(tx, recovery, &delivery, false)
         .await?
         .map_err(unsettled)?;
-    // Platform takes the service receipt, never the delivery row's own bytes.
-    sqlx::query(
-        "UPDATE store_receipt_outbox SET acknowledged_at=statement_timestamp()
-         WHERE operation_id=$1 AND acknowledged_at IS NULL",
-    )
-    .bind(subject.operation)
-    .execute(&mut **tx)
-    .await?;
+    close_outbox(tx, subject).await?;
     Ok(ServiceCode::Ok)
 }
 
@@ -794,6 +903,19 @@ async fn refusal(
             .await?;
             let after = balance.unwrap_or_default() + service.amount();
             Ok((after > services::STORE_CAP).then_some(ServiceCode::LimitReached))
+        }
+        StoreService::XpBoost { .. } => {
+            let (active, today) = store_hunting_xp::standing(
+                tx,
+                subject.character.as_bytes(),
+                subject.world.as_bytes(),
+            )
+            .await?;
+            Ok(if active {
+                Some(ServiceCode::AlreadyOwned)
+            } else {
+                (today >= store_hunting_xp::DAILY_BOOSTS).then_some(ServiceCode::LimitReached)
+            })
         }
         _ => Ok(Some(ServiceCode::Unsupported)),
     }

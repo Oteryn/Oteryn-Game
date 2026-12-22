@@ -11,7 +11,7 @@ use oteryn_gameplay_native_admission_source::store::service::{ServiceCode, Servi
 use std::time::Duration;
 
 const SOURCE: &str = "oteryn-game/store-consumer";
-const QUOTE: &str = "quote-of-this-buyer";
+pub(crate) const QUOTE: &str = "quote-of-this-buyer";
 
 #[test]
 fn store_service_delivery_and_refund_decide_each_unit_once() -> TestResult {
@@ -43,20 +43,7 @@ fn store_service_delivery_and_refund_decide_each_unit_once() -> TestResult {
 }
 
 async fn exercise(h: &Harness) -> TestResult {
-    let (account, world): (String, String) = sqlx::query_as(
-        "SELECT account_id::text, world_id::text FROM game_character_roots
-         WHERE character_id = $1::text::uuid",
-    )
-    .bind(uid(CHARACTER))
-    .fetch_one(&h.pool)
-    .await?;
-    let second = DurabilityRoot::connect_test_runtime(&h.database.url)?;
-    let case = Case {
-        h,
-        account,
-        world,
-        second,
-    };
+    let case = Case::new(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     {
         let authority = h
@@ -105,7 +92,7 @@ async fn exercise(h: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn ready(root: &DurabilityRoot) -> TestResult {
+pub(crate) async fn ready(root: &DurabilityRoot) -> TestResult {
     tokio::time::timeout(Duration::from_secs(20), async {
         while !root.maintain_ready_once().await? {
             tokio::task::yield_now().await;
@@ -117,19 +104,19 @@ async fn ready(root: &DurabilityRoot) -> TestResult {
 }
 
 /// The text form of `fixture::id`.
-fn uid(seed: u8) -> String {
+pub(crate) fn uid(seed: u8) -> String {
     format!("{seed:02x}020304-0506-7008-800a-0b0c0d0e0f{seed:02x}")
 }
 
-/// One purchase of a wildcard pack. Its ids derive from one seed.
+/// One purchase of one unit. Its ids derive from one seed.
 #[derive(Clone, Copy)]
-struct Unit(u8);
+pub(crate) struct Unit(pub(crate) u8);
 
 impl Unit {
-    fn purchase(self) -> String {
+    pub(crate) fn purchase(self) -> String {
         uid(self.0)
     }
-    fn operation(self) -> String {
+    pub(crate) fn operation(self) -> String {
         uid(self.0 + 1)
     }
     fn refund(self) -> String {
@@ -158,28 +145,55 @@ fn offer() -> Option<StoreServiceOffer> {
     })
 }
 
-struct Case<'a> {
-    h: &'a Harness,
-    account: String,
-    world: String,
+pub(crate) struct Case<'a> {
+    pub(crate) h: &'a Harness,
+    pub(crate) account: String,
+    pub(crate) world: String,
     second: DurabilityRoot,
 }
 
-type Decided = Result<StoreServiceDecision, StoreServiceWait>;
+pub(crate) type Decided = Result<StoreServiceDecision, StoreServiceWait>;
 
-impl Case<'_> {
+impl<'a> Case<'a> {
+    pub(crate) async fn new(h: &'a Harness) -> TestResult<Self> {
+        let (account, world): (String, String) = sqlx::query_as(
+            "SELECT account_id::text, world_id::text FROM game_character_roots
+             WHERE character_id = $1::text::uuid",
+        )
+        .bind(uid(CHARACTER))
+        .fetch_one(&h.pool)
+        .await?;
+        Ok(Self {
+            h,
+            account,
+            world,
+            second: DurabilityRoot::connect_test_runtime(&h.database.url)?,
+        })
+    }
+
     fn deliver(&self, unit: Unit) -> TestResult<ServiceIntent> {
         self.deliver_to(unit, &uid(CHARACTER))
     }
 
     fn deliver_to(&self, unit: Unit, character: &str) -> TestResult<ServiceIntent> {
+        let key = "store:prey-wildcards-20";
+        self.intent(unit, character, key, key)
+    }
+
+    pub(crate) fn intent(
+        &self,
+        unit: Unit,
+        character: &str,
+        offer_key: &str,
+        grant_key: &str,
+    ) -> TestResult<ServiceIntent> {
         let raw = format!(
             concat!(
                 r#"{{"contract_version":1,"operation_kind":"DELIVER","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","#,
                 r#""source_revision":"203","operation_id":"{}","order_id":"{}","purchase_request_id":"{}","entitlement_id":"{}","#,
                 r#""account_id":"{}","character_id":"{}","world_id":"{}","product_id":"oteryn.store.character_service","#,
-                r#""product_version":"1","unit_kind":"SERVICE","catalog_revision":"{}","offer_key":"store:prey-wildcards-20","#,
-                r#""grant_key":"store:prey-wildcards-20","grant_revision":"1","quantity":1,"issued_at_source":"1792756810","#,
+                r#""product_version":"1","unit_kind":"SERVICE","catalog_revision":"{}","offer_key":"{}","#,
+                r#""grant_key":"{}","grant_revision":"1","quantity":1,"issued_at_source":"1792756810","#,
                 r#""audience":"OTERYN_GAME_STORE"}}"#,
             ),
             unit.operation(),
@@ -190,11 +204,13 @@ impl Case<'_> {
             character,
             self.world,
             "1".repeat(64),
+            offer_key,
+            grant_key,
         );
         Ok(ServiceIntent::decode(raw.as_bytes()).map_err(debug)?)
     }
 
-    fn refund(&self, unit: Unit) -> TestResult<ServiceIntent> {
+    pub(crate) fn refund(&self, unit: Unit) -> TestResult<ServiceIntent> {
         let raw = format!(
             concat!(
                 r#"{{"contract_version":1,"operation_kind":"REVOKE_UNCLAIMED","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","#,
@@ -236,7 +252,66 @@ impl Case<'_> {
         Ok(tx.commit().await?)
     }
 
-    async fn check(&self, sql: String) -> TestResult<bool> {
+    /// An accepted purchase of any offer with its history row and its reservation.
+    pub(crate) async fn record(
+        &self,
+        unit: Unit,
+        offer_key: &str,
+        binding: &[u8],
+        reservation: &str,
+    ) -> TestResult {
+        let mut tx = self.h.pool.begin().await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "SET LOCAL session_replication_role = replica;
+             INSERT INTO store_purchase_requests
+                 (purchase_request_id,account_id,character_id,binding_digest,state,answer)
+             VALUES ('{p}','{a}','{c}',sha256('\\x{binding}'),2,convert_to('{answer}','UTF8'));
+             INSERT INTO game_store_purchase_history
+                 (purchase_request_id,account_id,character_id,order_id,offer_key,catalog_revision,
+                  price,currency,purchased_at_ms)
+             VALUES ('{p}','{a}','{c}','{order}','{offer_key}','{revision}',180,'TIBIA_COIN',1);",
+            p = unit.purchase(),
+            a = self.account,
+            c = uid(CHARACTER),
+            binding = binding
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+            answer = unit.answer(),
+            order = unit.order(),
+            revision = "1".repeat(64),
+        )))
+        .execute(&mut *tx)
+        .await?;
+        if !reservation.is_empty() {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(self.fill(unit, reservation)))
+                .execute(&mut *tx)
+                .await?;
+        }
+        Ok(tx.commit().await?)
+    }
+
+    /// `{p}` is the purchase, `{c}` the Character, `{a}` its account, `{w}` its World.
+    pub(crate) fn fill(&self, unit: Unit, sql: &str) -> String {
+        sql.replace("{p}", &unit.purchase())
+            .replace("{c}", &uid(CHARACTER))
+            .replace("{a}", &self.account)
+            .replace("{w}", &self.world)
+    }
+
+    /// Change the fixture without the rules that protect the stored rows.
+    pub(crate) async fn force(&self, unit: Unit, sql: &str) -> TestResult {
+        let mut tx = self.h.pool.begin().await?;
+        sqlx::raw_sql("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(self.fill(unit, sql)))
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx.commit().await?)
+    }
+
+    pub(crate) async fn check(&self, sql: String) -> TestResult<bool> {
         Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .fetch_one(&self.h.pool)
             .await?)
@@ -259,7 +334,7 @@ impl Case<'_> {
         .await
     }
 
-    async fn decide(
+    pub(crate) async fn decide(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         intent: &ServiceIntent,
@@ -274,7 +349,7 @@ impl Case<'_> {
             .map_err(debug)?)
     }
 
-    async fn decide_refund(
+    pub(crate) async fn decide_refund(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         refund: &ServiceIntent,
@@ -739,7 +814,7 @@ impl Case<'_> {
     }
 }
 
-fn decided(decision: Decided, code: ServiceCode) -> TestResult<StoreServiceDecision> {
+pub(crate) fn decided(decision: Decided, code: ServiceCode) -> TestResult<StoreServiceDecision> {
     let decision = decision.map_err(debug)?;
     assert_eq!(decision.code, code);
     let receipt: serde_json::Value = serde_json::from_slice(&decision.receipt)?;
