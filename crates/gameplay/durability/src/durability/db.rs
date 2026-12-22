@@ -2945,6 +2945,21 @@ impl IssuedSemanticPass {
     ) -> Result<T, DurabilityError> {
         let held = self.owner.issued.elapsed();
         let deadline_exceeded = matches!(&result, Err(DurabilityError::RootPassDeadlineExceeded));
+        // Throwaway diagnosis: every pass of a connection, to list a login's transactions.
+        if self.owner.trace.is_some() {
+            self.owner.emit(
+                oteryn_error_codes::Line::new(
+                    oteryn_error_codes::Level::Info,
+                    "durability",
+                    "conn_pass",
+                )
+                .field(
+                    "caller",
+                    oteryn_error_codes::FieldValue::Owned(self.owner.caller.to_string()),
+                )
+                .field("held_ms", millis(held)),
+            );
+        }
         if deadline_exceeded || held >= SLOW_PASS_REPORT {
             // The text line stays until node boot's run.sh selects the event instead (LOGDBG-C).
             eprintln!(
