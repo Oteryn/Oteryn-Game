@@ -1592,6 +1592,42 @@ impl MovementEquipmentSnapshot {
     pub fn equipment(&self) -> &EquipmentSnapshot {
         &self.equipment
     }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(
+        fence: CurrentCharacterItemFence,
+        equipment: EquipmentSnapshot,
+        imbuements: Vec<super::imbuement::EquippedImbuement>,
+    ) -> Self {
+        Self {
+            fence,
+            equipment,
+            imbuements,
+        }
+    }
+
+    /// The next value of this snapshot after one committed imbuement checkpoint.
+    ///
+    /// `None` unless every debit starts from the exact stored time of one row here and leaves
+    /// that row alive: a missing row, another predecessor or an expiry needs a new read.
+    #[must_use]
+    pub fn with_imbuement_debits(
+        &self,
+        debits: &[super::imbuement::ImbuementElapsed],
+    ) -> Option<Self> {
+        let mut next = self.clone();
+        for debit in debits {
+            let row = next.imbuements.iter_mut().find(|row| {
+                sqlx::types::Uuid::from_bytes(row.occurrence).to_string() == debit.occurrence
+                    && sqlx::types::Uuid::from_bytes(row.item).to_string() == debit.item
+            })?;
+            if row.remaining_ms != debit.before_ms || debit.after_ms == 0 {
+                return None;
+            }
+            row.remaining_ms = debit.after_ms;
+        }
+        Some(next)
+    }
 }
 impl DurabilityRoot {
     /// Advisory equipment for a movement forecast. All proofs and item rows

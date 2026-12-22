@@ -1,4 +1,5 @@
 //! Server owner clock; independent of client packets and selected capabilities.
+use super::owner_copy::{Part, Whose};
 use super::timed_item::*;
 use crate::durability::character_equipment::{EquipmentError, EquipmentSnapshot};
 use crate::durability::character_progression::CharacterProgressionError;
@@ -563,6 +564,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 if !self.states.player_trades.physical(session, None) {
                     return Err(ClockCheckpointError::rejected("trade custody"));
                 }
+                let _writing = self
+                    .states
+                    .owner_copies
+                    .writing(Whose::Session(session), Part::Worn);
                 match self
                     .root
                     .commit_timed_action_in_scope(
@@ -674,6 +679,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             let Some((request, at)) = lane.pending.clone() else {
                 continue;
             };
+            let _writing = self
+                .states
+                .owner_copies
+                .writing(Whose::Session(session), Part::Worn);
             match self
                 .root
                 .commit_timed_action_in_scope(

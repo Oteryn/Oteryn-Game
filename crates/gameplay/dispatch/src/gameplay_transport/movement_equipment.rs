@@ -13,6 +13,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState, MovementPositionSnapshot,
 };
 use crate::spell::cast::PlayerSpellState;
+use std::sync::Arc;
 
 /// One bounded read for one STEP attempt/wake. The constructor is private and
 /// requires a genuine SQL owner receipt; this object supplies no session grant.
@@ -21,7 +22,7 @@ pub(in crate::gameplay_transport) struct MovementEquipmentRead {
     session: GameSessionId,
     position: MovementPositionSnapshot,
     before: PlayerSpellState,
-    read: MovementEquipmentSnapshot,
+    read: Arc<MovementEquipmentSnapshot>,
     delta: WornEquipmentSpeed,
 }
 impl MovementEquipmentRead {
@@ -107,7 +108,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         observation: bool,
     ) -> Option<MovementEquipmentRead> {
         let source = self.active_generation?.native_gameplay()?;
-        let (position, before, digest, scope, generation, forced) = {
+        let copies = &self.states.owner_copies;
+        let (position, before, digest, scope, generation, forced, copy) = {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             if states.has_pending_spell_commit(actor, session)
@@ -118,6 +120,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
+            // Only the connection the copy was read under may use it.
+            let copy = copies.worn(session).filter(|copy| {
+                let fence = copy.fence();
+                !observation
+                    && runtime
+                        .player_control_facts(actor, session)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                    && fence.runtime_scope == runtime.binding().runtime_scope()
+                    && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                    && copy.equipment().content_digest
+                        == runtime.content_pin().server_artifact_digest()
+                    && states.current_cooldown_transport(
+                        actor,
+                        session,
+                        fence.connection_generation.get(),
+                    )
+            });
             let position = runtime.read_actor_position(actor).ok()?;
             if position.context() != runtime.pinned_movement_context()
                 || source.source_digest() != runtime.content_pin().server_artifact_digest()
@@ -131,8 +150,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.binding().runtime_scope(),
                 runtime.binding().scope_generation(),
                 runtime.forced_player_step_current(actor, session),
+                copy,
             )
         };
+        if let Some(read) = copy {
+            let delta = self.equipment_delta(&read, source)?;
+            return Some(MovementEquipmentRead {
+                actor,
+                session,
+                position,
+                before,
+                read,
+                delta,
+            });
+        }
         if observation {
             let read = self
                 .root
@@ -145,7 +176,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 session,
                 position,
                 before,
-                read,
+                read: Arc::new(read),
                 delta,
             });
         }
@@ -162,6 +193,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let (read, delta) = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
             .retry_unavailable(async || {
+                let note = copies.note(session);
                 let current = store
                     .current_session_at(session)
                     .await
@@ -220,6 +252,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(Rejected);
                 }
+                // A write during these reads makes the snapshot old: read again within the budget.
+                if !copies.unmoved(note) {
+                    return Err(Unavailable);
+                }
+                let read = Arc::new(read);
+                copies.install_worn(note, &read);
                 let delta = self.equipment_delta(&read, source).ok_or(Rejected)?;
                 Ok((read, delta))
             })

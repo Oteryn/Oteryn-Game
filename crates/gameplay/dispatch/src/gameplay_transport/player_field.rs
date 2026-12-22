@@ -760,6 +760,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             )
             .map_err(|_| DurabilityError::Unavailable)?;
             let (occurrence, binding) = hit_receipt(actor, session, &before, &next, tick);
+            self.drop_harmed_copies([source_session, session]);
             crate::durability::pvp_live::record_field_pvp_harm_in_transaction(
                 tx, &authority, &facts, occurrence, binding, damage,
             )

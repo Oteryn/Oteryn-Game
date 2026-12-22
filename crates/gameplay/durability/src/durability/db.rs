@@ -2189,6 +2189,8 @@ impl DurabilityRoot {
         let connection = (generation != 0).then(|| self.pool.try_acquire()).flatten();
         note_holder_contention(connection.is_none() && current.is_some() && !self.pool.is_closed());
         let mut connection = connection?;
+        #[cfg(any(test, feature = "test-support"))]
+        let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
             generations: holder_generations(),
@@ -3343,6 +3345,20 @@ tokio::task_local! {
     static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
     static LOSE_STORE_COMMIT_ACK: std::cell::Cell<bool>;
     static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static PASSES: Arc<AtomicU64>;
+}
+
+/// Counts the root holder checkouts that `operation` makes on its own task. A pass that a
+/// spawned task takes is not counted, so a zero needs a cold control on the same path.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn observe_passes<F: Future>(operation: F) -> (F::Output, u64) {
+    let passes = Arc::new(AtomicU64::new(0));
+    let output = PASSES.scope(Arc::clone(&passes), operation).await;
+    (output, passes.load(Ordering::Relaxed))
 }
 
 /// Arm the Inbox delivery COMMIT only, excluding purchase receipt and mint preparation.

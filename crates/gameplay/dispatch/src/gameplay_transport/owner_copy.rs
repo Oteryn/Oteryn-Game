@@ -1,0 +1,568 @@
+//! The channel's own copy of the stored values a step needs.
+//!
+//! The channel owner keeps, for each online session, the last value it read of the worn
+//! equipment, the Cyclopedia row and the PvP state. A copy is used only while
+//! [`ComposedFreshAdmission::run_owner_watch`] proves once per second that this node still owns
+//! the scope and that the stored revisions still match. Without that proof nothing is copied
+//! and every caller reads as before.
+//!
+//! - The default answer to any change is to drop the copy; the next user reads again.
+//! - A writer arms [`OwnerCopies::writing`] before its write. The guard drops the copy on every
+//!   way out, so an unknown outcome or a cancelled write never leaves an old value behind.
+//! - A reader takes a [`Note`] before it reads. A copy that was dropped while the read ran
+//!   refuses the value; the reader repeats.
+//! - A new value without a read is taken only from its exact predecessor.
+use super::ComposedFreshAdmission;
+use crate::durability::DurabilityError;
+use crate::durability::character_cyclopedia::CyclopediaDiscovery;
+use crate::durability::character_equipment::MovementEquipmentSnapshot;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::imbuement::ImbuementElapsed;
+use crate::durability::owner_watch::{OwnerIdentity, OwnerStanding, OwnerWatch, WatchedSession};
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use oteryn_simulation_determinism::SemanticTimeMicros;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// One proof read per channel per second.
+const READ_EVERY: Duration = Duration::from_secs(1);
+/// Without a successful proof read for this long the channel takes no step.
+const HOLD_AFTER: Duration = Duration::from_secs(10);
+/// Consecutive proof reads that must miss a session before its connection is closed. An
+/// ordinary logout or transfer settles its own connection within this time.
+const ENDED_READS: u8 = 3;
+/// An ended session is forgotten after this many proof reads.
+const FORGOTTEN_READS: u8 = 60;
+
+/// Which stored value a writer changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Part {
+    All,
+    Worn,
+    Discovery,
+    Pvp,
+}
+
+/// Whose stored value a writer changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Whose {
+    Session(GameSessionId),
+    Character([u8; 16]),
+    Everyone,
+}
+
+/// The Cyclopedia row with the fence it was read under.
+pub(super) struct DiscoveryCopy {
+    pub(super) fence: CurrentCharacterGameplayFence,
+    pub(super) row: CyclopediaDiscovery,
+}
+
+/// The PvP deadlines on the owner clock, with the fence they were read under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PvpCopy {
+    pub(super) fence: CurrentCharacterGameplayFence,
+    /// Absent while the Character has no stored PvP state.
+    pub(super) locks: Option<PvpLocks>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PvpLocks {
+    pub(super) logout: Option<SemanticTimeMicros>,
+    pub(super) pz: Option<SemanticTimeMicros>,
+    pub(super) kill: Option<SemanticTimeMicros>,
+    pub(super) revision: u64,
+}
+
+struct Worn {
+    read: Arc<MovementEquipmentSnapshot>,
+    stamp: String,
+}
+
+/// One session. `drops` moves with every drop and is never reused within the channel.
+struct Entry {
+    drops: u64,
+    identity: Option<OwnerIdentity>,
+    ended: u8,
+    /// A full Cyclopedia landing has committed in this session.
+    discovery_settled: bool,
+    worn: Option<Worn>,
+    discovery: Option<Arc<DiscoveryCopy>>,
+    pvp: Option<PvpCopy>,
+}
+
+impl Entry {
+    fn new(drops: u64) -> Self {
+        Self {
+            drops,
+            identity: None,
+            ended: 0,
+            discovery_settled: false,
+            worn: None,
+            discovery: None,
+            pvp: None,
+        }
+    }
+
+    fn clear(&mut self, part: Part) {
+        match part {
+            Part::All => {
+                self.worn = None;
+                self.discovery = None;
+                self.pvp = None;
+            }
+            Part::Worn => self.worn = None,
+            Part::Discovery => self.discovery = None,
+            Part::Pvp => self.pvp = None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct World {
+    drops: u64,
+    publication: Option<String>,
+    optional_pvp: Option<bool>,
+}
+
+#[derive(Default)]
+struct Copies {
+    /// Start of the last proof read that succeeded. `None` while nothing is proven: no copy is
+    /// kept or used, and no step is held back.
+    proven: Option<Instant>,
+    /// Another owner holds the scope. Final for this channel.
+    replaced: bool,
+    world: World,
+    sessions: HashMap<GameSessionId, Entry>,
+    drops: u64,
+}
+
+impl Copies {
+    fn next_drop(&mut self) -> u64 {
+        self.drops = self.drops.wrapping_add(1);
+        self.drops
+    }
+
+    fn drop_part(&mut self, whose: Whose, part: Part) {
+        let drops = self.next_drop();
+        let clear = |entry: &mut Entry| {
+            entry.drops = drops;
+            entry.clear(part);
+        };
+        match whose {
+            Whose::Session(session) => {
+                if let Some(entry) = self.sessions.get_mut(&session) {
+                    clear(entry);
+                }
+            }
+            // An entry without an identity may belong to this Character: its read still runs.
+            Whose::Character(character) => self
+                .sessions
+                .values_mut()
+                .filter(|entry| {
+                    entry
+                        .identity
+                        .is_none_or(|identity| identity.character == character)
+                })
+                .for_each(clear),
+            Whose::Everyone => self.sessions.values_mut().for_each(clear),
+        }
+    }
+}
+
+/// The state of one session's copies before a read. Empty while nothing is proven.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Note(Option<(GameSessionId, u64)>);
+
+/// The state of the World policy copy before a read.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct WorldNote(Option<u64>);
+
+/// What one proof read was asked about.
+struct Round {
+    started: Instant,
+    sessions: Vec<(GameSessionId, u64)>,
+}
+
+/// Drops the copy when the write it covers ends, whatever the outcome.
+#[must_use = "the copy is dropped when this guard ends"]
+pub(super) struct Writing<'a> {
+    copies: &'a OwnerCopies,
+    whose: Whose,
+    part: Part,
+    armed: bool,
+}
+
+impl Writing<'_> {
+    /// Takes the committed imbuement times instead of dropping the worn copy, when they
+    /// follow exactly from the times the copy holds.
+    pub(super) fn imbuements_debited(mut self, debits: &[ImbuementElapsed]) {
+        if let (Whose::Session(session), Some(mut copies)) = (self.whose, self.copies.lock()) {
+            let drops = copies.next_drop();
+            if let Some(entry) = copies.sessions.get_mut(&session) {
+                entry.drops = drops;
+                entry.worn = entry
+                    .worn
+                    .take()
+                    .and_then(|worn| worn.read.with_imbuement_debits(debits))
+                    .map(|read| Worn {
+                        stamp: read.watch_stamp(),
+                        read: Arc::new(read),
+                    });
+            }
+            self.armed = false;
+        }
+    }
+}
+
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.copies.drop_part(self.whose, self.part);
+        }
+    }
+}
+
+/// A leaf lock, never held across an await.
+#[derive(Default)]
+pub(super) struct OwnerCopies(Mutex<Copies>);
+
+impl OwnerCopies {
+    fn lock(&self) -> Option<MutexGuard<'_, Copies>> {
+        self.0.lock().ok()
+    }
+
+    fn proven(&self) -> Option<MutexGuard<'_, Copies>> {
+        self.lock().filter(|copies| {
+            !copies.replaced
+                && copies
+                    .proven
+                    .is_some_and(|started| started.elapsed() < HOLD_AFTER)
+        })
+    }
+
+    /// True while the channel must take no step: another owner holds the scope, or the last
+    /// successful proof read started too long ago.
+    pub(super) fn holds(&self) -> bool {
+        self.lock().is_some_and(|copies| {
+            copies.replaced || copies.proven.is_some_and(|at| at.elapsed() >= HOLD_AFTER)
+        })
+    }
+
+    /// True once several proof reads in a row found the session absent or terminal.
+    pub(super) fn session_ended(&self, session: GameSessionId) -> bool {
+        self.lock().is_some_and(|copies| {
+            copies
+                .sessions
+                .get(&session)
+                .is_some_and(|entry| entry.ended >= ENDED_READS)
+        })
+    }
+
+    /// Take before a read whose value will be installed.
+    pub(super) fn note(&self, session: GameSessionId) -> Note {
+        let Some(mut copies) = self.proven() else {
+            return Note(None);
+        };
+        let first = copies.next_drop();
+        let entry = copies
+            .sessions
+            .entry(session)
+            .or_insert_with(|| Entry::new(first));
+        Note(Some((session, entry.drops)))
+    }
+
+    /// False when a writer dropped the copy after `note`: the value read since may be old and
+    /// must be read again.
+    pub(super) fn unmoved(&self, note: Note) -> bool {
+        let Some((session, drops)) = note.0 else {
+            return true;
+        };
+        self.lock().is_some_and(|copies| {
+            copies
+                .sessions
+                .get(&session)
+                .is_none_or(|entry| entry.drops == drops)
+        })
+    }
+
+    fn install(
+        &self,
+        note: Note,
+        session: GameSessionId,
+        identity: OwnerIdentity,
+        value: impl FnOnce(&mut Entry),
+    ) {
+        let (Some((noted, drops)), Some(mut copies)) = (note.0, self.proven()) else {
+            return;
+        };
+        if let Some(entry) = copies.sessions.get_mut(&noted)
+            && noted == session
+            && entry.drops == drops
+            && entry.ended == 0
+        {
+            if entry.identity != Some(identity) {
+                entry.clear(Part::All);
+                entry.identity = Some(identity);
+            }
+            value(entry);
+        }
+    }
+
+    pub(super) fn install_worn(&self, note: Note, read: &Arc<MovementEquipmentSnapshot>) {
+        let fence = read.fence();
+        let worn = Worn {
+            stamp: read.watch_stamp(),
+            read: Arc::clone(read),
+        };
+        self.install(note, fence.game_session_id, fence.into(), |entry| {
+            entry.worn = Some(worn);
+        });
+    }
+
+    pub(super) fn install_discovery(&self, note: Note, copy: Arc<DiscoveryCopy>) {
+        let fence = copy.fence.item_fence();
+        self.install(note, fence.game_session_id, (&fence).into(), |entry| {
+            entry.discovery = Some(copy);
+        });
+    }
+
+    pub(super) fn install_pvp(&self, note: Note, copy: PvpCopy) {
+        let fence = copy.fence.item_fence();
+        self.install(note, fence.game_session_id, (&fence).into(), |entry| {
+            entry.pvp = Some(copy);
+        });
+    }
+
+    pub(super) fn worn(&self, session: GameSessionId) -> Option<Arc<MovementEquipmentSnapshot>> {
+        let copies = self.proven()?;
+        let worn = copies.sessions.get(&session)?.worn.as_ref()?;
+        Some(Arc::clone(&worn.read))
+    }
+
+    pub(super) fn discovery(&self, session: GameSessionId) -> Option<Arc<DiscoveryCopy>> {
+        self.proven()?.sessions.get(&session)?.discovery.clone()
+    }
+
+    pub(super) fn pvp(&self, session: GameSessionId) -> Option<PvpCopy> {
+        self.proven()?.sessions.get(&session)?.pvp
+    }
+
+    /// A full Cyclopedia landing committed: account milestones and the day's World rows are
+    /// reconciled for this session.
+    pub(super) fn settle_discovery(&self, session: GameSessionId) {
+        if let Some(mut copies) = self.proven()
+            && let Some(entry) = copies.sessions.get_mut(&session)
+        {
+            entry.discovery_settled = true;
+        }
+    }
+
+    pub(super) fn discovery_settled(&self, session: GameSessionId) -> bool {
+        self.proven().is_some_and(|copies| {
+            copies
+                .sessions
+                .get(&session)
+                .is_some_and(|entry| entry.discovery_settled)
+        })
+    }
+
+    pub(super) fn note_world(&self) -> WorldNote {
+        WorldNote(self.proven().map(|copies| copies.world.drops))
+    }
+
+    pub(super) fn install_world(&self, note: WorldNote, optional_pvp: bool) {
+        if let Some(mut copies) = self.proven()
+            && note.0 == Some(copies.world.drops)
+        {
+            copies.world.optional_pvp = Some(optional_pvp);
+        }
+    }
+
+    /// Whether the World's policy makes PvP optional. Only for a session whose authority a
+    /// proof read confirms.
+    pub(super) fn optional_pvp(&self, session: GameSessionId) -> Option<bool> {
+        let copies = self.proven()?;
+        copies.sessions.get(&session)?.identity?;
+        copies.world.optional_pvp
+    }
+
+    /// Arm before a write of `part`.
+    pub(super) fn writing(&self, whose: Whose, part: Part) -> Writing<'_> {
+        Writing {
+            copies: self,
+            whose,
+            part,
+            armed: true,
+        }
+    }
+
+    pub(super) fn drop_part(&self, whose: Whose, part: Part) {
+        if let Some(mut copies) = self.lock() {
+            copies.drop_part(whose, part);
+        }
+    }
+
+    pub(super) fn forget(&self, session: GameSessionId) {
+        if let Some(mut copies) = self.lock() {
+            copies.sessions.remove(&session);
+        }
+    }
+
+    fn begin_round(&self) -> Round {
+        let started = Instant::now();
+        let sessions = self.lock().map_or_else(Vec::new, |copies| {
+            copies
+                .sessions
+                .iter()
+                .filter(|(_, entry)| entry.ended < ENDED_READS)
+                .map(|(session, entry)| (*session, entry.drops))
+                .collect()
+        });
+        Round { started, sessions }
+    }
+
+    /// Applies one successful proof read. Returns true when another owner holds the scope.
+    fn settle(&self, round: &Round, watch: &OwnerWatch) -> bool {
+        let Some(mut copies) = self.lock() else {
+            return false;
+        };
+        if watch.standing != OwnerStanding::Held {
+            copies.drop_part(Whose::Everyone, Part::All);
+            for entry in copies.sessions.values_mut() {
+                entry.identity = None;
+            }
+            copies.world.drops = copies.drops;
+            copies.world.optional_pvp = None;
+            copies.proven = None;
+            copies.replaced |= watch.standing == OwnerStanding::Replaced;
+            return copies.replaced;
+        }
+        copies.proven = Some(round.started);
+        if copies.world.publication != watch.publication {
+            copies.world.drops = copies.next_drop();
+            copies.world.optional_pvp = None;
+            copies.world.publication.clone_from(&watch.publication);
+        }
+        copies.sessions.retain(|_, entry| {
+            if entry.ended >= ENDED_READS {
+                entry.ended = entry.ended.saturating_add(1);
+            }
+            entry.ended < FORGOTTEN_READS
+        });
+        for (session, noted) in &round.sessions {
+            let Some(found) = watch.sessions.iter().find(|row| row.session == *session) else {
+                continue;
+            };
+            let drops = copies.next_drop();
+            if let Some(entry) = copies.sessions.get_mut(session) {
+                compare(entry, *noted, found, drops);
+            }
+        }
+        false
+    }
+}
+
+/// Drops what one proof read contradicts. A copy dropped or replaced since the round began was
+/// read later than the round's snapshot and is left for the next round.
+fn compare(entry: &mut Entry, noted: u64, found: &WatchedSession, drops: u64) {
+    entry.ended = if found.ended {
+        entry.ended.saturating_add(1)
+    } else {
+        0
+    };
+    if entry.drops != noted || entry.identity.is_none() {
+        return;
+    }
+    if found.identity != entry.identity {
+        entry.drops = drops;
+        entry.identity = None;
+        entry.clear(Part::All);
+        return;
+    }
+    let differs = [
+        (
+            entry
+                .worn
+                .as_ref()
+                .is_some_and(|worn| found.worn.as_deref() != Some(worn.stamp.as_str())),
+            Part::Worn,
+        ),
+        (
+            entry
+                .discovery
+                .as_ref()
+                .is_some_and(|copy| found.discovery.as_deref() != copy.row.occurrence()),
+            Part::Discovery,
+        ),
+        (
+            entry
+                .pvp
+                .is_some_and(|copy| found.pvp_revision != copy.locks.map(|locks| locks.revision)),
+            Part::Pvp,
+        ),
+    ];
+    for (_, part) in differs.into_iter().filter(|(differs, _)| *differs) {
+        entry.drops = drops;
+        entry.clear(part);
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Makes one proof read. True when another owner holds the scope.
+    pub(super) async fn prove_owner(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+    ) -> Result<bool, DurabilityError> {
+        let copies = &self.states.owner_copies;
+        let round = copies.begin_round();
+        let asked: Vec<GameSessionId> =
+            round.sessions.iter().map(|(session, _)| *session).collect();
+        let watch = self
+            .root
+            .read_owner_watch(self.character, self.holder, scope, generation, &asked)
+            .await?;
+        Ok(copies.settle(&round, &watch))
+    }
+
+    /// Proves the Channel's ownership once per second. Ends only when another owner holds the
+    /// scope; the Channel then takes no further step and must stop. A failed read changes
+    /// nothing but the age of the last proof.
+    pub(super) async fn run_owner_watch(&self) {
+        let (scope, generation) = {
+            let runtime = self.runtime.lock().await;
+            let binding = runtime.binding();
+            (binding.runtime_scope(), binding.scope_generation())
+        };
+        if !matches!(scope, RuntimeScopeRefV1::Channel { .. }) {
+            return std::future::pending().await;
+        }
+        let mut failing = false;
+        loop {
+            let next = Instant::now() + READ_EVERY;
+            match self.prove_owner(scope, generation).await {
+                Ok(true) => {
+                    super::operator_event("event=owner_watch_replaced");
+                    self.runtime.lock().await.retire_owner_cycle();
+                    return;
+                }
+                Ok(false) => failing = false,
+                Err(error) => {
+                    if !failing {
+                        super::operator_event(&format!(
+                            "event=owner_watch_unavailable error={error:?}"
+                        ));
+                    }
+                    failing = true;
+                }
+            }
+            tokio::time::sleep_until(next).await;
+        }
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[path = "owner_copy/tests.rs"]
+mod tests;

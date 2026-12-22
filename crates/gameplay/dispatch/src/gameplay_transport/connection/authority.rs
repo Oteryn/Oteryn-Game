@@ -128,6 +128,8 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<oteryn_protocol_oteryn::daily_boost::login::WorldInfo>> {
         async { None }
     }
+    /// A command of this session may have changed the stored values its steps use.
+    fn drop_owner_copies(&self, _session: crate::foundation::GameSessionId) {}
     /// NX-1: current durable bans/kicks and session staff flags; independent of presentation capabilities.
     fn staff_refresh(&self, _admitted: AdmittedSession) -> impl Future<Output = bool> {
         async { true }
