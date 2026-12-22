@@ -13,7 +13,11 @@ use crate::content::world_reward_claims::REWARD_CLAIM_SHARDS;
 use crate::map::overlay::TilePos;
 use crate::map::view::placement_of;
 use oteryn_gameplay_quests::quest::QuestStateCatalogue;
-use oteryn_gameplay_quests::quest::authored_bindings::compiled_quest_documents;
+use oteryn_gameplay_quests::quest::authored_bindings::{
+    Trigger as BoundTrigger, compiled_quest_documents,
+};
+use oteryn_gameplay_quests::quest::death_objectives;
+use oteryn_gameplay_quests::quest::native_kills;
 use oteryn_gameplay_quests::quest::reward_callbacks::{self, ItemReward, RewardCallback};
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Callback, Position, Storage, Trigger};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -44,8 +48,8 @@ const CLAIM_FEATURES: [&str; 5] = [
 const OPENING_LIMIT: usize = 2;
 /// The level of the fixture Character when the document states none.
 const FIXTURE_LEVEL: u64 = 1;
-const KINDS: [&str; 9] = [
-    "step", "walk", "use", "take", "key", "claim", "talk", "seed", "travel",
+const KINDS: [&str; 10] = [
+    "step", "walk", "use", "take", "key", "claim", "talk", "kill", "seed", "travel",
 ];
 
 pub(super) type Tracks = BTreeMap<String, i64>;
@@ -67,6 +71,8 @@ pub(super) struct Document {
     pub(super) steps: Vec<Step>,
     pub(super) completes: bool,
     pub(super) tracks: Tracks,
+    /// The line that answers the last talk once more, for an NPC that does not refuse it.
+    pub(super) again: Option<String>,
 }
 
 pub(super) struct Step {
@@ -104,6 +110,8 @@ pub(super) enum Action {
         expected: NpcIntentDisposition,
         reply: String,
     },
+    /// Defeat this creature so many times beside the player.
+    Kill(String, u16),
     Seed(Tracks),
     Travel(Position),
 }
@@ -153,6 +161,7 @@ enum Coverage {
 struct End {
     completes: bool,
     tracks: Tracks,
+    again: Option<String>,
 }
 
 #[derive(Default, Deserialize, PartialEq)]
@@ -166,6 +175,8 @@ struct Fields {
     key: Option<Position>,
     claim: Option<Position>,
     talk: Option<String>,
+    kill: Option<String>,
+    count: Option<u16>,
     seed: Option<Tracks>,
     travel: Option<Position>,
     expect: Option<String>,
@@ -249,6 +260,8 @@ fn action(fields: &mut Fields) -> Option<Action> {
         Action::Key(cell, fields.number.take()?)
     } else if let Some(cell) = fields.claim.take() {
         Action::Claim(cell, fields.ordinal.take()?)
+    } else if let Some(creature) = fields.kill.take() {
+        Action::Kill(creature, fields.count.take().filter(|count| *count > 0)?)
     } else if let Some(tracks) = fields.seed.take() {
         Action::Seed(tracks)
     } else {
@@ -311,6 +324,7 @@ pub(super) fn parse(name: &str, value: &Value) -> TestResult<Document> {
             .collect::<TestResult<Vec<_>>>()?,
         completes: file.end.completes,
         tracks: file.end.tracks,
+        again: file.end.again,
     };
     if let Some(cell) = document
         .cells()
@@ -325,6 +339,9 @@ pub(super) fn parse(name: &str, value: &Value) -> TestResult<Document> {
             1,
             "end states the tracks and the completion of the last step",
         ),
+        Some(last) if document.again.is_some() && !matches!(last.action, Action::Talk { .. }) => {
+            refused(1, "only a last talk is answered again")
+        }
         Some(_) => Ok(document),
     }
 }
@@ -456,7 +473,7 @@ impl Document {
                 | Action::Key(cell, _)
                 | Action::Claim(cell, _)
                 | Action::Travel(cell) => Some(cell),
-                Action::Step(..) | Action::Talk { .. } | Action::Seed(_) => None,
+                Action::Step(..) | Action::Talk { .. } | Action::Kill(..) | Action::Seed(_) => None,
             };
             step.at.into_iter().chain(target)
         });
@@ -566,6 +583,51 @@ fn definitions() -> TestResult<BTreeMap<String, Definition>> {
     Ok(found)
 }
 
+/// A counter of a quest that goes up with each defeated creature.
+struct Kill {
+    transition: String,
+    quest: String,
+    creature: String,
+    goal: i64,
+}
+
+fn kills(catalogue: &QuestStateCatalogue) -> TestResult<Vec<Kill>> {
+    let mut found = Vec::new();
+    for own in death_objectives::load()? {
+        found.push(Kill {
+            transition: own.key.clone(),
+            quest: own.quest.clone(),
+            creature: own.creature.clone(),
+            goal: i64::from(own.required),
+        });
+    }
+    for own in native_kills::COUNTERS {
+        found.push(Kill {
+            transition: own.transition.to_owned(),
+            quest: own.quest.to_owned(),
+            creature: own.creature.to_owned(),
+            goal: own.maximum,
+        });
+    }
+    for quest in catalogue
+        .authored_bindings()
+        .into_iter()
+        .flat_map(|own| &own.quests)
+    {
+        for stage in &quest.stages {
+            if let BoundTrigger::Kill { counter } = &stage.trigger {
+                found.push(Kill {
+                    transition: counter.key.clone(),
+                    quest: quest.quest.clone(),
+                    creature: counter.creature.clone(),
+                    goal: counter.maximum - counter.minimum,
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The composed quest content that the documents are compared with.
 pub(super) struct Facts {
     pub(super) catalogue: Arc<QuestStateCatalogue>,
@@ -578,6 +640,7 @@ pub(super) struct Facts {
     claims: Vec<(String, Position, Option<u8>)>,
     /// Reward claim and one item of its reward.
     claim_items: Vec<(String, String)>,
+    kills: Vec<Kill>,
 }
 
 /// A callback that writes quest state, for the entry rules.
@@ -657,6 +720,7 @@ impl Facts {
         Ok(Self {
             world: world_callbacks::load_for(&catalogue)?,
             dialogue: reward_callbacks::load_for(&catalogue)?,
+            kills: kills(&catalogue)?,
             catalogue,
             definitions: definitions()?,
             alternatives,
@@ -983,10 +1047,20 @@ impl Facts {
                     && callback.npc == *npc
                     && callback.keywords.contains(text)
             }),
+            Action::Kill(creature, _) => self
+                .counted(quest, creature)
+                .any(|own| own.transition == transition),
             // The runner checks the claim itself.
             Action::Claim(..) => true,
             Action::Take(_) | Action::Key(..) | Action::Seed(_) | Action::Travel(_) => false,
         }
+    }
+
+    /// The counters of `quest` that a defeated `creature` can raise.
+    fn counted<'a>(&'a self, quest: &'a str, creature: &'a str) -> impl Iterator<Item = &'a Kill> {
+        self.kills
+            .iter()
+            .filter(move |own| own.quest == quest && own.creature == creature)
     }
 
     /// The cells where the player must not simply appear.
@@ -1199,6 +1273,13 @@ pub(super) fn validate(
                 if !asked {
                     let item = &gift.item;
                     return refused(3, format!("{quest} asks for no {item} of {}", step.label));
+                }
+            }
+            Action::Kill(creature, count) => {
+                let goal = facts.counted(quest, creature).map(|own| own.goal).max();
+                if goal.is_none_or(|goal| i64::from(*count) > goal) {
+                    let label = &step.label;
+                    return refused(3, format!("{quest} does not count {count} times {label}"));
                 }
             }
             Action::Talk {

@@ -151,7 +151,6 @@ minotaur_hell_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a
 minotaur_leather_quest	Journey	q4_journeys::minotaur_leather_access_to_claim_and_reload	Walk to the ungated container 6149 and claim one leather.
 mintwallin_cyclops_quest	Journey	q4_journeys::mintwallin_cyclops_access_to_claim_and_reload	Key 3667 source, lever scene, keyed door and chest 6138 across native map sections.
 naginata_quest	Journey	quest_reward_claims::naginata_gate_pick_and_reward_reload	Level boundary, six pick hits, rope, descent and chest 6135.
-newhaven_quest	Slice	qengine_level_stories::newhaven_gustavo_published_save_earns_ring_and_xp_once	Staging covers Gustavo’s published reward path and repeat refusal.
 nightmare_teddy_quest	Journey	q4_journeys::nightmare_teddy_access_to_claim_and_reload	Premium approach inside the island to 6305. Island activation is outside this route.
 noble_armor_quest	Journey	noble_armor_journey::noble_armor_from_skjaar_quiz_through_both_crypt_rewards	Skjaar paid quiz and numbered key, native level door and crypt lock, both once-only rewards.
 nobleman_outfits_quest	Journey	qengine_outfit_stories::qengine_l4_nobleman_paid_outfit_story	Staging covers the selected NPC purchase, cash debits and final outfit and addons.

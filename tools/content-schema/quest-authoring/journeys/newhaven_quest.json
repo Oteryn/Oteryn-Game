@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.newhaven_quest",
+  "coverage": "journey",
+  "scope": "Gustavo's assignment, ten footmen and ten assassins of the Muglex Clan north of the village, and the report for the ring. A second report is only thanked.",
+  "level": 2,
+  "start": [32561, 32484, -7],
+  "steps": [
+    {"walk": [32560, 32488, -7], "reach": 1},
+    {
+      "talk": "goblins",
+      "npc": "oteryn:npc.gustavo_the_guard",
+      "expect": "ok",
+      "reply": "The Muglex Clan is threatening Newhaven. Defeat twenty of their goblins, then report back to me.",
+      "tracks": {"oteryn:quest-progress/newhaven/protect-the-village": 1, "oteryn:quest-progress/newhaven/protect-the-village/kills": 0}
+    },
+    {"walk": [32561, 32482, -7], "reach": 0},
+    {
+      "kill": "oteryn:creature.muglex_clan_footman",
+      "count": 10,
+      "tracks": {"oteryn:quest-progress/newhaven/protect-the-village": 1, "oteryn:quest-progress/newhaven/protect-the-village/kills": 10}
+    },
+    {"walk": [32557, 32474, -7], "reach": 0},
+    {
+      "kill": "oteryn:creature.muglex_clan_assassin",
+      "count": 10,
+      "tracks": {"oteryn:quest-progress/newhaven/protect-the-village": 1, "oteryn:quest-progress/newhaven/protect-the-village/kills": 20}
+    },
+    {"walk": [32560, 32488, -7], "reach": 1},
+    {
+      "talk": "mission",
+      "npc": "oteryn:npc.gustavo_the_guard",
+      "expect": "ok",
+      "reply": "You have made Newhaven safer. Take this Guardian Ring as thanks, and ask Viola about her missing book.",
+      "gives": [{"item": "oteryn:item.tibia.i52732", "quantity": 1}]
+    }
+  ],
+  "end": {
+    "completes": false,
+    "tracks": {"oteryn:quest-progress/newhaven/protect-the-village": 2, "oteryn:quest-progress/newhaven/protect-the-village/kills": 20},
+    "again": "Thank you again for protecting the village."
+  }
+}

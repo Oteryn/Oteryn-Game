@@ -47,6 +47,8 @@ const FIRST_SEED: u8 = 179;
 /// The item causes from here on are taken by no other fixture.
 const FIRST_CARRIED: u64 = 60_000;
 const STACK: i64 = 100;
+/// The hits of the kill steps from here on are taken by no other command of the session.
+const FIRST_KILL: u64 = 70_000;
 /// The one experience award that brings the Character to the level of the document.
 const LEVEL_AWARD: u8 = 178;
 
@@ -504,15 +506,20 @@ async fn play_through(
     let facts = Facts::load()?;
     let npcs = prepare(owner, admitted, document).await?;
     carry(owner, admitted, h, document).await?;
+    let hunts = |step: &Step| matches!(step.action, Action::Kill(..));
+    if document.steps.iter().any(hunts) {
+        super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    }
     let claims = resolve_claims(owner, document, &facts)?;
     let mut entered = !document.journey || !facts.has_entry(&document.quest);
     let mut seeds = FIRST_SEED;
+    let mut kills = FIRST_KILL;
     let mut last_receipts = Vec::new();
     for (index, step) in document.steps.iter().enumerate() {
         *place = format!("step {} ({})", index + 1, step.label);
         let last = index + 1 == document.steps.len();
         let (from, before) = (at(owner, admitted).await?, State::read(h).await?);
-        act(owner, admitted, h, step, &npcs, &mut seeds).await?;
+        act(owner, admitted, h, step, &npcs, &mut seeds, &mut kills).await?;
         let (landed, after) = (at(owner, admitted).await?, State::read(h).await?);
         // Only a walk that stops near its target has no known landing; `walk_to` checks it.
         let expected = step.leaves(Some(from)).unwrap_or(landed);
@@ -725,6 +732,7 @@ async fn act(
     step: &Step,
     npcs: &BTreeMap<String, EntityRef>,
     seeds: &mut u8,
+    kills: &mut u64,
 ) -> TestResult {
     match &step.action {
         Action::Step(direction, expected) => {
@@ -774,6 +782,23 @@ async fn act(
             let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
             say(owner, admitted, actor, after, text, *expected, Some(reply)).await?;
         }
+        Action::Kill(creature, count) => {
+            let cell = free_cell(owner, at(owner, admitted).await?)?;
+            for _ in 0..*count {
+                let target = super::qengine_kill_stories_fixtures::queue_death_at(
+                    owner,
+                    admitted,
+                    creature,
+                    *kills,
+                    None,
+                    Some(super::quest_world_callbacks_fixtures::local(cell)),
+                )
+                .await?;
+                super::qengine_kill_stories_fixtures::drain_deaths(owner, admitted, &[target])
+                    .await?;
+                *kills += 1;
+            }
+        }
         Action::Seed(tracks) => {
             let values = tracks.clone().into_iter().collect::<Vec<_>>();
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
@@ -790,6 +815,20 @@ async fn act(
         }
     }
     Ok(())
+}
+
+/// Where a creature can stand beside the player.
+fn free_cell(owner: &ComposedFreshAdmission<'_, '_, '_>, from: Position) -> TestResult<Position> {
+    [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ]
+    .into_iter()
+    .filter_map(|direction| toward(from, direction))
+    .find(|cell| native::walkable(owner, *cell))
+    .ok_or_else(|| "no free cell beside the player".into())
 }
 
 /// Tracks, completion and receipts move together, and only as the step states. Returns the
@@ -854,6 +893,11 @@ fn check_progress(
         }
         values.extend(receipt.tracks.clone());
         done |= receipt.completes;
+    }
+    if let Action::Kill(_, count) = step.action
+        && new.len() < usize::from(count)
+    {
+        return Err(format!("only {} of {count} kills count", new.len()).into());
     }
     same("tracks of the receipts", &values, &after.tracks)?;
     same(
@@ -992,7 +1036,7 @@ async fn repeat_claim(
     same("state after a second claim", &State::read(h).await?, held)
 }
 
-/// The last step once more, which must be refused.
+/// The last step once more, which must be refused, or answered by the line of the document.
 async fn repeat_last(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -1017,10 +1061,15 @@ async fn repeat_last(
                 .find(|callback| receipts.iter().any(|new| new.transition == callback.key))
                 .ok_or("the last talk has no receipt")?;
             let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
-            // The source may refuse without a line.
-            let line = callback.failure_reply.first();
-            let refusal = NpcIntentDisposition::Rejected;
-            say(owner, admitted, actor, after, text, refusal, line).await
+            let (answer, line) = match &document.again {
+                Some(line) => (NpcIntentDisposition::Ok, Some(line)),
+                // The source may refuse without a line.
+                None => (
+                    NpcIntentDisposition::Rejected,
+                    callback.failure_reply.first(),
+                ),
+            };
+            say(owner, admitted, actor, after, text, answer, line).await
         }
         // The caller compares the durable state, so an answer without a change is enough.
         Some(Action::Use(cell, ordinal, _)) => {

@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 const GEOMANCER_TRACK: &str = "oteryn:quest-progress/chosen-source/geomancer_quest/s1";
 const SURVEY_TRACK: &str = "oteryn:quest-progress/windward-survey/stage";
 const HYDRA_TRACK: &str = "oteryn:quest-progress/questpc7/hydra/programme";
+const GUSTAVO: &str = "oteryn:npc.gustavo_the_guard";
+const FOOTMAN: &str = "oteryn:creature.muglex_clan_footman";
 const STAG_TRACK: &str =
     "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline";
 
@@ -92,6 +94,24 @@ fn billy() -> Value {
     })
 }
 
+/// An assignment, kills that a counter of the quest needs, and the report.
+fn newhaven() -> Value {
+    let talk =
+        |reply: &str| json!({"talk": "goblins", "npc": GUSTAVO, "expect": "ok", "reply": reply});
+    let mut report = talk("Well done.");
+    report["gives"] = json!([{"item": "oteryn:item.tibia.i52732", "quantity": 1}]);
+    json!({
+        "schema": 1,
+        "quest": "oteryn:quest.newhaven_quest",
+        "coverage": "journey",
+        "scope": "A valid hunt for these tests.",
+        "level": 2,
+        "start": [32561, 32487, -7],
+        "steps": [talk("Go."), {"kill": FOOTMAN, "count": 20}, report],
+        "end": {"completes": false, "tracks": {}, "again": "Thank you."},
+    })
+}
+
 /// The quest ends when the player steps on one cell.
 fn island(last: Value) -> Value {
     json!({
@@ -169,6 +189,7 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
     check(&rapier, &facts, &items)?;
     check(&hydra(), &facts, &items)?;
     check(&billy(), &facts, &items)?;
+    check(&newhaven(), &facts, &items)?;
     let opening = json!({"say": "pan", "reply": "Did you find a pan for me?"});
     check(&island(json!({"step": "west"})), &facts, &items)?;
     let finish = |reach: u16| island(json!({"walk": [32349, 32856, -7], "reach": reach}));
@@ -184,13 +205,41 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
     let cache = json!([32456, 32008, -13]);
     let mut unknown_field = geomancer();
     unknown_field["skip_login"] = json!(true);
+    let mut claimed_again = geomancer();
+    claimed_again["end"]["again"] = json!("Thank you.");
     let talk = "/steps/1/talk";
     let weak = [
         (1, "unknown field", unknown_field),
         (
             1,
             "unknown step kind",
-            insert(geomancer(), 1, json!({"kill": "oteryn:creature.rat"}))?,
+            insert(geomancer(), 1, json!({"wait": 5}))?,
+        ),
+        (
+            1,
+            "kill without a count",
+            with(newhaven(), "/steps/1", json!({"kill": FOOTMAN}))?,
+        ),
+        (
+            1,
+            "no kill at all",
+            with(newhaven(), "/steps/1/count", json!(0))?,
+        ),
+        (1, "answer to a second claim", claimed_again),
+        (
+            2,
+            "last step is a kill",
+            insert(geomancer(), 3, json!({"kill": FOOTMAN, "count": 1}))?,
+        ),
+        (
+            3,
+            "kill of a creature that the quest does not count",
+            with(newhaven(), "/steps/1/kill", json!("oteryn:creature.rat"))?,
+        ),
+        (
+            3,
+            "more kills than the quest counts",
+            with(newhaven(), "/steps/1/count", json!(21))?,
         ),
         (
             1,

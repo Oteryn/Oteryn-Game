@@ -90,7 +90,8 @@ whole Quest, or `slice` for a part. An optional `level` above 1 brings the Chara
 level before the start, through the durable experience writer. It must be a level that the
 Quest or one of its callbacks requires, and a Quest above level 1 needs it.
 
-- Nine step kinds: `step`, `walk`, `use`, `take`, `key`, `claim`, `talk`, `seed`, `travel`.
+- Ten step kinds: `step`, `walk`, `use`, `take`, `key`, `claim`, `talk`, `kill`, `seed`,
+  `travel`.
 - `{"take": [x, y, floor], "gives": [item]}` picks one item up from the map. A callback of the
   Quest must ask for that item, and from that place when it names one.
 - `"after": [{"say": ..., "reply": ...}]` on a `talk` says one or two opening words first, on
@@ -100,9 +101,14 @@ Quest or one of its callbacks requires, and a Quest above level 1 needs it.
   the start. A callback of the Quest must ask for each, and none may be part of its rewards.
   `"takes": [items]` on a step states what leaves the backpack. An item that goes without it
   fails the step.
+- `{"kill": creature, "count": n}` defeats the creature so many times beside the player, through
+  the native death and its reward drain. A counter of the Quest must name the creature and need
+  at least that many, and each kill must add a receipt. State the counter in `tracks`.
 - The last step is a claim, a talk that expects `ok`, or a step, walk or use whose callback
   completes the Quest. The runner does it once more before and after a login, and the
   durable state must stay the same.
+- `"again": line` in `end` is the answer of an NPC that thanks for the last talk once more
+  instead of refusing it. The durable state must still stay the same.
 - Loader and rules: `support/quest_journey_document_fixtures.rs`. `quest_journey_documents.rs`
   checks every document without a database and has a bad document for each static rule.
 - Runner: `support/quest_journey_runner_fixtures.rs`. It checks receipts, items, tracks,
@@ -121,7 +127,7 @@ Quest or one of its callbacks requires, and a Quest above level 1 needs it.
 - Pilots: `geomancer` (journey), `windward_survey` (slice), `orc_shaman_quest` (a journey
   without an entry), `darashia_dragon_quest` (level 40), `hydra_egg_quest` (ends on a use, with
   a map item), `rapier_quest` and `small_sapphire_quest` (the reward completes the Quest) and
-  `small_health_potion` (a topic, with an item handed in). The Rust test
+  `small_health_potion` (a topic, with an item handed in) and `newhaven_quest` (kills). The Rust test
   `windward_survey_room` stays. Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then
   a PR with two documents and no `.rs` file.
 
@@ -130,6 +136,8 @@ Limits of the runner:
 - A last step, walk or use that also moves the player elsewhere is refused.
 - Each `talk` opens its own connection, so a topic lives only within one step. An NPC with several published cells is refused.
 - An outfit, addon or achievement reward is not checked, so it does not count as earned.
+- A killed creature stands beside the player and dies from one hit. It does not fight, and the
+  spawns of the map are not placed.
 - The repeat uses a new command; the original command is not replayed.
 - After login only claims beside the player are tried again.
 - After login the backpack is read from PostgreSQL, not from the client's inventory view.
