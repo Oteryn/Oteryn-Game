@@ -25,11 +25,11 @@ The counter fields are those of the authored world-death objectives (`native-dea
 
 - `counter`: an ordinary lethal counter.
 - `fugue`: the death also settles the Kesar mission; `track` and `gate` must be that mission.
-- `great_dragon_hunt`: a hunt inside the source areas of the Great Dragon Hunt, credited before the explorer is searched.
+- `great_dragon_hunt`: a hunt inside the source areas of the Great Dragon Hunt, credited before the explorer is searched. It needs `credits_party`.
 - `phase_settlement`: a terminal death that only the shared encounter admission captures. It sets `track` to `maximum` from the stages in `settles_from` (`[first, last]`, both included), which only this kind has.
 
 Optional fields: `authored_stage` (`counter` rows only), `death_area` (`minimum` and `maximum` as `[x, y, floor]`), `credits_party` (awarded to the eligible roster at the moment of death), `organisms_task` (the Dangerous Depths organisms track only) and `note` (the source of the counter).
 
-A row decides the definition of its transition, which saved Characters hold by hash, so do not change or remove a row of a published Quest. An unknown kind or field, a key with a wrong prefix, a `maximum` of 0, a bad area or `settles_from`, and a transition written twice are refused with the file name.
+A row decides the definition of its transition, which saved Characters hold by hash, so do not change or remove a row of a published Quest. An unknown kind or field, a key with a wrong prefix, a `maximum` of 0, a bad area or `settles_from`, a flag that its kind does not read, and a transition written twice are refused with the file name.
 
 Some counters are not here: the regional hunting tasks (`quest/grizzly_adams/regional_tasks.rs`), the world change journal counters, the authored world-death objectives and the kill stages of authored bindings have their own sources.

@@ -26,4 +26,4 @@ The native kill objectives of the Quest catalogue, one row per transition, in `r
 
 The Elvenbane phase track and its phase effect stay in `quest/kill_objectives.rs`. A row of another Quest declares its own `phase_track`, with 1 for both `phase_before` and `phase_after`: the stage only gates the kill.
 
-A row decides a transition that saved Characters hold by definition hash, so do not change or remove a row of a published Quest. An unknown kind or field, a key with a wrong prefix, a counter `maximum` of 0, reversed bounds and a transition written twice are refused with the file name.
+A row decides a transition that saved Characters hold by definition hash, so do not change or remove a row of a published Quest. An unknown kind or field, a key with a wrong prefix, a counter `maximum` of 0, reversed bounds, a phase other than the one described above and a transition written twice are refused with the file name.

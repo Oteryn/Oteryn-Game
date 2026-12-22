@@ -82,7 +82,7 @@ impl Table {
         {
             return Err("invalid bounds".to_owned());
         }
-        // Only the Elvenbane phase moves; any other one is a gate of 0 or 1.
+        // Only the Elvenbane phase moves; any other row waits for phase 1 and leaves it.
         let phase = (row.phase_track.as_str(), row.phase_before, row.phase_after);
         if (row.quest == QUEST) != (phase.0 == PHASE)
             || (row.quest != QUEST && (phase.1, phase.2) != (1, 1))

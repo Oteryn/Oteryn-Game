@@ -40,8 +40,6 @@ fn invalid_counter_documents_are_refused_with_their_file_name() -> Result<(), St
         vec![changed("settles_from", serde_json::json!([0, 1]))],
         vec![changed("kind", "phase_settlement".into())],
         vec![changed("kind", "fugue".into())],
-        vec![changed("kind", "great_dragon_hunt".into())],
-        vec![changed("organisms_task", true.into())],
         vec![changed(
             "death_area",
             serde_json::json!({"minimum": [2, 2, 7], "maximum": [1, 2, 7]}),
@@ -59,6 +57,36 @@ fn invalid_counter_documents_are_refused_with_their_file_name() -> Result<(), St
         .err()
         .ok_or("accepted one transition in two files")?;
     assert!(error.starts_with(NAME), "{error}");
+    Ok(())
+}
+
+#[test]
+fn a_flag_without_the_rule_that_reads_it_is_refused() -> Result<(), String> {
+    for (fields, reason) in [
+        (
+            serde_json::json!({"organisms_task": true}),
+            "organisms_task",
+        ),
+        (
+            serde_json::json!({"kind": "great_dragon_hunt"}),
+            "great_dragon_hunt",
+        ),
+        (
+            serde_json::json!({
+                "kind": "great_dragon_hunt", "credits_party": true, "authored_stage": true
+            }),
+            "authored_stage",
+        ),
+    ] {
+        let mut row = row();
+        for (field, value) in fields.as_object().ok_or("fields")? {
+            row[field.as_str()] = value.clone();
+        }
+        let error = parse(&[(NAME, &document(&[row]))])
+            .err()
+            .ok_or_else(|| format!("accepted {fields}"))?;
+        assert!(error.contains(reason), "{error}");
+    }
     Ok(())
 }
 
