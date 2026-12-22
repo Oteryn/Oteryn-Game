@@ -1,0 +1,303 @@
+//! The once-per-second proof that a channel still owns its scope and that the copies in its
+//! memory still match PostgreSQL.
+//!
+//! One bounded read answers for the whole channel: the scope assignment and its admission
+//! guard, the World policy publication, and for each named session the current session row and
+//! the revision of every row whose value the channel keeps. It is one READ ONLY transaction: it
+//! locks nothing, writes nothing, and never uses the root holder. It runs on the
+//! retained-receipt connection of the same verified endpoint.
+use super::character_authority::{ReconciledCharacterAuthority, observe_recovery_fence};
+use super::character_equipment::MovementEquipmentSnapshot;
+use super::db::{DB_PASS_DEADLINE, begin_observation_transaction};
+use super::item_transfer::CurrentCharacterItemFence;
+use super::runtime_scope_assignment::{
+    NodeIncarnationProof, assignment_scope_key, observe_current_incarnation,
+};
+use super::{DurabilityError, DurabilityRoot};
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use sqlx::Row;
+use sqlx::types::Uuid;
+
+/// What the assignment says about the node that asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerStanding {
+    /// This node holds the scope at the asked ownership generation.
+    Held,
+    /// The scope is not ready or its history is not proven. Another owner is not named.
+    Suspended,
+    /// Another node, registration or ownership generation holds the scope.
+    Replaced,
+}
+
+/// The session authority one copy was read under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnerIdentity {
+    pub character: [u8; 16],
+    pub connection_generation: u64,
+    pub character_lease_generation: u64,
+    pub scope_ownership_generation: u64,
+}
+
+impl From<&CurrentCharacterItemFence> for OwnerIdentity {
+    fn from(fence: &CurrentCharacterItemFence) -> Self {
+        Self {
+            character: *fence.character_id.as_bytes(),
+            connection_generation: fence.connection_generation.get(),
+            character_lease_generation: fence.character_lease_generation,
+            scope_ownership_generation: fence.scope_ownership_generation.get(),
+        }
+    }
+}
+
+/// The current rows of one session the channel asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchedSession {
+    pub session: GameSessionId,
+    /// The session row is absent or terminal.
+    pub ended: bool,
+    /// Present only for an active session of this scope whose character lease is current.
+    pub identity: Option<OwnerIdentity>,
+    /// [`MovementEquipmentSnapshot::watch_stamp`] of the stored rows.
+    pub worn: Option<String>,
+    pub pvp_revision: Option<u64>,
+    /// The occurrence of the last Cyclopedia write; absent without a row.
+    pub discovery: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerWatch {
+    pub standing: OwnerStanding,
+    /// The publication revision of the scope's admission guard, which names the World policy.
+    pub publication: Option<String>,
+    pub sessions: Vec<WatchedSession>,
+}
+
+fn total(values: impl Iterator<Item = u64>) -> u128 {
+    values.map(u128::from).sum()
+}
+
+impl MovementEquipmentSnapshot {
+    /// Every stored value of this snapshot that can change, in the text form the watch
+    /// statement builds from the same rows.
+    #[must_use]
+    pub fn watch_stamp(&self) -> String {
+        let equipment = self.equipment();
+        let revisions = total(equipment.items.iter().map(|item| item.state_revision));
+        let tiers = total(equipment.items.iter().map(|item| u64::from(item.tier)));
+        let remaining = total(
+            equipment
+                .items
+                .iter()
+                .filter_map(|item| item.wear?.stored_remaining_ms?),
+        );
+        let imbued = total(
+            self.imbuements()
+                .iter()
+                .map(|row| u64::from(row.remaining_ms)),
+        );
+        format!(
+            "{}:{}:{revisions}:{tiers}:{remaining}:{}:{imbued}",
+            equipment.revision,
+            equipment.items.len(),
+            self.imbuements().len(),
+        )
+    }
+}
+
+/// One row per asked session, or one row without a session when none is asked.
+/// Every value comes from one statement snapshot.
+const WATCH: &str = "SELECT a.state = 1 AND g.ready \
+        AND g.ownership_generation = a.ownership_generation AS published, \
+      a.ownership_generation::text AS generation, \
+      a.holder_node_id = encode($3,'hex')::uuid \
+        AND a.holder_registration_revision = $4::text::numeric(20,0) AS holds, \
+      a.holder_node_id IS NOT NULL AS assigned, \
+      game_runtime_scope_assignment_observation_valid($1) AS history, \
+      g.publication_revision::text AS publication, \
+      asked.id AS session, s.session_state, \
+      s.character_id, s.current_generation::text AS connection, \
+      s.character_lease_generation::text AS lease, \
+      s.scope_ownership_generation::text AS scope, \
+      COALESCE(s.runtime_scope_kind = 1 \
+        AND s.runtime_scope_world_id = encode($6,'hex')::uuid \
+        AND s.runtime_scope_channel_id = encode($7,'hex')::uuid, FALSE) \
+        AND EXISTS (SELECT 1 FROM game_durability_admission_character_guards c \
+          WHERE c.character_id = s.character_id AND c.eligible \
+            AND c.lease_generation = s.character_lease_generation \
+            AND c.holder_game_session_id = s.game_session_id) AS here, \
+      worn.stamp AS worn, p.revision::text AS pvp, d.occurrence::text AS discovery \
+    FROM (SELECT 1) one \
+    LEFT JOIN game_runtime_scope_assignments a ON a.scope_key = $1 \
+    LEFT JOIN game_durability_admission_runtime_guards g ON g.scope_key = $2 \
+    LEFT JOIN unnest($5::uuid[]) AS asked(id) ON TRUE \
+    LEFT JOIN game_durability_reconnect_sessions s ON s.game_session_id = asked.id \
+    LEFT JOIN game_character_pvp_state p ON p.character_id = s.character_id \
+    LEFT JOIN game_character_cyclopedia d ON d.character_id = s.character_id \
+    LEFT JOIN LATERAL (SELECT e.revision::text \
+        || ':' || slots.stamp || ':' || imbued.stamp AS stamp \
+      FROM game_character_equipment_state e \
+      CROSS JOIN LATERAL (SELECT count(*)::text \
+          || ':' || COALESCE(sum(i.state_revision),0)::text \
+          || ':' || COALESCE(sum(t.tier),0)::text \
+          || ':' || COALESCE(sum(ts.remaining_ms),0)::text AS stamp \
+        FROM game_character_equipment_slots es \
+        JOIN game_item_instances i ON i.item_instance_id = es.item_instance_id \
+        LEFT JOIN game_item_tiers t ON t.item_instance_id = i.item_instance_id \
+        LEFT JOIN game_item_timed_states ts ON ts.item_instance_id = i.item_instance_id \
+        WHERE es.character_id = s.character_id) slots \
+      CROSS JOIN LATERAL (SELECT count(*)::text \
+          || ':' || COALESCE(sum(b.remaining_ms),0)::text AS stamp \
+        FROM (SELECT item_instance_id, world_id FROM game_character_equipment_slots \
+              WHERE character_id = s.character_id \
+              UNION ALL SELECT item_instance_id, world_id FROM game_item_container_slots \
+              WHERE character_id = s.character_id) held \
+        JOIN game_item_instances i ON i.item_instance_id = held.item_instance_id \
+        JOIN game_item_imbuements b ON b.item_instance_id = i.item_instance_id \
+        WHERE i.lifecycle = 1 AND i.world_id = encode($6,'hex')::uuid \
+          AND held.world_id = i.world_id) imbued \
+      WHERE e.character_id = s.character_id) worn ON TRUE";
+
+fn number(text: Option<String>) -> Result<Option<u64>, DurabilityError> {
+    text.map(|text| {
+        text.parse()
+            .map_err(|_| DurabilityError::InvalidStoredState)
+    })
+    .transpose()
+}
+
+fn standing(
+    row: &sqlx::postgres::PgRow,
+    generation: ScopeOwnershipGeneration,
+    incarnation: bool,
+) -> Result<OwnerStanding, DurabilityError> {
+    let flag =
+        |name: &str| Ok::<_, DurabilityError>(row.try_get::<Option<bool>, _>(name)? == Some(true));
+    let assigned = number(row.try_get("generation")?)?;
+    // An assignment that names another holder, or a later generation of this one, is a
+    // committed successor. An unassigned scope names nobody.
+    if assigned.is_some_and(|assigned| assigned > generation.get())
+        || (flag("assigned")? && !flag("holds")?)
+    {
+        return Ok(OwnerStanding::Replaced);
+    }
+    Ok(
+        if incarnation
+            && assigned == Some(generation.get())
+            && flag("holds")?
+            && flag("published")?
+            && flag("history")?
+        {
+            OwnerStanding::Held
+        } else {
+            OwnerStanding::Suspended
+        },
+    )
+}
+
+fn watched(row: &sqlx::postgres::PgRow) -> Result<Option<WatchedSession>, DurabilityError> {
+    let Some(asked) = row.try_get::<Option<Uuid>, _>("session")? else {
+        return Ok(None);
+    };
+    let session =
+        GameSessionId::decode(asked.as_bytes()).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let state = row.try_get::<Option<i16>, _>("session_state")?;
+    let identity = if state == Some(1) && row.try_get::<Option<bool>, _>("here")? == Some(true) {
+        let missing = || DurabilityError::InvalidStoredState;
+        Some(OwnerIdentity {
+            character: *row
+                .try_get::<Option<Uuid>, _>("character_id")?
+                .ok_or_else(missing)?
+                .as_bytes(),
+            connection_generation: number(row.try_get("connection")?)?.ok_or_else(missing)?,
+            character_lease_generation: number(row.try_get("lease")?)?.ok_or_else(missing)?,
+            scope_ownership_generation: number(row.try_get("scope")?)?.ok_or_else(missing)?,
+        })
+    } else {
+        None
+    };
+    Ok(Some(WatchedSession {
+        session,
+        ended: matches!(state, None | Some(3)),
+        identity,
+        worn: row.try_get("worn")?,
+        pvp_revision: number(row.try_get("pvp")?)?,
+        discovery: row.try_get("discovery")?,
+    }))
+}
+
+impl DurabilityRoot {
+    /// Reads the current owner of a Channel scope and the row revisions of its sessions.
+    ///
+    /// Bounded by [`DB_PASS_DEADLINE`]. Any error says nothing about the owner: the caller's
+    /// last successful read keeps its age.
+    pub async fn read_owner_watch(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        sessions: &[GameSessionId],
+    ) -> Result<OwnerWatch, DurabilityError> {
+        let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = scope
+        else {
+            return Err(DurabilityError::Unavailable);
+        };
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let assignment = assignment_scope_key(scope);
+        // Assignment and runtime guard keys have separate kind numbers; a Channel is 1 in both.
+        let mut runtime = assignment;
+        runtime[0] = 1;
+        let asked: Vec<Uuid> = sessions
+            .iter()
+            .map(|session| Uuid::from_bytes(*session.as_bytes()))
+            .collect();
+        let deadline = tokio::time::Instant::now() + DB_PASS_DEADLINE;
+        let pool = self.retained_receipt_publisher_pool()?;
+        let mut holder = tokio::time::timeout_at(deadline, pool.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        let read = tokio::time::timeout_at(deadline, async {
+            let mut tx = begin_observation_transaction(&mut holder, deadline).await?;
+            observe_recovery_fence(&mut tx, &recovery).await?;
+            let incarnation = observe_current_incarnation(&mut tx, node).await?;
+            let rows = sqlx::query(WATCH)
+                .bind(assignment.as_slice())
+                .bind(runtime.as_slice())
+                .bind(node.fact().node_id().as_bytes().as_slice())
+                .bind(node.fact().registration_revision().to_string())
+                .bind(asked)
+                .bind(world_id.as_bytes().as_slice())
+                .bind(channel_id.as_bytes().as_slice())
+                .fetch_all(&mut *tx)
+                .await?;
+            tx.rollback().await?;
+            let first = rows.first().ok_or(DurabilityError::InvalidStoredState)?;
+            Ok::<_, DurabilityError>(OwnerWatch {
+                standing: standing(first, generation, incarnation)?,
+                publication: first.try_get("publication")?,
+                sessions: rows
+                    .iter()
+                    .filter_map(|row| watched(row).transpose())
+                    .collect::<Result<_, DurabilityError>>()?,
+            })
+        })
+        .await;
+        match read {
+            Ok(read) => read,
+            Err(_) => {
+                // Never reuse a session that may still be completing a timed-out read.
+                holder.close_on_drop();
+                Err(DurabilityError::RootPassDeadlineExceeded)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "owner_watch/writers_tests.rs"]
+mod writers_tests;

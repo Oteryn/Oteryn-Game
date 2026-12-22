@@ -81,6 +81,8 @@ pub struct ChannelSessionStates {
     pub(super) newhaven_travel: newhaven_travel::NewhavenTravel,
     /// NPC-CMD-1a: the NPC conversation and talk limit of each session with capability 3.
     pub npc_conversations: npc_command::NpcConversations,
+    /// The stored values a step needs, proven once per second. A leaf lock.
+    pub(super) owner_copies: super::owner_copy::OwnerCopies,
     pub(super) party_icon_updates: std::sync::Arc<super::party_skull::PartyIconUpdates>,
     pub(super) player_trades: super::player_trade::TradeBook,
     pub(super) primal_menace: super::primal_menace::PrimalMenace,
@@ -256,6 +258,7 @@ impl ChannelSessionStates {
         self.player_trades.forget(session);
         self.inspection_permissions.forget(session);
         self.npc_conversations.forget(session);
+        self.owner_copies.forget(session);
         self.grizzly_boss.forget(session);
         self.quest_callbacks.forget(session);
         if let Ok(mut sessions) = self.quest_sessions.lock() {

@@ -413,6 +413,7 @@ impl PreparedPlayerFieldEntry {
                 .map_err(|_| DurabilityError::Unavailable)?;
                 let (occurrence, binding) =
                     super::hit_receipt(self.actor, self.session, &self.before, &next, tick);
+                owner.drop_harmed_copies([source.session, self.session]);
                 pvp_storage::record_field_pvp_harm_in_transaction(
                     tx, authority, facts, occurrence, binding, damage,
                 )

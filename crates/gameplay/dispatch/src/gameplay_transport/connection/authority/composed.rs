@@ -143,6 +143,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::gameplay_transport::world_spatial::step_wait_receipts_enabled()
     }
 
+    fn drop_owner_copies(&self, session: GameSessionId) {
+        use crate::gameplay_transport::owner_copy::{Part, Whose};
+        self.states
+            .owner_copies
+            .drop_part(Whose::Session(session), Part::All);
+    }
+
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {
         self.refresh_staff(admitted).await
     }
