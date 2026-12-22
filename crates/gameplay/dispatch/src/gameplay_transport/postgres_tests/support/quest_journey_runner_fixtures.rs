@@ -465,7 +465,7 @@ async fn play_through(
     let facts = Facts::load()?;
     let npcs = prepare(owner, admitted, document).await?;
     let claims = resolve_claims(owner, document, &facts)?;
-    let mut entered = !document.journey;
+    let mut entered = !document.journey || !facts.has_entry(&document.quest);
     let mut seeds = FIRST_SEED;
     let mut last_receipts = Vec::new();
     for (index, step) in document.steps.iter().enumerate() {

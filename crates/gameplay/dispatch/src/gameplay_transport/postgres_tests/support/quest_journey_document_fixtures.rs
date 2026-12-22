@@ -28,6 +28,15 @@ pub(super) const DIRECTORY: &str = "tools/content-schema/quest-authoring/journey
 pub(super) const SLICES: u32 = 32;
 /// Documents of one slice share its nextest timeout.
 const SLICE_LIMIT: usize = 4;
+/// Source features of a reward-only quest that move the player or give the reward. Any other
+/// one names a part of the quest that comes before its claims.
+const CLAIM_FEATURES: [&str; 5] = [
+    "reward_claim",
+    "teleport",
+    "trigger_step",
+    "trigger_use",
+    "world_object",
+];
 /// Version 1 has no level step, and the fixture Character starts at level 1.
 const FIXTURE_LEVEL: u64 = 1;
 const KINDS: [&str; 8] = [
@@ -455,6 +464,8 @@ fn published_cell(cell: &Value, floor: &str) -> TestResult<Position> {
 
 struct Definition {
     claims: Vec<String>,
+    /// The source has only the way to the claims and the claims.
+    claim_only: bool,
     min_level: u64,
     premium: bool,
 }
@@ -474,11 +485,22 @@ fn definitions() -> TestResult<BTreeMap<String, Definition>> {
                 .flatten()
                 .filter_map(|claim| claim["key"].as_str().map(str::to_owned))
                 .collect();
+            let claim_only = definition["kind"] == "reward_only"
+                && definition["reported_source_readiness"]["features"]
+                    .as_array()
+                    .is_some_and(|features| {
+                        features.iter().all(|feature| {
+                            feature
+                                .as_str()
+                                .is_some_and(|feature| CLAIM_FEATURES.contains(&feature))
+                        })
+                    });
             let requirements = &definition["requirements"];
             found.insert(
                 quest.to_owned(),
                 Definition {
                     claims,
+                    claim_only,
                     min_level: requirements["min_level"].as_u64().unwrap_or(0),
                     premium: requirements["premium"] == true,
                 },
@@ -590,6 +612,41 @@ impl Facts {
                         .world_claim
                         .as_ref()
                         .is_some_and(|binding| binding.key == claim)
+            })
+    }
+
+    /// Whether something writes progress of `quest` before its rewards. A quest without such
+    /// an entry is only the way to its claims. Content that a step cannot run, such as a
+    /// kill or a shovel, still counts: its track is declared.
+    pub(super) fn has_entry(&self, quest: &str) -> bool {
+        self.definitions
+            .get(quest)
+            .is_none_or(|definition| !definition.claim_only)
+            || self.dialogue.iter().any(|callback| callback.quest == quest)
+            || self.world.iter().any(|callback| {
+                callback.quest == quest
+                    && callback.has_state_writes()
+                    && callback.item_reward().is_none()
+            })
+            || self
+                .catalogue
+                .declared_tracks()
+                .any(|track| track.quest == quest && !self.marks_reward(quest, &track.key))
+    }
+
+    /// Whether only a reward of `quest` writes `track`.
+    fn marks_reward(&self, quest: &str, track: &str) -> bool {
+        track
+            .strip_prefix("oteryn:quest-progress/")
+            .and_then(|track| track.strip_suffix("/claimed"))
+            .is_some_and(|claim| {
+                let claim = format!("oteryn:reward-claim.{}", claim.replace('/', "."));
+                self.owns(quest, &claim)
+            })
+            || self.world.iter().any(|callback| {
+                callback.quest == quest
+                    && callback.item_reward().is_some()
+                    && callback.storage.iter().any(|state| state.track == track)
             })
     }
 
@@ -921,9 +978,9 @@ pub(super) fn validate(
                 return refused(4, format!("{claim} is not claimed"));
             }
         }
-        // 5. The entry of the quest runs before the last step.
+        // 5. The entry of the quest, when it has one, runs before the last step.
         let mut at = Some(document.start);
-        let mut entered = false;
+        let mut entered = !facts.has_entry(quest);
         for step in &document.steps[..document.steps.len() - 1] {
             entered |= !facts.entries(quest, step, at).is_empty();
             at = step.leaves(at);

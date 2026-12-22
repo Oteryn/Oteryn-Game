@@ -159,7 +159,6 @@ noble_armor_quest	Journey	noble_armor_journey::noble_armor_from_skjaar_quiz_thro
 nobleman_outfits_quest	Journey	qengine_outfit_stories::qengine_l4_nobleman_paid_outfit_story	Staging covers the selected NPC purchase, cash debits and final outfit and addons.
 obsidian_knife_quest	Slice	pick_exchange::obsidian_knife_uzgod_atomic_exchange_once_and_replay	Staging covers Uzgod’s confirmed knife exchange and replay. The materials are prepared.
 orc_fortress_quest	Journey	orc_fortress_journey::orc_fortress_from_expertise_door_through_all_three_rewards	Level gate, treasury approach and all three once-only source claims.
-orc_shaman_quest	Slice	quest_reward_claims::quest_reward_claims_batch_one_orc_shaman_bag_exact_contents	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 oriental_outfits_quest	Slice	quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_oriental_outfits_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
 ornamented_shield_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_exact_partial_charges_use_replay_and_refusal	Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case.
 panpipe_quest	Journey	panpipe_journey::panpipe_uses_the_hollow_stone_key_to_earn_one_dungeon_reward	One character retrieves Key 4055, digs the desert entrance, crosses the native ladders and rope spots, unlocks the dungeon door and claims one reward bag.

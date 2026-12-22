@@ -99,7 +99,11 @@ whole Quest, or `slice` for a part.
 - A `journey` document counts as coverage. It only adds: a generic data journey of the same
   Quest still runs, so the count there stays. The reward
   claim scenarios take fluid and charges from a document when they have no row of their own.
-- Pilots: `geomancer` (journey) and `windward_survey` (slice). The Rust test
+- A journey runs the entry of its Quest. A `reward_only` Quest has none when its source has
+  only a way and claims and nothing else declares a track of it. Then the walk and its
+  claims are the whole journey.
+- Pilots: `geomancer` (journey), `windward_survey` (slice) and `orc_shaman_quest` (a journey
+  without an entry). The Rust test
   `windward_survey_room` stays. Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then
   a PR with two documents and no `.rs` file.
 

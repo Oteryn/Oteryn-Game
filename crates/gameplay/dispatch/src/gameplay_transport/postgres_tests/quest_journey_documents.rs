@@ -49,7 +49,7 @@ fn survey() -> Value {
     })
 }
 
-/// A slice of another quest that only claims at `cell`.
+/// A document of another quest that only claims at `cell`.
 fn only_claim(quest: &str, coverage: &str, cell: [i32; 3]) -> Value {
     let mut document = geomancer();
     document["quest"] = json!(quest);
@@ -96,6 +96,13 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
         with(geomancer(), "/steps/0", walk)
     };
     check(&walk(0)?, &facts, &items)?;
+    // The way to the chest and the chest are this whole quest.
+    let shaman = only_claim(
+        "oteryn:quest.orc_shaman_quest",
+        "journey",
+        [33089, 32030, -9],
+    );
+    check(&shaman, &facts, &items)?;
     let cache = json!([32456, 32008, -13]);
     let mut unknown_field = geomancer();
     unknown_field["skip_login"] = json!(true);
@@ -187,6 +194,24 @@ fn quest_journey_documents_refuse_weak_documents() -> TestResult {
                 "/steps/0",
                 json!({"step": "west", "expect": "blocked"}),
             )?,
+        ),
+        (
+            5,
+            "claim without the shovel hole that starts the quest",
+            only_claim(
+                "oteryn:quest.dead_archer_quest",
+                "journey",
+                [32514, 32303, -10],
+            ),
+        ),
+        (
+            5,
+            "claim without the NPC dialogue of the source",
+            only_claim(
+                "oteryn:quest.beggar_outfits_quest",
+                "journey",
+                [33167, 31600, -15],
+            ),
         ),
         (
             6,

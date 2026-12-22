@@ -6,7 +6,7 @@ The 416 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 149 selected journeys, 98
+Server evidence covers 150 selected journeys, 97
 slices and 1 quests assigned to other lanes.
 The remaining 104 definitions have no linked server evidence in this census.
 A source hold describes definition data and may coexist with an admitted
@@ -244,7 +244,7 @@ the indexed Quest definitions.
 | `oteryn:quest.opticording_sphere_quest` | Opticording Sphere Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.oramond_quest` | Oramond Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.orc_fortress_quest` | Orc Fortress Quest | Journey | [`orc_fortress_journey::orc_fortress_from_expertise_door_through_all_three_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/orc_fortress_journey.rs#L5) | Level gate, treasury approach and all three once-only source claims. |
-| `oteryn:quest.orc_shaman_quest` | Orc Shaman Quest | Slice | [`quest_reward_claims::quest_reward_claims_batch_one_orc_shaman_bag_exact_contents`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_reward_claims.rs#L304) | Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case. |
+| `oteryn:quest.orc_shaman_quest` | Orc Shaman Quest | Journey | [`orc_shaman_quest.json`](../../tools/content-schema/quest-authoring/journeys/orc_shaman_quest.json) | Cave mouth, two floors down on foot, and the chest once. The quest has no entry callback. |
 | `oteryn:quest.oriental_outfits_quest` | Oriental Outfits Quest | Slice | [`quest_catalogue_chests_qchk7::quest_catalogue_chests_qchk7_oriental_outfits_use_replay_and_refusal`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests_qchk7.rs#L15) | Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case. |
 | `oteryn:quest.oriental_trader_mini_world_change` | Oriental Trader Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.ornamented_shield_quest` | Ornamented Shield Quest | Slice | [`quest_catalogue_chests::quest_catalogue_chests_exact_partial_charges_use_replay_and_refusal`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_catalogue_chests.rs#L879) | Staging exercises 2 mapped reward claims through dispatch. The entry route has no continuous case. |
