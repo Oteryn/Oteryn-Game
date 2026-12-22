@@ -899,6 +899,38 @@ mod main_native_contract {
 }
 
 #[test]
+fn binding_file_errors_name_every_file_at_fault() -> Result<(), String> {
+    let text = |bindings: &Bindings| serde_json::to_string(bindings).map_err(|e| e.to_string());
+    let source = text(&binding()?)?;
+    let load = |documents: &[(&str, &str)]| {
+        combine_files(documents)
+            .err()
+            .ok_or("a broken binding file was accepted")
+    };
+    assert_eq!(combine_files(&[("a.json", &source)])?, binding()?);
+
+    for broken in ["{", r#"{"schema":2,"quests":[]}"#] {
+        let error = load(&[("a.json", &source), ("b.json", broken)])?;
+        assert!(error.starts_with("b.json: "), "{error}");
+    }
+
+    let bindings = binding()?;
+    let quest = &bindings.quests[0].quest;
+    let error = load(&[("a.json", &source), ("b.json", &source)])?;
+    assert_eq!(error, format!("b.json: {quest} is already bound by a.json"));
+
+    // Another Quest that reuses only the transition.
+    let other = "oteryn:quest.authored.second_fixture_quest";
+    let second = source.replace(quest.as_str(), other);
+    let error = load(&[("a.json", &source), ("b.json", &second)])?;
+    assert_eq!(
+        error,
+        "b.json: oteryn:quest-reward/authored-kills-start is already bound by a.json"
+    );
+    Ok(())
+}
+
+#[test]
 fn authored_binding_document_budget_fails_closed() {
     let empty_document = r#"{"schema":1,"quests":[]}"#;
     let documents = vec![empty_document; MAX_BINDING_DOCUMENTS + 1];

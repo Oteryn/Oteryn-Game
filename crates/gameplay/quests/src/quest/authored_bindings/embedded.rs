@@ -1,5 +1,5 @@
 //! Native boot admission for closed authored binding documents. This does not qualify a quest.
-use super::{Bindings, MAX_BINDING_BYTES};
+use super::{Bindings, BoundQuest, MAX_BINDING_BYTES};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,22 +18,16 @@ mod native_claim_item_evidence;
 impl Bindings {
     /// Combine a complete trusted binding snapshot; names never imply another source document.
     pub fn parse_documents(documents: &[&str]) -> Result<Self, String> {
-        if documents.len() > MAX_BINDING_DOCUMENTS
-            || documents
-                .iter()
-                .try_fold(0usize, |sum, document| sum.checked_add(document.len()))
-                .is_none_or(|bytes| bytes > MAX_BINDING_BYTES)
-        {
-            return Err("authored binding document set exceeds limits".into());
-        }
-        let mut combined = Self {
-            schema: 1,
-            quests: Vec::new(),
-        };
+        document_bounds(documents.iter().copied())?;
+        let mut quests = Vec::new();
         for document in documents {
-            let parsed = Self::parse(document.as_bytes())?;
-            combined.quests.extend(parsed.quests);
+            quests.extend(Self::parse(document.as_bytes())?.quests);
         }
+        Self::combine(quests)
+    }
+
+    fn combine(quests: Vec<BoundQuest>) -> Result<Self, String> {
+        let combined = Self { schema: 1, quests };
         combined.validate()?;
         Ok(combined)
     }
@@ -44,15 +38,55 @@ impl Bindings {
     }
 }
 
+fn document_bounds<'a>(
+    mut documents: impl ExactSizeIterator<Item = &'a str>,
+) -> Result<(), String> {
+    if documents.len() > MAX_BINDING_DOCUMENTS
+        || documents
+            .try_fold(0usize, |sum, document| sum.checked_add(document.len()))
+            .is_none_or(|bytes| bytes > MAX_BINDING_BYTES)
+    {
+        return Err("authored binding document set exceeds limits".into());
+    }
+    Ok(())
+}
+
+/// Combine `(path, text)` documents and name the file, or both files, of a refused one.
+fn combine_files(documents: &[(&str, &str)]) -> Result<Bindings, String> {
+    document_bounds(documents.iter().map(|(_, document)| *document))?;
+    let mut owners = BTreeMap::<String, &str>::new();
+    let mut quests = Vec::new();
+    for &(path, document) in documents {
+        let parsed =
+            Bindings::parse(document.as_bytes()).map_err(|error| format!("{path}: {error}"))?;
+        for quest in &parsed.quests {
+            let restart = quest
+                .occurrence
+                .iter()
+                .map(|occurrence| occurrence.restart().key.as_str());
+            let stages = quest
+                .stages
+                .iter()
+                .flat_map(|stage| stage.transition_keys());
+            for key in std::iter::once(quest.quest.as_str())
+                .chain(restart)
+                .chain(stages)
+            {
+                if let Some(first) = owners.insert(key.to_owned(), path) {
+                    return Err(format!("{path}: {key} is already bound by {first}"));
+                }
+            }
+        }
+        quests.extend(parsed.quests);
+    }
+    Bindings::combine(quests)
+}
+
 pub(crate) fn load() -> Result<Option<Bindings>, String> {
     if AUTHORED_BINDING_DOCUMENTS.is_empty() {
         return Ok(None);
     }
-    let documents: Vec<_> = AUTHORED_BINDING_DOCUMENTS
-        .iter()
-        .map(|(_, document)| *document)
-        .collect();
-    let bindings = Bindings::parse_documents(&documents)?;
+    let bindings = combine_files(AUTHORED_BINDING_DOCUMENTS)?;
     if bindings.quests.is_empty() {
         return Err("registered authored bindings contain no quests".into());
     }
