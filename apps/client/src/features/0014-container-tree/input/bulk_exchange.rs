@@ -84,6 +84,7 @@ impl ExchangeProjection for BulkAttempt {
             return false;
         }
         mailbox.item_movement.pending = true;
+        mailbox.containers.feedback = None;
         match self.feedback {
             Feedback::Container => {
                 mailbox.containers.bulk = oteryn_client_ui::container_tree::BulkMove {

@@ -113,6 +113,27 @@ fn press(
         state.chord |= state.held.iter().all(|held| *held);
     }
 }
+/// A pointer press focuses the row. Without this, a later Space or Enter would attack or fire
+/// the armed rune again; Tab focus is not touched.
+fn drop_row_focus(row: Entity, focus: Option<ResMut<bevy::input_focus::InputFocus>>) {
+    if let Some(mut focus) = focus
+        && focus.get() == Some(row)
+    {
+        focus.clear();
+    }
+}
+fn release(
+    event: On<bevy::picking::events::PointerRelease>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    drop_row_focus(event.entity, focus);
+}
+fn drag_end(
+    event: On<bevy::picking::events::PointerDragEnd>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    drop_row_focus(event.entity, focus);
+}
 fn click(
     event: On<PointerClick>,
     guard: ModalGuard,

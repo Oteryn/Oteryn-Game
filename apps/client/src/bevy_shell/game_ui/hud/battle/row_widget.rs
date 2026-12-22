@@ -33,6 +33,8 @@ pub(super) fn spawn(
         .observe(click)
         .observe(press)
         .observe(keyboard)
+        .observe(release)
+        .observe(drag_end)
         .id();
     if disabled {
         commands.entity(entry).try_insert(InteractionDisabled);

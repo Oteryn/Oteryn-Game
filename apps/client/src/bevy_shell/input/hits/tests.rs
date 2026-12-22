@@ -586,3 +586,100 @@ fn a_world_press_followed_by_a_move_in_the_same_frame_still_acts() -> TestResult
     assert_eq!((command.capability, command.command_type), (98, 114));
     Ok(())
 }
+
+fn touch_start(hits: WorldPointerHits, p: Res<Probe>) -> bool {
+    hits.allows_pointer_start(PointerId::Touch(7), p.world, p.point)
+}
+/// A floated window is a root of its own, so bevy_ui gives it its own stack partition.
+#[test]
+fn a_press_on_a_window_in_another_stack_partition_does_not_reach_the_world() -> TestResult {
+    let mut f = fixture(1., false)?;
+    let panel = f.app.world_mut().spawn(Node::default()).id();
+    for node in [f.world, panel] {
+        f.app.world_mut().entity_mut(node).insert((
+            ComputedNode {
+                size: Vec2::splat(1000.),
+                ..default()
+            },
+            bevy::ui::UiGlobalTransform::from_translation(Vec2::splat(64.)),
+            InheritedVisibility::VISIBLE,
+        ));
+    }
+    f.app.insert_resource(bevy::ui::UiStack {
+        partition: [0..1, 1..2].into_iter().collect(),
+        uinodes: vec![f.world, panel],
+    });
+    final_pointer(&mut f, Vec2::splat(65.))?;
+    let target = f
+        .app
+        .world()
+        .get::<PointerLocation>(f.pointer)
+        .and_then(|pointer| pointer.location())
+        .ok_or("location")?
+        .target
+        .clone();
+    f.app.world_mut().spawn((
+        PointerId::Touch(7),
+        PointerLocation::new(Location {
+            target,
+            position: Vec2::splat(65.),
+        }),
+    ));
+    f.app.insert_resource(Probe {
+        world: f.world,
+        point: Vec2::splat(64.),
+    });
+    let touched = f
+        .app
+        .world_mut()
+        .run_system_once(touch_start)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(!touched, "touch passed through the window");
+    mouse(&mut f.app, Vec2::splat(64.));
+    cursor(&mut f.app, 65., 65.);
+    f.app.update();
+    assert!(
+        f.commands.try_recv().is_err(),
+        "click passed through the window"
+    );
+    Ok(())
+}
+
+fn bound_spell(
+    _: &crate::play::Outbox,
+    link: &crate::play::PlayLink,
+    _: &mut PlayView,
+) -> TestResult {
+    let bound = link.spell_bar_bind(&["71", "", "", ""].map(str::to_owned));
+    if !bound {
+        return Err("spell not bound".into());
+    }
+    Ok(())
+}
+#[test]
+fn a_release_over_a_panel_does_not_leave_the_mouse_in_the_next_chord() -> TestResult {
+    let mut f = fixture_with(1., false, false, bound_spell)?;
+    mouse(&mut f.app, Vec2::splat(64.));
+    f.app.update();
+    mouse_over_panel(&mut f)?;
+    f.app.world_mut().write_message(RawWinitWindowEvent {
+        window_id: WindowId::dummy(),
+        event: WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Released,
+            button: MouseButton::Right,
+        },
+    });
+    f.app.update();
+    while f.commands.try_recv().is_ok() {}
+    press_key(&mut f, key(30, true, false))?;
+    let mut cast = false;
+    while let Ok(command) = f.commands.try_recv() {
+        cast |= matches!(
+            command,
+            PlayCommand::Combat(crate::combat_input::CombatCommand::Cast(id)) if id.get() == 71
+        );
+    }
+    assert!(cast, "the released button still joins the chord");
+    Ok(())
+}

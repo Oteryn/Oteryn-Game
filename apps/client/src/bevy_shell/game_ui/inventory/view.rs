@@ -46,6 +46,7 @@ pub(super) fn project(
     mut previous: Local<ProjectionState>,
     roots: Query<Entity, With<Projection>>,
     mut cells: Query<(&Slot, &mut BorderColor)>,
+    bodies: Query<(&presentation::Body, &ScrollPosition)>,
 ) {
     let Some(play) = &owner.play else {
         for entity in &roots {
@@ -99,7 +100,7 @@ pub(super) fn project(
     let containers = play.link.container_panel();
     presentation::retain(&mut ui, &owner, containers.views.as_ref());
     let browse = play.link.browse_field_panel();
-    let snapshot = Snapshot {
+    let mut snapshot = Snapshot {
         generation: owner.generation(),
         inventory: play.link.inventory_panel(),
         containers,
@@ -163,6 +164,17 @@ pub(super) fn project(
     }) {
         previous.0 = Some(snapshot);
         return;
+    }
+    // Keep each window's scroll offset over the rebuild.
+    for (body, scroll) in &bodies {
+        for windows in [&mut ui.windows, &mut snapshot.windows] {
+            if let Some(window) = windows
+                .get_mut(&body.0)
+                .filter(|window| window.handle == body.1)
+            {
+                window.scroll = scroll.0;
+            }
+        }
     }
     for entity in &roots {
         commands.entity(entity).despawn();

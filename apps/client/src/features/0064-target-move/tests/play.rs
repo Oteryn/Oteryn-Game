@@ -366,6 +366,33 @@ fn own_at(outbox: &crate::play::Outbox, sequence: u64, x: i32) {
     )]);
 }
 
+/// The own actor at `x` with the step time the server reports for it.
+fn own_stepping(
+    x: i32,
+    step_duration_ms: u32,
+) -> oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntity {
+    use oteryn_protocol_oteryn::{actor_motion::ActorMotion, world_spatial_entities as wire};
+    wire::WorldSpatialEntity {
+        motion: Some(ActorMotion {
+            translation_revision: 1,
+            step_duration_ms,
+            ..ActorMotion::default()
+        }),
+        display_name: None,
+        kind: wire::EntityKind::Player,
+        entity: wire::EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        position: ActorPosition { x, y: 200, floor: 0 },
+        detail: wire::EntityDetail::Actor {
+            direction: oteryn_session::StepDirection::East,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    }
+}
+
 /// The server's terminal refusal after a blocked step (`serve/target_move.rs` `no_way`).
 fn no_way(outbox: &crate::play::Outbox, sequence: u64) {
     outbox.push(vec![oteryn_session::SessionEvent::TutorialNotice(
@@ -720,11 +747,12 @@ fn t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls()
     assert_eq!(view.tick(&link), Ok(()));
     assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
     walk_reply(&outbox, WalkDisposition::Accepted);
-    own_at(&outbox, 1, 101);
-    assert_eq!(view.tick(&link), Ok(()));
-    own_at(&outbox, 2, 102);
+    // Two steps merged into one update keep the walk: the server reports a step time.
+    outbox.hotkey_own_actor(Some(own_stepping(102, 500)));
+    own_at(&outbox, 1, 102);
     assert_eq!(view.tick(&link), Ok(()));
     assert!(commands.try_recv().is_err());
+    assert_eq!(link.target_walk_state().goal, Some(GOAL));
     // The server dropped the walk without a notice; no step has arrived for the stall window.
     let stalled = std::time::Instant::now()
         .checked_sub(oteryn_client_ui::target_move::WALK_STALL)
@@ -999,9 +1027,11 @@ fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
 fn a_floor_change_or_teleport_ends_the_click_walk() -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::target_move::WalkDisposition;
-    for moved in [
-        ActorPosition { x: 101, y: 200, floor: 1 },
-        ActorPosition { x: 108, y: 200, floor: 0 },
+    // The last case is a one-tile relocation, which the server reports with no step time.
+    for (moved, relocated) in [
+        (ActorPosition { x: 101, y: 200, floor: 1 }, false),
+        (ActorPosition { x: 108, y: 200, floor: 0 }, false),
+        (ActorPosition { x: 102, y: 200, floor: 0 }, true),
     ] {
         let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
         let (link, mut commands, outbox) = play_channel();
@@ -1012,6 +1042,9 @@ fn a_floor_change_or_teleport_ends_the_click_walk() -> Result<(), Box<dyn std::e
         walk_reply(&outbox, WalkDisposition::Accepted);
         link.target_walk_follow_up(ActorPosition { x: 101, y: 200, floor: 0 });
         assert_eq!(link.target_walk_state().goal, Some(GOAL), "one step keeps the walk");
+        if relocated {
+            outbox.hotkey_own_actor(Some(own_stepping(moved.x, 0)));
+        }
         link.target_walk_follow_up(moved);
         assert_eq!(link.target_walk_state().goal, None, "{moved:?}");
         // Neither a stall nor a refusal re-requests the old destination.

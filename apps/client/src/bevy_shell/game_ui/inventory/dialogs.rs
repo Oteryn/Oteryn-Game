@@ -16,11 +16,31 @@ pub(super) fn button(
         .spawn((control, source::button(skins.buttons.clone(), width)))
         .observe(activate)
         .id();
+    if matches!(control, Control::Count(..) | Control::All(_)) {
+        commands.entity(entity).observe(refocus_amount);
+    }
     let caption = commands
         .spawn(source::button_caption(text, skins.font.clone()))
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
+}
+/// A pointer press focuses an amount button; the field takes the focus back, so Enter and
+/// Escape keep working. Keyboard focus on the button is left alone.
+fn refocus_amount(
+    event: On<bevy::picking::events::PointerRelease>,
+    controls: Query<&Control>,
+    fields: Query<(Entity, &Field)>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    let Ok(Control::Count(prompt, _) | Control::All(prompt)) = controls.get(event.entity) else {
+        return;
+    };
+    if let Some(mut focus) = focus
+        && let Some((field, _)) = fields.iter().find(|(_, field)| field.0 == *prompt)
+    {
+        focus.set(field, bevy::input_focus::FocusCause::Navigated);
+    }
 }
 /// Logical height of the item context menu: five fixed entries plus the admitted `extra`
 /// entries, each 16 pixels high with 3-pixel spacing inside the 4-pixel popup padding.

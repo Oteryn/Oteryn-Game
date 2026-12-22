@@ -492,3 +492,48 @@ fn depot_picker_only_offers_towns_with_shipped_depot_bindings() -> TestResult {
     assert!(offered.is_subset(&bound));
     Ok(())
 }
+
+#[test]
+fn a_rebuild_keeps_the_typed_town_and_the_scroll_offsets() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    outbox.bevy_depot_cross_town();
+    outbox.bevy_depot_result(Some(reply()));
+    app.update();
+    let field = app
+        .world_mut()
+        .query_filtered::<Entity, With<TownField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(field)
+        .insert(EditableText::new("4"));
+    for mut scroll in app
+        .world_mut()
+        .query_filtered::<&mut ScrollPosition, With<bevy::ui_widgets::ScrollArea>>()
+        .iter_mut(app.world_mut())
+    {
+        scroll.0.y = 12.;
+    }
+    click(
+        &mut app,
+        Kind::Request(Intent::Browse {
+            box_number: 17,
+            page: 0,
+        }),
+    )?;
+    app.update();
+    let (rebuilt, text) = app
+        .world_mut()
+        .query_filtered::<(Entity, &EditableText), With<TownField>>()
+        .single(app.world())?;
+    assert_ne!(rebuilt, field, "the dialog was rebuilt");
+    assert_eq!(text.value().to_string(), "4");
+    let offsets: Vec<f32> = app
+        .world_mut()
+        .query_filtered::<&ScrollPosition, With<bevy::ui_widgets::ScrollArea>>()
+        .iter(app.world())
+        .map(|scroll| scroll.0.y)
+        .collect();
+    assert_eq!(offsets, [12.; 3]);
+    Ok(())
+}
