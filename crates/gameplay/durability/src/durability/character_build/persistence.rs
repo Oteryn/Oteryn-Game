@@ -370,18 +370,23 @@ impl DurabilityRoot {
 
     /// One fenced holder pass for the build and offline stamina used by training admission.
     /// Both values are decoded from the same locked row and returned only after the read commits.
+    /// An error names the step that failed.
     pub async fn read_training_admission_projection(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
-    ) -> Result<(DurableBuildState, u16)> {
+    ) -> std::result::Result<(DurableBuildState, u16), (&'static str, CharacterProgressionError)> {
         use super::offline_training_state::OfflineTrainingState;
 
         let recovery = authority
             .record_for(self)
-            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .map_err(|_| ("loop_training_build", CharacterProgressionError::AuthorityRejected))?;
+        let pass = self
+            .try_issue_semantic_pass()
+            .map_err(|error| ("loop_training_build", error.into()))?;
+        let mut step = "loop_training_build";
+        let result = pass
+            .run_with_context(&mut step, move |holder, deadline, step| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -396,17 +401,19 @@ impl DurabilityRoot {
                     .fetch_optional(&mut *tx)
                     .await?;
                     let (build, offline) = match row {
-                        Some(row) => (
-                            DurableBuildState::stored_with_mana_policy(&row)?,
-                            OfflineTrainingState::decode(&row)?,
-                        ),
+                        Some(row) => {
+                            let build = DurableBuildState::stored_with_mana_policy(&row)?;
+                            *step = "loop_training_stamina";
+                            (build, OfflineTrainingState::decode(&row)?)
+                        }
                         None => (DurableBuildState::default(), OfflineTrainingState::default()),
                     };
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok((build, offline.stamina_minutes)))
+                    Ok((build, offline.stamina_minutes))
                 })
             })
-            .await?
+            .await;
+        result.map_err(|error| (step, error.into()))
     }
 
     /// Keep the Character revision bracket and its owned reads in one holder pass.
