@@ -81,6 +81,12 @@ fn every_platform_fixture_is_accepted_byte_for_byte() {
             wire::decode("purchase-answer", &raw, 4096).unwrap();
         } else if name.starts_with("receipt.") {
             wire::decode("receipt", &raw, 1024).unwrap();
+        } else if name.starts_with("purchase-request.") {
+            let body = serde_json::from_slice(&raw).unwrap();
+            assert_eq!(
+                wire::encode("purchase-request", &body).unwrap().as_bytes(),
+                raw
+            );
         } else {
             // Game writes the price list and never reads one.
             assert_eq!(name, "price-list.valid.json");
@@ -290,6 +296,31 @@ fn a_service_read_keeps_the_exact_platform_bytes() {
     assert_eq!(
         block_on(client(Ok(raw)).read_service(OperationKind::Deliver, REFUND)),
         Err(ProtocolError::Malformed)
+    );
+}
+
+#[test]
+fn the_accepted_answer_carries_the_digest_of_the_request_sent_here() {
+    let body: Value =
+        serde_json::from_slice(&fixture("purchase-request.name-change.json")).unwrap();
+    let member = |name: &str| body[name].as_str().unwrap().to_owned();
+    let request = PurchaseStoreOffer {
+        purchase_request_id: member("purchase_request_id"),
+        account_id: member("account_id"),
+        character_id: member("character_id"),
+        world_id: member("world_id"),
+        catalog_revision: member("catalog_revision"),
+        offer_key: member("offer_key"),
+        currency: member("currency"),
+        unit_price: member("unit_price"),
+        quantity: 1,
+    };
+    // The client refuses an answer to other request bytes.
+    let answer = fixture("purchase-answer.accepted.json");
+    let result = block_on(client(Ok(answer)).purchase(&request, "SERVICE"));
+    assert!(
+        matches!(result, Ok(super::PurchaseResult::Accepted { .. })),
+        "{result:?}"
     );
 }
 

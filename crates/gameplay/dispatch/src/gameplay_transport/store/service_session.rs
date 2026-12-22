@@ -39,7 +39,7 @@ fn reason(code: ServiceCode) -> wire::StoreRefusalReason {
 }
 
 /// The answer to a decided purchase. `None` leaves the command as "being processed":
-/// the coins of a refusal return only when Platform accepts its receipt.
+/// Platform refunds a refusal only when it accepts the receipt.
 fn answer(outcome: StoreServiceOutcome) -> Option<wire::StorePurchaseResult> {
     match outcome.code {
         ServiceCode::Ok => Some(wire::StorePurchaseResult {
@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_is_told_only_after_platform_returned_the_coins() {
+    fn a_refusal_is_told_only_after_platform_accepted_it() {
         for code in ServiceCode::ALL {
             let told = answer(outcome(code, true)).map(|result| result.code);
             let open = answer(outcome(code, false)).map(|result| result.code);

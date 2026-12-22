@@ -104,6 +104,7 @@ pub enum StoreServiceOperation {
 }
 
 pub struct StoreServicePublication {
+    pub kind: StoreServiceOperation,
     pub operation_id: String,
     pub receipt: Vec<u8>,
     /// The receipt of the generation before the restore. Platform may already
@@ -284,7 +285,8 @@ impl DurabilityRoot {
     }
 
     /// Close an operation that Platform reports as refunded. It has no intent, so
-    /// nothing is published for it. The delivery releases the reservation.
+    /// nothing is published for it, not even an earlier refusal that Platform never
+    /// acknowledged. The delivery releases the reservation.
     pub async fn close_refunded_store_service(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -314,7 +316,16 @@ impl DurabilityRoot {
                         {
                             return Ok(Err(StoreServiceWait::AlreadyApplied));
                         }
-                        Some(_) => {}
+                        Some(_) => {
+                            sqlx::query(
+                                "UPDATE game_store_service_receipts
+                                 SET acknowledged_at=statement_timestamp()
+                                 WHERE operation_id=$1 AND acknowledged_at IS NULL",
+                            )
+                            .bind(operation)
+                            .execute(&mut *tx)
+                            .await?;
+                        }
                         None if in_use(&mut tx, operation).await? => {
                             return Ok(Err(StoreServiceWait::OperationInUse));
                         }
@@ -375,6 +386,10 @@ impl DurabilityRoot {
                             .attest(&mut tx, &intent, parse(&code)?, decided_at)
                             .await?;
                         pending.push(StoreServicePublication {
+                            kind: match intent.request() {
+                                ServiceRequest::Deliver(_) => StoreServiceOperation::Deliver,
+                                ServiceRequest::Refund { .. } => StoreServiceOperation::Refund,
+                            },
                             operation_id: intent.operation_id().to_owned(),
                             receipt,
                             earlier,

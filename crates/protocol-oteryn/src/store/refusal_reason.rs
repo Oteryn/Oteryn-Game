@@ -1,4 +1,5 @@
-//! Why Game refused a paid service. The coins are already returned.
+//! Why Game refused a paid service. Platform refunds it: the client says that the
+//! refund appears in the coin history, never that the coins are already back.
 use super::{
     StorePurchaseCode, StorePurchaseResult, StoreWireError, decode_purchase_result_selected,
 };

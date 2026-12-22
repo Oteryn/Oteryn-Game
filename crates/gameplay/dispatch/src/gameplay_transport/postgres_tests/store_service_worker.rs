@@ -119,7 +119,33 @@ async fn restore(h: &Harness) -> TestResult {
         world,
         seed,
     };
+    let platform = Platform::default();
+    let mut client = platform.client();
     let seal = h.recovery.seal_current().map_err(debug)?;
+    // Before the restore one refusal was decided, and its receipt got no answer.
+    let declined = unit(75);
+    {
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        {
+            let mut script = platform.0.lock().expect("script");
+            script.lose_receipts = true;
+            script.listed = vec![declined.intent(revision())];
+        }
+        let unanswered = restore_store_services(&h.root, &authority, &mut client).await;
+        assert!(unanswered.is_err(), "{unanswered:?}");
+        assert!(declined.decided().await?);
+    }
+    {
+        // Platform did take the receipt and refunded the unit.
+        let mut script = platform.0.lock().expect("script");
+        script.lose_receipts = false;
+        script.listed.clear();
+        script.refunded.insert(declined.operation());
+    }
     let previous = seal.record().recovery_generation;
     let issued_at = seal.record().issued_at + 1;
     drop(seal);
@@ -138,8 +164,6 @@ async fn restore(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let platform = Platform::default();
-    let mut client = platform.client();
 
     // One unknown catalogue stops the tool before its first decision.
     let (kept, forgotten, unknown) = (unit(60), unit(65), unit(70));
@@ -185,6 +209,14 @@ async fn restore(h: &Harness) -> TestResult {
             .all(|receipt| receipt["recovery_generation"] == generation.as_str())
     );
     assert_eq!(wildcards(h).await?, 5);
+    assert!(
+        declined
+            .check(
+                "SELECT count(*)>0 AND bool_and(acknowledged_at IS NOT NULL)
+                 FROM game_store_service_receipts WHERE operation_id='{o}'"
+            )
+            .await?
+    );
     // Nothing is left for a second run.
     let again = restore_store_services(&h.root, &authority, &mut client)
         .await
