@@ -108,10 +108,8 @@ To add the client entry, set `client_artifact_run_id` to a run in this
 repository with a `full-stack-native-client` artifact containing
 `oteryn-client` and `assets/`. Both entries call `docker.sh test`.
 
-For a build timing comparison, dispatch the same Game ref and `platform_ref`
-twice. Set `cold_build=true` on the first run to bypass cache reads and seed
-the caches. After the image build job completes, dispatch with
-`cold_build=false` and compare the two runtime build steps and their cache logs.
+The runtime images build without a layer cache: the source revision precedes the
+compile steps, so a stored layer never saved a build.
 
 The separate node-boot qualification retains its privileged mode for the
 production operator and file-ownership tests. That lane checks the root
