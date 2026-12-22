@@ -374,6 +374,19 @@ pub(super) async fn assert_current_equipment_in_transaction(
     command: Option<CommandRef>,
     content_digest: [u8; 32],
 ) -> Result<EquipmentAuthority> {
+    assert_current_equipment_with_revision(tx, recovery, node, fence, command, content_digest, None)
+        .await
+}
+
+async fn assert_current_equipment_with_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: Option<CommandRef>,
+    content_digest: [u8; 32],
+    expected_revision: Option<crate::domain::CharacterRevision>,
+) -> Result<EquipmentAuthority> {
     if content_digest == [0; 32] {
         return Err(rejected("equipment Content pin"));
     }
@@ -382,7 +395,7 @@ pub(super) async fn assert_current_equipment_in_transaction(
     let (world, channel) = scope_of(fence).map_err(|_| rejected("equipment Channel scope"))?;
     lock_equipment_content(tx, world.as_bytes(), channel.as_bytes()).await?;
     // Existing fence takes the actual Character root lock, so all custody writers serialize.
-    if let Some(command) = command {
+    let locked_character = if let Some(command) = command {
         if !character_item_fence_is_current(
             tx,
             node,
@@ -396,6 +409,24 @@ pub(super) async fn assert_current_equipment_in_transaction(
         {
             return Err(rejected("equipment current fence"));
         }
+        None
+    } else if let Some(expected_character_revision) = expected_revision {
+        // A lifecycle reader already carries the expected Character revision.
+        // Consume the same locked row and account proof instead of rereading it.
+        let gameplay = super::character_progression::CurrentCharacterGameplayFence {
+            character_id: fence.character_id,
+            game_session_id: fence.game_session_id,
+            connection_generation: fence.connection_generation,
+            character_lease_generation: fence.character_lease_generation,
+            runtime_scope: fence.runtime_scope,
+            scope_ownership_generation: fence.scope_ownership_generation,
+            expected_character_revision,
+        };
+        let (locked, account) =
+            super::character_progression::assert_gameplay_fence_with_account(tx, &gameplay, node)
+                .await?
+                .map_err(|_| rejected("equipment current lifecycle fence"))?;
+        Some((locked.revision, uuid(account)?))
     } else {
         let revision: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
@@ -410,13 +441,24 @@ pub(super) async fn assert_current_equipment_in_transaction(
             expected_character_revision: crate::domain::CharacterRevision::new(number(revision)?)
                 .map_err(|_| rejected("equipment Character revision"))?,
         };
-        super::character_progression::assert_gameplay_fence(tx, &gameplay, node)
-            .await?
-            .map_err(|_| rejected("equipment current lifecycle fence"))?;
-    }
+        // Reuse the revision and account proved by the same locked Character read.
+        let (locked, account) =
+            super::character_progression::assert_gameplay_fence_with_account(tx, &gameplay, node)
+                .await?
+                .map_err(|_| rejected("equipment current lifecycle fence"))?;
+        Some((locked.revision, uuid(account)?))
+    };
     assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await?;
-    let character=sqlx::query("SELECT character_revision::text,account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    let (character_revision, account) = if let Some(character) = locked_character {
+        character
+    } else {
+        let character=sqlx::query("SELECT character_revision::text,account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+        (
+            number(character.try_get("character_revision")?)?,
+            uuid(character.try_get("account_id")?)?,
+        )
+    };
     let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
@@ -427,8 +469,8 @@ pub(super) async fn assert_current_equipment_in_transaction(
         world: *world.as_bytes(),
         channel: *channel.as_bytes(),
         content_digest,
-        character_revision: number(character.try_get("character_revision")?)?,
-        account: uuid(character.try_get("account_id")?)?,
+        character_revision,
+        account,
     })
 }
 
@@ -1722,13 +1764,14 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_background_sensitive_transaction(holder, deadline).await?;
-                    let authority = assert_current_equipment_in_transaction(
+                    let authority = assert_current_equipment_with_revision(
                         &mut tx,
                         &record,
                         &node,
                         &fence,
                         None,
                         content_digest,
+                        Some(gameplay.expected_character_revision),
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
