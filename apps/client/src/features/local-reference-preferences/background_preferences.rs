@@ -96,3 +96,18 @@ impl SettingsState {
         self.preference_save_pending() || self.outgoing_stores.iter().any(PreferenceStore::saving)
     }
 }
+
+/// Access for the writer tests in `store/background.rs`.
+#[cfg(all(test, bevy_shell))]
+impl SettingsState {
+    pub(crate) fn store_for_test(&mut self) -> Option<&mut PreferenceStore> {
+        self.store.as_mut()
+    }
+
+    pub(crate) fn persist_for_test(
+        &mut self,
+        preferences: &ReferencePreferences,
+    ) -> Result<(), String> {
+        self.persist_preferences(preferences)
+    }
+}

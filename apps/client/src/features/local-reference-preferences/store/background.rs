@@ -263,7 +263,7 @@ fn a_busy_writer_keeps_the_newest_options_instead_of_refusing()
     let mut settings = SettingsState::new(Some(path.clone()));
     settings.use_background_preferences();
     let (release, blocked) = tokio::sync::oneshot::channel::<()>();
-    let store = settings.store.as_mut().ok_or("store")?;
+    let store = settings.store_for_test().ok_or("store")?;
     store.save_task = Some(pool.spawn(async move {
         let _ = blocked.await;
         Vec::new()
@@ -272,7 +272,7 @@ fn a_busy_writer_keeps_the_newest_options_instead_of_refusing()
     for step in 0..12 {
         let mut preferences = settings.preferences.clone();
         preferences.tooltip_delay_ms = 100 + step;
-        settings.persist_preferences(&preferences)?;
+        settings.persist_for_test(&preferences)?;
         settings.preferences = preferences;
     }
     release.send(()).map_err(|()| "writer")?;
@@ -311,10 +311,10 @@ fn a_record_reset_made_during_a_transfer_is_not_lost() -> Result<(), Box<dyn std
     )]);
     settings.prepare_screenshots(now, Some(&link));
     assert_eq!(settings.preferences.impact_records, [0, 75]);
-    settings.store.as_mut().ok_or("store")?.replacing = true;
+    settings.store_for_test().ok_or("store")?.replacing = true;
     link.analyser_reset_high();
     settings.prepare_screenshots(now, Some(&link));
-    settings.store.as_mut().ok_or("store")?.replacing = false;
+    settings.store_for_test().ok_or("store")?.replacing = false;
     settings.prepare_screenshots(now, Some(&link));
     assert_eq!(settings.preferences.impact_records, [0, 0]);
     Ok(())
