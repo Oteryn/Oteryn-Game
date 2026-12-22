@@ -6,6 +6,7 @@ pub mod bosstiary;
 pub mod carrier_values;
 pub mod character_build;
 pub mod character_name;
+pub mod character_name_policy;
 pub mod charm;
 pub mod charm_data;
 pub mod condition;

@@ -87,7 +87,7 @@ pub(super) async fn resume_old_quote(
         PurchaseRequestState::Sent => {
             let currency = platform_currency(binding.currency).ok()?;
             let answer =
-                request_platform_purchase(platform,&binding,&journal,*admitted.world_id.as_bytes(),currency,platform_unit(service,&binding)?.0).await?;
+                request_platform_purchase(owner,platform,&binding,&journal,*admitted.world_id.as_bytes(),currency,platform_unit(service,&binding)?.0).await?;
             retain_platform_answer(owner,&binding,&journal,&answer,Some(fence)).await.ok()?
         }
     };
@@ -96,6 +96,10 @@ pub(super) async fn resume_old_quote(
     if code != wire::StorePurchaseCode::Accepted {
         release(owner, journal).await.ok()?;
         return Some(refusal(code));
+    }
+    if platform_unit(service, &binding)?.0 == service_session::UNIT_KIND {
+        let ids = service_session::ids(&answer)?;
+        return service_session::settle(owner, admitted, platform, &binding, ids).await;
     }
     let ids = prey_retry::delivery_ids(&answer)?;
     deliver(
@@ -131,6 +135,7 @@ pub(super) fn platform_unit(
     let kind = match unit["unit_kind"].as_str()? {
         "ITEM" => "ITEM",
         "COSMETIC" => "COSMETIC",
+        "SERVICE" => "SERVICE",
         _ => return None,
     };
     Some((kind, unit["product_id"].as_str()?, unit["grant_key"].as_str()?))

@@ -137,6 +137,18 @@ async fn check_refusals(h: &Harness, route: &StaffRenameRoute, request: &Request
     wrong.params["requested_name"] = json!("No Digits 1");
     assert_refused(route_call(h, route, wrong).await?, E::CharCmdNameInvalid);
 
+    // Naming policy revision 2: a blocked name and a reserved one.
+    for name in ["Kurwa", "Gamemaster"] {
+        let mut wrong = request.clone();
+        wrong.params["requested_name"] = json!(name);
+        assert_refused(route_call(h, route, wrong).await?, E::CharCmdNameInvalid);
+    }
+    let reserved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_name_reservations
+         WHERE name_key IN ('kurwa','gamemaster')",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(reserved, 0);
+
     let mut wrong = request.clone();
     wrong.params["requested_name"] = json!("FixtureHero");
     assert_refused(route_call(h, route, wrong).await?, E::CharCmdNameUnavailable);

@@ -200,6 +200,48 @@ async fn name_reuse(database: &Database) -> TestResult {
         original_state,
         ("Redwood Vale".into(), "2".into(), 1, false)
     );
+
+    // A rename committed before naming policy revision 2 keeps its answer, and
+    // the Character that holds the refused name still loads.
+    let operation = uuid(id(203));
+    let refused_today = raw
+        .replace(&uuid(id(201)), &operation)
+        .replace(&uuid(id(202)), &uuid(id(204)))
+        .replace("\"source_revision\":\"1\"", "\"source_revision\":\"2\"")
+        .replace(
+            "\"expected_character_revision\":\"1\"",
+            "\"expected_character_revision\":\"2\"",
+        )
+        .replace("Redwood Vale", "Gamemaster");
+    let receipt =
+        historical_portal_rename::seed(&pool, refused_today.as_bytes(), available).await?;
+    assert_eq!(
+        root.decide_character_service(
+            &authority,
+            &node,
+            source,
+            ("RenameCharacter", operation.as_str(), 2),
+            Input::Intent(refused_today.as_bytes())
+        )
+        .await,
+        Decision::Publish {
+            receipt,
+            result_code: "CHAR_CMD_OK".into()
+        }
+    );
+    drop(authority);
+    let authority = root
+        .open_character_authority(&fence)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let loaded = root
+        .read_character_chat_name(&authority, original.character_id)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        loaded.as_ref().map(|name| name.as_str()),
+        Some("Gamemaster")
+    );
     eprintln!("PG_ASSERT portal_rename_replay_preserves_name_ownership_after_hold_expiry ok");
     Ok(())
 }

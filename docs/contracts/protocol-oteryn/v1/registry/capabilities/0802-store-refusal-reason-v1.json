@@ -1,0 +1,13 @@
+{
+  "id": 802,
+  "name": "STORE_REFUSAL_REASON_V1",
+  "owner_decision": "S2 coordinator, 2026-12-22: SERVICE plan, open question 1",
+  "owner": "Game Store command outcomes; Platform remains debit authority",
+  "requires": [
+    154
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Offered with STORE_V1 through store::with_store_offer when the Store client is composed; BUNDLE_WORLD_OFFERED_CAPABILITIES unchanged"
+}

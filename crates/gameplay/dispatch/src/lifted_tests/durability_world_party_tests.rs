@@ -276,7 +276,7 @@ fn declining_the_last_invitation_closes_the_leader_only_inviting_party() -> Test
             .fetch_one(&h.pool)
             .await?;
         let mut characters = Vec::new();
-        for (character, account, session) in [(60, 62, 70), (61, 63, 71), (64, 65, 72)] {
+        for (character, account, session) in [(60, 62, 70), (61, 63, 71), (66, 65, 72)] {
             let current = committed_fresh_player(h, character, account, session, now).await?;
             characters.push(*current.current_character_lease().character_id().as_bytes());
         }
@@ -962,7 +962,7 @@ async fn bootstrap_owned_character_from_source(
         "operation_id": fresh_source::uuid_text(&id(character)),
         "operation": "INITIAL_CHARACTER_BOOTSTRAP", "account_id": account_text,
         "target_world_id": fresh_source::uuid_text(&id(WORLD)),
-        "requested_sex":"Male","requested_vocation":"Sorcerer","requested_name": format!("Party Player {}{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
+        "requested_sex":"Male","requested_vocation":"Sorcerer","requested_name": format!("Party Player {}x{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
         "interpretation_context": {"profile_revision":"profile-1", "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "starter_template_revision":"starter-1"},
         "issued_at_source": (now - 1).to_string(), "expires_at_source": (now + 120).to_string(),
