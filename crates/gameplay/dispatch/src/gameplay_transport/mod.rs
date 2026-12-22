@@ -332,7 +332,8 @@ use crate::foundation::admission_authority_publication::{
 };
 use crate::foundation::fnd04_verifier::{
     Fnd04ConsumerError, FreshDurabilityCurrentAuthorityV1, FreshDurabilityTrustContext,
-    fresh_grant_signing_key_id, recovery_source_sealed, verify_fresh_grant_durability_v1,
+    check_fresh_grant_alone_v1, fresh_grant_signing_key_id, recovery_source_sealed,
+    verify_fresh_grant_durability_v1,
 };
 use crate::foundation::fresh_admission_durability::{
     FreshAdmissionCommitAuthorizationV1, FreshAdmissionCommitRequestV1,
@@ -396,6 +397,9 @@ const MAX_ENTRY_FRAME_WITHOUT_UNIT: usize = 32 * 1024;
 /// Pause after a listener accept error before accepting again.
 const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);
 
+/// Longest time a peer keeps its handshake unit for the TLS handshake and the entry frame.
+const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
+
 /// Caller-supplied listener budgets. Values may reduce, never exceed, the
 /// registered maxima; the entry deadline has no default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -403,9 +407,19 @@ pub struct ListenerLimits {
     connections: usize,
     handshake_units: usize,
     entry_deadline: Duration,
+    handshake_deadline: Duration,
 }
 
 impl ListenerLimits {
+    /// Another bound than [`HANDSHAKE_DEADLINE`] on the handshake and the entry frame.
+    #[must_use]
+    pub fn with_handshake_deadline(self, handshake_deadline: Duration) -> Option<Self> {
+        (!handshake_deadline.is_zero()).then_some(Self {
+            handshake_deadline,
+            ..self
+        })
+    }
+
     /// Whether one more connection may be accepted, with `open` connections of which
     /// `entering` are not past their admission.
     fn has_room(&self, open: usize, entering: usize) -> bool {
@@ -424,6 +438,7 @@ impl ListenerLimits {
             connections,
             handshake_units,
             entry_deadline,
+            handshake_deadline: HANDSHAKE_DEADLINE,
         })
     }
 }
@@ -538,8 +553,10 @@ pub struct GameplayListenerConfig {
     pub max_connections: usize,
     /// At most the registered 64.
     pub max_handshake_units: usize,
-    /// Bound on TLS plus the entry frame for one connection.
+    /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
     pub entry_deadline: Duration,
+    /// Bound on TLS and the entry frame alone, while the connection holds a handshake unit.
+    pub handshake_deadline: Duration,
 }
 
 #[derive(Debug)]

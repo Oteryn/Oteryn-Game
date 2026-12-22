@@ -19,6 +19,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let token = std::str::from_utf8(attempt.admission_material).map_err(|_| malformed)?;
         // Untrusted selector only; verification below checks the same token.
         let signing_key_id = fresh_grant_signing_key_id(token).ok_or(malformed)?;
+        // A forged grant costs no database read while this node knows the key. Without a young
+        // answer the reads below come first: the key id is not authenticated, and asking
+        // Platform about it would let anyone spend evidence slots without a known character.
+        if let Some(public_key) = self.evidence.young_trust_key(&signing_key_id) {
+            let now = unix_seconds().ok_or(Unavailable)?;
+            check_fresh_grant_alone_v1(token, now, public_key).map_err(fresh_grant_refusal)?;
+        }
         let character_id = domain::CharacterId::from_bytes(*attempt.character_id.as_bytes())
             .map_err(|_| malformed)?;
         // Every durable pass shares the single, non-blocking durability holder, so a

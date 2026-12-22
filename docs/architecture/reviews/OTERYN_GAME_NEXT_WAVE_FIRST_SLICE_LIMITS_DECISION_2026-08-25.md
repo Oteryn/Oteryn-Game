@@ -148,5 +148,12 @@ authenticated: the processor time of TLS handshakes and entry frames of up to 1 
   8 MiB without one.
 - A larger entry frame, a cast viewer and a World login probe keep the unit until they are answered. They have
   no queue of their own.
-- Up to 256 logins can now read the database and wait for evidence before their grant is checked, instead of
-  64. Each of them has paid for a handshake under a unit first.
+- A peer has 5 s with a unit for the TLS handshake and the entry frame (`listener.handshake_deadline_ms`,
+  5000 when it is absent). It had the whole entry deadline before, 20 s in the node configuration, so 64
+  silent peers could stop every login for that long. The entry deadline still covers the wait for the unit.
+- A login checks the signature, bindings and times of its grant in memory before its first database read,
+  while the node has a trust answer about the key that is younger than 2 s.
+- Without such an answer the database read comes first. The key comes from Platform and the key id in a grant
+  is not authenticated. Asking Platform first would let anyone spend evidence slots and Platform calls with
+  random key ids, without a known character. So up to 256 logins with an unknown key can read the database
+  before their grant is checked, instead of 64. Each has paid for a handshake under a unit first.

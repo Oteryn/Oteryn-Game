@@ -784,6 +784,54 @@ fn resource_handshake_units_bound_concurrent_handshakes() -> Result<(), Box<dyn 
     })
 }
 
+/// 64 peers that connect and stay silent hold every unit. A login gets one when their handshake
+/// deadline ends, long before the entry deadline.
+#[test]
+fn silent_peers_keep_a_login_out_for_the_handshake_deadline_only() -> Result<(), Box<dyn Error>> {
+    runtime()?.block_on(async {
+        let material = material()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let limits = ListenerLimits::new(MAX_CONNECTIONS, 64, Duration::from_secs(60))
+            .and_then(|limits| limits.with_handshake_deadline(Duration::from_secs(1)))
+            .ok_or("limits")?;
+        let authority = GatedAuthority::new(true);
+        let ends = Ends::default();
+        let shutdown = CancellationToken::new();
+        let mut silent = Vec::new();
+        for _ in 0..64 {
+            silent.push(TcpStream::connect(address).await?);
+        }
+        let serve = serve_listener(
+            &listener,
+            &material.server,
+            limits,
+            &authority,
+            &SecureIdentifiers,
+            &ends,
+            &shutdown,
+        );
+        let check = async {
+            settle(200).await;
+            let login = tokio::spawn(admit_client(material.client.clone(), address));
+            settle(300).await;
+            let calls_while_held = authority.calls.load(Ordering::SeqCst);
+            let login = tokio::time::timeout(Duration::from_secs(20), login).await;
+            shutdown.cancel();
+            (calls_while_held, login)
+        };
+        let ((), (calls_while_held, login)) = join(serve, check).await;
+        assert_eq!(calls_while_held, 0);
+        let accepted: Vec<u8> = login??.map_err(|error| error.to_string())?;
+        assert_eq!(
+            decode_wire_envelope(&accepted)?.message_type(),
+            MessageType::ServerAccepted
+        );
+        drop(silent);
+        Ok(())
+    })
+}
+
 /// 200 logins are inside the admission at once with 64 handshake units: none of them waits for
 /// a unit that another login keeps while it is admitted.
 #[test]

@@ -8,7 +8,9 @@
 //! Nothing here interprets the facts: S2 retains them and the composition and
 //! commit decide.
 
-use crate::admission_evidence::{Failure, Request, Response, decode_response, encode_request};
+use crate::admission_evidence::{
+    Facts, Failure, Request, Response, decode_response, encode_request,
+};
 use crate::durability::DurabilityError;
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
@@ -209,6 +211,14 @@ impl FreshEvidenceSource {
             Operation::ReadAccountSecurityV1,
         )
         .await
+        .map(|_| ())
+    }
+
+    /// The public key of `key_id`, while the shared trust answer about it is young. It reads
+    /// nothing, so a login can check its grant before the first read.
+    #[must_use]
+    pub fn young_trust_key(&self, key_id: &str) -> Option<[u8; 32]> {
+        self.trust.young_key(key_id)
     }
 
     /// Fetches the account security. The fresh signing trust of `key_id` is the same for every
@@ -241,7 +251,7 @@ impl FreshEvidenceSource {
             self.observe(&request, Operation::ReadAccountSecurityV1),
             self.share_trust(root, holder, &subject.signing_key_id),
         );
-        let observation = observation?;
+        let (observation, _) = observation?;
         trust?;
         let now = super::unix_seconds().ok_or(EvidenceUnavailable::new("clock", "unavailable"))?;
         root.compose_observed_fresh_admission(character, holder, subject, observation, now)
@@ -286,6 +296,7 @@ impl FreshEvidenceSource {
         };
         self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
             .await
+            .map(|_| ())
     }
 
     pub(super) async fn refresh_recovery_account(
@@ -308,6 +319,7 @@ impl FreshEvidenceSource {
             Operation::ReadRecoveryAccountSecurityV2,
         )
         .await
+        .map(|_| ())
     }
 
     async fn fetch_and_accept(
@@ -316,19 +328,21 @@ impl FreshEvidenceSource {
         custody: &NodeIncarnationProof,
         request: &Request<'_>,
         operation: Operation,
-    ) -> Result<(), EvidenceUnavailable> {
-        let observation = self.observe(request, operation).await?;
+    ) -> Result<shared_trust::TrustedKey, EvidenceUnavailable> {
+        let (observation, key) = self.observe(request, operation).await?;
         root.accept_native_source_observation(custody, observation)
             .await
-            .map_err(|error| EvidenceUnavailable::durability("accept", &error))
+            .map_err(|error| EvidenceUnavailable::durability("accept", &error))?;
+        Ok(key)
     }
 
-    /// One exchange with Platform. Its source slot is free again when this returns.
+    /// One exchange with Platform, and the public key if it answered about a trusted key. Its
+    /// source slot is free again when this returns.
     async fn observe(
         &self,
         request: &Request<'_>,
         operation: Operation,
-    ) -> Result<SourceObservation, EvidenceUnavailable> {
+    ) -> Result<(SourceObservation, shared_trust::TrustedKey), EvidenceUnavailable> {
         let mut permit = self.activate().await?;
         let encoded =
             encode_request(request).map_err(|_| EvidenceUnavailable::new("encode", "request"))?;
@@ -344,6 +358,13 @@ impl FreshEvidenceSource {
                 ));
             }
             Err(_) => return Err(EvidenceUnavailable::new("response", "undecodable")),
+        };
+        let key = match observation.facts {
+            Facts::Trust {
+                trusted: true,
+                public_key,
+            } => Some(public_key),
+            _ => None,
         };
         PublicationBinding {
             source_authority: self.descriptor.source_authority().into(),
@@ -375,6 +396,7 @@ impl FreshEvidenceSource {
             semantic_facts: raw,
         }
         .observation()
+        .map(|observation| (observation, key))
         .ok_or(EvidenceUnavailable::new("binding", "observation"))
     }
 

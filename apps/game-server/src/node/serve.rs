@@ -5237,6 +5237,7 @@ async fn boot_and_serve(
         max_handshake_units: usize::try_from(config.listener.max_handshake_units)
             .map_err(|_| BootError::Serve)?,
         entry_deadline: Duration::from_millis(config.listener.entry_deadline_ms),
+        handshake_deadline: Duration::from_millis(config.listener.handshake_deadline_ms),
     };
     let last_position_flush = crate::gameplay_transport::LastPositionFlush::default();
     // PREM-WIRE-1: the one Premium fence every Premium gate reads, the system trusted clock

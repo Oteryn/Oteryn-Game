@@ -298,7 +298,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                             stream,
                             tls,
                             &units,
-                            limits.entry_deadline,
+                            (limits.entry_deadline, limits.handshake_deadline),
                             authority,
                             identifiers,
                             observer,
@@ -479,7 +479,7 @@ async fn serve_accepted<A, I, O>(
     stream: TcpStream,
     tls: &Arc<rustls::ServerConfig>,
     units: &Semaphore,
-    entry_deadline: Duration,
+    (entry_deadline, handshake_deadline): (Duration, Duration),
     authority: &A,
     identifiers: &I,
     observer: &O,
@@ -499,14 +499,23 @@ where
     // NBDIAG-6: which entry step a failed or slow entry was waiting for.
     let entry_started = tokio::time::Instant::now();
     let entry_step = std::sync::atomic::AtomicU8::new(0);
+    let handshake_expired = std::sync::atomic::AtomicBool::new(false);
     let entry = async {
         let unit = units.acquire().await.ok()?;
         entry_step.store(1, std::sync::atomic::Ordering::Relaxed);
-        let mut stream = tcp_tls::accept_tls(stream, tls.clone()).await.ok()?;
-        entry_step.store(2, std::sync::atomic::Ordering::Relaxed);
-        let frame = tcp_tls::read_frame(&mut stream).await.ok()?;
-        entry_step.store(3, std::sync::atomic::Ordering::Relaxed);
-        Some((unit, stream, frame))
+        // A silent peer must not keep the unit from others for the whole entry deadline.
+        let handshake = async {
+            let mut stream = tcp_tls::accept_tls(stream, tls.clone()).await.ok()?;
+            entry_step.store(2, std::sync::atomic::Ordering::Relaxed);
+            let frame = tcp_tls::read_frame(&mut stream).await.ok()?;
+            entry_step.store(3, std::sync::atomic::Ordering::Relaxed);
+            Some((stream, frame))
+        };
+        let Ok(entered) = tokio::time::timeout(handshake_deadline, handshake).await else {
+            handshake_expired.store(true, std::sync::atomic::Ordering::Relaxed);
+            return None;
+        };
+        entered.map(|(stream, frame)| (unit, stream, frame))
     };
     let entry = first(tokio::time::timeout(entry_deadline, entry), async {
         match drain {
@@ -527,6 +536,9 @@ where
     let outcome = match &entry {
         None => "shutdown",
         Some(Err(_)) => "deadline",
+        Some(Ok(None)) if handshake_expired.load(std::sync::atomic::Ordering::Relaxed) => {
+            "deadline"
+        }
         Some(Ok(None)) => "failed",
         Some(Ok(Some(_))) => "entered",
     };

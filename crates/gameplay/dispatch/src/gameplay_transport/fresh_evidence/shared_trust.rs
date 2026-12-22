@@ -23,11 +23,14 @@ const MAX_KEYS: usize = 64;
 /// Logins that wait for a shared read at one time.
 const MAX_WAITING: usize = 200;
 
+/// The public key of a trusted key id, `None` when Platform does not trust it.
+pub(super) type TrustedKey = Option<[u8; 32]>;
+
 #[derive(Clone, Copy)]
 struct Read {
     started: Instant,
     ended: Instant,
-    outcome: Result<(), EvidenceUnavailable>,
+    outcome: Result<TrustedKey, EvidenceUnavailable>,
 }
 
 impl Read {
@@ -61,7 +64,7 @@ impl SharedTrust {
     pub(super) async fn read_once(
         &self,
         key_id: &str,
-        read: impl AsyncFnOnce() -> Result<(), EvidenceUnavailable>,
+        read: impl AsyncFnOnce() -> Result<TrustedKey, EvidenceUnavailable>,
     ) -> Result<(), EvidenceUnavailable> {
         let asked = Instant::now();
         let key = self.key(key_id, asked)?;
@@ -71,7 +74,7 @@ impl SharedTrust {
             .map_err(|_| EvidenceUnavailable::new("trust", "share_wait"))?;
         drop(waiting);
         if let Some(read) = last.filter(|read| read.answers(asked)) {
-            return read.outcome;
+            return read.outcome.map(|_| ());
         }
         let started = Instant::now();
         let outcome = read().await;
@@ -80,7 +83,20 @@ impl SharedTrust {
             ended: Instant::now(),
             outcome,
         });
-        outcome
+        outcome.map(|_| ())
+    }
+
+    /// The public key of `key_id` if the last accepted read is still young and says that the key
+    /// is trusted. It never reads and never waits, so during a new read there is no answer.
+    pub(super) fn young_key(&self, key_id: &str) -> TrustedKey {
+        let key = {
+            let keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(keys.get(key_id)?)
+        };
+        let last = (*key.try_lock().ok()?)?;
+        last.answers(Instant::now())
+            .then_some(last.outcome.ok()?)
+            .flatten()
     }
 
     fn wait(&self) -> Result<Waiting<'_>, EvidenceUnavailable> {
@@ -142,7 +158,7 @@ mod tests {
             .read_once(key, async || {
                 reads.fetch_add(1, Ordering::Relaxed);
                 tokio::time::sleep(Duration::from_millis(100)).await;
-                outcome
+                outcome.map(|()| Some([7; 32]))
             })
             .await
     }
@@ -177,6 +193,31 @@ mod tests {
             assert_eq!(reads.load(Ordering::Relaxed), 1);
             tokio::time::sleep(Duration::from_millis(1)).await;
             assert_eq!(login(&trust, "key", &reads, Ok(())).await, Ok(()));
+            assert_eq!(reads.load(Ordering::Relaxed), 2);
+        })
+    }
+
+    #[test]
+    fn the_key_of_a_young_accepted_read_is_known_without_a_read() -> std::io::Result<()> {
+        run(async {
+            let (trust, reads) = (SharedTrust::default(), AtomicUsize::new(0));
+            assert_eq!(trust.young_key("key"), None);
+            assert_eq!(login(&trust, "key", &reads, Ok(())).await, Ok(()));
+            assert_eq!(trust.young_key("key"), Some([7; 32]));
+            assert_eq!(trust.young_key("other"), None);
+            tokio::time::sleep(REUSE_AGE).await;
+            assert_eq!(trust.young_key("key"), None);
+            assert_eq!(
+                login(&trust, "key", &reads, Err(REFUSED)).await,
+                Err(REFUSED)
+            );
+            assert_eq!(trust.young_key("key"), None);
+            // A key Platform does not trust has an answer and no public key.
+            assert_eq!(
+                trust.read_once("untrusted", async || Ok(None)).await,
+                Ok(())
+            );
+            assert_eq!(trust.young_key("untrusted"), None);
             assert_eq!(reads.load(Ordering::Relaxed), 2);
         })
     }
