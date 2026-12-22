@@ -757,7 +757,10 @@ impl<'a> Case<'a> {
             if page.is_empty() {
                 return Ok(found);
             }
-            found.extend(page.into_iter().map(|row| (row.operation_id, row.receipt)));
+            for row in page {
+                let row = row.map_err(|operation| format!("unreadable decision {operation}"))?;
+                found.push((row.operation_id, row.receipt));
+            }
         }
     }
 
@@ -794,6 +797,35 @@ impl<'a> Case<'a> {
         let left = self.pending(authority).await?;
         let left: Vec<_> = left.into_iter().map(|(operation, _)| operation).collect();
         assert_eq!(left, kept);
+        // A decision that cannot be decoded does not hold up the ones after it.
+        let corrupt = |intent: &str| {
+            format!(
+                "UPDATE game_store_service_decisions SET intent={intent} WHERE operation_id='{}'",
+                kept[0]
+            )
+        };
+        self.force(Unit(60), &corrupt("'\\x00'::bytea || intent"))
+            .await?;
+        ready(&self.h.root).await?;
+        let page: Vec<_> = self
+            .h
+            .root
+            .pending_store_service_receipts(authority, SOURCE, None)
+            .await
+            .map_err(debug)?
+            .into_iter()
+            .map(|row| row.map(|row| row.operation_id))
+            .collect();
+        assert_eq!(
+            page,
+            [
+                Err(kept[0].clone()),
+                Ok(kept[1].clone()),
+                Ok(kept[2].clone())
+            ]
+        );
+        self.force(Unit(60), &corrupt("substring(intent from 2)"))
+            .await?;
         Ok(())
     }
 

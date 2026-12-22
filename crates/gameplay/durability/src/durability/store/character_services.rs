@@ -8,11 +8,12 @@ use super::super::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
     },
+    platform_streams::enforcement::namelock::lift_after_store_rename,
     runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation},
 };
 use super::PendingStorePurchase;
 use super::codec::{DeliveryIdentity, DeliveryReceipt, PurchaseRequest, uuid_v7};
-use super::purchase::{insert_request, lock_request, read_request};
+use super::purchase::{insert_request_with_checkout_world, lock_request, read_request};
 use super::storage::{
     PurchaseRequestState, ReceiptPayload, StoreDurabilityError, account_matches,
     assert_store_fence, write_receipt,
@@ -191,7 +192,7 @@ impl DurabilityRoot {
                 };
                 trusted_now(&mut tx, Some(&Uuid::from_bytes(request.account_id).to_string())).await?;
                 let (old_sex, new_sex) = sex.unzip();
-                insert_request(&mut tx, &request).await?;
+                insert_request_with_checkout_world(&mut tx, &request, Some(world)).await?;
                 sqlx::query(
                     "INSERT INTO game_store_character_service_reservations
                         (purchase_request_id,character_id,world_id,requested_name,old_sex,new_sex,
@@ -356,6 +357,9 @@ impl DurabilityRoot {
                     worlds: None,
                     now,
                 }).await?;
+                if requested_name.is_some() {
+                    lift_after_store_rename(&mut tx, &character.to_string(), &operation.to_string()).await?;
+                }
                 write_receipt(&mut tx, &recovery, plan.operation_id, &plan.identity, ReceiptPayload {
                     purchase_request_id: Some(plan.request.purchase_request_id),
                     entitlement_key: Some(ENTITLEMENT),

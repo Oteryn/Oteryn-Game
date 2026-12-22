@@ -11,7 +11,7 @@ use super::storage::{account_matches, assert_store_fence, lookup_delivery, write
 use super::{
     DeliveryIdentity, DeliveryReceipt, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
 };
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Postgres, Row, Transaction, types::Uuid};
 
 pub(super) const STORE_CAP: i16 = 50;
 
@@ -242,7 +242,14 @@ impl DurabilityRoot {
                     if let Err(error) = lock_scope(&mut tx, &fence, &node, &request).await {
                         return Ok(Err(error));
                     }
-                    let state = match super::purchase::record_request(&mut tx, &request).await {
+                    let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
+                    let state = match super::purchase::record_request_at(
+                        &mut tx,
+                        &request,
+                        Some(world),
+                    )
+                    .await
+                    {
                         Ok(state) => state,
                         Err(error) => return Ok(Err(error)),
                     };

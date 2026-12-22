@@ -432,6 +432,8 @@ fn classify_response(
             .map(TransportFailure::RateLimited)
             .unwrap_or(TransportFailure::InvalidResponse)),
         503 if raw.is_empty() => Err(TransportFailure::Unavailable),
+        // A gateway in front of Platform answered.
+        502 | 504 => Err(TransportFailure::Unavailable),
         _ => Err(TransportFailure::InvalidResponse),
     }
 }

@@ -336,10 +336,10 @@ struct Wire {
     expires: i64,
 }
 
-/// A distinct valid name (naming policy revision 1) per operation seed.
+/// A distinct valid name per operation seed.
 fn name_for(operation: u8) -> String {
     format!(
-        "Hero {}{}",
+        "Hero {}x{}",
         char::from(b'A' + operation / 26),
         char::from(b'a' + operation % 26)
     )

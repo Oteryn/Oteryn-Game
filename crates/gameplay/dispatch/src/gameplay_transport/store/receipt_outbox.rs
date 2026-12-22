@@ -9,7 +9,7 @@ use crate::durability::{
     store::{DeliveryReceipt, PaidStoreCosmeticIntent, PendingStorePurchase, PurchaseRequest, StorePurchaseHistoryEntry},
 };
 use crate::native_admission_source::store::{
-    DeliveryIntent, OperationCursor, OperationKind, ProtocolError, PurchaseResult,
+    DeliveryIntent, MAX_BACKOFF, OperationCursor, OperationKind, ProtocolError, PurchaseResult,
     PurchaseStoreOffer,
 };
 use std::time::Duration;
@@ -41,9 +41,21 @@ async fn run_v1_receipt_outbox(
         tick.tick().await;
         publish_pending(root, &mut client).await;
         services.tick(root, authority, &mut client).await;
-        let Ok(page) = client.list_pending(&cursor).await else {
+        if let Some(delay) = services.paused() {
+            wait(&mut tick, delay);
             continue;
+        }
+        let page = match client.list_pending(&cursor).await {
+            Ok(page) => page,
+            Err(ProtocolError::RateLimited(delay)) => {
+                wait(&mut tick, delay);
+                continue;
+            }
+            Err(_) => continue,
         };
+        if page.entries.is_empty() {
+            cursor = OperationCursor::default();
+        }
         for entry in &page.entries {
             let id = &entry.operation_id;
             match entry.operation_kind {
@@ -60,11 +72,12 @@ async fn run_v1_receipt_outbox(
                     reconcile_operation(root, Some(authority), None, &mut client, kind, id).await;
                 }
             }
+            if let Some(delay) = services.paused() {
+                wait(&mut tick, delay);
+                break;
+            }
+            cursor = OperationCursor::from(entry);
         }
-        cursor = page
-            .entries
-            .last()
-            .map_or_else(OperationCursor::default, OperationCursor::from);
     }
 }
 
@@ -138,6 +151,11 @@ pub async fn run_retained_store_reconciliation(
             tokio::task::yield_now().await;
         }
     }
+}
+
+/// Platform asked for a delay: the next tick comes no earlier.
+fn wait(tick: &mut tokio::time::Interval, delay: Duration) {
+    tick.reset_after(delay.min(MAX_BACKOFF).max(tick.period()));
 }
 
 pub(super) fn worker_tick() -> tokio::time::Interval {
@@ -500,4 +518,30 @@ async fn retain_cosmetic_answer(
     .await
     .ok()?;
     Some(())
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::{MAX_BACKOFF, wait, worker_tick};
+    use std::time::Duration;
+
+    #[tokio::test(start_paused = true)]
+    async fn the_worker_waits_as_long_as_platform_asked() {
+        let mut tick = worker_tick();
+        tick.tick().await;
+        let period = tick.period();
+        for (asked, waited) in [
+            (Duration::ZERO, period),
+            (period * 3, period * 3),
+            (MAX_BACKOFF * 2, MAX_BACKOFF.max(period)),
+        ] {
+            let start = tokio::time::Instant::now();
+            wait(&mut tick, asked);
+            tick.tick().await;
+            assert_eq!(start.elapsed(), waited);
+        }
+        let start = tokio::time::Instant::now();
+        tick.tick().await;
+        assert_eq!(start.elapsed(), period);
+    }
 }

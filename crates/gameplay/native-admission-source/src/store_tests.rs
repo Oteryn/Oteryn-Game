@@ -586,6 +586,17 @@ fn store_wire_conformance_http_status_mapping() {
             Err(TransportFailure::InvalidResponse)
         );
     }
+    for status in [502, 504] {
+        assert_eq!(
+            classify_response(
+                Operation::ReadStoreOperationIntentV1,
+                status,
+                b"<html>".to_vec(),
+                None
+            ),
+            Err(TransportFailure::Unavailable)
+        );
+    }
     assert_eq!(
         classify_response(Operation::PurchaseStoreOfferV1, 429, Vec::new(), None),
         Err(TransportFailure::InvalidResponse)

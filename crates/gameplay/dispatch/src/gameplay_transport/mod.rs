@@ -307,7 +307,7 @@ pub use seam_rooms::SeamRooms;
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
 pub use store::{
-    StorePurchaseMode, StoreServiceRestoreError, drain_prey_store_recovery,
+    ReopenedStoreServices, StorePurchaseMode, StoreServiceRestoreError, drain_prey_store_recovery,
     prey_store_price_list_pair, reopened_store_services, restore_store_services,
     run_prey_store_recovery, run_retained_store_reconciliation,
     run_store_delivery_status_reconciliation, run_store_receipt_outbox, with_store_offer,

@@ -302,6 +302,36 @@ pub(in crate::gameplay_transport) struct Completion {
     paid_awaiting_delivery: bool,
     refusal_reason: bool,
 }
+
+/// What the player reads about a settled purchase.
+fn message(
+    code: wire::StorePurchaseCode,
+    reason: Option<wire::StoreRefusalReason>,
+) -> String {
+    use wire::{StorePurchaseCode as Code, StoreRefusalReason as Reason};
+    if let Some(reason) = reason {
+        let reason = match reason {
+            Reason::NameUnavailable => "The name is taken, reserved or not allowed.",
+            Reason::AlreadyOwned => "The service is already owned or active.",
+            Reason::LimitReached => "The purchase does not fit under a limit.",
+            Reason::TargetIneligible => "The recipient cannot receive this service.",
+            Reason::Refunded => "The purchase was refunded before it was applied.",
+            Reason::Other => "The service could not be applied.",
+        };
+        return format!("{reason} The refund appears in the coin history.");
+    }
+    match code {
+        Code::Accepted => "The purchase is complete.",
+        Code::StaleQuote => "The offer has changed. Reload the Store and try again.",
+        Code::OfferUnavailable => "The offer is not available.",
+        Code::PurchaseDisabled => "Purchases are currently disabled.",
+        Code::InsufficientBalance => "You do not have enough coins.",
+        Code::AccountRestricted => "Purchases are not available for this account.",
+        Code::PaidAwaitingDelivery => "Paid, awaiting delivery. You will not be charged again.",
+    }
+    .to_owned()
+}
+
 impl Completion {
     pub(in crate::gameplay_transport) fn settle(
         &self,
@@ -341,12 +371,7 @@ impl Completion {
             Dialog {
                 id: 1,
                 title: "Store purchase".into(),
-                message: match reason {
-                    Some(reason) => format!(
-                        "Purchase refused: {reason:?}. The refund appears in the coin history."
-                    ),
-                    None => format!("Purchase: {:?}", result.code),
-                },
+                message: message(result.code, reason),
                 choices: Vec::new(),
                 buttons: vec![(1, "Close".into())],
                 default_button: Some(1),

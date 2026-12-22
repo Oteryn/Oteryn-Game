@@ -504,11 +504,21 @@ pub(super) async fn record_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,
 ) -> Result<PurchaseRequestState, StoreDurabilityError> {
+    record_request_at(tx, request, None).await
+}
+
+/// `world` is the World that the request names to Platform. A repeat names it
+/// again, also after the Character moved.
+pub(super) async fn record_request_at(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+    world: Option<sqlx::types::Uuid>,
+) -> Result<PurchaseRequestState, StoreDurabilityError> {
     lock_request(tx, request).await?;
     if let Some(state) = read_request(tx, request).await? {
         return Ok(state);
     }
-    insert_request(tx, request).await?;
+    insert_request_with_checkout_world(tx, request, world).await?;
     Ok(PurchaseRequestState::Sent)
 }
 
@@ -562,7 +572,8 @@ pub(super) async fn read_request(
     Ok(None)
 }
 
-/// Insert only after checking the binding under the purchase advisory lock.
+/// Insert only after checking the binding under the purchase advisory lock. An
+/// item purchase keeps no checkout World.
 pub(super) async fn insert_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,

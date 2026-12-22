@@ -101,6 +101,18 @@ CREATE TRIGGER store_service_decision_immutable BEFORE UPDATE OR DELETE ON game_
 CREATE TRIGGER store_service_decision_no_truncate BEFORE TRUNCATE ON game_store_service_decisions
     EXECUTE FUNCTION game_character_reject_truncate();
 
+-- A paid rename lifts a namelock as a rename from the website does. Its proof is
+-- the delivery of the same transaction.
+ALTER TABLE game_enforcement_namelock_rename_receipts
+    ALTER COLUMN rename_operation_id DROP NOT NULL,
+    ADD COLUMN store_operation_id UUID REFERENCES store_delivery_receipts(operation_id)
+        DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT game_enforcement_namelock_rename_proof
+        CHECK (num_nonnulls(rename_operation_id, store_operation_id) = 1);
+CREATE INDEX game_enforcement_namelock_rename_receipts_store
+    ON game_enforcement_namelock_rename_receipts(store_operation_id)
+    WHERE store_operation_id IS NOT NULL;
+
 -- An operation id belongs to one Store profile. A stored service decision also
 -- closes the id for every later delivery receipt. The one decision that may stand
 -- beside foreign evidence is the conflict that reports it.

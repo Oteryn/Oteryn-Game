@@ -57,7 +57,8 @@ mod service_session;
 #[path = "store/service_worker.rs"]
 pub(super) mod service_worker;
 pub use service_worker::{
-    StoreServiceRestoreError, reopened_store_services, restore_store_services,
+    ReopenedStoreServices, StoreServiceRestoreError, reopened_store_services,
+    restore_store_services,
 };
 #[path="store/services.rs"] mod services;
 pub use receipt_outbox::{drain_prey_store_recovery, run_prey_store_recovery, run_retained_store_reconciliation, run_store_receipt_outbox};
@@ -988,6 +989,7 @@ async fn purchase_retained_or_new(
     if let Some(result) =
         service_session::decided(owner, account, *fence.character_id.as_bytes(), request).await?
     {
+        service_session::first_prey_list(owner, admitted, &request.offer_key, &result).await;
         return Some(result);
     }
     // A retained Prey purchase may already have debited Platform under an older quote.

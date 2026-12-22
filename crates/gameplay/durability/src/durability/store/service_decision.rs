@@ -12,6 +12,7 @@ use super::super::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
     },
+    platform_streams::enforcement::namelock::lift_after_store_rename,
     runtime_scope_assignment::NodeIncarnationProof,
     store_hunting_xp,
 };
@@ -116,8 +117,8 @@ pub struct StoreServicePublication {
 
 type Outcome<T> = Result<Result<T, StoreServiceWait>, DurabilityError>;
 
-/// Intent, result code, decision time and the receipts of earlier generations.
-type PendingReceipt = (Vec<u8>, String, i64, Vec<Vec<u8>>);
+/// Operation, intent, result code, decision time and the receipts of earlier generations.
+type PendingReceipt = (Uuid, Vec<u8>, String, i64, Vec<Vec<u8>>);
 
 impl DurabilityRoot {
     /// Decide one DELIVER. `None` for the offer means that the catalogue revision
@@ -347,13 +348,14 @@ impl DurabilityRoot {
 
     /// Page the decisions whose receipt Platform has not acknowledged, in the
     /// form of the current recovery generation. `after` is the last operation of
-    /// the previous page.
+    /// the previous page. A decision that cannot be decoded is its operation id, so
+    /// that it does not hold up the ones after it.
     pub async fn pending_store_service_receipts(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         source: &str,
         after: Option<&str>,
-    ) -> Result<Vec<StoreServicePublication>, DurabilityError> {
+    ) -> Result<Vec<Result<StoreServicePublication, String>>, DurabilityError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -366,7 +368,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let rows: Vec<PendingReceipt> = sqlx::query_as(
-                        "SELECT d.intent,d.result_code,d.decided_at,
+                        "SELECT r.operation_id,d.intent,d.result_code,d.decided_at,
                              ARRAY(SELECT earlier.receipt FROM game_store_service_receipts earlier
                               WHERE earlier.operation_id=r.operation_id
                                 AND earlier.recovery_generation<$2::text::numeric
@@ -384,13 +386,27 @@ impl DurabilityRoot {
                     .fetch_all(&mut *tx)
                     .await?;
                     let mut pending = Vec::with_capacity(rows.len());
-                    for (raw, code, decided_at, earlier) in rows {
-                        let intent = ServiceIntent::decode(&raw)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                        let receipt = ledger
-                            .attest(&mut tx, &intent, parse(&code)?, decided_at)
-                            .await?;
-                        pending.push(StoreServicePublication {
+                    for (operation, raw, code, decided_at, earlier) in rows {
+                        let stored = ServiceIntent::decode(&raw)
+                            .ok()
+                            .filter(|intent| intent.operation_id() == operation.to_string())
+                            .zip(parse(&code).ok());
+                        let Some((intent, code)) = stored else {
+                            pending.push(Err(operation.to_string()));
+                            continue;
+                        };
+                        // It fails on a stored value before it writes anything.
+                        let receipt = match ledger
+                            .attest(&mut tx, &intent, code, decided_at)
+                            .await
+                        {
+                            Err(DurabilityError::InvalidStoredState) => {
+                                pending.push(Err(operation.to_string()));
+                                continue;
+                            }
+                            receipt => receipt?,
+                        };
+                        pending.push(Ok(StoreServicePublication {
                             kind: match intent.request() {
                                 ServiceRequest::Deliver(_) => StoreServiceOperation::Deliver,
                                 ServiceRequest::Refund { .. } => StoreServiceOperation::Refund,
@@ -398,7 +414,7 @@ impl DurabilityRoot {
                             operation_id: intent.operation_id().to_owned(),
                             receipt,
                             earlier,
-                        });
+                        }));
                     }
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(pending)
@@ -1147,6 +1163,14 @@ async fn change_character(
         },
     )
     .await?;
+    if matches!(action, StoreCharacterService::Rename(_)) {
+        lift_after_store_rename(
+            tx,
+            &subject.character.to_string(),
+            &subject.operation.to_string(),
+        )
+        .await?;
+    }
     Ok(None)
 }
 

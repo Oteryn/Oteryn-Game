@@ -1360,7 +1360,7 @@
         "reason"
       ],
       "codes": [],
-      "note": "A paid Store service needs an operator. Subject is the operation or purchase id, reason a fixed code. Logged once per subject and reason in a process."
+      "note": "A paid Store service needs an operator. Subject is the operation or purchase id, or the page (receipts, purchases) that could not be read, reason a fixed code. Logged once per subject and reason in a process."
     },
     {
       "event": "transport_close",
