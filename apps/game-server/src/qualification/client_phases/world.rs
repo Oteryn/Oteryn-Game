@@ -1246,6 +1246,8 @@ pub(super) async fn journeys(
         ChannelId::decode(&clients.channel)?,
     )?;
     let world = &generation.bundle;
+    // Parses the creature catalogue now, before any session is admitted.
+    creature_sweep::display_name("oteryn:creature.rat")?;
     evidence(&format!(
         "world_loader state=booted duration_ms={} start={TOWN:?}",
         started.elapsed().as_millis()
@@ -3489,34 +3491,58 @@ pub(super) async fn journeys(
     let npc_selected = groups.opted_in("npc_sweep");
     let quest_selected = groups.runs("quest_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
+    // A failed sweep fails the stage at its end; the other groups still run.
+    let mut sweeps: TestResult = Ok(());
+    let mut swept = |group: &str, result: TestResult| {
+        if let Err(error) = &result {
+            evidence(&format!("e2e_groups {group}=failed error={error}"));
+        }
+        if sweeps.is_ok() {
+            sweeps = result;
+        }
+    };
     if mp_selected || sweep_selected || interaction_selected || npc_selected || quest_selected {
-        let [mp_first, mp_second, sweep] = extra_world_fixtures(clients, packet_clients).await?;
-        if sweep_selected {
-            creature_sweep::run(&sweep.clients(clients), world, &generation.rewards).await?;
-        }
-        if interaction_selected {
-            interaction_sweep::run(&sweep.clients(clients), world, &bytes).await?;
-        }
-        if npc_selected {
-            npc_sweep::run(&sweep.clients(clients), world).await?;
-        }
-        if quest_selected {
-            quest_sweep::run(&sweep.clients(clients), world, &metadata.npcs).await?;
-        }
-        if mp_selected {
-            mp::run(
-                &mp_first.clients(clients),
-                &mp_second.clients(clients),
-                world,
-                &metadata.manifest.subareas,
-            )
-            .await;
+        match extra_world_fixtures(clients, packet_clients).await {
+            Err(error) => swept("extra_fixtures", Err(error)),
+            Ok([mp_first, mp_second, sweep]) => {
+                let sweep = sweep.clients(clients);
+                if sweep_selected {
+                    swept(
+                        "creature_sweep",
+                        creature_sweep::run(&sweep, world, &generation.rewards).await,
+                    );
+                }
+                if interaction_selected {
+                    swept(
+                        "interaction_sweep",
+                        interaction_sweep::run(&sweep, world, &bytes).await,
+                    );
+                }
+                if npc_selected {
+                    swept("npc_sweep", npc_sweep::run(&sweep, world).await);
+                }
+                if quest_selected {
+                    swept(
+                        "quest_sweep",
+                        quest_sweep::run(&sweep, world, &metadata.npcs).await,
+                    );
+                }
+                if mp_selected {
+                    mp::run(
+                        &mp_first.clients(clients),
+                        &mp_second.clients(clients),
+                        world,
+                        &metadata.manifest.subareas,
+                    )
+                    .await;
+                }
+            }
         }
     }
     // The core/profile pair has not inherited packet movement, loot or death.
     if !groups.runs("core") {
         evidence("e2e_groups core=skipped");
-        return packets_released;
+        return packets_released.and(sweeps);
     }
     let profile_result = profile_journey(clients, world, &bytes, &metadata.spawns).await;
     if let Err(error) = &profile_result {
@@ -3641,7 +3667,7 @@ pub(super) async fn journeys(
     ));
 
     drop(client);
-    profile_result.and(packets_released)
+    profile_result.and(packets_released).and(sweeps)
 }
 
 async fn profile_journey(
@@ -4119,6 +4145,7 @@ async fn travel_to_spawn(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
 ) -> TestResult {
+    let name = creature_sweep::display_name(creature)?;
     let from = tile(client.world_spatial().actor_position)?;
     let path = authored_spawn_path(world, from, spawns, creature)
         .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
@@ -4131,8 +4158,8 @@ async fn travel_to_spawn(
                 entities
                     .iter()
                     .filter(|entry| {
-                        entry.kind == oteryn_dev_client::EntityKind::Creature
-                            && entry.position.floor == here.floor
+                        entry.position.floor == here.floor
+                            && creature_sweep::creature_named(entry, name)
                     })
                     .min_by_key(|entry| {
                         entry
@@ -4143,7 +4170,7 @@ async fn travel_to_spawn(
                     })
             })
             .copied()
-            .ok_or("spawn route has no visible creature")?;
+            .ok_or_else(|| format!("spawn route has no visible {creature}"))?;
         let target = tile(target.position)?;
         let path = route(world, tile(here)?, |at| {
             at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
@@ -4246,46 +4273,9 @@ async fn shop_journey(
     npcs: &oteryn_world_bundle::npc::Table,
     clients: &SeamClients<'_>,
 ) -> TestResult<()> {
-    let basis = spatial_basis::current(client)?;
-    let Some(npc) = npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.sam") else {
-        evidence(
-            "mechanic=npc_shop skipped=authored_shop_npc_missing content_id=oteryn:npc.sam source=content/npcs/definitions/index.json:1",
-        );
-        return Ok(());
-    };
-    let from = tile(client.world_spatial().actor_position)?;
-    let Some(path) = route(world, from, |at| {
-        npc.placements.iter().any(|placement| {
-            placement.floor == at.floor
-                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
-        })
-    }) else {
-        evidence(
-            "mechanic=npc_shop skipped=no_route_to_authored_shop_within_town_budget content_id=oteryn:npc.sam source=apps/game-server/src/qualification/client_phases/world.rs:126",
-        );
-        return Ok(());
-    };
-    walk(client, world, &path).await?;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|placement| {
-                        entity.position.x == i32::from(placement.x)
-                            && entity.position.y == i32::from(placement.y)
-                            && entity.position.floor == basis.floor(placement.floor)
-                    })
-            })
-        })
-        .copied();
-    let Some(target) = target else {
-        evidence(
-            "mechanic=npc_shop skipped=authored_shop_has_no_visible_actor_at_placement content_id=oteryn:npc.sam source=crates/protocol-oteryn/src/world_spatial_entities.rs:105",
-        );
-        return Ok(());
-    };
-    client_npc_shop::transact(client, target.entity, clients).await
+    // Sam wanders, so his actor is matched within his authored radius, not on his placement.
+    let sam = full_e2ef4::approach_sam(client, world, npcs).await?;
+    client_npc_shop::transact(client, sam, clients).await
 }
 
 #[test]

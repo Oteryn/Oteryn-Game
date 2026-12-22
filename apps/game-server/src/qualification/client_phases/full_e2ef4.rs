@@ -84,6 +84,28 @@ const S18: &[&str] = &[
     "fresh-login",
 ];
 
+/// Reports every row as failed when the journey could not start.
+pub(super) fn fail_rows(error: &str) {
+    for (id, actions) in [
+        ("E01", E01),
+        ("E03", E03),
+        ("E04", E04),
+        ("E05", E05),
+        ("E07", E07),
+        ("S01", S01),
+        ("S03", S03),
+        ("S09", S09),
+        ("S18", S18),
+    ] {
+        Row::new("E2EF4", id, actions)
+            .evidence(EVIDENCE, EVIDENCE)
+            .gap_lines()
+            .finish(&Err(format!("journey not started: {error}").into()));
+    }
+}
+
+/// Every row reports its own verdict. The result covers only the fixture left
+/// behind: a missing recovery admission or a failed walk back to the entry tile.
 pub(super) async fn run(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -91,7 +113,7 @@ pub(super) async fn run(
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
     rat_xp: i64,
-) {
+) -> TestResult {
     let mut previous_session = client
         .as_ref()
         .map(|active| active.join_snapshot().game_session_id);
@@ -195,20 +217,18 @@ pub(super) async fn run(
     row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
-    if crate::node::qualification_operator_uid().is_some()
-        && let Err(error) =
-            recover_primary(client, clients, &mut previous_session, "lifecycle").await
-    {
-        evidence(&format!("E2EF4_GAP lifecycle recovery admission: {error}"));
-        return;
+    if crate::node::qualification_operator_uid().is_some() {
+        recover_primary(client, clients, &mut previous_session, "lifecycle")
+            .await
+            .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
     }
-    let Some(client) = client.as_mut() else {
-        return;
-    };
+    let client = client
+        .as_mut()
+        .ok_or("journey deadline closed the connection; final logout unproven")?;
     // Restore the entry position expected by the pre-existing world phases.
-    if let Err(error) = town(client, world).await {
-        evidence(&format!("E2EF4_GAP return {error}"));
-    }
+    town(client, world)
+        .await
+        .map_err(|error| format!("return: {error}").into())
 }
 
 // Use the ordinary reference verifier admission, including its terminal-release gate.
@@ -446,7 +466,7 @@ async fn shop_row(
     (result.and(back), reusable)
 }
 
-async fn approach_sam(
+pub(super) async fn approach_sam(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,

@@ -145,8 +145,16 @@ pub(super) async fn run_dedicated_item_loss(
 ) -> TestResult<bool> {
     // The unprotected death leaves slot 1 without a backpack. Isolate it from
     // the shared slot used by the C20c fallback to earn carried gold.
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_C20B_ACCOUNT").await?;
-    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let prepared = character_prep::dedicated_character(clients, "NODE_BOOT_C20B_ACCOUNT")
+        .await
+        .and_then(|dedicated| dedicated.replace_slot(clients, 1));
+    let (accounts, characters) = match prepared {
+        Ok(pair) => pair,
+        Err(error) => {
+            Row::new("C20b", ITEM_LOSS).finish(Err(format!("dedicated character: {error}").into()));
+            return Err(error);
+        }
+    };
     let clients = SeamClients {
         accounts: &accounts,
         characters: &characters,

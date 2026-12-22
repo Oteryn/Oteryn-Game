@@ -2672,18 +2672,21 @@ pub(super) async fn run(
             pending_undo: &mut pending_undo,
         };
         let scenario = Box::leak(format!("QS.{short}.full").into_boxed_str());
+        let mut finished = false;
         verdict::indexed(
             scenario,
-            Box::pin(run_entry(
-                &mut journey,
-                key,
-                &short,
-                entry,
-                &claims,
-                &mut tally,
-            )),
+            Box::pin(async {
+                let result = run_entry(&mut journey, key, &short, entry, &claims, &mut tally).await;
+                finished = true;
+                result
+            }),
         )
         .await;
+        if !finished {
+            // The watchdog dropped the entry before it could count itself.
+            tally.fail += 1;
+            journey.reconnect = true;
+        }
         if journey.reconnect {
             isolate_entries = true;
             // An abandoned exchange can leave its reply on the connection.
