@@ -5,25 +5,22 @@ use super::fixture::{Harness, debug, run};
 use super::premium_test_producer::producer::TestPki;
 use crate::durability::platform_streams::PlatformStream;
 use crate::platform_streams::{
-    PAGE_LIMIT, PlatformStreams, SECURITY_REVOCATION_IDENTITY_VAR,
-    SECURITY_REVOCATION_STREAM_PATH, StreamPuller,
+    PAGE_LIMIT, PlatformStreams, SECURITY_REVOCATION_IDENTITY_VAR, SECURITY_REVOCATION_STREAM_PATH,
+    StreamPuller,
 };
 use crate::premium::client::PremiumClientConfig;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::time::Duration;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
 };
 
-fn record(revocation: u8, generation: i64) -> Value {
-    json!({
-        "revocation_id": format!("019a0000-0000-7000-8000-0000000000{revocation:02x}"),
-        "account_id": "019a0000-0000-7000-8000-000000000002",
-        "native_security_generation": generation,
-        "cause": 1,
-        "effective_at_ms": 1_700_000_000_000_i64,
-    })
+/// One journal record. The puller accepts only the export's own field order, which `json!` sorts.
+fn record(revocation: u8, generation: i64) -> String {
+    format!(
+        r#"{{"revocation_id":"019a0000-0000-7000-8000-0000000000{revocation:02x}","account_id":"019a0000-0000-7000-8000-000000000002","native_security_generation":{generation},"cause":1,"effective_at_ms":1700000000000}}"#
+    )
 }
 
 #[test]
@@ -35,9 +32,13 @@ fn restored_and_refilled_platform_stops_the_revocation_stream_postgres() -> Test
         .stack_size(64 << 20)
         .spawn(|| {
             run(async |admin| {
-                let h =
-                    Harness::create_with_admission_seed(admin, "revocation_checkpoint", true, false)
-                        .await?;
+                let h = Harness::create_with_admission_seed(
+                    admin,
+                    "revocation_checkpoint",
+                    true,
+                    false,
+                )
+                .await?;
                 let result = exercise(&h).await;
                 h.cleanup().await?;
                 result
@@ -83,7 +84,11 @@ async fn exercise(h: &Harness) -> TestResult {
         sqlx::query_scalar("SELECT native_security_generation FROM game_security_revocations")
             .fetch_all(&h.pool)
             .await?;
-    assert_eq!(generations, [2], "nothing of the refilled journal is committed");
+    assert_eq!(
+        generations,
+        [2],
+        "nothing of the refilled journal is committed"
+    );
     Ok(())
 }
 
@@ -123,18 +128,26 @@ async fn platform(listener: &TcpListener, acceptor: &tokio_rustls::TlsAcceptor) 
             assert_eq!(after, 0, "the record at the cursor is read again");
         } else {
             assert_eq!(limit, PAGE_LIMIT);
-            assert!(!waited, "a page was read after a wait without a check first");
-            assert!(caught_up < 2, "a page was read after the journal was replaced");
+            assert!(
+                !waited,
+                "a page was read after a wait without a check first"
+            );
+            assert!(
+                caught_up < 2,
+                "a page was read after the journal was replaced"
+            );
         }
-        let items: Vec<Value> = journal.iter().skip(after).take(limit).cloned().collect();
-        let next = (!items.is_empty()).then(|| format!("v1:{}", after + items.len()));
+        let items: Vec<String> = journal.iter().skip(after).take(limit).cloned().collect();
         waited = items.is_empty();
-        let page = json!({
-            "schema": "oteryn.security_revocation_stream_page.v1",
-            "items": items,
-            "next_cursor": next,
-        })
-        .to_string();
+        let next = if waited {
+            "null".to_owned()
+        } else {
+            format!(r#""v1:{}""#, after + items.len())
+        };
+        let page = format!(
+            r#"{{"schema":"oteryn.security_revocation_stream_page.v1","items":[{}],"next_cursor":{next}}}"#,
+            items.join(",")
+        );
         let reply = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
             page.len()
@@ -159,7 +172,10 @@ async fn read_request(
 ) -> TestResult<Value> {
     let mut line = String::new();
     stream.read_line(&mut line).await?;
-    assert_eq!(line, format!("POST {SECURITY_REVOCATION_STREAM_PATH} HTTP/1.1\r\n"));
+    assert_eq!(
+        line,
+        format!("POST {SECURITY_REVOCATION_STREAM_PATH} HTTP/1.1\r\n")
+    );
     let mut length = None;
     loop {
         line.clear();
