@@ -881,3 +881,6 @@ fn weekly_results_dialog_opens_once_without_opening_the_board()
 
 #[path = "tests/refusals.rs"]
 mod refusal_tests;
+
+#[path = "tests/confirm_step.rs"]
+mod confirm_step;

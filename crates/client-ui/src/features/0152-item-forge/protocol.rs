@@ -401,3 +401,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/e2e_p18.rs"]
 mod e2e_p18;
+
+#[cfg(test)]
+#[path = "tests/overlays.rs"]
+mod overlay_tests;

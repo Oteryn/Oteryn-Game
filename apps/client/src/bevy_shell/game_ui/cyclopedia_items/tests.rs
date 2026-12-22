@@ -719,3 +719,6 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
     assert!(matches!(receiver.try_recv()?, PlayCommand::NpcShop(_)));
     Ok(())
 }
+
+#[path = "input_message_tests.rs"]
+mod input_message_tests;

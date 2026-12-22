@@ -1,5 +1,7 @@
 #[path = "activity_refusal_tests.rs"]
 mod activity_refusals;
+#[path = "confirm_cases.rs"]
+mod confirm_cases;
 
 use super::*;
 

@@ -264,3 +264,42 @@ fn creature_details_follow_confirmed_discovery_stages() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+#[test]
+fn refused_search_page_keeps_its_cursor_and_retries_once() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (link, mut receiver, outbox) = play_channel();
+    {
+        let mut m = crate::play::mailbox::lock(&link.mailbox);
+        let p = &mut m.properties.charm_progression;
+        p.selected = true;
+        p.catalogue
+            .search
+            .insert(Default::default())
+            .next = Some(9);
+    }
+    for attempt in 1..=2 {
+        link.bestiary_catalogue_request(10);
+        let PlayCommand::Feature(command) = receiver.try_recv()? else {
+            return Err("search page".into());
+        };
+        outbox.properties_result(
+            &command,
+            &GatedCommandResult {
+                command_id: attempt,
+                server_sequence: attempt,
+                status: CommandStatus::Rejected,
+                payload: vec![],
+            },
+        );
+        let panel = link.charm_progression_panel();
+        assert_eq!(
+            panel.catalogue.search.as_ref().and_then(|s| s.next),
+            Some(9),
+            "a refused page must not look like the last one"
+        );
+    }
+    link.bestiary_catalogue_request(10);
+    assert!(receiver.try_recv().is_err(), "refused page retried forever");
+    Ok(())
+}
