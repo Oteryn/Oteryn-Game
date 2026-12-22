@@ -147,7 +147,8 @@ impl DurabilityRoot {
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<WatermarkFacts> {
-        self.read_account_characters_watermark_facts(authority, false)
+        let mut phase = "authority";
+        self.read_account_characters_watermark_facts(authority, false, &mut phase)
             .await
     }
 
@@ -155,8 +156,11 @@ impl DurabilityRoot {
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         wait_for_busy: bool,
+        phase: &mut &'static str,
     ) -> Result<WatermarkFacts> {
+        *phase = "authority";
         let recovery = authority.record_for(self)?;
+        *phase = "checkout";
         let pass = if wait_for_busy {
             match self.checkout_semantic_pass().checkout_outcome() {
                 CheckoutOutcome::Acquired(pass) => pass,
@@ -166,33 +170,44 @@ impl DurabilityRoot {
                     // ticket through the one re-checkout, and never retry already issued SQL.
                     let now = tokio::time::Instant::now();
                     let deadline = now + Duration::from_secs(1);
+                    *phase = "wait_ticket";
                     let Some(_ticket) = self.holder_waiter_by(deadline) else {
                         return Err(super::DurabilityError::HolderBusy(busy).into());
                     };
+                    *phase = "wait_turn";
                     if !self.wait_holder_turn(now, deadline).await {
                         return Err(super::DurabilityError::HolderBusy(busy).into());
                     }
+                    *phase = "recheckout";
                     self.try_issue_semantic_pass_by(deadline)?
                 }
             }
         } else {
             self.try_issue_semantic_pass()?
         };
-        pass.run(move |holder, deadline| Box::pin(async move {
+        *phase = "pass_start";
+        pass.run_with_context(phase, move |holder, deadline, phase| Box::pin(async move {
+            *phase = "begin";
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            *phase = "recovery";
             assert_recovery_fence(&mut tx, &recovery).await?;
+            *phase = "query";
             let row = sqlx::query("SELECT e.projection_epoch, (SELECT min(created_at) FROM game_character_account_projection_outbox) AS oldest, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now_ms FROM game_character_account_projection_epoch e WHERE e.epoch_scope = 1")
                 .fetch_one(&mut *tx).await?;
+            *phase = "commit";
             commit_semantic_read(tx, deadline).await?;
+            *phase = "decode";
             let projection_epoch = match positive(row.try_get("projection_epoch")?) {
                 Ok(v) => v,
                 Err(e) => return Ok(Err(e)),
             };
-            Ok(Ok(WatermarkFacts {
+            let facts = WatermarkFacts {
                 projection_epoch,
                 oldest_undelivered_ms: row.try_get("oldest")?,
                 now_ms: row.try_get("now_ms")?,
-            }))
+            };
+            *phase = "pool_return";
+            Ok(Ok(facts))
         })).await?
     }
 }
@@ -229,12 +244,31 @@ impl ProjectionStore for AccountCharactersStore<'_, '_, '_, '_> {
     async fn watermark_facts(&mut self) -> std::result::Result<WatermarkFacts, ()> {
         // This publisher is polled alongside other node loops on the same task.
         // Its read owns an independent ticket; the scope ends before any mTLS work.
-        DurabilityRoot::with_holder_owner(
+        let started = tokio::time::Instant::now();
+        let mut phase = "authority";
+        let result = DurabilityRoot::with_holder_owner(
             self.root
-                .read_account_characters_watermark_facts(self.authority, true),
+                .read_account_characters_watermark_facts(self.authority, true, &mut phase),
         )
-        .await
-        .map_err(|_| ())
+        .await;
+        if result.is_err() {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &oteryn_error_codes::Line::new(
+                    oteryn_error_codes::Level::Info,
+                    "admission",
+                    "account_characters_watermark_unavailable",
+                )
+                .field("phase", oteryn_error_codes::FieldValue::Token(phase))
+                .field(
+                    "ms",
+                    oteryn_error_codes::FieldValue::U64(
+                        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    ),
+                ),
+            );
+        }
+        result.map_err(|_| ())
     }
 }
 

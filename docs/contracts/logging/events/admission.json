@@ -11,6 +11,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "account_characters_watermark_unavailable",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "ms"
+      ],
+      "codes": [],
+      "note": "Closed producer phase and timing only; no subject, request, identity, raw error or payload. Store and publisher phases may describe the same failed attempt."
+    },
+    {
       "event": "account_closure",
       "level": "info",
       "span": false,

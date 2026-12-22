@@ -658,8 +658,12 @@ impl<C: ReportClock, S: ProjectionStore, K: ProjectionSink, F: EpochFence> Publi
             self.watermark_started = started;
             self.watermark_due = started + WATERMARK_PERIOD;
             let mut fenced = None;
+            let mut unavailable = None;
             let result = match self.store.watermark_facts().await {
-                Err(()) => Err(NotDelivered::Unavailable),
+                Err(()) => {
+                    unavailable = Some("store");
+                    Err(NotDelivered::Unavailable)
+                }
                 Ok(facts) => {
                     match encode_watermark(&self.source_authority, &facts, self.max_transaction) {
                         Err(_) => Err(NotDelivered::InvalidReport),
@@ -668,19 +672,47 @@ impl<C: ReportClock, S: ProjectionStore, K: ProjectionSink, F: EpochFence> Publi
                                 fenced = Some(refused);
                                 Err(NotDelivered::InvalidReport)
                             }
-                            Ok(()) => within(
+                            Ok(()) => match within(
                                 &self.clock,
                                 (started + MAX_WATERMARK_GAP).saturating_sub(self.clock.elapsed()),
                                 self.sink
                                     .send(Operation::PublishProjectionWatermarkV1, &body),
                             )
                             .await
-                            .unwrap_or(Err(NotDelivered::Unavailable)),
+                            {
+                                Some(result) => {
+                                    if matches!(result, Err(NotDelivered::Unavailable)) {
+                                        unavailable = Some("send_unavailable");
+                                    }
+                                    result
+                                }
+                                None => {
+                                    unavailable = Some("send_budget");
+                                    Err(NotDelivered::Unavailable)
+                                }
+                            },
                         },
                     }
                 }
             };
             let elapsed = self.clock.elapsed().saturating_sub(started);
+            if let Some(phase) = unavailable {
+                oteryn_error_codes::emit(
+                    "oteryn-game-server",
+                    &oteryn_error_codes::Line::new(
+                        oteryn_error_codes::Level::Info,
+                        "admission",
+                        "account_characters_watermark_unavailable",
+                    )
+                    .field("phase", oteryn_error_codes::FieldValue::Token(phase))
+                    .field(
+                        "ms",
+                        oteryn_error_codes::FieldValue::U64(
+                            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+                        ),
+                    ),
+                );
+            }
             log(
                 "PublishProjectionWatermarkV1",
                 fenced.unwrap_or_else(|| class(&result)),
