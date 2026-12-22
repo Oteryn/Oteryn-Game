@@ -130,7 +130,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
     tile_item_row(clients, world).await;
 }
 
-fn own_binding(client: &mut DevClientSession) -> TestResult<Binding> {
+pub(super) fn own_binding(client: &mut DevClientSession) -> TestResult<Binding> {
     let own = *client
         .world_entities()
         .ok_or("C17c entities absent")?
@@ -269,7 +269,7 @@ async fn fresh(
     own_binding(client)
 }
 
-fn own_reference(client: &DevClientSession) -> TestResult<u32> {
+pub(super) fn own_reference(client: &DevClientSession) -> TestResult<u32> {
     let entities = client.world_entities().ok_or("C17c entities absent")?;
     let own = entities
         .iter()
@@ -4511,6 +4511,69 @@ async fn tile_item_refusal(
     Ok(sequence)
 }
 
+/// An empty ground tile next to the actor, read from the current join map.
+pub(super) fn empty_adjacent_tile(client: &mut DevClientSession) -> TestResult<ActorPosition> {
+    let here = client.world_spatial().actor_position;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("C16d map absent")?;
+    map.tiles
+        .iter()
+        .find(|tile| {
+            let p = tile.position;
+            p.floor == here.floor
+                && p != here
+                && p.x.abs_diff(here.x).max(p.y.abs_diff(here.y)) <= 1
+                && tile.ground_speed > 0
+                && !tile.more
+                && tile.items.len() == 1
+                && client
+                    .world_entities()
+                    .is_some_and(|entities| !entities.iter().any(|entity| entity.position == p))
+        })
+        .map(|tile| tile.position)
+        .ok_or_else(|| {
+            "C16d no fully visible adjacent empty ground tile for a player-dropped target".into()
+        })
+}
+
+/// Drops one carried single item on `at`; returns the server sequence before the move.
+pub(super) async fn drop_single_item(
+    client: &mut DevClientSession,
+    target_ref: std::num::NonZeroU32,
+    at: ActorPosition,
+) -> TestResult<u64> {
+    let handle = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == target_ref && entry.count.get() == 1)
+        })
+        .map(|entry| entry.handle)
+        .ok_or("C16d purchased single backpack handle absent")?;
+    client.take_events();
+    let after = client.last_server_sequence();
+    let moved = client
+        .move_item(&oteryn_dev_client::ItemMoveIntent {
+            source: handle,
+            destination: oteryn_dev_client::ItemMoveDestination::Ground(
+                oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                },
+            ),
+        })
+        .await?;
+    if moved.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
+        return Err(format!("C16d ordinary backpack drop refused: {moved:?}").into());
+    }
+    Ok(after)
+}
+
 async fn tile_items(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -4539,58 +4602,11 @@ async fn tile_items(
         (target_ref, rune_quantity(client, target_ref)?),
     ];
     tile_item_rejoin(client, clients, 0xe4, &purchased).await?;
-    let here = client.world_spatial().actor_position;
-    let map = client
-        .session_mut()
-        .world_map_snapshot()
-        .ok_or("C16d map absent")?;
-    let at = map
-        .tiles
-        .iter()
-        .find(|tile| {
-            let p = tile.position;
-            p.floor == here.floor
-                && p != here
-                && p.x.abs_diff(here.x).max(p.y.abs_diff(here.y)) <= 1
-                && tile.ground_speed > 0
-                && !tile.more
-                && tile.items.len() == 1
-                && client
-                    .world_entities()
-                    .is_some_and(|entities| !entities.iter().any(|entity| entity.position == p))
-        })
-        .map(|tile| tile.position)
-        .ok_or("C16d no fully visible adjacent empty ground tile for a player-dropped target")?;
+    let at = empty_adjacent_tile(client)?;
     let underlying = admission_tile_contents(client, at)?;
     let target_count = rune_quantity(client, target_ref)?;
-    let handle = client
-        .inventory()
-        .and_then(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .find(|entry| entry.item_definition_ref == target_ref && entry.count.get() == 1)
-        })
-        .map(|entry| entry.handle)
-        .ok_or("C16d purchased single backpack handle absent")?;
-    client.take_events();
-    let after = client.last_server_sequence();
-    let moved = client
-        .move_item(&oteryn_dev_client::ItemMoveIntent {
-            source: handle,
-            destination: oteryn_dev_client::ItemMoveDestination::Ground(
-                oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                    x: at.x,
-                    y: at.y,
-                    floor: at.floor,
-                },
-            ),
-        })
-        .await?;
-    if moved.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
-        return Err(format!("C16d ordinary backpack drop refused: {moved:?}").into());
-    }
-    let (sequence, placed) = tile_item_frame(client, at, target_ref, true, after).await?;
+    let sequence = drop_single_item(client, target_ref, at).await?;
+    let (sequence, placed) = tile_item_frame(client, at, target_ref, true, sequence).await?;
     level(client).await?;
     if rune_quantity(client, target_ref)?.checked_add(1) != Some(target_count)
         || placed.len() != underlying.len() + 1

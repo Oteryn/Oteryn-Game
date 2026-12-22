@@ -4,10 +4,11 @@ use oteryn_dev_client::{ChatIntent, ChatSpeechMode, SessionEvent};
 use oteryn_protocol_oteryn::{actor_spell, world_spatial};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    if let Err(error) = verdict::observe(capture(clients)).await {
-        evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=M11a.client status=FAIL evidence={error}"
-        ));
+    match verdict::observe(capture(clients)).await {
+        Ok(()) => evidence("e2e_all scenario=M11a.client status=CAPTURED evidence=levitate-up-and-down"),
+        Err(error) => evidence(&format!(
+            "e2e_all scenario=M11a.client status=FAIL evidence={error}"
+        )),
     }
 }
 
@@ -44,15 +45,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         }
     }
 
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let write_result = write_captures(Path::new(&directory), &captures);
-        if let Err(error) = write_result {
-            evidence(&format!(
-                "SEAM_EVIDENCE e2e_all scenario=M11a.client status=CAPTURE-WRITE-ERROR evidence={error}"
-            ));
-        }
-    }
-    Ok(())
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("E2E_ALL_CAPTURE_DIR is not set")?;
+    write_captures(Path::new(&directory), &captures)
 }
 
 fn write_captures(

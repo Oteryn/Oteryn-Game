@@ -7,9 +7,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    let result = verdict::observe(capture(clients)).await;
-    if let Err(error) = result {
-        evidence(&format!("M07_CLIENT_CAPTURE_ERROR {error}"));
+    match verdict::observe(capture(clients)).await {
+        Ok(()) => evidence("e2e_all scenario=M07.client status=CAPTURED evidence=rope-ascent-delta"),
+        Err(error) => evidence(&format!(
+            "e2e_all scenario=M07.client status=FAIL evidence={error}"
+        )),
     }
 }
 
@@ -145,10 +147,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         &std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory disappeared")?,
     )
     .to_path_buf();
-    if let Err(error) = std::fs::write(path.join("m07-spatial.bin"), bytes)
+    std::fs::write(path.join("m07-spatial.bin"), bytes)
         .and_then(|()| std::fs::write(path.join("m07-expected.txt"), expected))
-    {
-        evidence(&format!("M07_CLIENT_CAPTURE_WRITE_ERROR {error}"));
-    }
+        .map_err(|error| format!("M07 capture write: {error}"))?;
     Ok(())
 }
