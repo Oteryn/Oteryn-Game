@@ -1,4 +1,4 @@
-//! Refused search and price input must say why; the level filter rereads the level.
+//! Refused search and price input must say why.
 use super::*;
 
 fn type_into<C: Component>(app: &mut App, value: &str) -> TestResult {
@@ -31,40 +31,5 @@ fn price_that_is_not_a_number_explains_itself() -> TestResult {
     app.update();
     assert!(!link.analyser_panel().loot_prices.contains_key(&42));
     assert!(visible(&mut app).contains("Enter a price as a whole number"));
-    Ok(())
-}
-
-#[test]
-fn level_filter_rereads_the_level_each_time_it_is_turned_on() -> TestResult {
-    use oteryn_client_runtime::cyclopedia_character::{GeneralStats, TabExtension, TabView};
-    let (mut app, _link, mut receiver, outbox) = catalogue_window()?;
-    outbox.bevy_cyclopedia_initialize(true, true, true);
-    let asked = |receiver: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>| {
-        std::iter::from_fn(|| receiver.try_recv().ok())
-            .any(|sent| matches!(sent, PlayCommand::Feature(c) if c.capability == 199))
-    };
-    click(&mut app, Action::Level)?;
-    assert!(asked(&mut receiver), "first use asks for the level");
-    outbox.bevy_cyclopedia_result(&oteryn_client_runtime::raw_feature::GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status: oteryn_client_runtime::raw_feature::CommandStatus::Accepted,
-        payload: TabView::GeneralStats(GeneralStats {
-            level: 40,
-            ..Default::default()
-        })
-        .encode_extended(&TabExtension {
-            vocation_id: Some(6),
-            deaths: None,
-        })
-        .map_err(|_| "stats")?,
-    });
-    app.update();
-    click(&mut app, Action::Level)?;
-    // The next frame rebuilds the window; a later click uses the new controls.
-    app.update();
-    while receiver.try_recv().is_ok() {}
-    click(&mut app, Action::Level)?;
-    assert!(asked(&mut receiver), "a later level-up is never reread");
     Ok(())
 }

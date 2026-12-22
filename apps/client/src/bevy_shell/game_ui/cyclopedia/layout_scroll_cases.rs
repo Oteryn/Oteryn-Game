@@ -121,7 +121,7 @@ fn short_history_page_offers_no_next_page() -> TestResult {
     assert!(texts(&mut app).iter().any(|text| text.contains("only one")));
     click(&mut app, Kind::Next)?;
     assert!(
-        commands.try_recv().is_err(),
+        command(&outbox, &mut commands).is_err(),
         "asked for a page past the end"
     );
     Ok(())
