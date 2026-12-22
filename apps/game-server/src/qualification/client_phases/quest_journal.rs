@@ -1,9 +1,6 @@
 // Raw server domain payloads for the client-runtime replay test; no fabricated quest state.
-// `journal_state` is `None` at admission and then belongs to that session: the server moves the
-// journal revision with every reply, so a second query must build on the first one.
 async fn query_quest_journal(
     client: &mut oteryn_dev_client::DevClientSession,
-    journal_state: &mut Option<oteryn_dev_client::client_runtime::quest_log::QuestState>,
     capture: bool,
 ) -> TestResult<Vec<oteryn_protocol_oteryn::quest_log::QuestListEntry>> {
     use oteryn_dev_client::client_runtime::quest_log as journal;
@@ -12,11 +9,9 @@ async fn query_quest_journal(
         .gated_snapshot(journal::STATE_DOMAIN_QUEST_LOG)
         .ok_or("real World has no quest journal snapshot")?
         .clone();
-    let mut state = match journal_state.take() {
-        Some(state) => state,
-        None => journal::QuestState::from_snapshot(client.selected_capabilities(), Some(&snapshot))
-            .map_err(|error| format!("quest snapshot reducer: {error:?}"))?,
-    };
+    let mut state =
+        journal::QuestState::from_snapshot(client.selected_capabilities(), Some(&snapshot))
+            .map_err(|error| format!("quest snapshot reducer: {error:?}"))?;
     let command = state
         .command(&journal::QuestLogQuery::List)
         .map_err(|error| format!("quest list command: {error:?}"))?;
@@ -27,32 +22,23 @@ async fn query_quest_journal(
     if result.status != CommandStatus::Accepted {
         return Err("quest journal List was refused".into());
     }
-    // A quest write can push tracked lines ahead of the reply; the reducer checks every revision.
-    let mut pushed = 0;
-    let delta = loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(journal::STATE_DOMAIN_QUEST_LOG, 1)
-            .await?;
-        let log = journal::decode_quest_log(&delta.payload)
-            .map_err(|error| format!("quest list codec: {error:?}"))?;
-        let listed = matches!(log.view, Some(journal::QuestLogView::List(_)));
-        state
-            .apply(&oteryn_dev_client::AppliedDelta {
-                server_sequence: delta.server_sequence,
-                base_revision: delta.base_revision,
-                new_revision: delta.new_revision,
-                value: log,
-            })
-            .map_err(|error| format!("quest list reducer: {error:?}"))?;
-        if listed {
-            break delta;
-        }
-        pushed += 1;
-        if pushed == 8 {
-            return Err("quest list reply did not contain a List view".into());
-        }
-    };
+    let delta = client
+        .session_mut()
+        .read_gated_delta(journal::STATE_DOMAIN_QUEST_LOG, 1)
+        .await?;
+    let log = journal::decode_quest_log(&delta.payload)
+        .map_err(|error| format!("quest list codec: {error:?}"))?;
+    if !matches!(log.view, Some(journal::QuestLogView::List(_))) {
+        return Err("quest list reply did not contain a List view".into());
+    }
+    state
+        .apply(&oteryn_dev_client::AppliedDelta {
+            server_sequence: delta.server_sequence,
+            base_revision: delta.base_revision,
+            new_revision: delta.new_revision,
+            value: log,
+        })
+        .map_err(|error| format!("quest list reducer: {error:?}"))?;
     if capture && let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
@@ -77,7 +63,5 @@ async fn query_quest_journal(
             .collect::<String>();
         std::fs::write(path.join("quest-expected.txt"), expected)?;
     }
-    let list = state.list.clone();
-    *journal_state = Some(state);
-    Ok(list)
+    Ok(state.list)
 }
