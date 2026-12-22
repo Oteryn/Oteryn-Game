@@ -506,9 +506,7 @@ fn drag_carried(
     };
     let empty = Slot {
         item: None,
-        destination: Some(ItemMoveDestination::Equipment(
-            oteryn_session::item_movement::EquipmentSlot::Head,
-        )),
+        destination: Some(ItemMoveDestination::MainBackpack),
         ..source
     };
     gesture.picking.press(
