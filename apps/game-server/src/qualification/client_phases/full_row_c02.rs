@@ -32,8 +32,7 @@ const ROD: u32 = 3066;
 const WAND_MANA: u32 = 1;
 const ROD_MANA: u32 = 2;
 
-// These packet callers use the local signer in world::connect_character.
-// Gameplay checks can still run, but no packet can attest to the Platform issuer.
+// The verdict of a journey admitted by the local signer instead of the Platform issuer.
 pub(super) const PLATFORM_ADMISSION_GAP: &str =
     "need=platform-issued-admission-grant;observed=qualification-local-signer";
 
@@ -58,9 +57,6 @@ impl Row {
                 Err("missing-required-ranged-step".into())
             }
         });
-        let result = result.and(Err::<(), Box<dyn std::error::Error>>(
-            PLATFORM_ADMISSION_GAP.into(),
-        ));
         if let Err(error) = &result {
             evidence(&format!(
                 "C02_GAP step={} observed={error} need=accepted-native-reply-and-required-exact-deltas",
@@ -91,7 +87,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     };
     let result = verdict::indexed_timeout(
         Duration::from_secs(420),
-        verdict::observe(journey(&mut row, clients)),
+        verdict::observe(with_platform_admission(journey(&mut row, clients))),
     )
     .await;
     let result = match result {

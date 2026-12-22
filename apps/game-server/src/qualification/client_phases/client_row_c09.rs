@@ -7,14 +7,13 @@ use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(240),
+        verdict::observe(with_platform_admission(journey(clients))),
+    )
+    .await;
     match result {
-        Ok(Ok(())) => evidence(&format!(
-            "e2e_all scenario=C09.client status=FAIL evidence={}",
-            super::full_row_c02::PLATFORM_ADMISSION_GAP
-        )),
+        Ok(Ok(())) => evidence(&format!("e2e_all scenario=C09.client status=CAPTURED")),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=C09.client status=FAIL evidence={error}"
         )),
@@ -127,9 +126,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 && delta.value.health > before.health
                 && delta.value.mana > before.mana
             {
-                if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-                    capture(Path::new(&root), before, delta.value)?;
-                }
+                let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+                    .ok_or("C09 live capture directory absent")?;
+                capture(Path::new(&root), before, delta.value)?;
                 return Ok(());
             }
         }

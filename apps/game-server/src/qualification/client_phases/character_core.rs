@@ -97,7 +97,7 @@ async fn core_slices(
 
     slices.running = Some("W15a.list-relogin");
     let journal_started = std::time::Instant::now();
-    let journal = query_quest_journal(&mut client, true).await?;
+    let journal = query_quest_journal(&mut client, &mut None, true).await?;
     let journal_seconds = journal_started.elapsed().as_secs_f64();
     slices.running = Some("M01.turn-result");
     let started = std::time::Instant::now();
@@ -208,7 +208,7 @@ async fn core_slices(
     evidence(&slices.pass("M01.step-relogin", started.elapsed().as_secs_f64()));
     slices.running = Some("W15a.list-relogin");
     let journal_started = std::time::Instant::now();
-    if query_quest_journal(&mut client, false).await? != journal {
+    if query_quest_journal(&mut client, &mut None, false).await? != journal {
         return Err(
             "quest journal list changed across fresh admission without a quest action".into(),
         );

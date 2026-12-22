@@ -49,8 +49,6 @@ impl Row {
         evidence(&format!("C09_CHECK {step} PASS observed={observed:?}"));
     }
     fn finish(self, result: TestResult) {
-        let result: TestResult =
-            result.and(Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into()));
         for step in STEPS {
             if !self.passed.contains(step) {
                 evidence(&format!("C09_CHECK {step} FAIL assertion-not-completed"));
@@ -84,9 +82,12 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(300), journey(&mut row, clients))
-        .await
-        .unwrap_or_else(|_| Err("timeout waiting for required C09 server reply/delta".into()));
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(300),
+        with_platform_admission(journey(&mut row, clients)),
+    )
+    .await
+    .unwrap_or_else(|_| Err("timeout waiting for required C09 server reply/delta".into()));
     row.finish(result);
 }
 
