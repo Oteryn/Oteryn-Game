@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.authored.lumberjack_mini_world_change",
+  "coverage": "journey",
+  "scope": "Logging site, Chip, the walk to the Queen and the report.",
+  "start": [32418, 31697, -7],
+  "sites": [[32368, 31728]],
+  "steps": [
+    {"walk": [32418, 31701, -7], "reach": 0, "tracks": {"oteryn:quest-progress/world-change-journal/lumberjack/phase": 1}},
+    {"talk": "work", "npc": "oteryn:npc.chip", "expect": "ok", "reply": "Shh... I don't really have a job. I need the wood I chop here, though.", "tracks": {"oteryn:quest-progress/world-change-journal/lumberjack/phase": 2}},
+    {"walk": [32314, 31754, -7], "reach": 1},
+    {"talk": "lumberjack", "npc": "oteryn:npc.queen_eloise", "expect": "ok", "reply": "Thank you for reporting the logging in the Fields of Glory."}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/world-change-journal/lumberjack/phase": 4}}
+}

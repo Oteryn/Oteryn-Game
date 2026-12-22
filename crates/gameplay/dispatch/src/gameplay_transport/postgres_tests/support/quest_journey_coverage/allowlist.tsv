@@ -22,9 +22,7 @@ journey-uncovered	oteryn:quest.authored.insectoid_invasion_world_change	content/
 journey-uncovered	oteryn:quest.authored.insectoid_outfits_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.jungle_camp_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.kingdom_of_kormarak_quest	content/quests/definitions/quests-00300-00351.json:1	C6
-journey-uncovered	oteryn:quest.authored.kingsday_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.kissing_a_pig_quest	content/quests/definitions/quests-00300-00351.json:1	C6
-journey-uncovered	oteryn:quest.authored.lumberjack_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.make_believe_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.mastermind_potion_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.measuring_tibia_quest	content/quests/definitions/quests-00300-00351.json:1	C6
@@ -59,7 +57,6 @@ journey-uncovered	oteryn:quest.authored.waterskin_of_mead_quest	content/quests/d
 journey-uncovered	oteryn:quest.awash_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.barbarian_arena_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.barbarian_test	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.bear_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.beggar_outfits_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.behemoth_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.between_the_lines_quest	content/quests/definitions/quests-00200-00299.json:1	C6
@@ -90,7 +87,6 @@ journey-uncovered	oteryn:quest.devil_helmet_quest	content/quests/definitions/que
 journey-uncovered	oteryn:quest.double_hero_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.draconia_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.dragon_corpse_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.dragon_tower_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.dream_warden_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.dream_warrior_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.druid_outfits_quest	content/quests/definitions/quests-00000-00099.json:1	C6

@@ -27,7 +27,6 @@ authored.hive_born_world_change	Journey	hive_born_world_change_journey::hive_bor
 authored.hive_outpost_mini_world_change	Slice	engworldchg_journals::engworldchg_outpost_personal_native_journal_postgres	Staging covers the native entry, survey and single completion. Death events are prepared for the survey.
 authored.insectoid_invasion_world_change	Journey	engworldchg_journals::engworldchg_insectoid_counter_completion_postgres	Staging covers the selected personal incursion from entry through native scout waves and one completion.
 authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
-authored.kingsday_mini_world_change	Slice	engworldchg_journals::engworldchg_kingsday_native_npc_journal_postgres	Staging covers the King’s native greeting and refusal to create a personal mission. Crystal supplies no personal Kingsday quest.
 authored.kissing_a_pig_quest	Slice	kissing_a_pig::kissing_a_pig_native_chain_gates_each_step_on_the_previous_one	Full 19-stage recipe bound on one gated story track (Hoggle grass, parchment chain, Zebron dice, ghost beard burn, Tim, Queen, cellar chest); the Pig reward is gated on every step and fires once. Sources: pinned wiki oldid 1002870 plus s2ward/tibia@8824eb38872a1174b0f0c923e08719e981f32ecc transcripts. Hoggle grass tile and the drink count are approximated.
 authored.lantern_standard	Journey	lantern_standard::lantern_standard_pinned_npc_walk_report_and_rejoin_postgres	Staging accepts Zella's task, walks to the inspection tile, reports and completes the journal with one receipt each.
 authored.last_creep_standing	Journey	q115_last_creep::last_creep_standing_settles_round_and_claims_ring_and_box_once_postgres	Staging runs Casper's intake, the eight-form trial and safe room, the ring claim and prize box, and completion.
@@ -53,7 +52,6 @@ barbarian_axe_quest	Journey	qj_reward_journeys::barbarian_axe_reaches_its_chosen
 barbarian_test	Journey	qm48_mammoth::svens_three_native_trials_earn_honorary_barbarian_once	Sven’s briefing, the saved mead streak, the bear, Dankwart’s three paid mugs, the mammoth and the final report with one award and the completed native journal.
 battle_axe_quest	Journey	battle_axe_journey::battle_axe_full_journey	Pick opening and descent, exact claim, journal completion and successor replay.
 battle_mage_outfits_quest	Slice	qengine_outfit_stories::qengine_l2_battle_mage_whole_outfit_story	Staging covers the outfit programme with prepared predecessors.
-bear_room_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_01_use_replay_and_refusal	Staging exercises 3 mapped reward claims through dispatch. The entry route has no continuous case.
 beggar_outfits_quest	Slice	qengine_outfit_stories::qengine_l6_beggar_female_complete_source_outfit_story	Staging covers the outfit exchanges with prepared ingredients. A separate case covers the male route.
 behemoth_quest	Slice	m35_claim_sets::m35_behemoth_dispatch_completes_after_four_native_chests	All four reward chests. Entry and lever are exercised separately.
 berserk_potion_quest	Journey	berserk_potion_quest_journey::berserk_potion_quest_full_journey	Premium entry, Helheim descent, four defenders, exact bones claim and successor replay.
@@ -87,7 +85,6 @@ double_hero_quest	Journey	double_hero_journey::double_hero_from_hero_cave_throug
 doublet_quest	Journey	doublet_journey::doublet_from_trapdoor_through_cellar_barrel	Trapdoor drop into the cellar and the once-only claim bound to the floor under the barrel.
 draconia_quest	Slice	classic_quest_native::classic_quest_native_draconia_bags_complete_in_either_order	Final pyramid bags. Separate cases cover keys, doors, levers and escape.
 dragon_corpse_quest	Slice	quest_catalogue_chests::quest_catalogue_chests_phase_a_06_use_replay_and_refusal	Staging exercises 1 mapped reward claim through dispatch. The entry route has no continuous case.
-dragon_tower_quest	Slice	classic_quest_native::classic_quest_native_dragon_tower_backpacks_complete_in_either_order	Final supply boxes. Shadowthorn approach and tower ascent are outside the case.
 dream_warden_outfits_quest	Slice	qengine_outfit_stories::qengine_l8_dream_warden_source_outfit_story	Staging covers the outfit exchanges from prepared source items.
 dream_warrior_outfits_quest	Slice	qengine_level_stories::qengine_l11_dream_warrior_complete_level_story	Staging covers the level-qualified outfit story. Reverse addon order has a separate case.
 dreamer_s_challenge_quest	Journey	dreamers_challenge_journey::dreamers_challenge_full_journey	Source entrance, puzzles and side chests, Nightmare choice, prepared essences picked up through MOVE, follower document and replay.
