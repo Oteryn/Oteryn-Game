@@ -881,7 +881,8 @@ mod e2ef1 {
         if let Err(error) = &player {
             evidence(&format!("E2EF1_GAP row=M04 case=push-player error={error}"));
         }
-        let creature = creature_push(client, world, bytes, checks).await;
+        // The peer stands idle through the walk to the rats; keep it connected.
+        let creature = with_peer_liveness(peer, creature_push(client, world, bytes, checks)).await;
         if let Err(error) = &creature {
             evidence(&format!(
                 "E2EF1_GAP row=M04 case=push-creature error={error}"
@@ -894,7 +895,7 @@ mod e2ef1 {
             let from = tile(client.world_spatial().actor_position)?;
             let back =
                 push_creature_return_route(world, from).ok_or("push-creature return route")?;
-            town_actions::walk_town_actions(client, world, &back).await
+            with_peer_liveness(peer, town_actions::walk_town_actions(client, world, &back)).await
         }
         .await;
         player.and(creature).and(left)
@@ -977,26 +978,47 @@ mod e2ef1 {
         let basis = spatial_basis::current(client)?;
         let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
         travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-        let here = tile(client.world_spatial().actor_position)?;
-        let creature = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|e| {
-                    e.kind == EntityKind::Creature
-                        && tile(e.position).is_ok_and(|at| distance(at, here) == 1)
+        // A live rat walks on during the push delay, so one refused push proves nothing.
+        // Push the rat then beside the player again until one push really moves it.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let mut refused = Vec::new();
+        let (creature, from, landing) = loop {
+            let here = tile(client.world_spatial().actor_position)?;
+            let occupied = |at: TilePos| {
+                client.world_entities().is_some_and(|entities| {
+                    entities.iter().any(|e| tile(e.position).is_ok_and(|held| held == at))
                 })
-            })
-            .copied()
-            .ok_or("no adjacent live push creature")?;
-        let from = tile(creature.position)?;
-        let landing = DIRS
-            .into_iter()
-            .filter_map(|d| destination(world, from, d))
-            .find(|at| *at != here && distance(*at, from) == 1)
-            .ok_or("creature push lane")?;
-        if push(client, creature.entity, landing).await? != 1 {
-            return Err("live creature push did not move".into());
-        }
+            };
+            let lane = client.world_entities().and_then(|entities| {
+                entities
+                    .iter()
+                    .filter(|e| e.kind == EntityKind::Creature)
+                    .find_map(|e| {
+                        let from = tile(e.position).ok().filter(|at| distance(*at, here) == 1)?;
+                        let landing = DIRS
+                            .into_iter()
+                            .filter_map(|d| destination(world, from, d))
+                            .find(|at| {
+                                *at != here && distance(*at, from) == 1 && !occupied(*at)
+                            })?;
+                        Some((*e, from, landing))
+                    })
+            });
+            if let Some((creature, from, landing)) = lane {
+                let disposition = push(client, creature.entity, landing).await?;
+                if disposition == 1 {
+                    break (creature, from, landing);
+                }
+                refused.push(disposition);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "live creature push did not move; refused dispositions {refused:?}"
+                )
+                .into());
+            }
+            pump(client).await?;
+        };
         until(client, |c| {
             c.world_entities().is_some_and(|entities| {
                 entities
