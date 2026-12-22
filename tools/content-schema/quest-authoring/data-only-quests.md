@@ -7,8 +7,15 @@ journey test works. The task record is `OTV2-20261221-quest-content-modules`.
 
 Rust holds mechanics with typed parameters; Quest keys, NPCs, positions and stages are JSON
 only. A Quest PR has no `.rs` file. A mechanic PR adds the kind, its schema, its journey step
-and one pilot document, when a Quest needs it. A later test refuses new Quest keys in
-production Rust. Old Quests move in batches, each proven by an identical registry capture.
+and one pilot document, when a Quest needs it. Old Quests move in batches, each proven by
+an identical registry capture.
+
+A test in the `quests` crate (`quest_key_literals_tests.rs`) counts the Quest, progress and
+transition key literals of each production source against
+`crates/gameplay/quests/tests/fixtures/quest_key_literals.txt`. A new file or a higher count
+fails: put the key in an entry file. A lower count fails too: lower the number, so that the
+list only shrinks. Comments and inline tests count; `*_tests.rs`, `tests/` and the published
+definition hashes do not.
 
 ## Entry files
 
