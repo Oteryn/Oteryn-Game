@@ -1,5 +1,16 @@
+use super::super::pvp_live;
 use super::*;
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, refusal_detail::RefusalDetail};
+
+/// How often one selection reads the legality of a target that keeps moving.
+const SELECTION_READS: u8 = 3;
+
+/// A target as it was read, the modes it was read for, and whether it may be attacked.
+type PlayerRead = (
+    pvp_live::PreparedPvpTarget,
+    oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    bool,
+);
 
 #[cfg(test)]
 tokio::task_local! {
@@ -78,10 +89,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(RefusalDetail::Busy);
         }
         #[cfg(test)]
-        super::super::pvp_live::faults::equipment_read(
-            super::super::pvp_live::faults::EquipmentCheckpoint::Selection,
-        )
-        .await;
+        pvp_live::faults::equipment_read(pvp_live::faults::EquipmentCheckpoint::Selection).await;
         let permit = if target.is_some() {
             match self.try_spell_lane_permit().await.checkout_outcome() {
                 super::CheckoutOutcome::Acquired(permit) => Some(permit),
@@ -97,75 +105,140 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let now = self.owner_now();
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        let Some(state) = states.get(&runtime, actor, game_session_id) else {
-            return Err(RefusalDetail::AuthorityChanged);
-        };
-        // CONDITIONS-0 §3.5 / ATTACK-0 §3: a `pacified` held in the player store or the runtime
-        // slot refuses a new target first; the typed gate stays in the operator log (§7) and
-        // `set_target` rechecks the slot. Clearing (`None`) stays open.
-        if target.is_some() {
-            let gate = state
-                .owned_conditions()
-                .attack_target_gate(now.get())
-                .err()
-                .or_else(|| {
-                    runtime
-                        .actor_conditions(actor, Some(game_session_id))
-                        .ok()
-                        .and_then(|store| store.attack_target_gate(now.get()).err())
-                });
-            if let Some(gate) = gate {
-                operator_event(&format!(
-                    "event=attack_target_condition_gated gate={}",
-                    gate.key()
-                ));
-                return Err(RefusalDetail::Pacified);
-            }
-            if states.is_dead(actor) {
-                return Err(RefusalDetail::NoPlayerControl);
-            }
-        }
         let room = self.rooms().gate_attack_target();
-        if let Some(target) = target
-            && states.player_ref_hidden_from(&runtime, actor, target, now)
-        {
-            super::super::attack::log_target_reason(
-                "refuse",
-                command_id,
-                target,
-                super::super::attack::AttackTargetReason::Invisible,
-            );
-            return Ok(AttackIntentDisposition::TargetNotVisible);
-        }
-        let control_lost = target.is_some()
-            && runtime
-                .player_control_facts(actor, game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_some());
-        if let Some(permit) = permit.as_ref() {
-            let room = room.ok_or(RefusalDetail::Unavailable)?;
-            self.check_pvp_selection(
-                permit,
-                &runtime,
-                &states,
-                room,
-                actor,
-                game_session_id,
-                command_id,
-                target,
-                equipment,
-            )
-            .await
-            .map_err(|detail| {
-                if control_lost && detail == RefusalDetail::TargetNotAllowed {
-                    RefusalDetail::NoPlayerControl
-                } else {
-                    detail
+        // The legality of another player is read with only the lane held, then the choice is
+        // checked again under the Channel guards. A target that moved meanwhile is read again.
+        let mut read = None;
+        let mut reads = 0;
+        let (now, runtime, states, control_lost) = loop {
+            let now = self.owner_now();
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let Some(state) = states.get(&runtime, actor, game_session_id) else {
+                return Err(RefusalDetail::AuthorityChanged);
+            };
+            // CONDITIONS-0 §3.5 / ATTACK-0 §3: a `pacified` held in the player store or the runtime
+            // slot refuses a new target first; the typed gate stays in the operator log (§7) and
+            // `set_target` rechecks the slot. Clearing (`None`) stays open.
+            if target.is_some() {
+                let gate = state
+                    .owned_conditions()
+                    .attack_target_gate(now.get())
+                    .err()
+                    .or_else(|| {
+                        runtime
+                            .actor_conditions(actor, Some(game_session_id))
+                            .ok()
+                            .and_then(|store| store.attack_target_gate(now.get()).err())
+                    });
+                if let Some(gate) = gate {
+                    operator_event(&format!(
+                        "event=attack_target_condition_gated gate={}",
+                        gate.key()
+                    ));
+                    return Err(RefusalDetail::Pacified);
                 }
-            })?;
-        }
+                if states.is_dead(actor) {
+                    return Err(RefusalDetail::NoPlayerControl);
+                }
+            }
+            if let Some(target) = target
+                && states.player_ref_hidden_from(&runtime, actor, target, now)
+            {
+                super::super::attack::log_target_reason(
+                    "refuse",
+                    command_id,
+                    target,
+                    super::super::attack::AttackTargetReason::Invisible,
+                );
+                return Ok(AttackIntentDisposition::TargetNotVisible);
+            }
+            let control_lost = target.is_some()
+                && runtime
+                    .player_control_facts(actor, game_session_id)
+                    .is_ok_and(|facts| facts.control_loss.is_some());
+            let Some((permit, player)) = permit
+                .as_ref()
+                .zip(target.and_then(|named| pvp_live::selected_player(&runtime, actor, named)))
+            else {
+                break (now, runtime, states, control_lost);
+            };
+            let room = room.ok_or(RefusalDetail::Unavailable)?;
+            let not_allowed = if control_lost {
+                RefusalDetail::NoPlayerControl
+            } else {
+                RefusalDetail::TargetNotAllowed
+            };
+            let equipment = equipment
+                .as_ref()
+                .map_err(pvp_live::selection_refusal)?
+                .as_ref();
+            let worn_changed =
+                equipment.is_some_and(|worn| !worn.matches_runtime(&runtime, player));
+            let modes = self
+                .states
+                .attack
+                .lock()
+                .await
+                .expert_modes(actor, game_session_id);
+            let objects = self.door.lock().await;
+            let known = read
+                .take()
+                .filter(|(prepared, read_modes, _): &PlayerRead| {
+                    *read_modes == modes && prepared.current_for(&runtime, &states, room, &objects)
+                })
+                .map(|(_, _, legal)| legal);
+            let prepared = if known.is_some() {
+                None
+            } else {
+                Some(
+                    pvp_live::PreparedPvpTarget::capture(
+                        &runtime,
+                        &states,
+                        room,
+                        &objects,
+                        (actor, game_session_id),
+                        player,
+                    )
+                    .ok_or(not_allowed)?,
+                )
+            };
+            if worn_changed {
+                return Err(RefusalDetail::Busy);
+            }
+            let Some(prepared) = prepared else {
+                if known != Some(true) {
+                    return Err(not_allowed);
+                }
+                drop(objects);
+                break (now, runtime, states, control_lost);
+            };
+            if reads == SELECTION_READS {
+                return Err(RefusalDetail::Busy);
+            }
+            reads += 1;
+            drop(objects);
+            drop(states);
+            drop(runtime);
+            let command = crate::foundation::CommandId::new(command_id)
+                .map(|id| crate::foundation::CommandRef::new(game_session_id, id))
+                .map_err(|_| RefusalDetail::InvalidRequest)?;
+            let legal = self
+                .read_pvp_target(
+                    permit,
+                    room,
+                    command,
+                    modes,
+                    &prepared,
+                    equipment,
+                    #[cfg(test)]
+                    pvp_live::faults::EquipmentCheckpoint::SelectionRead,
+                )
+                .await
+                .map_err(|error| pvp_live::selection_refusal(&error))?
+                .is_some();
+            read = Some((prepared, modes, legal));
+        };
         let mut attack = self.states.attack.lock().await;
         if target.is_some() && attack.target_selection_revision(actor, game_session_id) != selection
         {

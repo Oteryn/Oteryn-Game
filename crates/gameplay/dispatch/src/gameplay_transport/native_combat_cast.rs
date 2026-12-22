@@ -11,7 +11,7 @@
 use super::super::item_spell_augments;
 use super::super::rune_use_bridge::LegacyRuneUse;
 use super::{
-    ChannelSpellStates, check_owner_batch, commit_owner_batch, install_owner_batch,
+    ChannelSpellStates, check_committed_owner_batch, commit_owner_batch, install_owner_batch,
     stage_player_batch,
 };
 use crate::ability::AbilityOccurrence;
@@ -1009,10 +1009,6 @@ impl PreparedNativeCombatCast {
         }
         let installation = self.installation.as_ref().ok_or(Error::InvalidBatch)?;
         runtime.validate_staged_spell_batch(&installation.physical)?;
-        installation
-            .player
-            .validate_current(runtime, states)
-            .map_err(|_| Error::SnapshotChanged)?;
         if let Some(companion) = self.direct_companion.as_ref() {
             companion
                 .reservation
@@ -1048,7 +1044,7 @@ impl PreparedNativeCombatCast {
         if let Some(charms) = &self.outgoing_charms {
             charms.validate_fatal_holds(states)?;
         }
-        let owner = check_owner_batch(
+        let owner = check_committed_owner_batch(
             runtime,
             states,
             &installation.physical,

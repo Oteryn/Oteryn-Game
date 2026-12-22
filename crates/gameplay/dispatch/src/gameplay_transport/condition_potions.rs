@@ -12,7 +12,7 @@ use crate::foundation::{
     ConditionStore, StagedSpellBatch,
 };
 use crate::gameplay_transport::actor_spell::{
-    PlayerBatchPreflight, check_owner_batch, install_owner_batch, stage_player_batch,
+    PlayerBatchPreflight, check_committed_owner_batch, install_owner_batch, stage_player_batch,
 };
 #[cfg(test)]
 use oteryn_gameplay_progression::condition_potions::ConditionPotion;
@@ -296,7 +296,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(UseDisposition::Rejected);
                 }
-                let checked = check_owner_batch(
+                let checked = check_committed_owner_batch(
                     &runtime,
                     &states,
                     &window.attempt().physical,
@@ -416,7 +416,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let potion =
             PotionCondition::from_key(&window.attempt().request.source_definition.production_key);
         let disposition = if committed {
-            let Ok(checked) = check_owner_batch(
+            let Ok(checked) = check_committed_owner_batch(
                 &runtime,
                 &states,
                 &window.attempt().physical,

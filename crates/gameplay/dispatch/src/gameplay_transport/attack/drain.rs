@@ -2441,6 +2441,22 @@ impl ChannelAttackStates {
     }
 }
 
+/// What the turn under the Channel guards decided about one queued PvP impact.
+enum PvpLanding<'a> {
+    /// The impact ended without a write, or stalls its attacker (`false`) for this turn.
+    Done(bool),
+    Swing(Box<LandingPvpSwing<'a>>),
+}
+
+/// A staged and reserved impact, and what its visuals and training need after the write.
+struct LandingPvpSwing<'a> {
+    staged: super::super::pvp_live::PendingPvpHit,
+    write: super::super::pvp_live::PvpSwingWrite<'a>,
+    magnitude: i64,
+    block: Option<PvpBlock>,
+    perfect_shot: bool,
+}
+
 /// SKILL-TRAIN-1: the swing at a creature trains the swing's skill by how its block met it.
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
@@ -2475,6 +2491,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // impact there across awaits without reordering any attacker's hits.
             attack.pending_pvp.push_front(hit.clone());
             let mut legality = Ok(None);
+            let mut aimed = None;
             if hit.committed_impact.is_none()
                 && !states.player_hidden_from(&runtime, hit.actor, hit.target, self.owner_now())
                 && let Some(prepared) = super::super::pvp_live::PreparedPvpTarget::capture(
@@ -2513,23 +2530,86 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     stalled.push(hit.actor);
                     continue;
                 }
+                aimed = Some(prepared);
             }
-            if self
-                .land_pvp_swing(
-                    permit,
-                    &mut runtime,
-                    &mut states,
-                    &mut attack,
-                    room,
-                    &objects,
-                    content,
-                    facts,
-                    &hit,
-                    trained,
-                    legality,
-                )
-                .await
-            {
+            let landed = match self.land_pvp_swing(
+                &mut runtime,
+                &mut states,
+                &mut attack,
+                room,
+                content,
+                facts,
+                &hit,
+                trained,
+                legality,
+            ) {
+                PvpLanding::Done(landed) => landed,
+                PvpLanding::Swing(swing) => {
+                    let LandingPvpSwing {
+                        staged,
+                        write,
+                        magnitude,
+                        block,
+                        perfect_shot,
+                    } = *swing;
+                    // Both players are reserved and the window owns the hit from here: nobody
+                    // waits for its transaction behind a Channel guard, and dropping this turn
+                    // parks the hit in the lane.
+                    let copies = self.pvp_swing_copies(&staged);
+                    let mut window = super::super::pvp_live::open_pvp_window(permit, staged);
+                    drop(attack);
+                    drop(objects);
+                    drop(states);
+                    drop(runtime);
+                    let result = match &aimed {
+                        Some(prepared) => {
+                            self.commit_pvp_swing(&mut window, room, prepared, write)
+                                .await
+                        }
+                        // A landing swing always read its target.
+                        None => Err(crate::durability::DurabilityError::RootNotReady),
+                    };
+                    (runtime, states, objects, attack) = self.lock_attack_owners().await;
+                    let result = self.settle_pvp_swing(&mut runtime, &mut states, window, result);
+                    drop(copies);
+                    match result {
+                        Ok(true) => {
+                            self.emit_pvp_swing_visuals(
+                                &mut runtime,
+                                &hit,
+                                magnitude,
+                                perfect_shot,
+                            );
+                            let now = facts.3;
+                            finish_pvp_block(
+                                &runtime,
+                                &mut states,
+                                &mut attack,
+                                content,
+                                (hit.target, block, now),
+                                trained,
+                            );
+                            finish_pvp_swing(
+                                &mut states,
+                                &runtime,
+                                content,
+                                &hit,
+                                magnitude,
+                                now,
+                                trained,
+                            );
+                            true
+                        }
+                        Ok(false) => {
+                            clear_refused_pvp_target(&mut attack, &hit);
+                            true
+                        }
+                        Err(error) if super::super::pvp_live::retryable_pvp(&error) => false,
+                        Err(_) => !permit.has_unresolved() && hit.weapon.ranged.is_none(),
+                    }
+                }
+            };
+            if landed {
                 attack.pending_pvp.pop_front();
             } else {
                 // A retryable read only stalls this attacker's impacts for the turn.
@@ -2547,14 +2627,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// worn armor. A block trains the target's shielding (SKILL-TRAIN-1), and the attacker trains
     /// by what is left: a swing they stop commits nothing and trains as blocked.
     #[allow(clippy::too_many_arguments)]
-    async fn land_pvp_swing(
+    fn land_pvp_swing<'a>(
         &self,
-        permit: &mut SpellLanePermit,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
         attack: &mut ChannelAttackStates,
         room: &QualifiedNativeEntryRoom,
-        objects: &LocalObjectRuntime,
         content: &NativeGameplayState,
         (root, digest, constants, now): (
             &GameplayDecisionRoot,
@@ -2565,10 +2643,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         hit: &PvpSwing,
         trained: &mut TrainingDue,
         legality: Result<
-            Option<super::super::pvp_live::PvpSwingTarget<'_>>,
+            Option<super::super::pvp_live::PvpSwingTarget<'a>>,
             crate::durability::DurabilityError,
         >,
-    ) -> bool {
+    ) -> PvpLanding<'a> {
         if let Some((magnitude, block)) = hit.committed_impact {
             // The reconciled receipt no longer carries the landing's Perfect Shot bonus.
             self.emit_pvp_swing_visuals(runtime, hit, magnitude, false);
@@ -2581,7 +2659,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 trained,
             );
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
-            return true;
+            return PvpLanding::Done(true);
         }
         if !attack.holds_swing(
             (runtime, states),
@@ -2600,14 +2678,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .allows_combat_write(hit.target_session, [])
             || hit.weapon.content_digest != *digest
         {
-            return true;
+            return PvpLanding::Done(true);
         }
         if hit.weapon.ranged.is_none()
             && !target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
                 .is_ok_and(|facts| facts.same_floor && facts.distance <= 1)
         {
             // No ammunition or mana was paid. Preserve the target for a later swing.
-            return true;
+            return PvpLanding::Done(true);
         }
         let Some(target_session) = states
             .actors
@@ -2616,17 +2694,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|(_, session, _)| *session)
         else {
             clear_refused_pvp_target(attack, hit);
-            return true;
+            return PvpLanding::Done(true);
         };
         if target_session != hit.target_session {
-            return true;
+            return PvpLanding::Done(true);
         }
         let modes = attack.expert_modes(hit.actor, hit.session);
         let target_protection = match legality {
             Ok(Some(current)) => current,
             Ok(None) => {
                 clear_refused_pvp_target(attack, hit);
-                return true;
+                return PvpLanding::Done(true);
             }
             Err(_) => return false,
         };
@@ -2635,12 +2713,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target_protection.black,
             hit.outgoing_percent,
         ) else {
-            return true;
+            return PvpLanding::Done(true);
         };
         let Some(occurrence) =
             swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
         else {
-            return true;
+            return PvpLanding::Done(true);
         };
         if (components.0 > 0 || components.1 > 0)
             && states
@@ -2656,7 +2734,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
         {
             finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
-            return true;
+            return PvpLanding::Done(true);
         }
         let ranged_damage = hit.weapon.ranged.as_ref().and_then(|ranged| {
             ranged_player_damage(
@@ -2706,7 +2784,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
         }) else {
-            return true;
+            return PvpLanding::Done(true);
         };
         let Some(perfect_damage) = perfect_shot::damage(
             runtime,
@@ -2718,16 +2796,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .perfect_damage(dx, dy)
             },
         ) else {
-            return true;
+            return PvpLanding::Done(true);
         };
         let parts = if hit.weapon.ranged.is_some() {
             let Some(read) = &ranged_damage else {
-                return true;
+                return PvpLanding::Done(true);
             };
             *read
         } else {
             let Ok(primary) = u32::try_from(mitigated) else {
-                return true;
+                return PvpLanding::Done(true);
             };
             crate::spell::cast::WheelAttackComponents {
                 primary: (primary, crate::player_lethal::PlayerHitKind::Physical),
@@ -2757,10 +2835,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let Some(attacker) = states.get(runtime, hit.actor, hit.session) else {
-            return true;
+            return PvpLanding::Done(true);
         };
         let Some(target) = states.get(runtime, hit.target, target_session) else {
-            return true;
+            return PvpLanding::Done(true);
         };
         let mut spends = std::collections::BTreeSet::new();
         let charges = target_protection.charges();
@@ -2820,7 +2898,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             now.get(),
             &mut after_equipment,
         ) else {
-            return true;
+            return PvpLanding::Done(true);
         };
         let magnitude = i64::from(damage.magnitude());
         if magnitude == 0 && spends.is_empty() {
@@ -2833,7 +2911,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 trained,
             );
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
-            return true;
+            return PvpLanding::Done(true);
         }
         let atom = actor_atom(hit.target);
         let poison = hit
@@ -2870,51 +2948,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }],
             deferred: None,
         };
-        match self
-            .pvp_swing(
-                permit,
-                runtime,
-                states,
-                room,
-                objects,
-                batch,
-                hit.ordinal,
-                modes,
-                super::super::pvp_live::PvpSwingProtection {
-                    target: target_protection,
-                    leech: hit.leech.as_ref(),
-                    spends,
-                    block,
-                },
-                damage,
-                poison,
-                HitModifiers {
-                    perfect_shot: perfect_damage != 0,
-                    ..hit.modifiers
-                },
-            )
-            .await
-        {
-            Ok(true) => {
-                self.emit_pvp_swing_visuals(runtime, hit, magnitude, perfect_damage != 0);
-                finish_pvp_block(
-                    runtime,
-                    states,
-                    attack,
-                    content,
-                    (hit.target, block, now),
-                    trained,
-                );
-                finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
-                true
-            }
-            Ok(false) => {
-                clear_refused_pvp_target(attack, hit);
-                true
-            }
-            Err(error) if super::super::pvp_live::retryable_pvp(&error) => false,
-            Err(_) => !permit.has_unresolved() && hit.weapon.ranged.is_none(),
-        }
+        let perfect_shot = perfect_damage != 0;
+        let Some((staged, write)) = self.stage_pvp_swing(
+            runtime,
+            states,
+            batch,
+            hit.ordinal,
+            modes,
+            super::super::pvp_live::PvpSwingProtection {
+                target: target_protection,
+                leech: hit.leech.as_ref(),
+                spends,
+                block,
+            },
+            damage,
+            poison,
+            HitModifiers {
+                perfect_shot,
+                ..hit.modifiers
+            },
+        ) else {
+            clear_refused_pvp_target(attack, hit);
+            return PvpLanding::Done(true);
+        };
+        PvpLanding::Swing(Box::new(LandingPvpSwing {
+            staged,
+            write,
+            magnitude,
+            block,
+            perfect_shot,
+        }))
     }
 }
 

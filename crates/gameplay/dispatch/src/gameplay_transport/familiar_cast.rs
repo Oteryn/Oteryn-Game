@@ -1982,7 +1982,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (SpellCastOutcome::rejected(), None);
         }
         let Ok(checked_batch) =
-            super::check_owner_batch(runtime, states, &staged, Some(&base_preflight))
+            super::check_committed_owner_batch(runtime, states, &staged, Some(&base_preflight))
         else {
             return (SpellCastOutcome::rejected(), None);
         };
