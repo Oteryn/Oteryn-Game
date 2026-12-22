@@ -37,4 +37,24 @@ owned_paths:
 - The server gives one answer for a missing rank and for a name it cannot use, so the client
   cannot tell them apart in its message.
 
-VALIDATION
+## Validation
+
+Code head 4e89aed9e00d2cb622c8a953bddcb7c237a9e289; the commit after it changes only this record.
+
+- `cargo fmt --all --check`: pass
+- `python3 tools/contracts/registry_fragments.py`: pass
+- `python3 tools/agents/validate_governance.py`: pass
+- `cargo run --locked -p oteryn-architecture-check -- workspace .`: pass
+- `cargo clippy --locked -p <four client crates> --all-targets --quiet -- -D warnings`: pass
+- `cargo clippy --locked -p oteryn-client --features bevy-shell --all-targets --quiet -- -D warnings`: pass
+- `cargo build --locked -p <four client crates> --quiet`: pass
+- `cargo test --locked -p <four client crates> --quiet`: pass
+- `cargo test --locked -p oteryn-client --features bevy-shell --lib --quiet`: pass three times in a
+  row, 4392 passed and 2 ignored each time
+- The causes of the two flaky tests were found by reading the code; the failures were not
+  reproduced on demand.
+- PostgreSQL cases and the Windows build: not run; no SQL changed.
+
+## Review and merge
+
+Self-review done; the independent review and the merge are with the coordinator.
