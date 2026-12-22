@@ -1,5 +1,6 @@
 //! One row for every command route outside the exchange registry that owns a waiting state.
 use super::*;
+use oteryn_client_runtime as runtime;
 use oteryn_client_ui as ui;
 
 /// `$m` is the mailbox the panel state is prepared in; `$link` sends the request.
@@ -62,7 +63,7 @@ fn status_rows() -> Vec<Row> {
             "151 daily boost",
             |m| m.daily_boost.selected = true,
             |link| link.daily_boost_request(ui::daily_boost::Intent {
-                command: ui::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY,
+                command: runtime::cui3::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY,
                 payload: Vec::new(),
             })
         ),

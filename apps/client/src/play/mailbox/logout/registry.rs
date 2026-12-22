@@ -320,10 +320,7 @@ impl ExchangeRegistry {
             return;
         }
         crate::play::activity_scope::settle_commands(mailbox);
-        crate::play::feature_0199_cyclopedia_character::input::drop_queued_changes(
-            mailbox,
-            super::unsent::Fate::NotSent.text(),
-        );
+        super::unsent::drop_waiting_clicks(mailbox);
         if !owned.contains(&ExchangeSlot::ItemMove) {
             mailbox.item_movement.pending = false;
             mailbox.containers.bulk = Default::default();

@@ -8,6 +8,7 @@ use std::time::Instant;
 
 mod features;
 mod mechanics;
+pub(super) use features::drop_waiting_clicks;
 
 /// What is certain about a command without an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,7 +20,7 @@ pub(in crate::play) enum Fate {
 }
 
 impl Fate {
-    pub(super) fn text(self) -> &'static str {
+    fn text(self) -> &'static str {
         match self {
             Self::NotSent => tr!("Not sent. Try again."),
             Self::Unknown => tr!("Outcome unknown. Refresh to check."),
@@ -122,6 +123,7 @@ impl Mailbox {
             PlayCommand::QuestLog(_) => {
                 self.quest_pending = false;
                 self.quest_automatic_pending = false;
+                self.quest.request_busy = false;
                 self.quest_legacy_lookup = None;
                 self.quest.pending_query = None;
                 self.quest.pending_missions = None;

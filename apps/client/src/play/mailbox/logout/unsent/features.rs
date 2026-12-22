@@ -2,7 +2,8 @@
 use super::{Fate, settle};
 use crate::play::{
     feature_0014_container_tree, feature_0039_timed_item, feature_0115_mail,
-    feature_0199_cyclopedia_character, feature_0605_actor_live_state,
+    feature_0199_cyclopedia_character::{self, input::drop_queued_changes},
+    feature_0605_actor_live_state,
     mailbox::Mailbox,
     session_loop::routes::{FeatureRoute, PropertyRoute},
 };
@@ -104,10 +105,6 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
             if panel!(*tracker, text) {
                 tracker.widget_feedback[usize::from(tracker.boss)] = Some(text);
             }
-            // A click that waited behind that request was not sent either.
-            for (queued, feedback) in tracker.queued.iter_mut().zip(&mut tracker.widget_feedback) {
-                settle(queued, feedback, Fate::NotSent.text());
-            }
         }
         FeatureRoute::HirelingManagement => {
             panel!(mailbox.hireling_management, text);
@@ -171,6 +168,20 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         FeatureRoute::ItemRotate => {}
         FeatureRoute::Unrouted => {}
     }
+}
+
+/// Clicks that waited behind another request go out by themselves once it ends. After a refused
+/// logout they would be late, so the player repeats them.
+pub(in crate::play::mailbox::logout) fn drop_waiting_clicks(mailbox: &mut Mailbox) {
+    let text = Fate::NotSent.text();
+    let tracker = &mut mailbox.cyclopedia_tracker;
+    for (queued, feedback) in tracker.queued.iter_mut().zip(&mut tracker.widget_feedback) {
+        settle(queued, feedback, text);
+    }
+    if mailbox.arena.request_dropped() {
+        mailbox.arena.feedback = Some(text);
+    }
+    drop_queued_changes(mailbox, text);
 }
 
 fn settle_property(mailbox: &mut Mailbox, route: PropertyRoute, text: &'static str) {

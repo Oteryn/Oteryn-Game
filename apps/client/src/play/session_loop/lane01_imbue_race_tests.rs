@@ -204,7 +204,8 @@ fn held_paid_imbue_result_is_visible_after_logout_refusal() -> Result<(), Error>
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let panel = shrine.link.imbue_panel();
-        assert!(!panel.pending && panel.window.is_none());
+        // The refused logout keeps the confirmed quote, as this refusal does without a logout.
+        assert!(!panel.pending && panel.window.is_some());
         assert_eq!(panel.feedback, Some("Insufficient funds"));
         shrine.lose(false).await
     })
