@@ -393,18 +393,6 @@ fn parse(
     expeditions::append_iceberg(lowered.catalogue(), &mut entries);
     super::civic::append(&mut entries)?;
     append_chest_journals(lowered.catalogue(), &mut entries)?;
-
-    // The native chest claim is the sole Battle Axe journal milestone.
-    let battle_axe_claim = "oteryn:quest-progress/kv/battleaxe/claimed";
-    if lowered.catalogue().track(battle_axe_claim).is_some()
-        && let Some(entry) = entries
-            .iter_mut()
-            .find(|entry| entry.key == "oteryn:quest.battle_axe_quest")
-    {
-        entry.kind = QuestLogKind::Storyline;
-        entry.shown_in_quest_log = true;
-        entry.start = Some((battle_axe_claim.into(), 1));
-    }
     if let Some(journal) = podzilla_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);

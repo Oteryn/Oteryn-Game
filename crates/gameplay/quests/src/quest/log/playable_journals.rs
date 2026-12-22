@@ -2,9 +2,6 @@
 
 use super::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
 
-const TWENTY_MILES: &str = "oteryn:quest.twenty_miles_beneath_the_sea_quest";
-const BRANDON_STAGE: &str = "oteryn:quest-progress/qc/twenty_miles/stage";
-
 const WARMASTER: &str = "oteryn:quest.warmaster_outfits_quest";
 const WARMASTER_BASE: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline";
 const WARMASTER_OUTFIT_EARNED: i64 = 27;
@@ -61,34 +58,8 @@ pub(super) fn is_outfit(quest: &str) -> bool {
     matches!(quest, WARMASTER | WAYFARER)
 }
 
-pub(super) fn entries() -> [QuestLogQuest; 3] {
+pub(super) fn entries() -> [QuestLogQuest; 2] {
     [
-        entry(
-            TWENTY_MILES,
-            "Twenty Miles Beneath the Sea Quest",
-            BRANDON_STAGE,
-            1,
-            vec![QuestLogMission {
-                name: "Mr Brandon's Request".into(),
-                track: BRANDON_STAGE.into(),
-                // Brandon's later assignments advance this stage through 23
-                // (content/quests/npc-callbacks/qc-twenty-miles.json).
-                start_value: 1,
-                end_value: 23,
-                journal: QuestJournal::PerStage(
-                    (1..=23)
-                        .map(|stage| {
-                            let text = if stage < 6 {
-                                "You accepted Mr Brandon's request to find his wedding ring."
-                            } else {
-                                "You returned Mr Brandon's wedding ring."
-                            };
-                            (stage, JournalText::Text(text.into()))
-                        })
-                        .collect(),
-                ),
-            }],
-        ),
         entry(
             WARMASTER,
             "Warmaster Outfits Quest",
