@@ -349,15 +349,6 @@ fn parse(
         expeditions::append_bewitched_ingredients(lowered.catalogue(), &mut journal);
         entries.push(journal);
     }
-    let costume_journal = super::super::hive_access::costume_journal();
-    if lowered
-        .catalogue()
-        .definition_hash(&costume_journal.key)
-        .is_some()
-    {
-        entries.retain(|entry| entry.key != costume_journal.key);
-        entries.push(costume_journal);
-    }
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }
