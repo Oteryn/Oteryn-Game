@@ -90,7 +90,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         makeshift_recovery: bool,
     ) {
         let mut deferred = false;
-        let fence = self.current_quest_fence(session).await;
+        // Every durable step below proves the fence again under its own locks.
+        let fence = self.observed_quest_fence(session).await.map_err(|_| ());
         #[cfg(test)]
         test_pause::after_fence().await;
         let mut map_marks = None;

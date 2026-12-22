@@ -55,7 +55,12 @@ pub(super) async fn check_join_reads(
         assert_eq!(tracker.as_ref().map(Vec::len), Some(1));
         let creatures = root.read_cyclopedia_trackers(character, node, item).await?;
         assert!(creatures.is_some());
+        let marks = root
+            .read_character_quest_map_marks(character, node, fence)
+            .await
+            .map_err(debug)?;
         seen.push((
+            marks,
             format!("{tracker:?}"),
             creatures,
             root.read_account_achievements(character, *state.account_id.as_bytes(), 64)
