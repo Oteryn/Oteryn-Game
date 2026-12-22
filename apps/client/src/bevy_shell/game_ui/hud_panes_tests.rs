@@ -183,7 +183,7 @@ fn a_closed_containers_widget_reopens_for_a_container_a_corpse_or_the_inventory_
     );
     let corpse = |revision: u64, handle: u64| -> Result<_, Box<dyn std::error::Error>> {
         Ok(vec![SessionEvent::OpenContainer(AppliedDelta {
-            server_sequence: revision,
+            server_sequence: revision + 1,
             base_revision: revision - 1,
             new_revision: revision,
             value: OpenContainer {

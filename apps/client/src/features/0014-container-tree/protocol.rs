@@ -68,7 +68,7 @@ impl Outbox {
         self.container_view_result(None, outcome);
     }
     /// The server's answer to a container open, for window tests outside `play`.
-    #[cfg(test)]
+    #[cfg(all(test, bevy_shell))]
     pub(crate) fn container_opened(&self) {
         self.container_result(Some(ContainerViewOutcome::Opened));
     }
