@@ -116,3 +116,16 @@ This packet is not the canonical registry. A later one-writer registry task must
 ## Validation posture
 
 Decision acceptance requires the checked-in harness/evidence/task/packet diff to pass local governance, architecture checks, `git diff --check`, whole-diff self-review and exact-head GitHub CI including `game-gate`. Until that PR merges, these values remain evidence candidates and must not be consumed as registered maxima.
+
+## Amendment 2026-12-22: players online are counted apart
+
+The owner approved this on 2026-12-22 (decision 1 in chapter 9 of
+`OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2026-12-22.md`).
+
+- `NET03-PREADMISSION-CONNECTIONS` stays 256 and now counts only connections before their admission, as its
+  name says. The listener used to count the players online in it too, so 200 players online left 56 places.
+- `NET03-NODE-CONNECTIONS` is new: at most **512** open connections of one node, players online and cast
+  viewers included. It is twice the configured pre-admission connections. With up to 256 online, 256 can log in
+  at the same moment. With more online, fewer can, and the total never passes 512.
+- At either limit the listener stops accepting, and the connection waits in the listen backlog, as before.
+- Worst case of the outbound queues (`NET03-OUTBOUND-QUEUE-BYTES`): 512 MiB. Not measured.

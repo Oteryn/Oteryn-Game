@@ -380,9 +380,12 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
-/// Registered Server Seam hard maximum of pre-admission connections. Admitted
-/// connections stay inside the same budget: no separate maximum is registered.
+/// Registered Server Seam hard maximum of pre-admission connections
+/// (`NET03-PREADMISSION-CONNECTIONS`). A player who is online holds none of them.
 pub const MAX_CONNECTIONS: usize = 256;
+/// Registered hard maximum of all open connections of one node, the players online included
+/// (`NET03-NODE-CONNECTIONS`).
+pub const MAX_NODE_CONNECTIONS: usize = 2 * MAX_CONNECTIONS;
 /// Registered Server Seam hard maximum of concurrent handshake/auth units.
 pub const MAX_HANDSHAKE_UNITS: usize = 64;
 
@@ -399,6 +402,12 @@ pub struct ListenerLimits {
 }
 
 impl ListenerLimits {
+    /// Whether one more connection may be accepted, with `open` connections of which
+    /// `entering` are not past their admission.
+    fn has_room(&self, open: usize, entering: usize) -> bool {
+        entering < self.connections && open < 2 * self.connections
+    }
+
     pub fn new(
         connections: usize,
         handshake_units: usize,
@@ -520,7 +529,8 @@ pub struct GameplayListenerConfig {
     pub server_motd: String,
     pub certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
     pub private_key: rustls::pki_types::PrivateKeyDer<'static>,
-    /// At most the registered 256.
+    /// Connections before admission, at most the registered 256. As many players again may be
+    /// online without taking a place from the next login.
     pub max_connections: usize,
     /// At most the registered 64.
     pub max_handshake_units: usize,

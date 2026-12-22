@@ -267,6 +267,12 @@ fn idle_logout_sends_tls_close_notify_through_listener() -> Result<(), Box<dyn E
 fn resource_limits_reject_values_above_registered_maxima() {
     let deadline = Duration::from_secs(1);
     assert!(ListenerLimits::new(MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS, deadline).is_some());
+    let full = ListenerLimits::new(MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS, deadline);
+    assert!(full.is_some_and(|limits| {
+        limits.has_room(MAX_NODE_CONNECTIONS - 1, MAX_CONNECTIONS - 1)
+            && !limits.has_room(MAX_NODE_CONNECTIONS - 1, MAX_CONNECTIONS)
+            && !limits.has_room(MAX_NODE_CONNECTIONS, 0)
+    }));
     assert!(ListenerLimits::new(MAX_CONNECTIONS + 1, MAX_HANDSHAKE_UNITS, deadline).is_none());
     assert!(ListenerLimits::new(MAX_CONNECTIONS, MAX_HANDSHAKE_UNITS + 1, deadline).is_none());
     assert!(ListenerLimits::new(0, 1, deadline).is_none());
@@ -319,6 +325,116 @@ fn resource_connection_budget_backpressures_at_limit() -> Result<(), Box<dyn Err
         drop(clients);
         Ok(())
     })
+}
+
+/// Admits at once and keeps every player online.
+struct OnlineAuthority;
+
+impl FreshAdmissionAuthority for OnlineAuthority {
+    async fn admit(
+        &self,
+        attempt: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        let mut admitted = GatedAuthority::new(true).admit(attempt).await?;
+        admitted.runtime_actor = Some(ExactActorRef::transport_fixture(
+            admitted.world_id,
+            admitted.channel_id,
+        ));
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        Ok(admitted)
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(WorldSpatialObservation {
+            content_generation: [0x5c; 32],
+            actor_position: ActorPosition {
+                x: 0,
+                y: 0,
+                floor: 0,
+            },
+        })
+    }
+}
+
+/// The open stream of a player who is in the world.
+async fn enter_world(
+    connector: &TlsConnector,
+    address: SocketAddr,
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>, Box<dyn Error>> {
+    let mut stream = connector
+        .connect(
+            ServerName::try_from("localhost")?,
+            TcpStream::connect(address).await?,
+        )
+        .await?;
+    stream.write_all(&bootstrap_frame()).await?;
+    while decode_wire_envelope(&tcp_tls::read_frame(&mut stream).await?)?.message_type()
+        != MessageType::SnapshotCommit
+    {}
+    Ok(stream)
+}
+
+#[test]
+fn an_online_player_holds_no_login_place_and_all_connections_stay_bounded()
+-> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                runtime()?.block_on(async {
+                    let material = material()?;
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let address = listener.local_addr()?;
+                    // One login at a time, two open connections.
+                    let limits =
+                        ListenerLimits::new(1, 1, Duration::from_secs(5)).ok_or("limits")?;
+                    let ends = Ends::default();
+                    let shutdown = CancellationToken::new();
+                    let serve = serve_listener(
+                        &listener,
+                        &material.server,
+                        limits,
+                        &OnlineAuthority,
+                        &SecureIdentifiers,
+                        &ends,
+                        &shutdown,
+                    );
+                    let check = async {
+                        let enter = || {
+                            tokio::time::timeout(
+                                Duration::from_secs(10),
+                                enter_world(&material.client, address),
+                            )
+                        };
+                        let outcome = async {
+                            let first = enter().await??;
+                            let second = enter().await??;
+                            let third = tokio::time::timeout(
+                                Duration::from_millis(500),
+                                enter_world(&material.client, address),
+                            )
+                            .await;
+                            assert!(third.is_err(), "a third connection must wait");
+                            assert!(ends.snapshot().is_empty(), "both players are online");
+                            drop(first);
+                            let next = enter().await??;
+                            drop((second, next));
+                            Ok::<_, Box<dyn Error>>(())
+                        }
+                        .await;
+                        shutdown.cancel();
+                        outcome
+                    };
+                    let ((), outcome) =
+                        tokio::time::timeout(Duration::from_secs(60), join(serve, check)).await?;
+                    outcome
+                })
+            })();
+            result.map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "online listener test panicked")?
+        .map_err(Into::into)
 }
 
 #[test]

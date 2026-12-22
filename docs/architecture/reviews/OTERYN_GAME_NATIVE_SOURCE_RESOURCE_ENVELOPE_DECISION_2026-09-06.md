@@ -164,3 +164,20 @@ submission and holds one of the two pending slots until reconciliation.
 - Reads of one account run one after another, from the exchange to the acceptance. A login waits at most
   1,000 milliseconds (`NSRC-QUEUE-WAIT`) for its own account. Logins of other accounts do not wait for it.
 - Source age, provenance, custody fence and the durable floors do not change.
+
+## 11. Admission evidence for 200 logins at once — amendment 2026-12-22
+
+The owner approved this on 2026-12-22 (decision 1 in chapter 9 of
+`OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2026-12-22.md`). It changes `NSRC-INFLIGHT`, `NSRC-QUEUE` and the
+aggregate of `NSRC-ACTIVE-BUFFERS` for the **admission evidence of one node** (account security and signing
+trust, fresh and recovery). Every other purpose client that uses this transport keeps the profile of 2 slots
+and 8 requests.
+
+- 32 slots, 200 waiting requests, 204,800 queued bytes and 4,194,304 active bytes. The bounds per request, per
+  slot and in time do not change. The values are for the first target of 200 logins and are **not measured**.
+- A free slot goes to the request that waited longest. The wait limit of 1,000 milliseconds stays.
+- A slot covers the exchange and the decoding. It is free before PostgreSQL accepts the answer. The rule "fast
+  HTTP cannot free it while SQL or a consumer is stalled" protected the retained publication binding; since
+  section 10 there is none. An answer that waits for PostgreSQL belongs to one connection, so
+  `NET03-HANDSHAKE-AUTH-WORK` and `NET03-NODE-CONNECTIONS` bound their number.
+- `NSRC-PENDING-PUBLICATION` stays 2. New work does not use it.

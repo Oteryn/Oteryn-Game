@@ -40,9 +40,6 @@ const RECOVERY_ISSUER: &str = "urn:oteryn:platform:game-recovery";
 const RECOVERY_PROFILE: &str = "oteryn-reauth-recovery-v1";
 const RECOVERY_PURPOSE: &str = "existing_actor_recovery";
 
-/// Bounded wait for one of the registered active exchange slots.
-const ACTIVATION_ATTEMPTS: u32 = 100;
-const ACTIVATION_BACKOFF: Duration = Duration::from_millis(10);
 /// NSRC-QUEUE-WAIT bound for the lane of one account.
 const PUBLICATION_QUEUE_WAIT: Duration = Duration::from_millis(1_000);
 
@@ -191,7 +188,7 @@ impl FreshEvidenceSource {
     pub fn new(descriptor: ProducerDescriptor) -> Self {
         Self {
             descriptor,
-            capacity: TransientCapacity::new(),
+            capacity: TransientCapacity::admission(),
             accounts: AccountLanes::default(),
             trust: shared_trust::SharedTrust::default(),
         }
@@ -397,25 +394,12 @@ impl FreshEvidenceSource {
             .capacity
             .try_queue()
             .map_err(|_| EvidenceUnavailable::new("activate", "queue_full"))?;
-        for attempt in 0..ACTIVATION_ATTEMPTS {
-            if permit.try_activate().is_ok() {
-                return Ok(permit);
-            }
-            if attempt + 1 < ACTIVATION_ATTEMPTS {
-                super::connection::join_leaf_wait(
-                    std::time::Duration::ZERO,
-                    tokio::time::sleep(ACTIVATION_BACKOFF),
-                )
-                .await
-                .ok_or_else(|| EvidenceUnavailable::new("activate", "join_wait"))?;
-                if crate::durability::holder_deadline()
-                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
-                {
-                    return Err(EvidenceUnavailable::new("activate", "join_deadline"));
-                }
-            }
-        }
-        Err(EvidenceUnavailable::new("activate", "no_active_slot"))
+        // Inside a join its deadline ends the wait earlier.
+        super::connection::join_leaf_wait(Duration::ZERO, permit.activate())
+            .await
+            .ok_or(EvidenceUnavailable::new("activate", "join_deadline"))?
+            .map_err(|_| EvidenceUnavailable::new("activate", "no_active_slot"))?;
+        Ok(permit)
     }
 }
 

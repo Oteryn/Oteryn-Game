@@ -5,7 +5,11 @@ async fn shutdown_tls(stream: &mut tokio_rustls::server::TlsStream<TcpStream>) {
     let _ = tokio::time::timeout(Duration::from_millis(250), stream.shutdown()).await;
 }
 use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 use tokio::sync::watch;
 
 type LossKey = (GameSessionId, u64);
@@ -184,6 +188,19 @@ pub(super) async fn reconnect_checkpoint(point: ReconnectCheckpoint) {
     }
 }
 
+/// One accepted connection. It holds a pre-admission place until `past_admission`.
+struct OpenConnection<'a> {
+    past_admission: Rc<Cell<bool>>,
+    work: Pin<Box<dyn Future<Output = Option<EndedConnection>> + 'a>>,
+}
+
+fn entering_connections(connections: &[OpenConnection<'_>]) -> usize {
+    connections
+        .iter()
+        .filter(|connection| !connection.past_admission.get())
+        .count()
+}
+
 struct EndedConnection {
     lost: LostControl,
     publication: Option<LossPublication>,
@@ -215,8 +232,9 @@ pub async fn serve_listener<
     .await;
 }
 
-/// Serve gameplay connections until `shutdown`. Accepting stops at the
-/// connection budget (backpressure through the listen backlog). On shutdown the
+/// Serve gameplay connections until `shutdown`. Accepting stops at the budget of
+/// connections before admission and at the budget of all open connections
+/// (backpressure through the listen backlog). On shutdown the
 /// listener stops accepting and entry work is cancelled, while an admission
 /// already handed to the owning authority completes before this returns.
 #[allow(clippy::too_many_arguments)]
@@ -235,8 +253,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     O: ConnectionObserver,
 {
     let units = Semaphore::new(limits.handshake_units);
-    let mut connections: Vec<Pin<Box<dyn Future<Output = Option<EndedConnection>> + '_>>> =
-        Vec::new();
+    let mut connections: Vec<OpenConnection<'_>> = Vec::new();
     // Loss/grace lifecycles of ended admitted connections. They hold no socket
     // and at most one exists per admitted session, so they stay outside the
     // connection budget; shutdown cancels them.
@@ -269,20 +286,27 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
         {
             accept_pause = None;
         }
-        while !stopped && accept_pause.is_none() && connections.len() < limits.connections {
+        let mut entering = entering_connections(&connections);
+        while !stopped && accept_pause.is_none() && limits.has_room(connections.len(), entering) {
             match listener.poll_accept(context) {
                 Poll::Ready(Ok((stream, _))) => {
-                    connections.push(Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
-                        stream,
-                        tls,
-                        &units,
-                        limits.entry_deadline,
-                        authority,
-                        identifiers,
-                        observer,
-                        shutdown,
-                        drain,
-                    ))))
+                    let past_admission = Rc::new(Cell::new(false));
+                    entering += 1;
+                    connections.push(OpenConnection {
+                        past_admission: Rc::clone(&past_admission),
+                        work: Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
+                            stream,
+                            tls,
+                            &units,
+                            limits.entry_deadline,
+                            authority,
+                            identifiers,
+                            observer,
+                            shutdown,
+                            drain,
+                            past_admission,
+                        ))),
+                    });
                 }
                 Poll::Ready(Err(_)) => {
                     let mut pause = Box::pin(tokio::time::sleep(ACCEPT_ERROR_PAUSE));
@@ -293,9 +317,9 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                 Poll::Pending => break,
             }
         }
-        let was_full = connections.len() == limits.connections;
+        let was_full = !limits.has_room(connections.len(), entering);
         connections.retain_mut(
-            |connection| match timed_poll(connection.as_mut(), context) {
+            |connection| match timed_poll(connection.work.as_mut(), context) {
                 Poll::Pending => true,
                 Poll::Ready(lost) => {
                     if let Some(EndedConnection { lost, publication }) = lost
@@ -313,9 +337,12 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                 }
             },
         );
-        if was_full && connections.len() < limits.connections && !stopped {
-            // Accept was skipped while full. Poll it again after releasing a
-            // slot, even when no remaining connection can wake this listener.
+        if was_full
+            && limits.has_room(connections.len(), entering_connections(&connections))
+            && !stopped
+        {
+            // Accept was skipped while full. Poll it again after a connection ended or
+            // passed its admission, even when no connection can wake this listener.
             context.waker().wake_by_ref();
         }
         if loss_drain_elapsed {
@@ -458,6 +485,7 @@ async fn serve_accepted<A, I, O>(
     observer: &O,
     shutdown: &CancellationToken,
     drain: Option<&gameplay_drain::GameplayDrain>,
+    past_admission: Rc<Cell<bool>>,
 ) -> Option<EndedConnection>
 where
     A: FreshAdmissionAuthority,
@@ -522,6 +550,8 @@ where
     // The owning authority's decision is never cancelled midway.
     if cast_observer::ingress(&frame) {
         if let Some(node) = authority.cast_node() {
+            // A viewer stays as long as a player does.
+            past_admission.set(true);
             let _ = cast_observer::serve(stream, &frame, node, shutdown, unit).await;
         }
         observer.ended(ConnectionEnd::AdmissionRefused(
@@ -560,6 +590,7 @@ where
             }
         };
         drop(unit);
+        past_admission.set(admitted.is_ok());
         match &admitted {
             Err(
                 end @ ConnectionEnd::AdmissionRefused(
