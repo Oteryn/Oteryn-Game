@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 macro_rules! entries {
     ($(#[$attribute:meta])* $symbol:ident, $stem:literal) => {
         $(#[$attribute])*
@@ -37,6 +39,25 @@ const fn unpack<const N: usize>(
         i += 1;
     }
     entries
+}
+
+/// Put the names of the entry files in front of an error that carries a key of one of their rows.
+/// `owners` pairs each entry row's key with its file name.
+pub(crate) fn name_entries(error: String, owners: &[(String, &str)]) -> String {
+    let names: BTreeSet<&str> = owners
+        .iter()
+        .filter(|(key, _)| {
+            error
+                .split(' ')
+                .any(|word| word.trim_end_matches(':') == key)
+        })
+        .map(|(_, name)| *name)
+        .collect();
+    if names.is_empty() {
+        return error;
+    }
+    let names: Vec<_> = names.into_iter().collect();
+    format!("{}: {error}", names.join(", "))
 }
 
 /// The entry documents of one `content/quests` directory, read from disk so that a file the

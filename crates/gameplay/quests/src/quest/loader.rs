@@ -201,6 +201,17 @@ pub fn load_embedded_quest_state(
     let lowered = lower_embedded_quest_state(content_revision)?;
     let bindings = super::authored_bindings::embedded::load().map_err(QuestLoadError::Json)?;
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
+    if let Some(rows) = &lowered.catalogue.authored_bindings {
+        use super::authored_bindings::embedded::shared_events;
+        shared_events::refuse_shared_events(
+            &rows.source,
+            &rows.world,
+            &rows.rewards,
+            shared_events::ACCEPTED_PAIRS,
+            &shared_events::shipped_documents(),
+        )
+        .map_err(QuestLoadError::Json)?;
+    }
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
     super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
