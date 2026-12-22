@@ -81,8 +81,8 @@ pub(super) struct Stats {
     vocation: Option<u8>,
 }
 
-fn decode_stats(payload: &[u8], vocation_selected: bool) -> TestResult<Stats> {
-    let vocation = general_stats::validate(payload, vocation_selected)?;
+fn decode_stats(payload: &[u8], selection: general_stats::Selection) -> TestResult<Stats> {
+    let vocation = general_stats::validate(payload, selection)?;
     if payload[0] != 1 || payload[33] > 1 {
         return Err(format!("GeneralStats malformed: len={} tab={:?}", payload.len(), payload.first()).into());
     }
@@ -369,7 +369,7 @@ mod tests {
             payload[15 + i * 2..17 + i * 2].copy_from_slice(&(10 + i as u16).to_le_bytes());
         }
         assert_eq!(
-            decode_stats(&payload, false)?,
+            decode_stats(&payload, general_stats::Selection::default())?,
             Stats {
                 xp: 123,
                 level: 8,
@@ -378,7 +378,7 @@ mod tests {
                 vocation: None
             }
         );
-        assert!(decode_stats(&payload[..41], false).is_err());
+        assert!(decode_stats(&payload[..41], general_stats::Selection::default()).is_err());
         Ok(())
     }
 }

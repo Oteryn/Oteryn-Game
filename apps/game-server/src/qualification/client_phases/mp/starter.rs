@@ -72,13 +72,15 @@ async fn legacy_general_stats(
     bot: &mut Bot<'_, '_>,
 ) -> TestResult<panel::CyclopediaCharacterPanel> {
     let client = bot.client()?;
+    let selection = general_stats::selected(client);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         limit: 50,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
+            vocation: selection.vocation,
             death_details: client.selected_capabilities().contains(&488),
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(

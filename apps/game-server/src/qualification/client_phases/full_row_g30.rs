@@ -136,6 +136,8 @@ fn misc_panel(selected: &[u32]) -> cyc::CyclopediaCharacterPanel {
             vocation: selected.contains(&CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
             death_details: selected.contains(&CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1),
         },
+        movement_speed_selected: general_stats::Selection::from_capabilities(selected)
+            .movement_speed,
         ..Default::default()
     }
 }
