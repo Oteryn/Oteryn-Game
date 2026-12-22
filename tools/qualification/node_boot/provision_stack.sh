@@ -430,14 +430,16 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
     -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" -v c12_monk="$C12_MONK_ACCOUNT" \
     -v light="$LIGHT_ACCOUNT_ID" -v e2ef5_caster="$E2EF5_CASTER_ACCOUNT" -v c17d="$C17D_ACCOUNT" \
     -v c20a="$C20A_ACCOUNT" -v p10="$P10_ACCOUNT" \
-    -v w09="$W09_ACCOUNT" -v w15c="$W15C_ACCOUNT" -v p04_400="$P04_400_ACCOUNT_ID" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" <<'SQL_PREMIUM_FIXTURE'
+    -v w09="$W09_ACCOUNT" -v w15c="$W15C_ACCOUNT" -v p04_400="$P04_400_ACCOUNT_ID" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" \
+    -v c13_owner="$C13_OWNER_ACCOUNT" -v m01_walker="$M01_WALKER_ACCOUNT" -v m01_peer="$M01_PEER_ACCOUNT" -v c03_client="$C03_CLIENT_ACCOUNT" -v c20a_client="$C20A_CLIENT_ACCOUNT" -v e05_seller="$E05_SELLER_ACCOUNT" -v e05_buyer="$E05_BUYER_ACCOUNT" -v e04_first="$E04_FIRST_ACCOUNT" -v e04_second="$E04_SECOND_ACCOUNT" -v p14_client="$P14_CLIENT_ACCOUNT" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
     SELECT DISTINCT account_id FROM (VALUES
         (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid), (:'c12_monk'::uuid),
         (:'light'::uuid), (:'e2ef5_caster'::uuid), (:'c17d'::uuid),
         (:'c20a'::uuid), (:'p10'::uuid),
-        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'pvp_caster'::uuid)
+        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'pvp_caster'::uuid),
+        (:'c13_owner'::uuid), (:'m01_walker'::uuid), (:'m01_peer'::uuid), (:'c03_client'::uuid), (:'c20a_client'::uuid), (:'e05_seller'::uuid), (:'e05_buyer'::uuid), (:'e04_first'::uuid), (:'e04_second'::uuid), (:'p14_client'::uuid)
     ) AS selected(account_id)
     RETURNING account_id
 ), grants AS (

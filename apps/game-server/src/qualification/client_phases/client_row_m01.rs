@@ -818,6 +818,20 @@ fn verify_walk_cancellation(log: &str, session: &str, command_id: u64) -> TestRe
 }
 
 async fn journey(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) = super::character_prep::dedicated_slots(
+        clients,
+        &[
+            (0, "NODE_BOOT_M01_PEER_ACCOUNT"),
+            (1, "NODE_BOOT_M01_WALKER_ACCOUNT"),
+        ],
+    )
+    .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut client = connect_world(clients, 0x6d).await?;
     let capture = Capture::start(&client, scenario)?;
     if position(&client) != temple(0) {

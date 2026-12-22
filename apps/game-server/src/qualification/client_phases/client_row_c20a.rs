@@ -126,6 +126,15 @@ async fn capture_journey(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C20A_CLIENT_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let directory =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20a capture directory missing")?;
     let directory = Path::new(&directory);

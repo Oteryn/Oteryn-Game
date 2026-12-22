@@ -1917,6 +1917,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(90) {
+                // Requires current Premium.
                 verdict::indexed("C03.client", async {
                     client_row_c03::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1980,6 +1981,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(98) {
+                // Requires current Premium.
                 verdict::indexed("C13.client", async {
                     client_row_c13::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2066,6 +2068,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(228) {
+                // Requires current Premium.
                 verdict::indexed("C20a.client", async {
                     client_row_c20a::run_packet(clients, world, &metadata.spawns).await;
                     release_row_characters(clients).await
@@ -2225,6 +2228,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(128) {
+                // Requires current Premium.
                 verdict::indexed("M01.client", async {
                     client_row_m01::run_packet(clients, "M01.client").await;
                     release_row_characters(clients).await
@@ -2372,6 +2376,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(149) {
+                // Requires current Premium.
                 verdict::indexed("E05.client", async {
                     client_row_e05::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2523,6 +2528,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(170) {
+                // Requires current Premium.
                 verdict::indexed("P14.client", async {
                     client_row_p14::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3448,6 +3454,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(306) {
+                // Requires current Premium.
                 verdict::indexed("E04.client", async {
                     client_row_e04::run_packet(clients).await;
                     release_row_characters(clients).await
