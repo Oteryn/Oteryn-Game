@@ -567,6 +567,18 @@ pub struct OpsConfig {
     pub projection: Option<ProjectionOpsConfig>,
     /// `public-projection resync`: absent, the command refuses.
     pub public_projection: Option<ProjectionOpsConfig>,
+    /// `character restore-services`: absent, the command refuses, and so does
+    /// `character restore` of a store that holds Store service decisions.
+    pub store_services: Option<StoreServicesOpsConfig>,
+}
+
+/// Settling the Store services that Platform reopened after a restore. Its
+/// database login is the node's runtime login: only that role may write a service
+/// decision with its effect, never the operator login of `[database]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreServicesOpsConfig {
+    pub database: DatabaseConfig,
 }
 
 /// The operator-only projection resync (`oteryn-game-list-characters-for-account-v1`
@@ -1486,6 +1498,11 @@ impl OpsConfig {
             }
             check_database(&public.database).map_err(|_| ConfigError {
                 key: "public_projection.database",
+            })?;
+        }
+        if let Some(services) = &config.store_services {
+            check_database(&services.database).map_err(|_| ConfigError {
+                key: "store_services.database",
             })?;
         }
         Ok(config)
@@ -2882,6 +2899,23 @@ holder_slot = 2
                 .expect("projection")
                 .projection
                 .is_some()
+        );
+        let services = projection.replace("[projection.database]", "[store_services.database]");
+        let services = services.replace(
+            "[projection]\nepoch_fence_file = \"/var/lib/oteryn/projection/epoch-fence\"\n",
+            "",
+        );
+        let parsed = OpsConfig::parse(services.as_bytes()).expect("Store services");
+        assert!(parsed.projection.is_none() && parsed.store_services.is_some());
+        assert_eq!(
+            OpsConfig::parse(
+                services
+                    .replace("username = \"projection_owner\"", "username = \"bad user\"")
+                    .as_bytes()
+            )
+            .err()
+            .map(|e| e.key),
+            Some("store_services.database")
         );
         for (from, to, key) in [
             (

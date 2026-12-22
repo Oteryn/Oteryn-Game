@@ -149,7 +149,7 @@ impl RuntimeCatalogue {
             if kind == "PREMIUM_TIME" || entry["purchasable"] != true {
                 continue;
             }
-            if !matches!(kind, "ITEM" | "COSMETIC")
+            if !matches!(kind, "ITEM" | "COSMETIC" | "SERVICE")
                 || entry["currency"] != "COINS"
                 || entry["max_quantity"] != 1
                 || unit["quantity"] != 1
@@ -177,7 +177,7 @@ impl RuntimeCatalogue {
                 continue;
             }
             let offer_order = character_service_order(key);
-            if offer_order.is_some() && (kind != "COSMETIC" || grant != key) {
+            if offer_order.is_some() && (kind == "ITEM" || grant != key) {
                 return None;
             }
             let unlock_key = if !is_item && hireling.is_none() && offer_order.is_none() {

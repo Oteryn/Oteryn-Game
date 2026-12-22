@@ -1,0 +1,16 @@
+{
+  "mechanic": "0802-store-refusal-reason",
+  "kind": "handlers",
+  "id": "0802-store-refusal-reason-handler",
+  "status": "unsupported",
+  "commands": [],
+  "direction": "client_to_server",
+  "reason": "Refusal reason native client consumer pending.",
+  "not_applicable": {
+    "state": "The reason belongs to one purchase answer and keeps no state.",
+    "protocol": "The reason extends the Store purchase result.",
+    "view": "The Store window already shows the purchase result.",
+    "input": "The reason adds no player input.",
+    "settings": "The extension has no separate settings."
+  }
+}

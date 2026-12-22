@@ -16,6 +16,7 @@ use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
+use crate::domain::character_name_policy::check_new_name;
 use crate::native_admission_source::character_commands::{
     CREATE_COMMAND, Decision, ISSUER_AUTHORITY, Input, account_deletion_command, command_valid,
     counter, source_authority_valid, uuid_v7,
@@ -593,6 +594,9 @@ async fn check_create(
     let Ok(name) = CharacterName::parse(&intent.requested_name) else {
         return Ok(Check::Rejected(NAME_INVALID));
     };
+    if check_new_name(&name).is_err() {
+        return Ok(Check::Rejected(NAME_INVALID));
+    }
     let now_signed = i64::try_from(now).map_err(|_| DurabilityError::Unavailable)?;
     match account_security(tx, &intent.account_id, now_signed).await? {
         Security::Allowed => {}

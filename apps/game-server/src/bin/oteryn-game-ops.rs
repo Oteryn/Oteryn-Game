@@ -649,10 +649,26 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             let node_config = arguments.take_optional("node-config");
             arguments.finish()?;
             let (notice_config, descriptor) = restore_notice_descriptor(&notice_config)?;
-            let store_client = node_config
+            let mut store_client = node_config
                 .as_deref()
-                .map(|path| restore_store_client(operator, path, &notice_config))
+                .map(|path| {
+                    let service = operator.config.operator.service_uid;
+                    restore_store_client(service, path, &notice_config)
+                })
                 .transpose()?;
+            // Reopened services need the login of [store_services]. Refuse here,
+            // before the fence moves, rather than halfway through the restore.
+            if operator.config.store_services.is_none()
+                && operator
+                    .root
+                    .has_store_service_decision()
+                    .await
+                    .map_err(|error| Failure::Unavailable(format!("Store services: {error:?}")))?
+            {
+                return Err(Failure::Input(
+                    "this store holds Store service decisions; add [store_services.database] to the ops config".into(),
+                ));
+            }
             let fence = &operator.config.character;
             let store = CharacterRecoveryStore::open_owned_by(
                 &fence.fence_directory,
@@ -750,6 +766,23 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 }
             };
             let recorded = initial.result.is_ok();
+            if matches!(initial.result, Ok(RestoreAck::Reconciling { .. }))
+                && let Some(client) = store_client.as_mut()
+            {
+                let services =
+                    oteryn_gameplay_dispatch::gameplay_transport::reopened_store_services(client)
+                        .await
+                        .map_err(|error| {
+                            Failure::Unavailable(format!("{error}; re-run with the same request"))
+                        })?
+                        .open;
+                if !services.is_empty() {
+                    return Err(Failure::Unavailable(format!(
+                        "{} Store services are reopened; run `character restore-services`, then re-run with the same request",
+                        services.len()
+                    )));
+                }
+            }
             let publish = async {
                 if matches!(initial.result, Ok(RestoreAck::Reconciling { .. })) {
                     restore_notice::publish_until_acknowledged(&descriptor, &notice, policy).await
@@ -821,7 +854,7 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                     Ok(())
                 }
                 Ok(RestoreAck::Reconciling { .. }) => Err(Failure::Unavailable(
-                    "restore notice remains reconciling; re-run with the same request".into(),
+                    "restore notice remains reconciling; Store services may be reopened: check `character restore-services`, then re-run with the same request".into(),
                 )),
                 Err(error) if error.definite() => Err(Failure::Rejected(format!(
                     "restore notice: {}",
@@ -883,7 +916,7 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             }
         }
         _ => Err(Failure::Usage(
-            "character fresh-store|restore|interpretation|active-interpretation|bootstrap; keep every node stopped until restore reports acknowledged",
+            "character fresh-store|restore|restore-services|interpretation|active-interpretation|bootstrap; keep every node stopped until restore reports acknowledged",
         )),
     }
 }
@@ -900,12 +933,73 @@ fn active_interpretation_line(active: Option<&(i64, CharacterInterpretationV1)>)
     )
 }
 
+const RESTORE_SERVICES_USAGE: &str = "character restore-services --notice-config <path> \
+--node-config <path>: give every Store service that Platform reopened its receipt. Run it when \
+`character restore` asks for it, with every node stopped (it refuses while one holds the \
+character fence), then re-run `character restore` with \
+the same request. It uses the node's runtime login in [store_services.database] of the ops \
+config. It decides nothing while a service names a catalogue revision that this build does not \
+know: install the build that sold it.";
+
+/// Decide the reopened Store services of a restored store. A process holds one
+/// production root and only the runtime login may write these decisions, so it
+/// runs before, and instead of, the operator root.
+async fn restore_services(
+    config: &OpsConfig,
+    mut arguments: Arguments,
+    connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
+) -> Outcome {
+    let notice = arguments
+        .take("notice-config")
+        .map_err(|_| Failure::Usage(RESTORE_SERVICES_USAGE))?;
+    let node = arguments
+        .take("node-config")
+        .map_err(|_| Failure::Usage(RESTORE_SERVICES_USAGE))?;
+    arguments.finish()?;
+    let services = config.store_services.as_ref().ok_or(Failure::Usage(
+        "character restore-services requires the [store_services.database] section",
+    ))?;
+    let (notice, _) = restore_notice_descriptor(&notice)?;
+    let mut client = restore_store_client(config.operator.service_uid, &node, &notice)?;
+    let fence = &config.character;
+    let store = CharacterRecoveryStore::open_owned_by(
+        &fence.fence_directory,
+        fence.authority_scope_id.clone(),
+        fence.issuer_identity.clone(),
+        config.operator.service_uid,
+    )
+    .map_err(|error| Failure::Input(format!("character.fence_directory: {error:?}")))?;
+    // The proof of `character restore`: no node and no other command holds the fence.
+    // Sessions of the restored store prove nothing, because the backup can hold them.
+    let seal = store
+        .seal_exclusive()
+        .map_err(|error| Failure::Rejected(format!("restore fence: {error:?}")))?
+        .ok_or_else(|| {
+            Failure::Rejected(
+                "a node or another ops command holds the character fence; stop every node, then re-run the command".into(),
+            )
+        })?;
+    let root = connect(&services.database).await?;
+    let authority = root
+        .open_character_authority(&seal)
+        .await
+        .map_err(|error| Failure::Unavailable(format!("restore authority: {error:?}")))?;
+    let settled = oteryn_gameplay_dispatch::gameplay_transport::restore_store_services(
+        &root,
+        &authority,
+        &mut client,
+    )
+    .await
+    .map_err(|error| Failure::Unavailable(format!("{error}; re-run the command")))?;
+    event(&format!("store_services=settled reopened={settled}"));
+    Ok(())
+}
+
 fn restore_store_client(
-    operator: &Operator,
+    service: u32,
     path: &str,
     notice: &RestoreNoticeConfig,
 ) -> Result<StoreClient, Failure> {
-    let service = operator.config.operator.service_uid;
     let document = read_file(
         "--node-config",
         &PathBuf::from(path),
@@ -2191,6 +2285,9 @@ async fn dispatch(
     if arguments.words.first().map(String::as_str) == Some("public-projection") {
         return public_projection(&config, arguments, connect).await;
     }
+    if arguments.words == ["character", "restore-services"] {
+        return restore_services(&config, arguments, connect).await;
+    }
     let state = secure_file::open_state_directory(&config.operator.state_directory, invoking)
         .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
     let root = connect(&config.database).await?;
@@ -3015,6 +3112,49 @@ node_identities = ["status.test"]
         let outcome = block_on(dispatch(config, 0, other, &connect));
         assert!(matches!(outcome, Err(Failure::Input(_))));
         assert!(connected.borrow().is_empty());
+    }
+
+    #[test]
+    fn restore_services_needs_its_section_and_never_opens_the_operator_root() {
+        let document = "[operator]\nstate_directory = \"/nonexistent/oteryn-ops-state\"\n\
+             service_uid = 990\n\
+             [database]\ntransport_ip = \"127.0.0.1\"\nport = 5432\n\
+             tls_server_name = \"db.internal\"\ndatabase = \"oteryn\"\n\
+             username = \"control_login\"\npassword_file = \"/etc/oteryn/ops/pg-password\"\n\
+             root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n\
+             [character]\nfence_directory = \"/var/lib/oteryn/character-fence\"\n\
+             authority_scope_id = \"character-primary\"\nissuer_identity = \"game-ops\"\n";
+        let config = OpsConfig::parse(document.as_bytes()).unwrap();
+        let connected = RefCell::new(0);
+        let connect = async |_: &DatabaseConfig| {
+            *connected.borrow_mut() += 1;
+            Err(Failure::Unavailable("not connected in tests".into()))
+        };
+        let run = |words: &[&str]| {
+            let arguments =
+                Arguments::parse(words.iter().map(|word| (*word).to_owned()).collect()).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(dispatch(config.clone(), 0, arguments, &connect))
+        };
+        let missing = run(&[
+            "character",
+            "restore-services",
+            "--notice-config",
+            "/nonexistent/notice.toml",
+            "--node-config",
+            "/nonexistent/node.toml",
+        ]);
+        assert!(
+            matches!(missing, Err(Failure::Usage(text)) if text.contains("[store_services.database]"))
+        );
+        let incomplete = run(&["character", "restore-services"]);
+        assert!(matches!(
+            incomplete,
+            Err(Failure::Usage(RESTORE_SERVICES_USAGE))
+        ));
+        assert_eq!(*connected.borrow(), 0);
     }
 
     #[test]
