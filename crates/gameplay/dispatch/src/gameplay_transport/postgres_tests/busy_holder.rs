@@ -754,6 +754,24 @@ fn a_budget_takes_its_own_ticket_after_the_owners_first_one_ends_postgres() -> T
                 assert!(h.root.has_holder_waiter());
                 drop(budget);
                 busy.await??;
+                // While the older operation keeps the ticket, the wait still ends with the
+                // budget of this one.
+                let busy = hold_holder(&h.root, Duration::from_millis(1_500))?;
+                let mut budget = AdmissionRetryBudget::for_root(&session, &h.root);
+                budget.deadline = tokio::time::Instant::now() + Duration::from_millis(600);
+                let older = h.root.holder_waiter().ok_or("the owner's ticket")?;
+                let mut waits = 0;
+                while budget.retries_holder_until_deadline().await {
+                    waits += 1;
+                }
+                assert!(waits > 0);
+                assert!(tokio::time::Instant::now() >= budget.deadline);
+                assert!(
+                    !busy.is_finished(),
+                    "the budget must end before the busy holder"
+                );
+                drop(older);
+                busy.await??;
                 Ok::<_, Box<dyn std::error::Error>>(())
             })
             .await?;

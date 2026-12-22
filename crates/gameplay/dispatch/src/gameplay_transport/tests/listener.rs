@@ -897,6 +897,65 @@ fn a_connection_opened_ahead_keeps_no_unit_and_may_speak_after_the_handshake_dea
     })
 }
 
+/// More peers than there are units finish TLS and then stay silent. None of them keeps a login
+/// from its unit; only the entry deadline ends them, and until then the number of connections
+/// before admission bounds them.
+#[test]
+fn peers_silent_after_tls_keep_no_login_from_its_handshake_unit() -> Result<(), Box<dyn Error>> {
+    const UNITS: usize = 4;
+    const SILENT: usize = 3 * UNITS;
+    runtime()?.block_on(async {
+        let material = material()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        // No handshake deadline can free a unit within this test.
+        let limits = ListenerLimits::new(SILENT + 1, UNITS, Duration::from_secs(60))
+            .and_then(|limits| limits.with_handshake_deadline(Duration::from_secs(60)))
+            .ok_or("limits")?;
+        let authority = GatedAuthority::new(true);
+        let ends = Ends::default();
+        let shutdown = CancellationToken::new();
+        let serve = serve_listener(
+            &listener,
+            &material.server,
+            limits,
+            &authority,
+            &SecureIdentifiers,
+            &ends,
+            &shutdown,
+        );
+        let check = async {
+            let result = tokio::time::timeout(Duration::from_secs(30), async {
+                let mut silent = Vec::new();
+                for _ in 0..SILENT {
+                    silent.push(
+                        material
+                            .client
+                            .connect(
+                                ServerName::try_from("localhost")?,
+                                TcpStream::connect(address).await?,
+                            )
+                            .await?,
+                    );
+                }
+                let login = admit_client(material.client.clone(), address).await;
+                drop(silent);
+                login
+            })
+            .await;
+            shutdown.cancel();
+            result
+        };
+        let ((), login) = join(serve, check).await;
+        let accepted: Vec<u8> = login?.map_err(|error| error.to_string())?;
+        assert_eq!(
+            decode_wire_envelope(&accepted)?.message_type(),
+            MessageType::ServerAccepted
+        );
+        Ok(())
+    })
+}
+
 /// 200 logins are inside the admission at once with 64 handshake units: none of them waits for
 /// a unit that another login keeps while it is admitted.
 #[test]
