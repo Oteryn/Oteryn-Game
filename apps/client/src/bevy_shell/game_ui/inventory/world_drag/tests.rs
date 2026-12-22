@@ -425,6 +425,162 @@ fn note_world(gesture: &mut Gesture) {
         .picking
         .drop_on(0, 0, Entity::PLACEHOLDER, picking::Destination::World);
 }
+fn modified(state: ButtonState, modifier: oteryn_input_actions::Modifier) -> NormalizedInputEvent {
+    NormalizedInputEvent::MouseButton {
+        button: MouseButton::PRIMARY,
+        state,
+        modifiers: Modifiers::one(modifier),
+    }
+}
+#[test]
+fn ctrl_or_shift_held_before_the_press_still_drags_from_the_ground() -> TestResult {
+    use oteryn_input_actions::Modifier;
+    for (modifier, count) in [(Modifier::Control, None), (Modifier::Shift, Some(1))] {
+        let (mut owner, mut ui, mut gesture, viewport, point, mut rx) = fixture(true, false)?;
+        step(
+            &mut owner,
+            &mut ui,
+            &mut gesture,
+            viewport,
+            point,
+            modified(ButtonState::Pressed, modifier),
+        )?;
+        step(
+            &mut owner,
+            &mut ui,
+            &mut gesture,
+            viewport,
+            point + Vec2::new(8., 0.),
+            motion(point + Vec2::new(8., 0.))?,
+        )?;
+        gesture.picking.drop_on(
+            0,
+            owner.generation(),
+            Entity::PLACEHOLDER,
+            picking::Destination::Slot(Slot {
+                generation: owner.generation(),
+                location: Location::Inventory,
+                item: None,
+                destination: Some(ItemMoveDestination::MainBackpack),
+            }),
+        );
+        step(
+            &mut owner,
+            &mut ui,
+            &mut gesture,
+            viewport,
+            Vec2::ZERO,
+            modified(ButtonState::Released, modifier),
+        )?;
+        let request = owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .fixture_item_move(&rx.try_recv()?)
+            .ok_or("ground move missing")?;
+        assert_eq!(request.source, 7.try_into()?, "{modifier:?}");
+        assert_eq!(request.destination, ItemMoveDestination::MainBackpack);
+        assert_eq!(request.count, count, "{modifier:?}");
+    }
+    Ok(())
+}
+/// Presses the carried item 8 (stack of 9) and releases it on `target`.
+fn drag_carried(
+    target_is_source: bool,
+    press: NormalizedInputEvent,
+    release: NormalizedInputEvent,
+) -> Result<
+    (HostOwner, tokio::sync::mpsc::UnboundedReceiver<PlayCommand>),
+    Box<dyn std::error::Error>,
+> {
+    let (mut owner, mut ui, mut gesture, viewport, point, rx) = fixture(false, false)?;
+    let item = super::super::tests::entry(8, 9)?;
+    let source = Slot {
+        generation: owner.generation(),
+        location: Location::Inventory,
+        item: Some(item),
+        destination: Some(ItemMoveDestination::MainBackpack),
+    };
+    let empty = Slot {
+        item: None,
+        destination: Some(ItemMoveDestination::Equipment(
+            oteryn_session::item_movement::EquipmentSlot::Head,
+        )),
+        ..source
+    };
+    gesture.picking.press(
+        0,
+        owner.generation(),
+        Entity::PLACEHOLDER,
+        picking::Source::Carried(source),
+        point,
+    );
+    after_press(
+        &mut ui,
+        &mut gesture,
+        0,
+        &owner,
+        viewport,
+        Some(point),
+        &press,
+        true,
+        false,
+    );
+    let play = owner.play.as_ref().ok_or("play")?;
+    assert!(
+        play.link
+            .item_drag_begin(source.drag(&owner).ok_or("drag")?)
+    );
+    ui.dragged = Some(source);
+    gesture.picking.drop_on(
+        0,
+        owner.generation(),
+        Entity::PLACEHOLDER,
+        picking::Destination::Slot(if target_is_source { source } else { empty }),
+    );
+    step(
+        &mut owner,
+        &mut ui,
+        &mut gesture,
+        viewport,
+        Vec2::ZERO,
+        release,
+    )?;
+    Ok((owner, rx))
+}
+#[test]
+fn a_native_release_on_the_dragged_items_own_slot_sends_nothing() -> TestResult {
+    let (owner, mut rx) = drag_carried(
+        true,
+        button(ButtonState::Pressed),
+        button(ButtonState::Released),
+    )?;
+    assert!(rx.try_recv().is_err());
+    let movement = owner.play.as_ref().ok_or("play")?.link.item_movement();
+    assert!(movement.prompt.is_none() && movement.dragged.is_none() && !movement.pending);
+    Ok(())
+}
+#[test]
+fn ctrl_or_shift_held_before_the_press_still_drags_to_a_world_token() -> TestResult {
+    use oteryn_input_actions::Modifier;
+    for modifier in [Modifier::Control, Modifier::Shift] {
+        let (owner, mut rx) = drag_carried(
+            false,
+            modified(ButtonState::Pressed, modifier),
+            modified(ButtonState::Released, modifier),
+        )?;
+        let request = owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .fixture_item_move(&rx.try_recv()?)
+            .ok_or("move missing")?;
+        assert_eq!(request.source, 8.try_into()?, "{modifier:?}");
+    }
+    Ok(())
+}
 #[path = "tests/picking.rs"]
 mod picking_tests;
 

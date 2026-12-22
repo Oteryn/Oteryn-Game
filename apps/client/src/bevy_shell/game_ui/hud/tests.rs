@@ -923,3 +923,51 @@ fn battle_header_filter(
     }
     Ok(())
 }
+
+#[test]
+fn an_attack_click_survives_a_battle_list_change() -> TestResult {
+    use bevy::picking::{backend::HitData, events::PointerClick, pointer::PointerButton};
+    let (mut app, mut commands, outbox) = app()?;
+    let target = row(7);
+    let mut newcomer = row(3);
+    newcomer.entity.identity = [1; 16];
+    let pressed = attack_control(&mut app, target.entity).ok_or("battle row")?;
+    for rows in [vec![newcomer, target], vec![target, newcomer], vec![target]] {
+        outbox.bevy_hud_fixture(&rows, None);
+        app.update();
+        assert_eq!(
+            attack_control(&mut app, target.entity),
+            Some(pressed),
+            "the row under the pointer was rebuilt"
+        );
+        let mut shown = app.world_mut().query::<&HudAction>();
+        assert_eq!(
+            shown
+                .iter(app.world())
+                .filter(|action| matches!(action.command, Command::Attack(_)))
+                .count(),
+            rows.len()
+        );
+    }
+    app.world_mut().trigger(PointerClick {
+        entity: pressed,
+        pointer: bevy::picking::events::Pointer::new(
+            bevy::picking::pointer::PointerId::Mouse,
+            bevy::picking::pointer::Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    assert!(
+        matches!(commands.try_recv(), Ok(PlayCommand::Battle(CombatCommand::Attack(id))) if id == target.entity)
+    );
+    Ok(())
+}

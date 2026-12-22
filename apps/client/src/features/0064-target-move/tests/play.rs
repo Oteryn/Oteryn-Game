@@ -992,3 +992,34 @@ fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
     }
     Ok(())
 }
+
+#[test]
+fn a_floor_change_or_teleport_ends_the_click_walk() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::target_move::WalkDisposition;
+    for moved in [
+        ActorPosition { x: 101, y: 200, floor: 1 },
+        ActorPosition { x: 108, y: 200, floor: 0 },
+    ] {
+        let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
+        let (link, mut commands, outbox) = play_channel();
+        outbox.target_walk_initialize(true);
+        view.click(TileCoord::new(104, 200))?;
+        assert_eq!(view.tick(&link), Ok(()));
+        assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
+        walk_reply(&outbox, WalkDisposition::Accepted);
+        link.target_walk_follow_up(ActorPosition { x: 101, y: 200, floor: 0 });
+        assert_eq!(link.target_walk_state().goal, Some(GOAL), "one step keeps the walk");
+        link.target_walk_follow_up(moved);
+        assert_eq!(link.target_walk_state().goal, None, "{moved:?}");
+        // Neither a stall nor a refusal re-requests the old destination.
+        super::super::mailbox::lock(&outbox.0).target_walk.last_progress =
+            std::time::Instant::now().checked_sub(oteryn_client_ui::target_move::WALK_STALL);
+        oteryn_client_ui::target_move::no_way(
+            &mut super::super::mailbox::lock(&outbox.0).target_walk,
+        );
+        link.target_walk_follow_up(moved);
+        assert!(commands.try_recv().is_err(), "{moved:?}");
+    }
+    Ok(())
+}

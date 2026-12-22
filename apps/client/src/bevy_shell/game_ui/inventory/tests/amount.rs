@@ -515,3 +515,56 @@ fn enter_waits_for_the_upstream_async_clipboard_value_before_confirming() -> Tes
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+#[test]
+fn a_stack_in_the_corpse_panel_can_be_split() -> TestResult {
+    let (mut app, mut commands, outbox, _) = app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .item_move_confirm(None);
+    app.update();
+    let loot = entry(20, 9)?;
+    outbox.push(vec![SessionEvent::OpenContainer(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 0,
+        new_revision: 1,
+        value: oteryn_session::OpenContainer {
+            container_handle: Some(entry(30, 1)?.handle),
+            entries: vec![loot],
+        },
+    })]);
+    {
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        assert!(link.item_drag_begin(DragItem {
+            equipped: false,
+            handle: loot.handle,
+            count: 9,
+        }));
+        link.item_drag_drop(Some(ItemMoveDestination::MainBackpack));
+    }
+    app.update();
+    app.update();
+    let field = field(&mut app)?;
+    change(&mut app, field, "4");
+    let button = move_button(&mut app)?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    assert_eq!(
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
+            source: loot.handle,
+            destination: ItemMoveDestination::MainBackpack,
+            count: Some(4)
+        })
+    );
+    Ok(())
+}
