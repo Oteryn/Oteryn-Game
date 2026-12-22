@@ -68,6 +68,8 @@ fn scenario(write_hold: Option<Duration>) -> TestResult {
             let store = FreshAdmissionStore::from_root(h.root.clone());
             admitted.item_fence =
                 crate::gameplay_transport::item_fence_of(store.current_session(session).await?);
+            // The logout PvP refresh requires the lease that a normal first entry binds.
+            deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 owner.offered_capabilities(),

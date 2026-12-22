@@ -649,6 +649,8 @@ fn scenario_with_snow(
                 matches!(planned, Ok(Ok(Some(route))) if !route.steps.is_empty()),
                 "a coordinate walk must plan while the unrelated Ground holder is occupied"
             );
+            // The dropped pass returns its holder in the background.
+            owner.root.await_ready().await.map_err(debug)?;
         }
         assert!(owner.ensure_source_map_initialized().await);
         let target = object(world.base().digest(), pos(1, 6), 0)?;

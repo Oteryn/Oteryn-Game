@@ -88,6 +88,7 @@ async fn exercise(h: &Harness, relocate: bool) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.evidence = &recovery.evidence;
+    deps.bind_current_lease(&owner).await?;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     let fence = owner

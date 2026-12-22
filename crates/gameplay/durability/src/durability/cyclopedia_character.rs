@@ -105,13 +105,16 @@ const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level
 
 /// Deaths in the history window, newest first. `killer` is the captured final blow (ordinal 0
 /// when its kind matches the death classification), and `most_damage` is the captured top damage
-/// dealer. Unjustified points and guild war frags supply the name-ordered PvP cause list.
+/// dealer. Unjustified points and guild war frags supply the name-ordered PvP cause list; the
+/// captured final blow and top dealer follow when the list does not hold that source yet.
 const DEATHS_SQL: &str = "SELECT d.committed_at,d.level_before, \
  COALESCE(k.name,'') AS killer, COALESCE(m.name,'') AS most_damage, \
- COALESCE(k.ordinal=m.ordinal,false) AS same_source, \
  EXISTS(SELECT 1 FROM game_character_unjustified_points u WHERE u.death_occurrence_id=d.death_occurrence_id) AS unjustified, \
- ARRAY(SELECT r.name FROM (SELECT u.character_id AS killer FROM game_character_unjustified_points u WHERE u.death_occurrence_id=d.death_occurrence_id \
-   UNION SELECT f.killer_character_id FROM game_guild_war_frags f WHERE f.death_occurrence_id=d.death_occurrence_id) k JOIN game_character_roots r ON r.character_id=k.killer ORDER BY r.name) AS killers \
+ ARRAY(WITH pvp AS MATERIALIZED (SELECT r.character_id,r.name FROM (SELECT u.character_id AS killer FROM game_character_unjustified_points u WHERE u.death_occurrence_id=d.death_occurrence_id \
+   UNION SELECT f.killer_character_id FROM game_guild_war_frags f WHERE f.death_occurrence_id=d.death_occurrence_id) p JOIN game_character_roots r ON r.character_id=p.killer) \
+   SELECT s.name FROM (SELECT 0 AS part,pvp.name FROM pvp \
+     UNION ALL SELECT 1,k.name WHERE k.name IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pvp WHERE pvp.character_id=k.character_id) \
+     UNION ALL SELECT 2,m.name WHERE m.name IS NOT NULL AND m.ordinal IS DISTINCT FROM k.ordinal AND NOT EXISTS(SELECT 1 FROM pvp WHERE pvp.character_id=m.character_id)) s ORDER BY s.part,s.name) AS killers \
  FROM game_character_death_receipts d \
  LEFT JOIN game_public_death_classifications c ON c.death_occurrence_id=d.death_occurrence_id \
  LEFT JOIN game_public_death_killers k ON k.death_occurrence_id=c.death_occurrence_id AND k.ordinal=0 \
@@ -311,15 +314,7 @@ impl DurabilityRoot {
                             most_damage: bounded_death_name(&most_damage),
                             unjustified: row.try_get("unjustified")?,
                         });
-                        let mut killers: Vec<String> = row.try_get("killers")?;
-                        if killers.is_empty() {
-                            if !killer.is_empty() {
-                                killers.push(killer);
-                            }
-                            if !most_damage.is_empty() && !row.try_get::<bool, _>("same_source")? {
-                                killers.push(most_damage);
-                            }
-                        }
+                        let killers: Vec<String> = row.try_get("killers")?;
                         entries.push((row.try_get("committed_at")?, death_cause(narrow(level)?, &killers)));
                     }
                     extension.deaths = Some(details);

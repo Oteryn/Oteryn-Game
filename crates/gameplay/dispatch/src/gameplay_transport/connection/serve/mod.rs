@@ -1335,7 +1335,8 @@ pub(in crate::gameplay_transport) async fn regression_world_use_with_busy_holder
     .map_err(|_| "receive world USE")?
     .ok_or("missing world USE")?;
     // Prove both unrelated receipts can return absence with the holder still occupied.
-    // The ladder's own PvP fence may use that holder once these checks are complete.
+    // The command's receipt probe parks the frame while the holder is busy; its holder
+    // turn runs the frame again, as in the serve loop.
     assert!(
         authority
             .use_event_world_object(actor, command, target.clone())
@@ -1349,12 +1350,18 @@ pub(in crate::gameplay_transport) async fn regression_world_use_with_busy_holder
             .await
             .is_none()
     );
-    let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
-        stream,
-        authority,
-        &mut session,
-        input,
-    ));
+    let work = crate::durability::DurabilityRoot::with_holder_owner(async {
+        command::execute(stream, authority, &mut session, input).await?;
+        while let Some(parked) = session.buffered.as_ref() {
+            let wake = parked.wait(authority.item_move_holder_root()).await;
+            let next = poll::Next::StepDue(wake);
+            let input = inbound::receive(stream, authority, &mut session, next)
+                .await?
+                .ok_or(ServeEnd::Disconnected)?;
+            command::execute(stream, authority, &mut session, input).await?;
+        }
+        Ok::<(), ServeEnd>(())
+    });
     let mut work = std::pin::pin!(work);
     let first = std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await;
     held.run(|_, _| Box::pin(async { Ok(()) })).await?;

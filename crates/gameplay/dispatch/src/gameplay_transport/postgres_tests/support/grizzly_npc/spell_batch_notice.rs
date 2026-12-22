@@ -119,7 +119,16 @@ pub(super) async fn spell_batch_notice(
     let messages: Vec<_> = std::iter::from_fn(|| owner.take_server_notice(*admitted))
         .map(|notice| notice.message)
         .collect();
-    assert!(messages.is_empty(), "{messages:?}");
+    // Each corpse reports its own loot; no quest notice joins the two reports.
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert!(
+        messages.iter().all(|message| matches!(
+            message,
+            oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(text)
+                if text.starts_with("Loot of a crocodile: ")
+        )),
+        "{messages:?}"
+    );
     eprintln!("POSTGRES_CASE_COMPLETED grizzly_two_lethal_spell_targets_only_advance_the_tracker");
     Ok(())
 }

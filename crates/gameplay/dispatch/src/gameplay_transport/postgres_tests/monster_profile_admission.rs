@@ -40,6 +40,11 @@ fn saturated_monster_profiles_yield_to_fresh_admission_and_finish_later() -> Tes
 }
 
 async fn exercise(h: &Harness) -> TestResult {
+    // Compiling the content outlasts the ten-second grant and the guard observations.
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) =
+        crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
+    let active = controller.active().ok_or("active generation")?;
     let source = RecoverySource::start(h).await?;
     let now = i64::try_from(
         std::time::SystemTime::now()
@@ -69,6 +74,15 @@ async fn exercise(h: &Harness) -> TestResult {
     let admission_deps = Dependencies::new()?;
     let mut admission = admission_deps.owner(h, &authority);
     admission.evidence = &source.evidence;
+
+    let (profile_deps, _) = dependencies_with_capacity(active, &pin, PROFILES_PER_PASS * 3)?;
+    let mut profile = profile_deps.owner(h, &authority);
+    profile.active_generation = Some(active);
+    profile.movement_cells = profile_deps.room.movement_cells().into();
+    let actors = admit_due_hunters(&profile, &profile_deps, active).await?;
+    let first = 10_000_000;
+    let window = crate::ai_think::CREATUREAI0_THINK_WINDOW_MICROS;
+
     let token = RecoverySource::fresh_token(91)?;
     let session = GameSessionId::decode(&id(91)).map_err(debug)?;
     let attempt = FreshAdmissionAttempt {
@@ -78,18 +92,6 @@ async fn exercise(h: &Harness) -> TestResult {
         transport: AuthenticatedTransportRefV1::decode(&[91; 16]).map_err(debug)?,
         supported_capabilities: &[],
     };
-
-    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) =
-        crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
-    let active = controller.active().ok_or("active generation")?;
-    let (profile_deps, _) = dependencies_with_capacity(active, &pin, PROFILES_PER_PASS * 3)?;
-    let mut profile = profile_deps.owner(h, &authority);
-    profile.active_generation = Some(active);
-    profile.movement_cells = profile_deps.room.movement_cells().into();
-    let actors = admit_due_hunters(&profile, &profile_deps, active).await?;
-    let first = 10_000_000;
-    let window = crate::ai_think::CREATUREAI0_THINK_WINDOW_MICROS;
 
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let released = Notify::new();

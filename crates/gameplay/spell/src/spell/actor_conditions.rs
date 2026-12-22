@@ -101,6 +101,7 @@ pub fn supports_condition_change(change: &OwnerCombatChange) -> bool {
 fn apply_avatar_conditions(
     state: &mut PlayerSpellState,
     avatar: &AvatarState,
+    selection: Option<oteryn_gameplay_domain::domain::appearance::AppearanceSelection<String>>,
     now: u64,
 ) -> Result<(), SpellCastDisposition> {
     let duration_ms = avatar
@@ -123,18 +124,19 @@ fn apply_avatar_conditions(
         now,
         0,
     )?;
-    apply_definition_at(
-        state,
-        definition(
-            "spell.avatar.outfit",
-            ConditionValues::Outfit {
-                duration_ms,
-                look_type: avatar.outfit_look_type,
-            },
-        )?,
-        now,
-        0,
-    )
+    let mut outfit = definition(
+        "spell.avatar.outfit",
+        ConditionValues::Outfit {
+            duration_ms,
+            look_type: avatar.outfit_look_type,
+        },
+    )?;
+    if let Some(selection) = selection {
+        outfit = outfit
+            .with_appearance(selection)
+            .ok_or(SpellCastDisposition::Rejected)?;
+    }
+    apply_definition_at(state, outfit, now, 0)
 }
 
 pub fn avatar_active(state: &PlayerSpellState, now: u64) -> bool {
@@ -157,13 +159,14 @@ pub fn avatar_active(state: &PlayerSpellState, now: u64) -> bool {
 pub fn stage_forge_avatar(
     state: &PlayerSpellState,
     avatar: &AvatarState,
+    selection: Option<oteryn_gameplay_domain::domain::appearance::AppearanceSelection<String>>,
     now: u64,
 ) -> Result<PlayerSpellState, SpellCastDisposition> {
     if avatar_active(state, now) || !state.conditions.accepts_time(now) || state.health == 0 {
         return rejected();
     }
     let mut next = state.clone();
-    apply_avatar_conditions(&mut next, avatar, now)?;
+    apply_avatar_conditions(&mut next, avatar, selection, now)?;
     next.advance_batch_revision()?;
     Ok(next)
 }
@@ -176,7 +179,7 @@ pub fn apply_combat_change(
     let mut staged = state.clone();
     match change {
         OwnerCombatChange::Avatar(v) => {
-            apply_avatar_conditions(&mut staged, v, now_us(now_ms)?)?;
+            apply_avatar_conditions(&mut staged, v, None, now_us(now_ms)?)?;
         }
         OwnerCombatChange::ManaShield(v) => {
             if v.capacity == 0 || v.capacity > staged.facts.max_mana {

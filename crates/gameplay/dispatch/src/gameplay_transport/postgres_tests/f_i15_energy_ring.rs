@@ -332,7 +332,8 @@ async fn combat_or_refusals(
     .bind(sqlx::types::Uuid::from_bytes(id(71)))
     .fetch_one(&h.pool)
     .await?;
-    let custody = if equip { (0, 1, 0, 1) } else { (1, 0, 0, 0) };
+    // The settling checkpoint of an equip stores the time worn since the committed placement.
+    let custody = if equip { (0, 1, 1, 1) } else { (1, 0, 0, 0) };
     assert_eq!((carried, worn, timed, receipts), custody);
     let clock_started = owner
         .states

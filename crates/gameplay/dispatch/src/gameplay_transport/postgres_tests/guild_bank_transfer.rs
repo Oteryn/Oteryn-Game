@@ -52,7 +52,14 @@ async fn exercise(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let deps = Dependencies::new()?;
+    // Two players and the banker share the runtime.
+    let world = super::fixture::fence(1)?.runtime_scope.world_id();
+    let deps = Dependencies::with_content_and_capacity(
+        crate::foundation::ChannelContentPin::test(world),
+        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        3,
+    )?;
     let coordinator =
         crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator::new(
             Default::default(),

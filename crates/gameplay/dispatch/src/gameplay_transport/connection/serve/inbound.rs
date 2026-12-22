@@ -390,7 +390,7 @@ where
                 if let Some(protocol_error) =
                     source.and_then(|source| source.downcast_ref::<FoundationProtocolError>())
                 {
-                    return Err(ServeEnd::Closed(*protocol_error));
+                    return Err(close(stream, session.admitted, *protocol_error).await);
                 }
                 if error.kind() == ErrorKind::UnexpectedEof {
                     if !prefix.is_empty() {

@@ -628,6 +628,22 @@ async fn scenario(
             )
             .map_err(debug)?;
     }
+    // Boot registered this authored House vacant; the fixtures below insert it owned.
+    let mut vacant = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *vacant)
+        .await?;
+    for table in ["game_house_ownership", "game_house_properties"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE world_id=encode($1,'hex')::uuid AND house_key=$2
+               AND owner_character_id IS NULL"
+        )))
+        .bind(id(42).as_slice())
+        .bind(HOUSE)
+        .execute(&mut *vacant)
+        .await?;
+    }
+    vacant.commit().await?;
     if let Some(rank) = guild_rank {
         super::bed_sleep_dispatch_fixtures::guildhall(h, HOUSE, rank).await?;
     } else {

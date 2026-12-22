@@ -129,6 +129,8 @@ struct ProjectionOwner<'o, 'a, 'f, 's> {
     item_offset: Cell<i32>,
     arm: Cell<bool>,
     expire_pass: Cell<bool>,
+    /// The join reads the same boundary; this case holds the first live refresh instead.
+    live_only: bool,
     entered: Notify,
     resume: Notify,
     busy: Cell<u32>,
@@ -215,14 +217,15 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
         if self.refuse_initial {
             return Err(ObservationError::Unavailable);
         }
-        if self.arm.replace(false) {
+        let hold = periodic || !self.live_only;
+        if hold && self.arm.replace(false) {
             self.entered.notify_one();
             self.resume.notified().await;
         }
         let observation = self
             .owner
             .appearance_observation_projected_result(actor, session, empty_outfit, entities, periodic);
-        let result = if self.expire_pass.replace(false) {
+        let result = if hold && self.expire_pass.replace(false) {
             tokio::time::pause();
             let mut observation = std::pin::pin!(observation);
             let first =
@@ -342,6 +345,7 @@ fn scenario(case: Case) -> TestResult {
             item_offset: Cell::new(0),
             arm: Cell::new(matches!(case, Case::FirstRefreshDeadline)),
             expire_pass: Cell::new(matches!(case, Case::FirstRefreshDeadline)),
+            live_only: matches!(case, Case::FirstRefreshDeadline),
             entered: Notify::new(),
             resume: Notify::new(),
             busy: Cell::new(0),
@@ -566,6 +570,8 @@ fn scenario(case: Case) -> TestResult {
                     // The previously staged position must also be discarded.
                     assert_eq!(projection.item_offset.get(), 2);
                     expect_rejected_step(&mut client, sequence).await?;
+                    // The command result takes the next server sequence.
+                    sequence += 1;
                     drop(held);
                     let mut mapped = false;
                     let mut spatial = false;
@@ -631,7 +637,7 @@ fn scenario(case: Case) -> TestResult {
                             _ => return Err("unexpected projection domain".into()),
                         }
                     }
-                    assert_eq!(sequence, 3);
+                    assert_eq!(sequence, 4);
                     assert_eq!(projection.unavailable.get(), 0);
                 }
                 Case::FirstRefreshDeadline => {
@@ -652,7 +658,8 @@ fn scenario(case: Case) -> TestResult {
                     owner.root.await_ready().await?;
 
                     let mut mapped = false;
-                    let mut sequence = 0;
+                    // The command result took the first server sequence.
+                    let mut sequence = 1;
                     loop {
                         let bytes = read_frame(&mut client).await?;
                         let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
@@ -729,13 +736,13 @@ fn scenario(case: Case) -> TestResult {
         match case {
             Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinAfterHolderDeadline | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live result".into()),
             Case::Busy => {
-                assert_eq!(ended.continuity.server_sequence, 3);
+                assert_eq!(ended.continuity.server_sequence, 4);
                 assert_eq!(ended.continuity.spatial_revision, 2);
                 assert_eq!(ended.continuity.next_command_id, 2);
                 assert!(projection.busy.get() > 0);
             }
             Case::FirstRefreshDeadline => {
-                assert_eq!(ended.continuity.server_sequence, 2);
+                assert_eq!(ended.continuity.server_sequence, 3);
                 assert_eq!(ended.continuity.spatial_revision, 2);
                 assert_eq!(ended.continuity.next_command_id, 2);
                 assert_eq!(projection.unavailable.get(), 0);

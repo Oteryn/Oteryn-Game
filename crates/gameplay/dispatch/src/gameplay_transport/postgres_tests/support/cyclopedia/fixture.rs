@@ -20,6 +20,7 @@ async fn exchange_with_delta(
     kind: u32,
     payload: &[u8],
     require_delta: bool,
+    advance_lease: Option<&sqlx::PgPool>,
 ) -> TestResult<(CommandStatus, Vec<u8>, Vec<u8>)> {
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1024);
@@ -36,6 +37,9 @@ async fn exchange_with_delta(
             {
                 break;
             }
+        }
+        if let Some(pool) = advance_lease {
+            move_session_lease(pool, before.game_session_id, 1).await?;
         }
         write_frame(
             &mut client,
@@ -359,6 +363,40 @@ pub(in super::super) async fn seed(h: &Harness, bundle: [u8; 32]) -> TestResult 
     Ok(())
 }
 
+async fn move_session_lease(
+    pool: &sqlx::PgPool,
+    session: crate::foundation::GameSessionId,
+    by: i64,
+) -> TestResult {
+    let changed = sqlx::query(
+        "UPDATE game_durability_reconnect_sessions
+         SET character_lease_generation = character_lease_generation + $2
+         WHERE game_session_id = encode($1, 'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .bind(by)
+    .execute(pool)
+    .await?;
+    assert_eq!(changed.rows_affected(), 1);
+    Ok(())
+}
+
+/// The join proves the item fence itself, so the durable lease moves between the join and the
+/// command. It is put back afterwards.
+pub(in super::super) async fn exchange_frame_with_moved_lease(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    pool: &sqlx::PgPool,
+) -> TestResult<Vec<u8>> {
+    let (_, _, frame) =
+        exchange_with_delta(owner, admitted, id, kind, payload, false, Some(pool)).await?;
+    move_session_lease(pool, admitted.game_session_id, -1).await?;
+    Ok(frame)
+}
+
 pub(in super::super) async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -367,7 +405,7 @@ pub(in super::super) async fn exchange(
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let (status, payload, _) =
-        exchange_with_delta(owner, admitted, id, kind, payload, false).await?;
+        exchange_with_delta(owner, admitted, id, kind, payload, false, None).await?;
     Ok((status, payload))
 }
 
@@ -378,7 +416,8 @@ pub(in super::super) async fn exchange_frame(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let (_, _, frame) = exchange_with_delta(owner, admitted, id, kind, payload, false).await?;
+    let (_, _, frame) =
+        exchange_with_delta(owner, admitted, id, kind, payload, false, None).await?;
     Ok(frame)
 }
 
@@ -390,6 +429,6 @@ pub(in super::super) async fn exchange_inventory(
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     let (status, payload, _) =
-        exchange_with_delta(owner, admitted, id, kind, payload, true).await?;
+        exchange_with_delta(owner, admitted, id, kind, payload, true, None).await?;
     Ok((status, payload))
 }

@@ -322,10 +322,21 @@ async fn exercise(
         assert!(matches!(
             end,
             Err(ConnectionEnd::AdmissionRefused(
-                crate::gameplay_transport::connection::AdmissionRefusal::Unavailable
+                crate::gameplay_transport::connection::AdmissionRefusal::PostgresHolderUnavailable { .. }
             ))
         ));
         drop(server);
+        // The classified holder refusal sends one ProtocolError at generation 0, then closes.
+        let refused = read_frame(&mut peer).await?;
+        let refused = crate::foundation::decode_wire_envelope(&refused).map_err(debug)?;
+        assert_eq!(refused.message_type(), MessageType::ProtocolError);
+        assert_eq!(refused.connection_generation(), 0);
+        assert_eq!(
+            oteryn_protocol_oteryn::decode_protocol_error(refused.payload())
+                .map_err(debug)?
+                .error_code,
+            1127
+        );
         assert!(
             matches!(read_frame(&mut peer).await, Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof)
         );

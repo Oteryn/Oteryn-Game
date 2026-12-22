@@ -499,7 +499,7 @@ async fn pouch_after_relog(
                 owner.logout_session(*admitted),
             );
             let (reply, holder) = tokio::time::timeout(Duration::from_secs(10), async {
-                tokio::join!(release, probe.contend(&h.root))
+                tokio::join!(release, probe.contend_until_waiting(&h.root))
             })
             .await?;
             holder?;
