@@ -27,6 +27,8 @@ pub fn report_holder_tag_summary() {
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
+mod pass_ledger;
+pub use pass_ledger::{PassLedger, PassRecord, observe_passes};
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod ready_admission;
@@ -701,16 +703,19 @@ struct PassOwner {
     finished: bool,
     /// The connection trace of the issuing task, when it has one (LOGDBG-C).
     trace: Option<[u8; 16]>,
+    ledger: Option<pass_ledger::Entry>,
 }
 
 impl PassOwner {
     fn new(caller: Site, issued: Instant) -> Self {
+        let ledger = pass_ledger::issued();
         Self {
             caller,
             issued,
-            measurement: None,
+            measurement: ledger.as_ref().map(|_| Hold::for_ledger()),
             finished: false,
             trace: holder_trace(),
+            ledger,
         }
     }
 
@@ -729,6 +734,14 @@ impl Drop for PassOwner {
     fn drop(&mut self) {
         if let Some(hold) = &self.measurement {
             holder_metrics::released(hold, self.issued.elapsed());
+        }
+        if let Some(entry) = &self.ledger {
+            entry.released(
+                self.caller,
+                self.issued.elapsed(),
+                self.measurement.as_ref(),
+                self.finished,
+            );
         }
         if !self.finished {
             self.emit(
@@ -1979,6 +1992,7 @@ impl DurabilityRoot {
         F::Output: Send + 'static,
     {
         // A root task issues its passes for the task that spawned it (LOGDBG-C).
+        let future = pass_ledger::inherit(future);
         let future = HOLDER_GENERATIONS.scope(std::cell::Cell::new(holder_generations()), future);
         match holder_trace() {
             Some(trace) => self.spawn_untraced(HOLDER_TRACE.scope(trace, future)),
@@ -2110,6 +2124,7 @@ impl DurabilityRoot {
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
+            pass_ledger::refused(site);
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
@@ -2156,6 +2171,7 @@ impl DurabilityRoot {
             self.request_ready();
         }
         record_refused_checkout(&self.holder_owner, site);
+        pass_ledger::refused(site);
         CheckoutResult::from_outcome(if self.pool.is_closed() {
             CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
         } else {
@@ -2646,6 +2662,7 @@ impl DurabilityRoot {
                     note_holder_contention(true);
                 }
                 record_refused_checkout(&self.holder_owner, caller);
+                pass_ledger::refused(caller);
                 if self.pool.is_closed() {
                     CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
                 } else {
