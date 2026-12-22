@@ -18,7 +18,7 @@ CREATE TABLE game_store_service_decisions (
     binding_digest TEXT CHECK (binding_digest ~ '^[a-f0-9]{64}$'),
     outcome TEXT NOT NULL CHECK (outcome IN ('COMMITTED', 'REJECTED')),
     result_code TEXT NOT NULL,
-    -- Platform answered 409 for this DELIVER: the unit is refunded, there are no
+    -- Platform answered 409 for this operation: the unit is refunded, there are no
     -- intent bytes, and nothing is ever published for it.
     local_only BOOLEAN NOT NULL DEFAULT false,
     recovery_generation NUMERIC(20,0) NOT NULL
@@ -26,7 +26,8 @@ CREATE TABLE game_store_service_decisions (
     decided_at BIGINT NOT NULL CHECK (decided_at > 0),
     created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id(),
     CONSTRAINT store_service_decision_shape CHECK (CASE
-        WHEN local_only THEN operation_kind = 'DELIVER' AND result_code = 'STORE_LINE_REVOKED'
+        WHEN local_only THEN result_code = CASE operation_kind
+                WHEN 'DELIVER' THEN 'STORE_LINE_REVOKED' ELSE 'STORE_OK' END
             AND num_nonnulls(delivery_operation_id, account_id, entitlement_id, purchase_request_id,
                 character_id, world_id, offer_key, catalog_revision, intent, binding_digest) = 0
         WHEN operation_kind = 'DELIVER' THEN delivery_operation_id IS NULL
@@ -37,7 +38,8 @@ CREATE TABLE game_store_service_decisions (
     END),
     CONSTRAINT store_service_decision_code CHECK (CASE
         WHEN outcome = 'COMMITTED' THEN result_code = 'STORE_OK'
-        WHEN operation_kind = 'REVOKE_UNCLAIMED' THEN result_code = 'STORE_LINE_ALREADY_CLAIMED'
+        WHEN operation_kind = 'REVOKE_UNCLAIMED' THEN
+            result_code IN ('STORE_LINE_ALREADY_CLAIMED', 'STORE_OPERATION_CONFLICT')
         ELSE result_code IN (
             'STORE_SERVICE_NAME_UNAVAILABLE', 'STORE_SERVICE_ALREADY_OWNED',
             'STORE_SERVICE_LIMIT_REACHED', 'STORE_SERVICE_TARGET_INELIGIBLE',
@@ -163,11 +165,15 @@ BEGIN
     END IF;
 
     IF NEW.operation_kind = 'REVOKE_UNCLAIMED' THEN
-        IF NOT EXISTS (
+        -- A conflict does not prove that nothing was applied, so it is not refunded.
+        IF NOT NEW.local_only AND NOT EXISTS (
             SELECT 1 FROM public.game_store_service_decisions d
             WHERE d.operation_id=NEW.delivery_operation_id AND d.operation_kind='DELIVER'
               AND (d.local_only OR (d.account_id=NEW.account_id AND d.entitlement_id=NEW.entitlement_id))
-              AND (d.outcome='REJECTED')=(NEW.outcome='COMMITTED')
+              AND NEW.result_code=CASE d.result_code
+                  WHEN 'STORE_OK' THEN 'STORE_LINE_ALREADY_CLAIMED'
+                  WHEN 'STORE_OPERATION_CONFLICT' THEN 'STORE_OPERATION_CONFLICT'
+                  ELSE 'STORE_OK' END
         ) THEN
             RAISE EXCEPTION 'Store service refund must match its delivery decision' USING ERRCODE='23514';
         END IF;

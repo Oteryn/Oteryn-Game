@@ -259,10 +259,14 @@ impl Case<'_> {
 
     /// The decision that follows Platform's 409: no intent and no receipt.
     fn refunded_locally(operation: u8) -> String {
+        Self::local(operation, "DELIVER", "REJECTED", "STORE_LINE_REVOKED")
+    }
+
+    fn local(operation: u8, kind: &str, outcome: &str, code: &str) -> String {
         format!(
             "INSERT INTO game_store_service_decisions
                  (operation_id,operation_kind,outcome,result_code,local_only,recovery_generation,decided_at)
-             SELECT '{}','DELIVER','REJECTED','STORE_LINE_REVOKED',true,max(recovery_generation),1
+             SELECT '{}','{kind}','{outcome}','{code}',true,max(recovery_generation),1
              FROM game_character_recovery_admissions;",
             uid(operation)
         )
@@ -550,7 +554,48 @@ impl Case<'_> {
                 .is_err(),
             "a refund of no delivery"
         );
-        Ok(())
+        // A conflict does not prove that nothing was applied, so it is not refunded.
+        self.runtime(self.deliver(
+            227,
+            228,
+            "store:charm-expansion",
+            "STORE_OPERATION_CONFLICT",
+        ))
+        .await?;
+        for code in ["STORE_OK", "STORE_LINE_ALREADY_CLAIMED"] {
+            self.refused(self.refund(229, 227, code), "23514", code)
+                .await?;
+        }
+        self.runtime(self.refund(229, 227, "STORE_OPERATION_CONFLICT"))
+            .await?;
+        // 211 was refused for another reason, so its refund is not a conflict.
+        self.refused(
+            self.refund(230, 211, "STORE_OPERATION_CONFLICT"),
+            "23514",
+            "a conflict that never happened",
+        )
+        .await?;
+        // Platform's 409 for the refund itself names no delivery.
+        self.runtime(Self::local(
+            230,
+            "REVOKE_UNCLAIMED",
+            "COMMITTED",
+            "STORE_OK",
+        ))
+        .await?;
+        for (kind, outcome, code) in [
+            ("REVOKE_UNCLAIMED", "REJECTED", "STORE_LINE_ALREADY_CLAIMED"),
+            ("DELIVER", "COMMITTED", "STORE_OK"),
+        ] {
+            self.refused(
+                Self::local(231, kind, outcome, code),
+                "23514",
+                "another decision without an intent",
+            )
+            .await?;
+        }
+        self.refused(receipt(230), "23514", "a receipt for a local decision")
+            .await
     }
 }
 
