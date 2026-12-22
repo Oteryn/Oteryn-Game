@@ -78,7 +78,7 @@ pub(super) fn render(
                 skin,
                 root,
                 &if hiring(&quote.quote) {
-                    format!(
+                    oteryn_client_ui::lfmt!(
                         "Name: {}; sex: {}; owned hireling: {}",
                         quote.fields[0],
                         hireling_sex(&quote.fields).unwrap_or_default(),

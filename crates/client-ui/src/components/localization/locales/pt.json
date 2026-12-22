@@ -111,6 +111,7 @@
  "Hireling sex": "Sexo do ajudante",
  "Male": "Masculino",
  "Name: {}; owned hireling: {}": "Nome: {}; ajudante próprio: {}",
+ "Name: {}; sex: {}; owned hireling: {}": "Nome: {}; sexo: {}; ajudante próprio: {}",
  "Ok": "Ok",
  "Actions": "Ações",
  "Logout": "Sair",

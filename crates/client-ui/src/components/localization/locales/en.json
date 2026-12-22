@@ -111,6 +111,7 @@
  "Hireling sex": "Hireling sex",
  "Male": "Male",
  "Name: {}; owned hireling: {}": "Name: {}; owned hireling: {}",
+ "Name: {}; sex: {}; owned hireling: {}": "Name: {}; sex: {}; owned hireling: {}",
  "Ok": "Ok",
  "Actions": "Actions",
  "Logout": "Logout",

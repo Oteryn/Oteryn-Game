@@ -111,6 +111,7 @@
  "Hireling sex": "Płeć najemnika",
  "Male": "Mężczyzna",
  "Name: {}; owned hireling: {}": "Nazwa: {}; posiadany najemnik: {}",
+ "Name: {}; sex: {}; owned hireling: {}": "Nazwa: {}; płeć: {}; posiadany najemnik: {}",
  "Ok": "OK",
  "Actions": "Akcje",
  "Logout": "Wyloguj",

@@ -1,0 +1,48 @@
+# CRV-2
+
+```yaml
+task_id: CRV-2
+title: "CRV-2: fix the house, store, market, analyser and gem findings of the client review"
+mode: IMPLEMENT
+status: completed
+repository: Oteryn/Oteryn-Game
+base_branch: staging
+branch: claude/happy-davinci-ijz3wy-crvg2
+pr: 0
+base_sha: 1103e40832b0f1dd0cbc198c9fb0ee639da2520d
+migration: no
+created_at: 2026-12-22
+updated_at: 2026-12-22
+owned_paths:
+  - crates/client-ui/**
+  - apps/client/src/bevy_shell/game_ui/**
+  - apps/client/src/features/0010-analyser/**
+  - apps/client/src/features/0049-house/**
+  - apps/client/src/features/0063-market/**
+  - apps/client/src/features/0081-npc-shop/**
+  - apps/client/src/features/0148-wheel-allocation/**
+  - docs/agents/tasks/archive/CRV-2.md
+```
+
+## Result
+
+- House list: a sort, or a reply that puts another house at the typed row, clears the row and
+  CONFIRM; a bid names the house chosen afterwards.
+- House ownership actions read only the terms they send, not a loaded access list.
+- Hireling hire: the player chooses Male (1) or Female (2); without a choice nothing can be bought.
+- Market offers use the item whose offers are open, whatever the catalogue page or filter shows.
+  Choosing Sell for an item outside the page loads its depot stock; a blocked sale says why.
+- Party split: extra costs and exclusions survive a price update of a server-valued hunt.
+- Gem review: an expired review closes once and is not quoted again.
+
+## Open gaps
+
+- None known.
+
+## Validation
+
+VALIDATION
+
+## Review and merge
+
+Self-review done; the Codex review and the merge are with the coordinator.

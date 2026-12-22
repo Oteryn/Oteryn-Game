@@ -111,6 +111,7 @@
  "Hireling sex": "Geschlecht des Mietlings",
  "Male": "Männlich",
  "Name: {}; owned hireling: {}": "Name: {}; eigener Mietling: {}",
+ "Name: {}; sex: {}; owned hireling: {}": "Name: {}; Geschlecht: {}; eigener Mietling: {}",
  "Ok": "Ok",
  "Actions": "Aktionen",
  "Logout": "Abmelden",

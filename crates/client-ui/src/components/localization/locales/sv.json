@@ -111,6 +111,7 @@
  "Hireling sex": "Tjänarens kön",
  "Male": "Man",
  "Name: {}; owned hireling: {}": "Namn: {}; egen tjänare: {}",
+ "Name: {}; sex: {}; owned hireling: {}": "Namn: {}; kön: {}; egen tjänare: {}",
  "Ok": "Ok",
  "Actions": "Åtgärder",
  "Logout": "Logga ut",

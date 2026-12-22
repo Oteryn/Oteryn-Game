@@ -111,6 +111,7 @@
  "Hireling sex": "Sexo del sirviente",
  "Male": "Masculino",
  "Name: {}; owned hireling: {}": "Nombre: {}; sirviente propio: {}",
+ "Name: {}; sex: {}; owned hireling: {}": "Nombre: {}; sexo: {}; sirviente propio: {}",
  "Ok": "Aceptar",
  "Actions": "Acciones",
  "Logout": "Cerrar sesión",
