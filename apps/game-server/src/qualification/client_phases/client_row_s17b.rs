@@ -3,6 +3,7 @@
 //! viewer join with a ticket Platform never issued must be refused.
 //!
 //! No node-boot route issues a viewer ticket or opens the cast listener, so this row cannot pass.
+use super::client_row_i17::{hex, write_capture};
 use super::client_row_s14a::{ensure, logout, report};
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -34,8 +35,10 @@ pub(super) async fn refused_viewer_join(clients: &SeamClients<'_>) -> TestResult
     }
 }
 
-/// Send the consent panel's query (`None`) or change and apply the reply to it.
+/// Send the consent panel's query (`None`) or change, apply the reply to it and record the
+/// request, the reply payload and the panel text.
 async fn consent(
+    log: &mut String,
     client: &mut DevClientSession,
     panel: &mut Panel,
     allowed: Option<bool>,
@@ -59,6 +62,16 @@ async fn consent(
             reply.status
         )
     })?;
+    log.push_str(&format!(
+        "consent {} {} {}\n",
+        match allowed {
+            None => "query",
+            Some(true) => "on",
+            Some(false) => "off",
+        },
+        hex(&reply.payload),
+        hex(cast_consent::panel_text(panel).as_bytes())
+    ));
     Ok(panel.allow_shown)
 }
 
@@ -76,10 +89,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         consent_selected: true,
         ..Panel::default()
     };
-    let initial = consent(&mut client, &mut panel, None).await?;
+    let mut log = String::new();
+    let initial = consent(&mut log, &mut client, &mut panel, None).await?;
     for wanted in [!initial, initial] {
-        consent(&mut client, &mut panel, Some(wanted)).await?;
-        let held = consent(&mut client, &mut panel, None).await?;
+        consent(&mut log, &mut client, &mut panel, Some(wanted)).await?;
+        let held = consent(&mut log, &mut client, &mut panel, None).await?;
         let shown = cast_consent::panel_text(&panel);
         let line = format!(
             "Allow me to be shown in casts: {}",
@@ -87,6 +101,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
         ensure(held == wanted && shown.contains(&line), "consent", shown)?;
     }
+    write_capture("s17b-exchanges.txt", &log)?;
     logout(&mut client).await?;
     Err(format!(
         "step=viewer-join;observed=consent-panel-confirmed,join-refused:{refused};{NEEDED}"

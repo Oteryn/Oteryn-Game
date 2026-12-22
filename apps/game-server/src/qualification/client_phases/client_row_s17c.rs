@@ -4,6 +4,7 @@
 //! refused.
 //!
 //! No node-boot route issues a viewer ticket or opens the cast listener, so this row cannot pass.
+use super::client_row_i17::{hex, write_capture};
 use super::client_row_s14a::{ensure, logout, report};
 use super::client_row_s17a::{apply, control};
 use super::client_row_s17b::{NEEDED, refused_viewer_join};
@@ -30,8 +31,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         selected: true,
         ..Panel::default()
     };
+    let mut log = String::new();
     let reply = control(&mut client, &panel, 5).await?;
-    apply(&mut panel, &reply)?;
+    apply(&mut log, &mut panel, 5, &reply)?;
     let chat_panel = cast_chat::Panel {
         selected: true,
         ..Default::default()
@@ -58,6 +60,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "chat-without-cast",
         reply.status,
     )?;
+    log.push_str(&format!("chat {:?} {}\n", reply.status, hex(&reply.payload)));
+    write_capture("s17c-exchanges.txt", &log)?;
     logout(&mut client).await?;
     Err(format!(
         "step=viewer-chat;observed=no-chat-without-cast,join-refused:{refused},chat-reply:{:?};{NEEDED}",
