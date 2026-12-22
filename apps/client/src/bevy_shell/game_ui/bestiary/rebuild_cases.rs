@@ -115,3 +115,63 @@ fn window_body_keeps_its_scroll_position() -> Result {
     assert_eq!(remembered, 1);
     Ok(())
 }
+
+#[test]
+fn another_catalogue_page_has_its_own_scroll_position() -> Result {
+    use oteryn_client_runtime::charm_progression::catalogue as wire;
+    let (mut app, mut receiver, outbox) = open(false)?;
+    let reply = |app: &mut App, sent: &FeatureCommand, race: u16| -> Result {
+        outbox.bevy_bestiary_result(
+            sent,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload: wire::encode_page(&wire::Page {
+                    next: Some(race),
+                    categories: vec!["Forest".into()],
+                    cards: vec![wire::Card {
+                        race,
+                        name: "Creature".into(),
+                        category: "Forest".into(),
+                        ..Default::default()
+                    }],
+                })
+                .map_err(|e| format!("{e:?}"))?,
+            },
+        );
+        app.update();
+        Ok(())
+    };
+    let key = |app: &mut App| {
+        app.world_mut()
+            .query::<&crate::bevy_shell::game_ui::install::RememberScroll>()
+            .iter(app.world())
+            .map(|scroll| scroll.1)
+            .next()
+            .ok_or("window")
+    };
+    let request = |app: &App, action: usize| -> Result {
+        let owner = app.world().non_send::<HostOwner>();
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .bestiary_catalogue_request(action);
+        Ok(())
+    };
+    for _ in 0..6 {
+        while let Ok(PlayCommand::Feature(sent)) = receiver.try_recv() {
+            refuse(&outbox, &sent);
+        }
+        app.update();
+    }
+    request(&app, 0)?;
+    reply(&mut app, &command(&mut receiver)?, 7)?;
+    let before = key(&mut app)?;
+    request(&app, 1)?;
+    reply(&mut app, &command(&mut receiver)?, 9)?;
+    assert_ne!(key(&mut app)?, before);
+    Ok(())
+}

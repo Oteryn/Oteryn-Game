@@ -303,3 +303,53 @@ fn refused_search_page_keeps_its_cursor_and_retries_once() -> Result<(), Box<dyn
     assert!(receiver.try_recv().is_err(), "refused page retried forever");
     Ok(())
 }
+
+#[test]
+fn invalid_search_page_keeps_its_cursor_and_retries_once() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (link, mut receiver, outbox) = play_channel();
+    {
+        let mut m = crate::play::mailbox::lock(&link.mailbox);
+        let p = &mut m.properties.charm_progression;
+        p.selected = true;
+        p.catalogue
+            .search
+            .insert(Default::default())
+            .next = Some(9);
+    }
+    let out_of_order = wire::encode_page(&wire::Page {
+        next: None,
+        categories: vec!["Forest".into()],
+        cards: vec![wire::Card {
+            race: 3,
+            name: "Creature".into(),
+            category: "Forest".into(),
+            ..Default::default()
+        }],
+    })
+    .map_err(|e| format!("{e:?}"))?;
+    for (attempt, payload) in [(1, vec![1, 2, 3]), (2, out_of_order)] {
+        link.bestiary_catalogue_request(10);
+        let PlayCommand::Feature(command) = receiver.try_recv()? else {
+            return Err("search page".into());
+        };
+        outbox.properties_result(
+            &command,
+            &GatedCommandResult {
+                command_id: attempt,
+                server_sequence: attempt,
+                status: CommandStatus::Accepted,
+                payload,
+            },
+        );
+        let panel = link.charm_progression_panel();
+        assert_eq!(
+            panel.catalogue.search.as_ref().and_then(|s| s.next),
+            Some(9),
+            "an invalid page must not look like the last one"
+        );
+    }
+    link.bestiary_catalogue_request(10);
+    assert!(receiver.try_recv().is_err(), "invalid page retried forever");
+    Ok(())
+}

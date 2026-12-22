@@ -3,14 +3,16 @@ use super::{Panel, Tool, panel_text, session_text};
 
 #[test]
 fn saved_session_report_leaves_out_window_feedback() {
-    let panel = Panel {
-        selected: true,
-        tool: Tool::Session,
-        feedback: Some("Saving hunt report"),
-        ..Default::default()
-    };
-    assert!(!session_text(&panel).contains("Saving hunt report"));
-    assert_eq!(panel_text(&panel).matches("Saving hunt report").count(), 1);
+    for tool in [Tool::Session, Tool::Loot, Tool::Supply] {
+        let panel = Panel {
+            selected: true,
+            tool,
+            feedback: Some("Saving hunt report"),
+            ..Default::default()
+        };
+        assert!(!session_text(&panel).contains("Saving hunt report"));
+        assert!(!panel_text(&panel).contains("Saving hunt report"));
+    }
 }
 
 #[test]

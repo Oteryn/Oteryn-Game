@@ -59,3 +59,28 @@ fn an_unresolved_retry_still_allows_switching_tabs() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn a_tab_switched_during_a_confirmation_takes_the_operation_after_dismissing() -> Result<(), Error>
+{
+    for (operation, other, wanted) in [
+        (Operation::Fusion, Tab::Transfer, Operation::Transfer),
+        (Operation::Transfer, Tab::Fusion, Operation::Fusion),
+    ] {
+        let mut p = panel()?;
+        p.open = true;
+        p.operation = operation;
+        p.preview.quote = None;
+        p.resource_dialog.offer(Operation::DustToSlivers, None);
+        let serial = p.resource_dialog.serial;
+        let (mut app, _commands, _) = fixture(p)?;
+        click(&mut app, Kind::Tab(other))?;
+        assert_eq!(app.world().resource::<State>().tab, other);
+        assert_eq!(current(&app)?.operation, operation);
+        click(&mut app, Kind::Dismiss(serial))?;
+        app.update();
+        assert_eq!(current(&app)?.operation, wanted);
+        assert_eq!(app.world().resource::<State>().tab, other);
+    }
+    Ok(())
+}
