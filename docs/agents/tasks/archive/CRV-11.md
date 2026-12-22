@@ -58,6 +58,21 @@ These tests pinned the old behaviour or a state that the session loop cannot rea
 - `a_death_after_a_refused_logout_can_be_acknowledged`: it took a query from the queue and never
   answered it; now the query is answered or interrupted.
 
+- The `63 market` row of `routes.rs` asked for a book without an item, so it could never send a
+  request. The row now selects an item first; its assertions are unchanged.
+
+## Follow-up of the independent review
+
+A worker command can read again after its change was answered. A logout that stops this read no
+longer locks the panel and no longer turns the answered change into an unknown outcome.
+
+- Market list and book (`a_market_refresh_the_logout_stopped_frees_the_market`).
+- Guild change (`an_accepted_guild_change_keeps_its_result`) and guild message
+  (`a_saved_guild_message_is_not_offered_again`).
+- Prey (`an_accepted_prey_change_asks_for_the_current_state`) and boss rewards
+  (`a_boss_reward_collection_keeps_its_receipt`).
+- Forge preview after a map use (`forge_world_open_frees_the_preview_a_logout_stopped`).
+
 ## Open gaps
 
 - An activity change during a map resync can still end the session

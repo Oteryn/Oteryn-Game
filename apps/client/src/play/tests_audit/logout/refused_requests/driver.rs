@@ -18,6 +18,8 @@ pub(in crate::play) enum Window {
     NotWritten,
     /// An earlier write of the same command was answered; the fence stopped the next one.
     PartlyAnswered,
+    /// The Market change was answered; the fence stopped the read that refreshes the list.
+    ChangeAnswered,
 }
 
 pub(in crate::play) const WINDOWS: [Window; 4] = [
@@ -31,6 +33,7 @@ pub(in crate::play) const WINDOWS: [Window; 4] = [
 struct Progress {
     next_id: AtomicU64,
     partly_answered: AtomicBool,
+    answer_change: AtomicBool,
     logout_reached: AtomicBool,
     /// The command the fence stopped, for the requests that must keep their identity.
     stopped: Mutex<Option<PlayCommand>>,
@@ -161,8 +164,20 @@ impl Stepper for Peer {
     }
     async fn market(
         &mut self,
-        _: &runtime::market::MarketCommand,
+        command: &runtime::market::MarketCommand,
     ) -> Reply<runtime::market::MarketResponse> {
+        if self.progress.answer_change.swap(false, Ordering::SeqCst) {
+            self.progress.next_id.fetch_add(1, Ordering::SeqCst);
+            return Ok(runtime::market::MarketResponse {
+                status: CommandStatus::Accepted,
+                reply: Some(runtime::market::market::MarketReply {
+                    action: command.0.action,
+                    code: 1,
+                    offer: command.0.offer,
+                    rows: Vec::new(),
+                }),
+            });
+        }
         self.fence()
     }
     async fn chat_public(
@@ -288,6 +303,10 @@ impl Fixture {
             Window::NotWritten => issue(self),
             Window::PartlyAnswered => {
                 self.progress.partly_answered.store(true, Ordering::SeqCst);
+                issue(self);
+            }
+            Window::ChangeAnswered => {
+                self.progress.answer_change.store(true, Ordering::SeqCst);
                 issue(self);
             }
         }
