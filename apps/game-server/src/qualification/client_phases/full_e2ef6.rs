@@ -151,7 +151,8 @@ pub(super) async fn run_dedicated_item_loss(
     let (accounts, characters) = match prepared {
         Ok(pair) => pair,
         Err(error) => {
-            Row::new("C20b", ITEM_LOSS).finish(Err(format!("dedicated character: {error}").into()));
+            Row::new("C20b", ITEM_LOSS)
+                .finish(Err(verdict::not_started("fixture-prepared", &*error)));
             return Err(error);
         }
     };

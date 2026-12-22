@@ -85,7 +85,7 @@ const S18: &[&str] = &[
 ];
 
 /// Reports every row as failed when the journey could not start.
-pub(super) fn fail_rows(error: &str) {
+pub(super) fn fail_rows(error: &(dyn std::error::Error + 'static)) {
     for (id, actions) in [
         ("E01", E01),
         ("E03", E03),
@@ -100,7 +100,7 @@ pub(super) fn fail_rows(error: &str) {
         Row::new("E2EF4", id, actions)
             .evidence(EVIDENCE, EVIDENCE)
             .gap_lines()
-            .finish(&Err(format!("journey not started: {error}").into()));
+            .finish(&Err(verdict::not_started("journey-started", error)));
     }
 }
 

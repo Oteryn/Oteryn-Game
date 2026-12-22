@@ -165,6 +165,18 @@ pub(crate) fn classify(error: &(dyn Error + 'static)) -> Cause {
     }
 }
 
+/// A row whose journey never started. A refusal or a lost transport keeps its own cause; any
+/// other error is the missing precondition `name`, so the root is not the row's first action.
+pub(super) fn not_started(name: &str, error: &(dyn Error + 'static)) -> Box<dyn Error> {
+    let cause = match classify(error) {
+        Cause::Assertion => Cause::Precondition {
+            name: name.to_owned(),
+        },
+        cause => cause,
+    };
+    HarnessError::boxed(cause, format!("{name}: {error}"))
+}
+
 fn transport(
     code: Option<u32>,
     trace: Option<String>,
@@ -1158,6 +1170,23 @@ mod verdict_tests {
                 })
                 .await
         })
+    }
+
+    #[test]
+    fn a_row_that_never_started_names_its_fixture_or_keeps_its_transport_cause() {
+        let missing: Box<dyn Error> = "account not provisioned".into();
+        assert_eq!(
+            classify(&*not_started("fixture-prepared", &*missing)),
+            Cause::Precondition {
+                name: "fixture-prepared".to_owned()
+            }
+        );
+        let lost: Box<dyn Error> =
+            Box::new(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+        assert_eq!(
+            classify(&*not_started("fixture-prepared", &*lost)),
+            classify(&*lost)
+        );
     }
 
     #[test]

@@ -9,7 +9,7 @@
     }.await;
     let economy_social: TestResult = match started {
         Err(error) => {
-            full_e2ef4::fail_rows(&error.to_string());
+            full_e2ef4::fail_rows(&*error);
             Err(error)
         }
         Ok((rat_xp, client)) => {
