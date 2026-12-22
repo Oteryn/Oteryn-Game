@@ -61,6 +61,10 @@ still need Rust:
    entries name. A sum cannot work, because an entry may only read a track, or may create
    one by an NPC storage write without a declaration. A new hand-listed track is one
    sorted line there. No assertion is loosened.
+5. `content/quests/personal-events/` holds the personal policy of a shared world event: absent
+   donor mission, World event only or counter, the counter helper, and the NPC callbacks that
+   stay offered. An invalid row fails the boot; a Quest without a row has no policy.
+
 Hand lists of existing Quests keep their order: it is a precedence.
 
 ## Which shapes are covered

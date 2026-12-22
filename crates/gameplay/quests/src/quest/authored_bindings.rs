@@ -12,8 +12,11 @@ mod occurrence;
 pub(super) use occurrence::retain_horse_station_predecessor;
 pub use occurrence::{
     HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
-    Occurrence, PersonalEventProfile, bored_witch_exchange, counter_canonical_quest,
-    counter_helper_quest, personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
+    Occurrence, bored_witch_exchange, personal_event_offered, wyda_blood_herb_opening,
+};
+pub(super) mod personal_events;
+pub use personal_events::{
+    PersonalEventProfile, counter_canonical_quest, counter_helper_quest, personal_event_profile,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;

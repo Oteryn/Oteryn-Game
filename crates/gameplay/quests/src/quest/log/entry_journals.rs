@@ -2,13 +2,14 @@
 
 use std::{collections::BTreeMap, ops::RangeInclusive};
 
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 
 use super::super::{
     JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogKind, QuestLogMission,
     QuestLogQuest,
 };
 use crate::quest::{QuestStateCatalogue, QuestTrack};
+use crate::r4_entries::present;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,13 +88,6 @@ enum Piece {
 }
 
 const ONE_FORM: &str = "exactly one text form is required";
-
-/// A written `null` is refused; only a field left out is `None`.
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
-}
 
 /// Add every entry row to the hand-listed journals. A row never replaces a journal with a start
 /// or a mission.

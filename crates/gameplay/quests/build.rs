@@ -16,6 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "native-death-bindings",
             "native-reward-callbacks",
             "npc-callbacks",
+            "personal-events",
             "world-callbacks",
         ],
     )?;
