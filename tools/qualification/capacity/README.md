@@ -71,6 +71,9 @@ project name and the run nonce are checked first.
   inner archive SHA-256 is checked before loading, and the exact OCI source revisions after it. Docker
   engine versions can store image metadata differently and then show different local image IDs for the
   same verified archive. No public GHCR package and no new token are needed.
+- That archive holds an old build, and the runner accepts only its two source revisions. It can never
+  measure a later fix. To measure a new build, use `FULL_STACK_IMAGES=ghcr` with both images pinned by
+  digest (`FULL_STACK_GAME_IMAGE` and `FULL_STACK_PORTAL_IMAGE`, each ending in `@sha256:...`).
 - The only Rust target compiled here is the headless client example; neither runtime is rebuilt. Both
   databases are disposable and belong to the project.
 - Provisioning uses the existing Platform and Game operator authority. Fixture bootstraps are serial,
