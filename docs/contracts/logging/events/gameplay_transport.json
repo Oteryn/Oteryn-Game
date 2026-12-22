@@ -193,6 +193,17 @@
       "note": "Bestiary or Charm command input guard recovered within its existing budget. Session is the connection trace. Stage is house_transfer_input or activity_transfer_input. Error is the first transient durability error kind and attempts counts all attempts through recovery."
     },
     {
+      "event": "coin_transfer_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A coin gift command got no reply. stage names the fixed step: coin_owner, account, detail, balance_amount, gift_review, gift_confirm, confirmed_detail or reply_encode. cause is a closed durability failure kind, invalid_amount or invalid_reply. No identifiers or amounts."
+    },
+    {
       "event": "combat_hit_modifiers",
       "level": "info",
       "span": false,
