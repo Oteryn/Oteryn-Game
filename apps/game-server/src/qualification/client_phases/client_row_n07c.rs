@@ -64,7 +64,8 @@ fn collect(
                     .value
                     .iter()
                     .map(|fact| {
-                        encode_attributed_analyser_fact(&fact.fact, fact.attacker.as_ref()).map(hex)
+                        encode_attributed_analyser_fact(&fact.fact, fact.attacker.as_ref())
+                            .map(hex)
                     })
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|error| format!("analyser capture codec: {error:?}"))?;

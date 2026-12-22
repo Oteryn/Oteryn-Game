@@ -1,8 +1,5 @@
 fn character_release_need(clients: &SeamClients<'_>, index: usize) -> verdict::Need {
-    verdict::Need::Fixture {
-        world: clients.world,
-        character: clients.characters[index],
-    }
+    verdict::Need::Fixture { world: clients.world, character: clients.characters[index] }
 }
 
 /// The need of a row that is about to start. An earlier row's release timeout blocks it
@@ -10,9 +7,7 @@ fn character_release_need(clients: &SeamClients<'_>, index: usize) -> verdict::N
 async fn fixture_need(clients: &SeamClients<'_>, index: usize) -> verdict::Need {
     let need = character_release_need(clients, index);
     if let Err(error) = verdict::Harness::global()
-        .fixture_gate(need, index, async || {
-            fixture_released_now(clients, index).await
-        })
+        .fixture_gate(need, index, async || fixture_released_now(clients, index).await)
         .await
     {
         evidence(&format!("e2e_row_need account={index} error={error}"));
@@ -37,9 +32,7 @@ async fn wait_character_released(clients: &SeamClients<'_>, index: usize) -> Tes
     let harness = verdict::Harness::global();
     let need = character_release_need(clients, index);
     harness
-        .fixture_gate(need, index, async || {
-            fixture_released_now(clients, index).await
-        })
+        .fixture_gate(need, index, async || fixture_released_now(clients, index).await)
         .await?;
     wait_fixture_released(clients, index)
         .await

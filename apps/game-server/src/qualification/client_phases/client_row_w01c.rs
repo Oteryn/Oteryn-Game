@@ -13,9 +13,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "W01C_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("W01C_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -67,12 +65,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     );
     let expected = format!(
         "health_before={}\nhealth={}\nmax_health={}\nmana={}\nmax_mana={}\nsoul={}\n",
-        before.health,
-        damaged.health,
-        damaged.max_health,
-        damaged.mana,
-        damaged.max_mana,
-        damaged.soul
+        before.health, damaged.health, damaged.max_health, damaged.mana, damaged.max_mana, damaged.soul
     );
     capture("w01c-expected.txt", expected.as_bytes());
     super::full_row_p05::logout_after_combat(&mut client).await?;
@@ -83,9 +76,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=W01c.client status=CAPTURED evidence={:?}",
             expected.replace('\n', ";")

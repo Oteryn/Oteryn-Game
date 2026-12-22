@@ -12,11 +12,11 @@
 //! when no dough can be acquired, records the observed server refusal, and reports the missing
 //! ordinary acquisition surface rather than manufacturing a PASS.
 use super::*;
-use oteryn_protocol_oteryn::item_view;
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
     encode_item_use_intent,
 };
+use oteryn_protocol_oteryn::item_view;
 
 const DOUGH: u32 = 3604;
 const BREAD: u32 = 3600;
@@ -29,9 +29,7 @@ const OVENS: [&str; 4] = [
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "client-inventory-payload-captured".to_owned()),
         Ok(Err(error)) if error.to_string().contains("MISSING-SERVER:") => {
@@ -41,11 +39,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             ));
             (
                 "MISSING-SERVER",
-                "source:crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:154"
-                    .to_owned(),
+                "source:crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:154".to_owned(),
             )
         }
-        Ok(Err(error)) => ("FAIL", error.to_string().replace([' ', '\n', '\r'], "_")),
+        Ok(Err(error)) => (
+            "FAIL",
+            error.to_string().replace([' ', '\n', '\r'], "_"),
+        ),
         Err(_) => ("FAIL", "step-timeout-observed=no-reply".to_owned()),
     };
     evidence(&format!(
@@ -60,15 +60,11 @@ pub(super) fn oven_placements(bytes: &[u8]) -> TestResult<BTreeMap<TilePos, u8>>
         for tile in sector.tiles {
             for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
                 if OVENS.contains(&manifest.palette[item.palette as usize].key.as_str()) {
-                    ovens
-                        .entry(TilePos {
-                            x: tile.x,
-                            y: tile.y,
-                            floor: sector.floor,
-                        })
-                        .or_insert(u8::try_from(ordinal).map_err(|_| {
+                    ovens.entry(TilePos { x: tile.x, y: tile.y, floor: sector.floor }).or_insert(
+                        u8::try_from(ordinal).map_err(|_| {
                             oteryn_world_bundle::Error::Limit("I11 oven ordinal".into())
-                        })?);
+                        })?,
+                    );
                 }
             }
         }
@@ -134,7 +130,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .map_err(|error| format!("step-2_observed=encode-{error:?}"))?;
     client.take_events();
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     let disposition = decode_use_result(&reply.payload)
         .map_err(|error| format!("step-2_observed=reply-decode-{error:?}"))?;
     capture("i11-result.bin", &reply.payload);
@@ -190,10 +189,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .as_bytes(),
     );
-    capture(
-        "i11-expected.txt",
-        visible_inventory(&delta.value).as_bytes(),
-    );
+    capture("i11-expected.txt", visible_inventory(&delta.value).as_bytes());
     let refusal_source = client
         .inventory()
         .and_then(|inventory| {

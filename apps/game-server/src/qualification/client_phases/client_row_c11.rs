@@ -41,8 +41,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
 
     {
-        let path =
-            std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("E2E_ALL_CAPTURE_DIR is not set")?;
+        let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("E2E_ALL_CAPTURE_DIR is not set")?;
         let path = Path::new(&path);
         let expected = format!(
             "active={} melee={} shielding={}\n",
@@ -51,14 +50,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             status.shielding
         );
         for (name, result) in [
-            (
-                "c11-battle-instinct.bin",
-                std::fs::write(path.join("c11-battle-instinct.bin"), &reply.payload),
-            ),
-            (
-                "c11-expected.txt",
-                std::fs::write(path.join("c11-expected.txt"), expected),
-            ),
+            ("c11-battle-instinct.bin", std::fs::write(path.join("c11-battle-instinct.bin"), &reply.payload)),
+            ("c11-expected.txt", std::fs::write(path.join("c11-expected.txt"), expected)),
         ] {
             result.map_err(|error| format!("C11 capture write {name}: {error}"))?;
         }

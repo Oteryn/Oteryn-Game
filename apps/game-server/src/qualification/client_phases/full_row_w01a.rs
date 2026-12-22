@@ -83,11 +83,7 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(
-        Duration::from_secs(180),
-        verdict::observe(journey(&mut row, clients)),
-    )
-    .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(&mut row, clients))).await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => {
@@ -100,11 +96,12 @@ fn distance(a: ActorPosition, b: ActorPosition) -> u32 {
     a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
 }
 
-fn adjacent_rat(entry: &oteryn_dev_client::WorldSpatialEntity, here: ActorPosition) -> bool {
+fn adjacent_rat(
+    entry: &oteryn_dev_client::WorldSpatialEntity,
+    here: ActorPosition,
+) -> bool {
     entry.kind == EntityKind::Creature
-        && entry
-            .display_name
-            .is_some_and(|name| name.as_str() == Ok("Rat"))
+        && entry.display_name.is_some_and(|name| name.as_str() == Ok("Rat"))
         && entry.position.floor == here.floor
         && distance(entry.position, here) <= 1
 }
@@ -115,9 +112,13 @@ fn visible_adjacent_rat(
     let here = client.world_spatial().actor_position;
     client
         .world_entities()
-        .and_then(|entities| entities.iter().find(|entry| adjacent_rat(entry, here)))
+        .and_then(|entities| {
+            entities.iter().find(|entry| adjacent_rat(entry, here))
+        })
         .copied()
-        .ok_or_else(|| "step=authored-rat observed=no-adjacent-rat need=authored-rat-spawn".into())
+        .ok_or_else(|| {
+            "step=authored-rat observed=no-adjacent-rat need=authored-rat-spawn".into()
+        })
 }
 
 fn actor_health(detail: EntityDetail) -> Option<u8> {
@@ -332,9 +333,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let health = loop {
         if let Some(health) = client.world_entities().and_then(|entities| {
-            entities
-                .get(&target.entity)
-                .and_then(|entry| actor_health(entry.detail))
+            entities.get(&target.entity).and_then(|entry| actor_health(entry.detail))
         }) {
             break health;
         }
@@ -352,10 +351,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("out-of-range-refusal", (refused, low, health));
 
-    let home = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("step=logout-fresh-admission observed=no-town-route need=walkable-return")?;
+    let home = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
+        .ok_or("step=logout-fresh-admission observed=no-town-route need=walkable-return")?;
     walk_town_actions(&mut client, world, &home).await?;
     let saved = client.world_spatial().actor_position;
     if client.session_mut().logout().await?.result
@@ -393,16 +390,10 @@ mod tests {
     fn targeting_requires_the_named_rat() -> TestResult {
         use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 
-        let here = ActorPosition {
-            x: 10,
-            y: 20,
-            floor: 7,
-        };
+        let here = ActorPosition { x: 10, y: 20, floor: 7 };
         let cave_rat = oteryn_dev_client::WorldSpatialEntity {
             motion: None,
-            display_name: Some(
-                EntityDisplayName::new("Cave Rat").map_err(|error| format!("{error:?}"))?,
-            ),
+            display_name: Some(EntityDisplayName::new("Cave Rat").map_err(|error| format!("{error:?}"))?),
             kind: EntityKind::Creature,
             entity: oteryn_dev_client::EntityRef {
                 identity: v7(10, 1),
@@ -416,9 +407,7 @@ mod tests {
             },
         };
         let rat = oteryn_dev_client::WorldSpatialEntity {
-            display_name: Some(
-                EntityDisplayName::new("Rat").map_err(|error| format!("{error:?}"))?,
-            ),
+            display_name: Some(EntityDisplayName::new("Rat").map_err(|error| format!("{error:?}"))?),
             ..cave_rat
         };
         assert!(!adjacent_rat(&cave_rat, here));

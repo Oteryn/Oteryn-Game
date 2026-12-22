@@ -49,7 +49,9 @@ impl Row {
             self.invalid = true;
             return;
         }
-        evidence(&format!("W01C_CHECK {action} PASS observed={observed:?}"));
+        evidence(&format!(
+            "W01C_CHECK {action} PASS observed={observed:?}"
+        ));
     }
 
     fn is_complete(&self) -> bool {
@@ -63,38 +65,24 @@ impl Row {
             }
         }
         if let Err(error) = &result {
-            evidence(&format!(
-                "W01C_GAP step={} observed={error}",
-                self.passed.len() + 1
-            ));
+            evidence(&format!("W01C_GAP step={} observed={error}", self.passed.len() + 1));
         }
         let pass = result.is_ok() && self.is_complete();
         evidence(&format!(
             "e2e_all scenario=W01c.full status={} seconds={:.3}{}",
             if pass { "PASS" } else { "FAIL" },
             self.started.elapsed().as_secs_f64(),
-            if pass {
-                ""
-            } else {
-                " evidence=runtime-observation"
-            },
+            if pass { "" } else { " evidence=runtime-observation" },
         ));
     }
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(
-        Duration::from_secs(420),
-        verdict::observe(journey(&mut row, clients)),
-    )
-    .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await;
     row.finish(match result {
         Ok(result) => result,
-        Err(_) => Err(
-            "journey timeout after real player commands; server supplied no required next frame"
-                .into(),
-        ),
+        Err(_) => Err("journey timeout after real player commands; server supplied no required next frame".into()),
     });
 }
 
@@ -123,9 +111,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         client.world_spatial().actor_position,
     );
 
-    let before = *client
-        .actor_vitals()
-        .ok_or("step 2: admission supplied no ActorVitals snapshot")?;
+    let before = *client.actor_vitals().ok_or("step 2: admission supplied no ActorVitals snapshot")?;
     let cancel = client.session_mut().attack_target(None).await?;
     if cancel.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step 2: attack-cancel command refused: {cancel:?}").into());
@@ -136,22 +122,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let refusal = client.session_mut().logout().await?;
     if !matches!(refusal.result, Some(LogoutResult::InFight { .. })) {
-        return Err(
-            format!("step 3: expected InFight logout refusal, observed {refusal:?}").into(),
-        );
+        return Err(format!("step 3: expected InFight logout refusal, observed {refusal:?}").into());
     }
-    if client
-        .actor_vitals()
-        .is_none_or(|vitals| vitals.health == 0)
-    {
+    if client.actor_vitals().is_none_or(|vitals| vitals.health == 0) {
         return Err("step 3: logout refusal did not retain a living damaged actor".into());
     }
     row.pass("in-fight-logout-refused", refusal);
 
-    let home = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("step 4: no legitimate walking route away from the encounter")?;
+    let home = route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
+        .ok_or("step 4: no legitimate walking route away from the encounter")?;
     walk(&mut client, world, &home).await?;
     let saved = wait_for_logout(&mut client).await?;
     let saved_position = client.world_spatial().actor_position;
@@ -159,9 +138,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     drop(client);
 
     let mut client = connect_world(clients, 0xc2).await?;
-    let observed = *client
-        .actor_vitals()
-        .ok_or("step 5: fresh admission supplied no ActorVitals snapshot")?;
+    let observed = *client.actor_vitals().ok_or("step 5: fresh admission supplied no ActorVitals snapshot")?;
     if client.join_snapshot().game_session_id == first_session
         || client.world_spatial().actor_position != saved_position
         || observed != saved
@@ -181,14 +158,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=lethal-attack-and-respawn observed=no-world-map-capability source=apps/game-server/src/qualification/client_phases/death.rs:7".into());
     }
-    full_row_w22a::travel_to_named_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.poison_spider",
-        "Poison Spider",
-    )
-    .await?;
+    full_row_w22a::travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.poison_spider", "Poison Spider")
+        .await?;
     verdict::Harness::global().bounded_wait(
         tokio::time::Instant::now() + Duration::from_secs(180),
         LETHAL_ACTION,
@@ -229,9 +200,7 @@ async fn wait_for_logout(
 ) -> TestResult<oteryn_protocol_oteryn::actor_spell::ActorVitals> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     loop {
-        let saved = *client
-            .actor_vitals()
-            .ok_or("step 4: ActorVitals disappeared before logout")?;
+        let saved = *client.actor_vitals().ok_or("step 4: ActorVitals disappeared before logout")?;
         let reply = client.session_mut().logout().await?;
         match reply.result {
             Some(LogoutResult::Accepted) => return Ok(saved),
@@ -251,11 +220,7 @@ mod tests {
     #[test]
     fn surviving_an_attack_does_not_qualify_lethal_attack_and_respawn() {
         let mut row = Row::new();
-        for action in ACTIONS
-            .iter()
-            .copied()
-            .filter(|action| *action != LETHAL_ACTION)
-        {
+        for action in ACTIONS.iter().copied().filter(|action| *action != LETHAL_ACTION) {
             row.pass(action, ());
         }
         assert!(!row.is_complete());

@@ -253,8 +253,9 @@ async fn buy(
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
-        .map_err(|e| format!("trade-window:{e:?}"))?;
+    let window =
+        qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+            .map_err(|e| format!("trade-window:{e:?}"))?;
     let (index, offer) = window
         .offers
         .iter()
@@ -675,10 +676,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
 async fn general_stats(
     client: &mut DevClientSession,
-) -> TestResult<(
-    oteryn_protocol_oteryn::cyclopedia_character::GeneralStats,
-    Option<u8>,
-)> {
+) -> TestResult<(oteryn_protocol_oteryn::cyclopedia_character::GeneralStats, Option<u8>)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let tab = wire::CharacterTab::GeneralStats as u8;
     let reply = client

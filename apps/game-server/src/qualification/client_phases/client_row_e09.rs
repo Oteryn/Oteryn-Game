@@ -11,9 +11,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "E09_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("E09_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -96,7 +94,8 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await else {
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
+        else {
             continue;
         };
         for text in ["hi", "trade"] {
@@ -120,9 +119,11 @@ async fn acquire(
             if text == "hi" {
                 continue;
             }
-            let window =
-                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
-                    .map_err(|e| format!("trade window: {e:?}"))?;
+            let window = qualification_npc_trade_window(
+                &delta.payload,
+                client.selected_capabilities(),
+            )
+                .map_err(|e| format!("trade window: {e:?}"))?;
             let Some((index, offer)) = window.offers.iter().enumerate().find(|(_, offer)| {
                 offer.side == npc_service::NpcTradeSide::Buy
                     && offer.item_definition_ref == definition.get()
@@ -358,9 +359,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=E09.client status=CAPTURED evidence={observed}"
         )),

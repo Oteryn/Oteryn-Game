@@ -61,15 +61,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("M03 flame wave is absent")?
         .spell;
     let index = (1..=book.source_len())
-        .filter_map(|value| {
-            u32::try_from(value)
-                .ok()
-                .and_then(std::num::NonZeroU32::new)
-        })
-        .find(|value| {
-            book.indexed(*value)
-                .is_some_and(|entry| entry.key == spell.key)
-        })
+        .filter_map(|value| u32::try_from(value).ok().and_then(std::num::NonZeroU32::new))
+        .find(|value| book.indexed(*value).is_some_and(|entry| entry.key == spell.key))
         .ok_or("M03 flame wave index is absent")?;
     let vitals_before = client.actor_vitals().copied();
     let cast = client.cast_spell(index, SpellTarget::None, false).await?;
@@ -101,9 +94,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         for (name, payload) in writes {
             if let Err(error) = std::fs::write(directory.join(name), payload) {
-                evidence(&format!(
-                    "M03_CAPTURE_WRITE_ERROR file={name} error={error}"
-                ));
+                evidence(&format!("M03_CAPTURE_WRITE_ERROR file={name} error={error}"));
             }
         }
         let expected = format!(
@@ -117,9 +108,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             vitals_before.map_or(0, |vitals| vitals.mana),
         );
         if let Err(error) = std::fs::write(directory.join("m03-expected.txt"), expected) {
-            evidence(&format!(
-                "M03_CAPTURE_WRITE_ERROR file=m03-expected.txt error={error}"
-            ));
+            evidence(&format!("M03_CAPTURE_WRITE_ERROR file=m03-expected.txt error={error}"));
         }
     }
     super::full_row_p05::logout_after_combat(&mut client).await?;

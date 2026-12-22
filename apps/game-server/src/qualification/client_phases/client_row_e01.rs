@@ -8,9 +8,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "E01_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("E01_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -88,12 +86,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let actor = npc_lookup::live_npc(&mut client, world, sam).await?;
     let greeting = talk(&mut client, actor, "hi", Some("e01-conversation.bin")).await?;
     let window_payload = open_trade(&mut client, actor).await?;
-    capture(
-        "e01-capabilities.txt",
-        &client_npc_shop::capture_capabilities(client.selected_capabilities()),
-    );
+    capture("e01-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
     capture("e01-window.bin", &window_payload);
-    let window = qualification_npc_trade_window(&window_payload, client.selected_capabilities())
+    let window = qualification_npc_trade_window(
+        &window_payload,
+        client.selected_capabilities(),
+    )
         .map_err(|error| format!("trade window payload: {error:?}"))?;
     let (index, offer) = window
         .offers
@@ -109,15 +107,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         action: shop::NpcShopAction::Look,
         expected_unit_price: offer.unit_price,
     };
-    let payload =
-        shop::encode_npc_shop_intent(&intent).map_err(|error| format!("look encode: {error:?}"))?;
+    let payload = shop::encode_npc_shop_intent(&intent)
+        .map_err(|error| format!("look encode: {error:?}"))?;
     let reply = client
         .session_mut()
-        .gated_command(
-            shop::CAPABILITY_NPC_SHOP_V1,
-            shop::COMMAND_TYPE_NPC_SHOP,
-            &payload,
-        )
+        .gated_command(shop::CAPABILITY_NPC_SHOP_V1, shop::COMMAND_TYPE_NPC_SHOP, &payload)
         .await?;
     capture("e01-look.bin", &reply.payload);
     let look = shop::decode_npc_shop_result(&reply.payload)
@@ -142,9 +136,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=E01.client status=CAPTURED evidence={expected:?}"
         )),

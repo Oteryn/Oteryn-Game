@@ -20,9 +20,7 @@ const CASE: (&str, u32, u16, u16) = ("shovel", 3457, 593, 594);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step=journey observed=timeout-after-300s need=responsive-server".into()),
@@ -195,9 +193,11 @@ async fn buy(
                     return Err(format!("step=vendor-{slug}-hi observed=missing-open-delta").into());
                 }
             } else {
-                let window =
-                    qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
-                        .map_err(|e| format!("trade-window:{e:?}"))?;
+                let window = qualification_npc_trade_window(
+                    &delta.payload,
+                    client.selected_capabilities(),
+                )
+                    .map_err(|e| format!("trade-window:{e:?}"))?;
                 let (index, offer) = window
                     .offers
                     .iter()
@@ -312,7 +312,10 @@ async fn use_tool(
         use_with_position: None,
     };
     let payload = encode_item_use_intent(&intent).map_err(|e| format!("tool-intent:{e:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     super::full_row_m08::require_committed_tool_reply(&reply, object.appearance)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -378,11 +381,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             delta.base_revision, delta.server_sequence
         ).into());
     }
-    let snapshot_payload = oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&snapshot)
-        .map_err(|error| format!("capture-snapshot:{error:?}"))?;
-    let delta_payload =
-        oteryn_protocol_oteryn::world_map::encode_world_map_delta(&snapshot.header, &delta.value)
-            .map_err(|error| format!("capture-delta:{error:?}"))?;
+    let snapshot_payload =
+        oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&snapshot)
+            .map_err(|error| format!("capture-snapshot:{error:?}"))?;
+    let delta_payload = oteryn_protocol_oteryn::world_map::encode_world_map_delta(
+        &snapshot.header,
+        &delta.value,
+    )
+    .map_err(|error| format!("capture-delta:{error:?}"))?;
     let writes = [
         ("m08-snapshot.bin", snapshot_payload),
         ("m08-delta.bin", delta_payload),
@@ -390,7 +396,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             "m08-revisions.txt",
             format!(
                 "{} {} {} {}",
-                snapshot_revision, delta.base_revision, delta.new_revision, delta.server_sequence
+                snapshot_revision,
+                delta.base_revision,
+                delta.new_revision,
+                delta.server_sequence
             )
             .into_bytes(),
         ),

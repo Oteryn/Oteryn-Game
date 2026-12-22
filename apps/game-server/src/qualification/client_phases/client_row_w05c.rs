@@ -8,9 +8,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "W05C_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("W05C_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -75,13 +73,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "w05c-window.bin",
     )
     .await?;
-    capture(
-        "w05c-capabilities.txt",
-        &client_npc_shop::capture_capabilities(client.selected_capabilities()),
-    );
-    let window =
-        super::full_row_w05c::rashid_window(client.selected_capabilities(), &window_bytes, actor)
-            .map_err(|error| format!("trade window payload: {error:?}"))?;
+    capture("w05c-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
+    let window = super::full_row_w05c::rashid_window(client.selected_capabilities(), &window_bytes, actor)
+        .map_err(|error| format!("trade window payload: {error:?}"))?;
     if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
         return Err("W05c client capture: Rashid trade window empty".into());
     }
@@ -100,12 +94,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(
-        Duration::from_secs(1_800),
-        verdict::observe(journey(clients)),
-    )
-    .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(1_800), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=W05c.client status=CAPTURED evidence={expected:?}"
         )),

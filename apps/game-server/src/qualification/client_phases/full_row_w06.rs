@@ -17,9 +17,7 @@ const KILLS: usize = 3;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients))).await;
     let detail = match result {
         Ok(Ok(seen)) => describe(KILLS, seen),
         Ok(Err(error)) => compact(&error.to_string()),
@@ -83,14 +81,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<bool> {
     let mut client = connect_world(clients, 0xe3).await?;
     let mut seen = false;
     for _ in 0..KILLS {
-        full_row_w22a::travel_to_named_spawn(
-            &mut client,
-            world,
-            &metadata.spawns,
-            "oteryn:creature.rat",
-            "Rat",
-        )
-        .await?;
+        full_row_w22a::travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat", "Rat").await?;
         client_hunt::hunt(&mut client).await?;
         client.service_liveness(Duration::from_millis(200)).await?;
         seen |= portal_visible(&client, portal);

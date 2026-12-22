@@ -41,9 +41,7 @@ const CASES: [(&str, u32, u16, u16); 6] = [
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step=journey observed=timeout-after-300s need=responsive-server".into()),
@@ -219,9 +217,11 @@ async fn buy(
                     return Err(format!("step=vendor-{slug}-hi observed=missing-open-delta").into());
                 }
             } else {
-                let window =
-                    qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
-                        .map_err(|e| format!("trade-window:{e:?}"))?;
+                let window = qualification_npc_trade_window(
+                    &delta.payload,
+                    client.selected_capabilities(),
+                )
+                    .map_err(|e| format!("trade-window:{e:?}"))?;
                 let (index, offer) = window
                     .offers
                     .iter()
@@ -266,22 +266,15 @@ async fn buy(
                     let addition = additions.next().copied();
                     if additions.next().is_some()
                         || addition.is_some_and(|entry| entry.count.get() != 1)
-                        || prior_items
-                            .iter()
-                            .any(|prior| !inventory.entries.contains(prior))
+                        || prior_items.iter().any(|prior| !inventory.entries.contains(prior))
                     {
-                        return Err(format!(
-                            "step=buy-{id} observed=unexpected-tool-inventory-delta"
-                        )
-                        .into());
+                        return Err(format!("step=buy-{id} observed=unexpected-tool-inventory-delta").into());
                     }
                     if let Some(item) = addition {
                         break item;
                     }
                     if tokio::time::Instant::now() >= deadline {
-                        return Err(
-                            format!("step=buy-{id} observed=missing-new-item-handle").into()
-                        );
+                        return Err(format!("step=buy-{id} observed=missing-new-item-handle").into());
                     }
                     client.service_liveness(Duration::from_millis(25)).await?;
                 };
@@ -337,11 +330,9 @@ fn contains_placement_tile_delta(events: &[SessionEvent], object: Object) -> boo
             .tiles
             .iter()
             .any(|tile| tile_at(tile, object.at)),
-        SessionEvent::WorldMapSnapshot(delta) => delta
-            .value
-            .tiles
-            .iter()
-            .any(|tile| tile_at(tile, object.at)),
+        SessionEvent::WorldMapSnapshot(delta) => {
+            delta.value.tiles.iter().any(|tile| tile_at(tile, object.at))
+        }
         _ => false,
     })
 }
@@ -362,10 +353,7 @@ pub(super) fn require_committed_tool_reply(
     let identity = || {
         format!(
             "step=use-{appearance} status={:?} command_id={} server_sequence={} payload_len={}",
-            reply.status,
-            reply.command_id,
-            reply.server_sequence,
-            reply.payload.len()
+            reply.status, reply.command_id, reply.server_sequence, reply.payload.len()
         )
     };
     if reply.status != CommandStatus::Accepted {
@@ -394,7 +382,10 @@ async fn use_tool(
         use_with_position: None,
     };
     let payload = encode_item_use_intent(&intent).map_err(|e| format!("tool-intent:{e:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     require_committed_tool_reply(&reply, object.appearance)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -437,15 +428,9 @@ async fn verify_after_relog(
         return Err(format!("step=relog-{name} observed=reused-session").into());
     }
     approach(client, world, &[object], object.appearance).await?;
-    let snapshot = client
-        .session_mut()
-        .world_map_snapshot()
+    let snapshot = client.session_mut().world_map_snapshot()
         .ok_or("step=relog observed=missing-map-snapshot")?;
-    if !snapshot
-        .tiles
-        .iter()
-        .any(|tile| tile_has(tile, object, after))
-    {
+    if !snapshot.tiles.iter().any(|tile| tile_has(tile, object, after)) {
         return Err(format!(
             "step=relog-{name} observed=transformed-placement-missing position={:?} expected={after}",
             object.at
@@ -498,9 +483,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     client.take_events();
     let reply = client
         .session_mut()
-        .world_context_use(
-            &encode_item_use_intent(&stale).map_err(|e| format!("stale-intent:{e:?}"))?,
-        )
+        .world_context_use(&encode_item_use_intent(&stale).map_err(|e| format!("stale-intent:{e:?}"))?)
         .await?;
     let refusal = decode_use_result(&reply.payload).map_err(|e| format!("stale-result:{e:?}"))?;
     if reply.status != CommandStatus::Accepted || refusal == UseDisposition::Committed {

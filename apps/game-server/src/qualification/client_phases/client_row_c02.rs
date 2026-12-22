@@ -27,7 +27,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_world(clients, 0xc2).await?;
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    travel_to_spawn(
+        &mut client,
+        world,
+        &metadata.spawns,
+        "oteryn:creature.rat",
+    )
+    .await?;
     let target = client
         .world_entities()
         .and_then(|entities| {
@@ -66,7 +72,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .equipment
             .iter()
             .filter(|item| item.slot == item_view::EquipmentSlot::Ammo)
-            .map(|item| format!("{} {}\n", item.item.item_definition_ref, item.item.count))
+            .map(|item| {
+                format!(
+                    "{} {}\n",
+                    item.item.item_definition_ref, item.item.count
+                )
+            })
             .collect::<String>();
         write_capture("c02-expected.txt", expected.as_bytes());
     }

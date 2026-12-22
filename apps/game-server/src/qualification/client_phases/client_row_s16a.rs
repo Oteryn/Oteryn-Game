@@ -12,9 +12,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "S16A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("S16A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -111,15 +109,8 @@ async fn talk(
     if conversation.open.map(|(actor, _)| actor) != Some(npc) || conversation.lines != [step.line] {
         return Err(format!("step={} different conversation {conversation:?}", step.name).into());
     }
-    capture(
-        &format!("s16a-{}-conversation.bin", step.name),
-        &delta.payload,
-    );
-    let identity: String = npc
-        .identity
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    capture(&format!("s16a-{}-conversation.bin", step.name), &delta.payload);
+    let identity: String = npc.identity.iter().map(|byte| format!("{byte:02x}")).collect();
     Ok(format!(
         "{}\t{}\t{}\t{}\t{}\t{identity}:{}\t{}\n",
         step.name,
@@ -188,9 +179,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=S16a.client status=CAPTURED evidence={observed}"
         )),

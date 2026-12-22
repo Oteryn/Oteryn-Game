@@ -18,8 +18,9 @@ fn doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
             for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let appearance =
-                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
+                let appearance = crate::map::palette_appearance(
+                    &manifest.palette[item.palette as usize].key,
+                );
                 let at = TilePos {
                     x: tile.x,
                     y: tile.y,
@@ -57,14 +58,10 @@ async fn next_overlay(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        if let Some(entry) = client
-            .take_events()
-            .into_iter()
-            .find_map(|event| match event {
-                SessionEvent::WorldObjectOverlay(delta) => Some(delta),
-                _ => None,
-            })
-        {
+        if let Some(entry) = client.take_events().into_iter().find_map(|event| match event {
+            SessionEvent::WorldObjectOverlay(delta) => Some(delta),
+            _ => None,
+        }) {
             return Ok(entry);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -127,7 +124,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .ok_or_else(|| format!("M05 client capture found no {family} door"))?;
         let from = tile(client.world_spatial().actor_position)?;
         let path = route(world, from, |at| {
-            at.floor == door.at.floor && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
+            at.floor == door.at.floor
+                && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
         })
         .ok_or_else(|| format!("M05 client capture has no route to {family} door"))?;
         walk(&mut client, world, &path).await?;

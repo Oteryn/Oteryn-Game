@@ -5,9 +5,7 @@ use oteryn_protocol_oteryn::{actor_spell, world_spatial};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::observe(capture(clients)).await {
-        Ok(()) => {
-            evidence("e2e_all scenario=M11a.client status=CAPTURED evidence=levitate-up-and-down")
-        }
+        Ok(()) => evidence("e2e_all scenario=M11a.client status=CAPTURED evidence=levitate-up-and-down"),
         Err(error) => evidence(&format!(
             "e2e_all scenario=M11a.client status=FAIL evidence={error}"
         )),
@@ -29,12 +27,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         let events = client.take_events();
         let spatial = events.iter().find_map(|event| match event {
             SessionEvent::WorldSpatial(delta) => Some(delta.value),
-            SessionEvent::WorldSpatialEntities(delta) => {
-                Some(world_spatial::WorldSpatialObservation {
-                    content_generation: delta.value.content_generation,
-                    actor_position: delta.value.actor_position,
-                })
-            }
+            SessionEvent::WorldSpatialEntities(delta) => Some(world_spatial::WorldSpatialObservation {
+                content_generation: delta.value.content_generation,
+                actor_position: delta.value.actor_position,
+            }),
             _ => None,
         });
         let vitals = events.iter().find_map(|event| match event {
@@ -57,12 +53,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
 
 fn write_captures(
     directory: &Path,
-    captures: &[(
-        &str,
-        CommandStatus,
-        Option<world_spatial::WorldSpatialObservation>,
-        Option<actor_spell::ActorVitals>,
-    )],
+    captures: &[(&str, CommandStatus, Option<world_spatial::WorldSpatialObservation>, Option<actor_spell::ActorVitals>)],
 ) -> TestResult {
     let mut expected = String::new();
     for (name, status, spatial, vitals) in captures {

@@ -12,9 +12,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "P09_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("P09_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -63,12 +61,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     };
     let expected = format!(
         "lane_day={}\nstreak={}\njokers={}\nclaimed={}\nclaim_enabled={}\nclaim_status={status}\nclaim_disposition={}\n",
-        wall.lane_day,
-        wall.streak,
-        wall.jokers,
-        wall.claimed,
-        wall.claim_enabled,
-        result.disposition
+        wall.lane_day, wall.streak, wall.jokers, wall.claimed, wall.claim_enabled, result.disposition
     );
     capture("p09-expected.txt", expected.as_bytes());
     super::full_row_p05::logout_after_combat(&mut client).await?;
@@ -76,9 +69,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P09.client status=CAPTURED evidence={expected}"
         )),

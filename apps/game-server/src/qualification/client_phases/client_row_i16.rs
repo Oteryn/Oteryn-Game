@@ -5,13 +5,9 @@ use oteryn_protocol_oteryn::inspection as inspect;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(30), verdict::observe(capture(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(30), verdict::observe(capture(clients))).await;
     let (status, evidence_detail) = match result {
-        Ok(Ok(item)) => (
-            "PASS",
-            format!("definition={};name={}", item.definition_ref, item.name),
-        ),
+        Ok(Ok(item)) => ("PASS", format!("definition={};name={}", item.definition_ref, item.name)),
         Ok(Err(error)) => ("FAIL", error.to_string().replace([' ', '\n', '\r'], "_")),
         Err(_) => ("FAIL", "capture-timeout".into()),
     };
@@ -54,9 +50,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<inspect::InspectedItem
             .attributes
             .iter()
             .any(|(label, _)| label.starts_with("Imbuement Slot "));
-        let has_weight = item.attributes.iter().any(|(label, value)| {
-            (label == "Weight" || label == "Total Weight") && value != "0.00 oz"
-        });
+        let has_weight = item
+            .attributes
+            .iter()
+            .any(|(label, value)| (label == "Weight" || label == "Total Weight") && value != "0.00 oz");
         if has_imbuement && has_weight {
             capture_files(&response.payload, item);
             super::full_row_p05::logout_after_combat(&mut client).await?;
@@ -73,19 +70,11 @@ fn capture_files(payload: &[u8], item: &inspect::InspectedItem) {
     let directory = Path::new(&directory);
     let expected = visible_item(item);
     for (name, result) in [
-        (
-            "i16-inspection.bin",
-            std::fs::write(directory.join("i16-inspection.bin"), payload),
-        ),
-        (
-            "i16-expected.txt",
-            std::fs::write(directory.join("i16-expected.txt"), expected),
-        ),
+        ("i16-inspection.bin", std::fs::write(directory.join("i16-inspection.bin"), payload)),
+        ("i16-expected.txt", std::fs::write(directory.join("i16-expected.txt"), expected)),
     ] {
         if let Err(error) = result {
-            evidence(&format!(
-                "I16_CAPTURE_WRITE_ERROR file={name} error={error}"
-            ));
+            evidence(&format!("I16_CAPTURE_WRITE_ERROR file={name} error={error}"));
         }
     }
 }

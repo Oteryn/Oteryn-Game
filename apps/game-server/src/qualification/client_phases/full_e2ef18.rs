@@ -71,9 +71,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
     let result = tokio::time::timeout(Duration::from_secs(600), journey(&mut row, clients))
         .await
-        .unwrap_or_else(|_| {
-            Err("step=journey observed=timeout-600s need=responsive-combat-progression".into())
-        });
+        .unwrap_or_else(|_| Err("step=journey observed=timeout-600s need=responsive-combat-progression".into()));
     row.finish(&result);
 }
 
@@ -88,9 +86,7 @@ async fn admitted_capacity(client: &mut DevClientSession) -> TestResult<u32> {
             }
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(
-                "step=level-and-maxima observed=no-capacity-frame need=admission-capacity".into(),
-            );
+            return Err("step=level-and-maxima observed=no-capacity-frame need=admission-capacity".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
@@ -105,22 +101,13 @@ fn source_capacity(vocation: crate::spell::Vocation, level: u32) -> TestResult<u
     let profile = table["vocations"]
         .as_object()
         .and_then(|vocations| {
-            vocations
-                .iter()
-                .find(|(key, _)| crate::spell::Vocation::from_key(key) == Some(vocation))
+            vocations.iter().find(|(key, _)| crate::spell::Vocation::from_key(key) == Some(vocation))
         })
         .map(|(_, profile)| profile)
         .ok_or("source capacity vocation missing")?;
-    let rookie = profile["rookie_until_level"]
-        .as_u64()
-        .ok_or("source rookie level missing")?;
-    let curve = &profile["capacity"][if u64::from(level) < rookie {
-        "rookie_total"
-    } else {
-        "total"
-    }];
-    let (Some(factor), Some(offset)) = (curve["level_factor"].as_i64(), curve["offset"].as_i64())
-    else {
+    let rookie = profile["rookie_until_level"].as_u64().ok_or("source rookie level missing")?;
+    let curve = &profile["capacity"][if u64::from(level) < rookie { "rookie_total" } else { "total" }];
+    let (Some(factor), Some(offset)) = (curve["level_factor"].as_i64(), curve["offset"].as_i64()) else {
         return Err("source capacity curve missing".into());
     };
     Ok(u32::try_from((factor * i64::from(level) + offset) * 100)?)
@@ -136,17 +123,13 @@ async fn stats(client: &mut DevClientSession) -> TestResult<GeneralStats> {
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(
-            format!("step=general-stats observed={reply:?} need=accepted-GeneralStats").into(),
-        );
+        return Err(format!("step=general-stats observed={reply:?} need=accepted-GeneralStats").into());
     }
     if general_stats::validate(&reply.payload, general_stats::selected(client)).is_err()
         || reply.payload.first() != Some(&(CharacterTab::GeneralStats as u8))
         || reply.payload[33] > 1
     {
-        return Err(
-            "step=general-stats observed=malformed-frame need=negotiated-GeneralStats".into(),
-        );
+        return Err("step=general-stats observed=malformed-frame need=negotiated-GeneralStats".into());
     }
     let mut skills = [0; 7];
     for (slot, bytes) in skills
@@ -185,9 +168,7 @@ async fn skills(client: &mut DevClientSession) -> TestResult<SkillProgressSnapsh
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(
-            format!("step=skill-progress observed={reply:?} need=accepted-capability-279").into(),
-        );
+        return Err(format!("step=skill-progress observed={reply:?} need=accepted-capability-279").into());
     }
     SkillProgressSnapshot::decode(&reply.payload)
         .ok_or_else(|| "step=skill-progress observed=malformed-frame need=160-byte-snapshot".into())
@@ -197,9 +178,7 @@ async fn progress(client: &mut DevClientSession) -> TestResult<Progress> {
     Ok(Progress {
         stats: stats(client).await?,
         skills: skills(client).await?,
-        vitals: *client
-            .actor_vitals()
-            .ok_or("step=vitals observed=missing-frame")?,
+        vitals: *client.actor_vitals().ok_or("step=vitals observed=missing-frame")?,
     })
 }
 
@@ -224,17 +203,10 @@ fn rat_spawns() -> TestResult<Vec<TilePos>> {
             floor,
         })
         .collect();
-    positions.sort_by_key(|position| {
-        (
-            position.x.abs_diff(TOWN.x) + position.y.abs_diff(TOWN.y),
-            position.floor,
-        )
-    });
+    positions.sort_by_key(|position| (position.x.abs_diff(TOWN.x) + position.y.abs_diff(TOWN.y), position.floor));
     positions.dedup();
     if positions.is_empty() {
-        return Err(
-            "step=spawn-selection observed=no-rat-in-bundle need=weak-creature-spawn".into(),
-        );
+        return Err("step=spawn-selection observed=no-rat-in-bundle need=weak-creature-spawn".into());
     }
     Ok(positions)
 }
@@ -256,10 +228,7 @@ async fn approach_rat(
     positions: &[TilePos],
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|cell| !cell.protection_zone())
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| !cell.protection_zone())
             && positions.iter().any(|spawn| {
                 spawn.floor == at.floor && spawn.x.abs_diff(at.x).max(spawn.y.abs_diff(at.y)) <= 1
             })
@@ -273,21 +242,13 @@ async fn approach_rat(
             entities.iter().find(|entry| {
                 entry.kind == EntityKind::Creature
                     && entry.position.floor == here.floor
-                    && entry
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entry.position.y.abs_diff(here.y))
-                        <= 1
+                    && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
             })
         }) {
             return Ok(*target);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(
-                "step=walk-to-weak-spawn observed=no-adjacent-creature-frame need=spawn-respawn"
-                    .into(),
-            );
+            return Err("step=walk-to-weak-spawn observed=no-adjacent-creature-frame need=spawn-respawn".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
@@ -298,20 +259,13 @@ async fn kill(
     client: &mut DevClientSession,
     target: oteryn_dev_client::WorldSpatialEntity,
 ) -> TestResult {
-    let reply = client
-        .session_mut()
-        .attack_target(Some(&target.entity))
-        .await?;
+    let reply = client.session_mut().attack_target(Some(&target.entity)).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
-        return Err(
-            format!("step=melee-attack observed={reply:?} need=accepted-adjacent-attack").into(),
-        );
+        return Err(format!("step=melee-attack observed={reply:?} need=accepted-adjacent-attack").into());
     }
     let mut health = match target.detail {
         EntityDetail::Actor { health_percent, .. } => health_percent,
-        _ => {
-            return Err("step=melee-attack observed=target-without-health need=actor-frame".into());
-        }
+        _ => return Err("step=melee-attack observed=target-without-health need=actor-frame".into()),
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     let mut damaged = false;
@@ -333,25 +287,16 @@ async fn kill(
                 }
             }
         }
-        if client
-            .world_entities()
-            .is_some_and(|entities| entities.get(&target.entity).is_none())
-        {
+        if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step=melee-kill observed=timeout damage-frame={damaged} need=creature-death"
-            )
-            .into());
+            return Err(format!("step=melee-kill observed=timeout damage-frame={damaged} need=creature-death").into());
         }
     }
     let stopped = client.session_mut().attack_target(None).await?;
     if !damaged || stopped.disposition != AttackIntentDisposition::Ok {
-        return Err(format!(
-            "step=melee-kill observed=damage-{damaged}/stop-{stopped:?} need=damage-and-stop"
-        )
-        .into());
+        return Err(format!("step=melee-kill observed=damage-{damaged}/stop-{stopped:?} need=damage-and-stop").into());
     }
     Ok(())
 }
@@ -387,11 +332,7 @@ async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
                 client.service_liveness(Duration::from_millis(250)).await?;
                 client.take_events();
             }
-            _ => {
-                return Err(
-                    format!("step=logout observed={reply:?} need=accepted-after-lock").into(),
-                );
-            }
+            _ => return Err(format!("step=logout observed={reply:?} need=accepted-after-lock").into()),
         }
     }
 }
@@ -408,26 +349,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let own = client
         .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .find(|entry| entry.entity.identity == *entities.own_identity())
-        })
+        .and_then(|entities| entities.iter().find(|entry| entry.entity.identity == *entities.own_identity()))
         .copied()
         .ok_or("step=non-attackable-refusal observed=own-entity-absent")?;
-    let refusal = client
-        .session_mut()
-        .attack_target(Some(&own.entity))
-        .await?;
+    let refusal = client.session_mut().attack_target(Some(&own.entity)).await?;
     if refusal.disposition == AttackIntentDisposition::Ok {
-        return Err(
-            "step=non-attackable-refusal observed=accepted-player-self need=refusal".into(),
-        );
+        return Err("step=non-attackable-refusal observed=accepted-player-self need=refusal".into());
     }
-    row.pass(
-        "non-attackable-refusal",
-        format!("reply={:?}", refusal.disposition),
-    );
+    row.pass("non-attackable-refusal", format!("reply={:?}", refusal.disposition));
 
     let mut previous = baseline;
     let mut exact_xp = None;
@@ -438,17 +367,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.pass("walk-to-weak-spawn", format!("target={:?}", target.entity));
         kill(&mut client, target).await?;
         let after = progress(&mut client).await?;
-        let delta = after
-            .stats
-            .experience
-            .checked_sub(previous.stats.experience)
-            .ok_or(
-                "step=exact-kill-experience observed=experience-regressed need=positive-delta",
-            )?;
+        let delta = after.stats.experience.checked_sub(previous.stats.experience).ok_or(
+            "step=exact-kill-experience observed=experience-regressed need=positive-delta",
+        )?;
         if delta == 0 {
-            return Err(
-                "step=exact-kill-experience observed=zero-delta need=creature-experience".into(),
-            );
+            return Err("step=exact-kill-experience observed=zero-delta need=creature-experience".into());
         }
         if let Some(expected) = exact_xp {
             if delta != expected {
@@ -456,30 +379,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             }
         } else {
             exact_xp = Some(delta);
-            row.pass(
-                "exact-kill-experience",
-                format!("creature=oteryn:creature.rat delta={delta}"),
-            );
+            row.pass("exact-kill-experience", format!("creature=oteryn:creature.rat delta={delta}"));
         }
         if melee_progress(&baseline.skills, &after.skills) {
-            row.pass(
-                "melee-skill-progress",
-                format!(
-                    "before={:?} after={:?}",
-                    baseline.skills.skills, after.skills.skills
-                ),
-            );
+            row.pass("melee-skill-progress", format!("before={:?} after={:?}", baseline.skills.skills, after.skills.skills));
         }
         if after.stats.level > baseline.stats.level {
             levelled = Some(after);
         }
         previous = after;
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step=level-and-maxima observed=timeout level={} xp={} need=next-level",
-                after.stats.level, after.stats.experience
-            )
-            .into());
+            return Err(format!("step=level-and-maxima observed=timeout level={} xp={} need=next-level", after.stats.level, after.stats.experience).into());
         }
     }
     let reached = levelled.ok_or("step=level-and-maxima observed=no-level")?;
@@ -501,33 +411,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         })
         .map(|spell| spell.name.as_str())
         .collect();
-    let next = spells_after
-        .iter()
-        .filter(|spell| !spell.learned && spell.level > reached.stats.level)
-        .map(|spell| spell.level)
-        .min();
+    let next = spells_after.iter().filter(|spell| !spell.learned && spell.level > reached.stats.level).map(|spell| spell.level).min();
     if spells_after
         .iter()
         .any(|spell| spell.level == reached.stats.level && !spell.learned)
         && eligible.is_empty()
     {
-        return Err(format!(
-            "step=automatic-spell-learning observed=no-learned-level-{}-spell need=catalog-delta",
-            reached.stats.level
-        )
-        .into());
+        return Err(format!("step=automatic-spell-learning observed=no-learned-level-{}-spell need=catalog-delta", reached.stats.level).into());
     }
-    row.pass(
-        "automatic-spell-learning",
-        if eligible.is_empty() {
-            format!(
-                "no-unlock-at-level-{} next-required-level={next:?}",
-                reached.stats.level
-            )
-        } else {
-            format!("new-level-spells={eligible:?}")
-        },
-    );
+    row.pass("automatic-spell-learning", if eligible.is_empty() { format!("no-unlock-at-level-{} next-required-level={next:?}", reached.stats.level) } else { format!("new-level-spells={eligible:?}") });
 
     ordinary_logout(&mut client).await?;
     drop(client);
@@ -542,24 +434,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=fresh-admission-persistence observed={persisted:?} expected={reached:?} need=durable-xp-level-skills").into());
     }
     let persisted_spells = learned(&mut fresh)?;
-    if spells_after
-        .iter()
-        .filter(|spell| spell.learned)
-        .any(|spell| {
-            !persisted_spells
-                .iter()
-                .any(|saved| saved.cast_index == spell.cast_index && saved.learned)
-        })
-    {
+    if spells_after.iter().filter(|spell| spell.learned).any(|spell| !persisted_spells.iter().any(|saved| saved.cast_index == spell.cast_index && saved.learned)) {
         return Err("step=fresh-admission-persistence observed=learned-spell-missing need=durable-known-spells".into());
     }
-    row.pass(
-        "fresh-admission-persistence",
-        format!(
-            "xp={} level={} skill-progress-retained",
-            persisted.stats.experience, persisted.stats.level
-        ),
-    );
+    row.pass("fresh-admission-persistence", format!("xp={} level={} skill-progress-retained", persisted.stats.experience, persisted.stats.level));
     ordinary_logout(&mut fresh).await?;
 
     let gained = source_capacity(vocation, reached.stats.level)?
@@ -568,18 +446,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if capacity_after.checked_sub(capacity_before) != Some(gained) {
         return Err(format!("step=level-and-maxima observed=capacity-{capacity_before}=>{capacity_after} need=source-gain-{gained}").into());
     }
-    row.pass(
-        "level-and-maxima",
-        format!(
-            "level={}=>{} health={}=>{} mana={}=>{} capacity={capacity_before}=>{capacity_after}",
-            baseline.stats.level,
-            reached.stats.level,
-            baseline.vitals.max_health,
-            reached.vitals.max_health,
-            baseline.vitals.max_mana,
-            reached.vitals.max_mana
-        ),
-    );
+    row.pass("level-and-maxima", format!("level={}=>{} health={}=>{} mana={}=>{} capacity={capacity_before}=>{capacity_after}", baseline.stats.level, reached.stats.level, baseline.vitals.max_health, reached.vitals.max_health, baseline.vitals.max_mana, reached.vitals.max_mana));
     Ok(())
 }
 
@@ -591,18 +458,9 @@ mod tests {
     fn source_capacity_grows_by_the_vocation_gain() -> TestResult {
         use crate::spell::Vocation;
         assert_eq!(source_capacity(Vocation::Sorcerer, 8)?, 47_000);
-        assert_eq!(
-            source_capacity(Vocation::Sorcerer, 9)? - source_capacity(Vocation::Sorcerer, 8)?,
-            1_000
-        );
-        assert_eq!(
-            source_capacity(Vocation::Knight, 8)? - source_capacity(Vocation::Knight, 7)?,
-            1_000
-        );
-        assert_eq!(
-            source_capacity(Vocation::Knight, 9)? - source_capacity(Vocation::Knight, 8)?,
-            2_500
-        );
+        assert_eq!(source_capacity(Vocation::Sorcerer, 9)? - source_capacity(Vocation::Sorcerer, 8)?, 1_000);
+        assert_eq!(source_capacity(Vocation::Knight, 8)? - source_capacity(Vocation::Knight, 7)?, 1_000);
+        assert_eq!(source_capacity(Vocation::Knight, 9)? - source_capacity(Vocation::Knight, 8)?, 2_500);
         Ok(())
     }
 

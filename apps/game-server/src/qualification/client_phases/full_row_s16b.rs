@@ -57,31 +57,18 @@ impl Row {
         }
         evidence(&format!(
             "e2e_all scenario=S16b.full status={} seconds={:.3}",
-            if result.is_ok() && self.passed.len() == ACTIONS.len() {
-                "PASS"
-            } else {
-                "FAIL"
-            },
+            if result.is_ok() && self.passed.len() == ACTIONS.len() { "PASS" } else { "FAIL" },
             self.started.elapsed().as_secs_f64()
         ));
     }
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let mut row = Row {
-        passed: BTreeSet::new(),
-        started: std::time::Instant::now(),
-    };
-    let result = verdict::indexed_timeout(
-        Duration::from_secs(480),
-        verdict::observe(journey(&mut row, clients)),
-    )
-    .await;
+    let mut row = Row { passed: BTreeSet::new(), started: std::time::Instant::now() };
+    let result = verdict::indexed_timeout(Duration::from_secs(480), verdict::observe(journey(&mut row, clients))).await;
     row.finish(match result {
         Ok(result) => result,
-        Err(_) => Err(
-            "step deadline after real player command; server supplied no completing frame".into(),
-        ),
+        Err(_) => Err("step deadline after real player command; server supplied no completing frame".into()),
     });
 }
 
@@ -97,60 +84,39 @@ pub(super) struct Stats {
 fn decode_stats(payload: &[u8], vocation_selected: bool) -> TestResult<Stats> {
     let vocation = general_stats::validate(payload, vocation_selected)?;
     if payload[0] != 1 || payload[33] > 1 {
-        return Err(format!(
-            "GeneralStats malformed: len={} tab={:?}",
-            payload.len(),
-            payload.first()
-        )
-        .into());
+        return Err(format!("GeneralStats malformed: len={} tab={:?}", payload.len(), payload.first()).into());
     }
     Ok(Stats {
         xp: u64::from_le_bytes(payload[1..9].try_into()?),
         level: u32::from_le_bytes(payload[9..13].try_into()?),
         magic: u16::from_le_bytes(payload[13..15].try_into()?),
-        skills: std::array::from_fn(|i| {
-            u16::from_le_bytes([payload[15 + i * 2], payload[16 + i * 2]])
-        }),
+        skills: std::array::from_fn(|i| u16::from_le_bytes([payload[15 + i * 2], payload[16 + i * 2]])),
         vocation,
     })
 }
 
 async fn stats(client: &mut DevClientSession) -> TestResult<Stats> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[1, 0, 0, 1],
-        )
-        .await?;
+    let reply = client.session_mut().gated_command(
+        wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+        wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        &[1, 0, 0, 1],
+    ).await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "GeneralStats query status={:?} payload={:?}",
-            reply.status, reply.payload
-        )
-        .into());
+        return Err(format!("GeneralStats query status={:?} payload={:?}", reply.status, reply.payload).into());
     }
     decode_stats(&reply.payload, general_stats::selected(client))
 }
 
 async fn trained(client: &mut DevClientSession) -> TestResult<SkillProgressSnapshot> {
     use oteryn_protocol_oteryn::skill_progress as wire;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_SKILL_PROGRESS_V1,
-            wire::COMMAND_TYPE_SKILL_PROGRESS_QUERY,
-            &[],
-        )
-        .await?;
+    let reply = client.session_mut().gated_command(
+        wire::CAPABILITY_SKILL_PROGRESS_V1,
+        wire::COMMAND_TYPE_SKILL_PROGRESS_QUERY,
+        &[],
+    ).await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "SkillProgress query status={:?} payload={:?}",
-            reply.status, reply.payload
-        )
-        .into());
+        return Err(format!("SkillProgress query status={:?} payload={:?}", reply.status, reply.payload).into());
     }
     SkillProgressSnapshot::decode(&reply.payload)
         .ok_or_else(|| "SkillProgress reply missing or malformed".into())
@@ -164,53 +130,33 @@ async fn talk(
     line: &str,
 ) -> TestResult {
     use oteryn_protocol_oteryn::npc_service as wire;
-    let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
-        npc_actor: npc,
-        text: text.into(),
-    })
-    .map_err(|error| format!("step NPC {text} encode: {error:?}"))?;
+    let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent { npc_actor: npc, text: text.into() })
+        .map_err(|error| format!("step NPC {text} encode: {error:?}"))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_NPC_SERVICE_V1,
-                wire::COMMAND_TYPE_NPC_TALK_INTENT,
-                &payload,
-            )
-            .await?;
+        let reply = client.session_mut().gated_command(
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        ).await?;
         if reply.status != CommandStatus::Accepted {
-            return Err(format!(
-                "step NPC {text} command status={:?} payload={:?}",
-                reply.status, reply.payload
-            )
-            .into());
+            return Err(format!("step NPC {text} command status={:?} payload={:?}", reply.status, reply.payload).into());
         }
         let observed = wire::decode_npc_intent_result(&reply.payload)
             .map_err(|error| format!("step NPC {text} result: {error:?}"))?;
-        if observed == wire::NpcIntentDisposition::RateLimited
-            && tokio::time::Instant::now() < deadline
-        {
+        if observed == wire::NpcIntentDisposition::RateLimited && tokio::time::Instant::now() < deadline {
             client.service_liveness(Duration::from_millis(50)).await?;
             client.take_events();
             continue;
         }
         if observed != disposition {
-            return Err(format!(
-                "step NPC {text} disposition={observed:?}, expected={disposition:?}"
-            )
-            .into());
+            return Err(format!("step NPC {text} disposition={observed:?}, expected={disposition:?}").into());
         }
         break reply;
     };
     loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
-        if delta.server_sequence <= reply.server_sequence {
-            continue;
-        }
+        let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+        if delta.server_sequence <= reply.server_sequence { continue; }
         let conversation = wire::decode_npc_conversation(&delta.payload)
             .map_err(|error| format!("step NPC {text} conversation: {error:?}"))?;
         if conversation.open.map(|(actor, _)| actor) != Some(npc) || conversation.lines != [line] {
@@ -225,17 +171,11 @@ async fn approach(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    let npc = npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == "oteryn:npc.oressa")
+    let npc = npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.oressa")
         .ok_or("step approach: compiled Oressa placement missing")?;
     let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        npc.placements
-            .iter()
-            .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
-    })
-    .ok_or("step approach: no legitimate walking route to Oressa")?;
+        npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
+    }).ok_or("step approach: no legitimate walking route to Oressa")?;
     walk_town_actions(client, world, &path).await?;
     npc_lookup::live_npc(client, world, npc).await
 }
@@ -253,34 +193,15 @@ pub(super) async fn earn_level_eight(
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("step level-8 timeout after ATTACK: observed={before:?}; server needs reachable credited spawns").into());
         }
-        super::travel_to_spawn(client, world, spawns, "oteryn:creature.rat")
-            .await
-            .map_err(|error| {
-                verdict::record_error(verdict::IndexedError::as_error(&error));
-                verdict::context(format!("step level-8 legitimate rat route: {error}"), error)
-            })?;
+        super::travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await
+            .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step level-8 legitimate rat route: {error}"), error) })?;
         let here = client.world_spatial().actor_position;
-        let target = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entry| {
-                    entry.kind == EntityKind::Creature
-                        && entry.position.floor == here.floor
-                        && entry
-                            .position
-                            .x
-                            .abs_diff(here.x)
-                            .max(entry.position.y.abs_diff(here.y))
-                            <= 1
-                })
-            })
-            .copied()
-            .ok_or("step level-8: no adjacent creature after walking")?;
+        let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
+            entry.kind == EntityKind::Creature && entry.position.floor == here.floor
+                && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
+        })).copied().ok_or("step level-8: no adjacent creature after walking")?;
         client.take_events();
-        let attack = client
-            .session_mut()
-            .attack_target(Some(&target.entity))
-            .await?;
+        let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
         if attack.disposition != AttackIntentDisposition::Ok {
             return Err(format!("step level-8 ATTACK reply={attack:?}").into());
         }
@@ -288,32 +209,21 @@ pub(super) async fn earn_level_eight(
         loop {
             client.service_liveness(Duration::from_millis(50)).await?;
             client.take_events();
-            if client
-                .world_entities()
-                .is_some_and(|entities| entities.get(&target.entity).is_none())
-            {
+            if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
                 let after = stats(client).await?;
                 if after.xp <= before.xp || after.level < before.level {
-                    return Err(format!(
-                        "step level-8 removed creature but missing XP delta: {before:?}->{after:?}"
-                    )
-                    .into());
+                    return Err(format!("step level-8 removed creature but missing XP delta: {before:?}->{after:?}").into());
                 }
                 before = after;
                 break;
             }
             if tokio::time::Instant::now() >= kill_deadline {
-                return Err(format!(
-                    "step level-8 ATTACK accepted but creature/XP delta timed out: {attack:?}"
-                )
-                .into());
+                return Err(format!("step level-8 ATTACK accepted but creature/XP delta timed out: {attack:?}").into());
             }
         }
     }
     client.session_mut().attack_target(None).await?;
-    if before.level != 8 {
-        return Err(format!("step level-8 overshot exact level: {before:?}").into());
-    }
+    if before.level != 8 { return Err(format!("step level-8 overshot exact level: {before:?}").into()); }
     Ok(before)
 }
 
@@ -327,9 +237,7 @@ fn assert_consistent(stats: &Stats, skills: &SkillProgressSnapshot) -> TestResul
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
+    if client.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err("logout refusal after vocation commands".into());
     }
     Ok(())
@@ -343,12 +251,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
+    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     // Character zero is intentionally used: S16a owns Character one later in this phase.
     let mut client = connect_character(clients, 0xb0, 0).await?;
     let initial_session = client.join_snapshot().game_session_id;
@@ -360,36 +263,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let initial_skills = trained(&mut client).await?;
     assert_consistent(&initial, &initial_skills)?;
-    if initial.level >= 8 {
-        return Err(format!("step initial prerequisite already level {}", initial.level).into());
-    }
+    if initial.level >= 8 { return Err(format!("step initial prerequisite already level {}", initial.level).into()); }
     row.pass("initial-snapshots", (&initial, &initial_skills));
 
     let npc = approach(&mut client, world, &metadata.npcs).await?;
-    talk(
-        &mut client,
-        npc,
-        "hi",
-        NpcIntentDisposition::Ok,
-        "Welcome. Ask about a vocation when you are ready to choose.",
-    )
-    .await?;
-    talk(
-        &mut client,
-        npc,
-        "knight",
-        NpcIntentDisposition::Ok,
-        "Do you wish to become a knight? Say yes to confirm, or no to reconsider.",
-    )
-    .await?;
-    talk(
-        &mut client,
-        npc,
-        "yes",
-        NpcIntentDisposition::Rejected,
-        "Reach level 8 before making your first vocation choice.",
-    )
-    .await?;
+    talk(&mut client, npc, "hi", NpcIntentDisposition::Ok, "Welcome. Ask about a vocation when you are ready to choose.").await?;
+    talk(&mut client, npc, "knight", NpcIntentDisposition::Ok, "Do you wish to become a knight? Say yes to confirm, or no to reconsider.").await?;
+    talk(&mut client, npc, "yes", NpcIntentDisposition::Rejected, "Reach level 8 before making your first vocation choice.").await?;
     if stats(&mut client).await? != initial || trained(&mut client).await? != initial_skills {
         return Err("step underlevel refusal changed stats or trained progress".into());
     }
@@ -409,30 +289,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     assert_consistent(&before, &before_skills)?;
     let npc = approach(&mut client, world, &metadata.npcs).await?;
-    talk(
-        &mut client,
-        npc,
-        "hi",
-        NpcIntentDisposition::Ok,
-        "Welcome. Ask about a vocation when you are ready to choose.",
-    )
-    .await?;
-    talk(
-        &mut client,
-        npc,
-        "knight",
-        NpcIntentDisposition::Ok,
-        "Do you wish to become a knight? Say yes to confirm, or no to reconsider.",
-    )
-    .await?;
-    talk(
-        &mut client,
-        npc,
-        "yes",
-        NpcIntentDisposition::Ok,
-        "Your vocation is now knight.",
-    )
-    .await?;
+    talk(&mut client, npc, "hi", NpcIntentDisposition::Ok, "Welcome. Ask about a vocation when you are ready to choose.").await?;
+    talk(&mut client, npc, "knight", NpcIntentDisposition::Ok, "Do you wish to become a knight? Say yes to confirm, or no to reconsider.").await?;
+    talk(&mut client, npc, "yes", NpcIntentDisposition::Ok, "Your vocation is now knight.").await?;
     let after = stats(&mut client).await?;
     let knight = oteryn_protocol_oteryn::cyclopedia_character::vocation_id("knight")
         .ok_or("canonical knight vocation id missing")?;
@@ -445,54 +304,23 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let after_skills = trained(&mut client).await?;
     assert_consistent(&after, &after_skills)?;
-    if !before_skills.skills.iter().any(|skill| skill.progress > 0) || before_skills == after_skills
+    if !before_skills.skills.iter().any(|skill| skill.progress > 0)
+        || before_skills == after_skills
     {
         return Err(format!("step conversion missing earned nonzero training or converted delta: {before_skills:?}->{after_skills:?}; server needs to expose the committed conversion").into());
     }
     row.pass("confirmed-conversion", (&before_skills, &after_skills));
-    let vitals = *client
-        .actor_vitals()
-        .ok_or("step changed stats missing ActorVitals frame")?;
-    if vitals.health != 185
-        || vitals.max_health != 185
-        || vitals.mana != 90
-        || vitals.max_mana != 90
-    {
-        return Err(format!(
-            "step changed stats expected level-8 knight refill 185/90, observed={vitals:?}"
-        )
-        .into());
+    let vitals = *client.actor_vitals().ok_or("step changed stats missing ActorVitals frame")?;
+    if vitals.health != 185 || vitals.max_health != 185 || vitals.mana != 90 || vitals.max_mana != 90 {
+        return Err(format!("step changed stats expected level-8 knight refill 185/90, observed={vitals:?}").into());
     }
     row.pass("refilled-changed-stats", vitals);
 
-    talk(
-        &mut client,
-        npc,
-        "hi",
-        NpcIntentDisposition::Ok,
-        "Welcome. Ask about a vocation when you are ready to choose.",
-    )
-    .await?;
-    talk(
-        &mut client,
-        npc,
-        "druid",
-        NpcIntentDisposition::Ok,
-        "Do you wish to become a druid? Say yes to confirm, or no to reconsider.",
-    )
-    .await?;
-    talk(
-        &mut client,
-        npc,
-        "yes",
-        NpcIntentDisposition::Rejected,
-        "Reach level 8 before making your first vocation choice.",
-    )
-    .await?;
-    if stats(&mut client).await? != after
-        || trained(&mut client).await? != after_skills
-        || client.actor_vitals() != Some(&vitals)
-    {
+    talk(&mut client, npc, "hi", NpcIntentDisposition::Ok, "Welcome. Ask about a vocation when you are ready to choose.").await?;
+    talk(&mut client, npc, "druid", NpcIntentDisposition::Ok, "Do you wish to become a druid? Say yes to confirm, or no to reconsider.").await?;
+    talk(&mut client, npc, "yes", NpcIntentDisposition::Rejected, "Reach level 8 before making your first vocation choice.").await?;
+    if stats(&mut client).await? != after || trained(&mut client).await? != after_skills
+        || client.actor_vitals() != Some(&vitals) {
         return Err("step second-choice refusal changed committed frames".into());
     }
     row.pass("second-choice-refusal", "Rejected + unchanged frames");

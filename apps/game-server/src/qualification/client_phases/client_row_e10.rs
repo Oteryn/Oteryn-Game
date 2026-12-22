@@ -14,9 +14,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "E10_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("E10_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -43,12 +41,7 @@ async fn command(
     Ok(reply.payload)
 }
 
-fn request(
-    seed: u8,
-    offer: &wire::StoreOffer,
-    revision: &str,
-    price: u64,
-) -> wire::StorePurchaseRequest {
+fn request(seed: u8, offer: &wire::StoreOffer, revision: &str, price: u64) -> wire::StorePurchaseRequest {
     let mut id = [seed; 16];
     id[6] = 0x70 | (seed & 0x0f);
     id[8] = 0x80 | (seed & 0x3f);
@@ -149,20 +142,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let mut expected = format!("category={CATEGORY}\nbalance={}\n", page.total_coins);
     for row in &page.offers {
-        let _ = writeln!(
-            expected,
-            "offer={}|{}|{}|{}",
-            row.offer_key, row.title, row.price, row.currency
-        );
+        let _ = writeln!(expected, "offer={}|{}|{}|{}", row.offer_key, row.title, row.price, row.currency);
     }
     let _ = writeln!(expected, "purchased_index={index}");
-    let _ = writeln!(
-        expected,
-        "purchase={:?}|{}|{}",
-        accepted.code,
-        hex(&order),
-        hex(&operation)
-    );
+    let _ = writeln!(expected, "purchase={:?}|{}|{}", accepted.code, hex(&order), hex(&operation));
     let _ = writeln!(expected, "stale={:?}", stale.code);
     let _ = writeln!(
         expected,
@@ -179,18 +162,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("e10-history.bin", &history_payload);
     capture("e10-expected.txt", expected.as_bytes());
     super::full_row_p05::logout_after_combat(&mut client).await?;
-    Ok(format!(
-        "balance={} price={} order={}",
-        page.total_coins,
-        offer.price,
-        hex(&order)
-    ))
+    Ok(format!("balance={} price={} order={}", page.total_coins, offer.price, hex(&order)))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=E10.client status=CAPTURED evidence={observed}"
         )),

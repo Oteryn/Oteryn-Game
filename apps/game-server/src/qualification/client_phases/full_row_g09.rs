@@ -21,8 +21,7 @@ const WATCHES: [u32; 2] = [2906, 6091];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "watch-time-line-and-not-consumed".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -168,13 +167,8 @@ async fn acquire(
         client.service_liveness(Duration::from_millis(20)).await?;
         client.take_events();
     }
-    if client
-        .selected_capabilities()
-        .contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
-        && !client
-            .session_mut()
-            .inventory_npc_purchase_command_ids()
-            .contains(&purchase_command_id)
+    if client.selected_capabilities().contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
+        && !client.session_mut().inventory_npc_purchase_command_ids().contains(&purchase_command_id)
     {
         return Err("step=buy observed=missing-purchase-command-attribution".into());
     }
@@ -207,7 +201,10 @@ async fn use_target(
         use_with_position: None,
     })
     .map_err(|error| format!("step=encode observed={error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     let disposition = world_object::decode_use_result(&reply.payload)
         .map_err(|error| format!("step=use observed=reply-decode:{error:?}"))?;
     Ok((reply.status, disposition))

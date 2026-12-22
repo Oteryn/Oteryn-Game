@@ -181,7 +181,10 @@ async fn use_on(
         use_with_position: None,
     })
     .map_err(|error| format!("M09 USE-WITH encode: {error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     let disposition = decode_use_result(&reply.payload)
         .map_err(|error| format!("M09 USE-WITH reply status={:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
@@ -270,9 +273,11 @@ async fn buy(
                 }
                 continue;
             }
-            let window =
-                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
-                    .map_err(|e| format!("step 1 trade frame: {e:?}"))?;
+            let window = qualification_npc_trade_window(
+                &delta.payload,
+                client.selected_capabilities(),
+            )
+                .map_err(|e| format!("step 1 trade frame: {e:?}"))?;
             let (offer_index, offer) = window
                 .offers
                 .iter()
@@ -392,27 +397,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     while let Some(bait) = carried(&client, worm_ref) {
         let before = units(&client, worm_ref);
         let at = client.world_spatial().actor_position;
-        let moved = client
-            .move_item(&oteryn_dev_client::ItemMoveIntent {
-                source: bait.handle,
-                destination: oteryn_dev_client::ItemMoveDestination::Ground(
-                    oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                        x: at.x,
-                        y: at.y,
-                        floor: at.floor,
-                    },
-                ),
-            })
-            .await?;
+        let moved = client.move_item(&oteryn_dev_client::ItemMoveIntent {
+            source: bait.handle,
+            destination: oteryn_dev_client::ItemMoveDestination::Ground(
+                oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                    x: at.x, y: at.y, floor: at.floor,
+                },
+            ),
+        }).await?;
         settle(&mut client).await?;
         if moved.outcome != oteryn_dev_client::ItemMoveOutcome::Moved
             || units(&client, worm_ref) != before - u64::from(bait.count.get())
         {
-            return Err(format!(
-                "step=clear-spare-bait observed={moved:?} before={before} after={}",
-                units(&client, worm_ref)
-            )
-            .into());
+            return Err(format!("step=clear-spare-bait observed={moved:?} before={before} after={}", units(&client, worm_ref)).into());
         }
     }
     if units(&client, worm_ref) != 0 {
@@ -614,11 +611,7 @@ async fn hunt_corpse(
         .and_then(|entities| {
             entities.iter().find(|entry| {
                 entry.kind == oteryn_dev_client::EntityKind::Creature
-                    && entry
-                        .display_name
-                        .as_ref()
-                        .and_then(|name| name.as_str().ok())
-                        == Some("Minotaur")
+                    && entry.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Minotaur")
                     && entry.position.floor == at.floor
                     && entry
                         .position
@@ -630,9 +623,7 @@ async fn hunt_corpse(
         })
         .copied()
         .ok_or("step=skinning-hunt observed=no-live-minotaur-in-melee-range")?;
-    let previous_corpses: Vec<_> = client
-        .world_entities()
-        .into_iter()
+    let previous_corpses: Vec<_> = client.world_entities().into_iter()
         .flat_map(|entities| entities.iter())
         .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Corpse)
         .map(|entry| entry.entity)
@@ -648,8 +639,7 @@ async fn hunt_corpse(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     loop {
         settle(client).await?;
-        let Some(live) = client
-            .world_entities()
+        let Some(live) = client.world_entities()
             .and_then(|entities| entities.iter().find(|entry| entry.entity == target.entity))
         else {
             break;
@@ -674,36 +664,21 @@ async fn hunt_corpse(
         .ok_or_else(|| "step 4 kill published no corpse item handle".into())
 }
 
+
 fn purchase_observed(before: u64, after: u64, expected_credit: u64) -> bool {
     expected_credit > 0 && before.checked_add(expected_credit) == Some(after)
 }
 
-fn non_leather_inventory(
-    client: &DevClientSession,
-    leather: NonZeroU32,
-) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
-    let mut inventory = client
-        .inventory()
-        .cloned()
-        .ok_or("step=skinning-yield missing=inventory")?;
-    inventory
-        .entries
-        .retain(|item| item.item_definition_ref != leather);
+fn non_leather_inventory(client: &DevClientSession, leather: NonZeroU32) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    let mut inventory = client.inventory().cloned().ok_or("step=skinning-yield missing=inventory")?;
+    inventory.entries.retain(|item| item.item_definition_ref != leather);
     Ok(inventory)
 }
 
 fn skin_yield_matches(before: &[(u32, u32, u32)], after: &[(u32, u32, u32)], leather: u32) -> bool {
-    let count = |items: &[(u32, u32, u32)]| {
-        items
-            .iter()
-            .filter(|item| item.0 == leather)
-            .map(|item| u64::from(item.1))
-            .sum::<u64>()
-    };
+    let count = |items: &[(u32, u32, u32)]| items.iter().filter(|item| item.0 == leather).map(|item| u64::from(item.1)).sum::<u64>();
     count(before).checked_add(1) == Some(count(after))
-        && before
-            .iter()
-            .filter(|item| item.0 != leather)
+        && before.iter().filter(|item| item.0 != leather)
             .eq(after.iter().filter(|item| item.0 != leather))
 }
 #[cfg(test)]
@@ -720,17 +695,9 @@ mod tests {
     fn review_second_skinning_requires_one_leather_and_preserves_other_items() {
         let before = [(41, 1, 0), (73, 2, 0)];
         assert!(!skin_yield_matches(&before, &before, 52));
-        assert!(skin_yield_matches(
-            &before,
-            &[(41, 1, 0), (52, 1, 0), (73, 2, 0)],
-            52
-        ));
+        assert!(skin_yield_matches(&before, &[(41, 1, 0), (52, 1, 0), (73, 2, 0)], 52));
         assert!(!skin_yield_matches(&before, &[(52, 1, 0), (73, 2, 0)], 52));
-        assert!(!skin_yield_matches(
-            &before,
-            &[(41, 1, 0), (52, 1, 0), (73, 3, 0)],
-            52
-        ));
+        assert!(!skin_yield_matches(&before, &[(41, 1, 0), (52, 1, 0), (73, 3, 0)], 52));
     }
 
     #[test]

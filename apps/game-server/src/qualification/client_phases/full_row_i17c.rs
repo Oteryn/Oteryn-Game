@@ -10,9 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -296,7 +294,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "20 carried platinum coins",
         "the four purchases cost more than the starter gold",
     );
-    let mut client = character_prep::connect_world_with_items(clients, 0xe3, &[(3035, 20)]).await?;
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xe3, &[(3035, 20)]).await?;
     let shield_base = quantity(&client, shield)?;
     buy(&mut client, world, 3412, 1).await?;
     buy(&mut client, world, 3265, 1).await?;

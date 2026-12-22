@@ -38,9 +38,7 @@ fn capture(name: &str, bytes: &[u8]) {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0x03).await?;
-    let entities = client
-        .world_entities()
-        .ok_or("I03.client own actor view missing")?;
+    let entities = client.world_entities().ok_or("I03.client own actor view missing")?;
     let own = entities
         .iter()
         .find(|entry| entry.entity.identity == *entities.own_identity())
@@ -52,7 +50,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("I03.client starter backpack missing")?;
 
     let own_reply = look(&mut client, wire::ItemLookTarget::Creature(own)).await?;
-    let item_reply = look(&mut client, wire::ItemLookTarget::Item(backpack.handle)).await?;
+    let item_reply = look(
+        &mut client,
+        wire::ItemLookTarget::Item(backpack.handle),
+    )
+    .await?;
     let absent = NonZeroU64::new(u64::MAX).ok_or("I03.client invalid absent handle")?;
     let refusal_reply = look(&mut client, wire::ItemLookTarget::Item(absent)).await?;
     if own_reply.0 != CommandStatus::Accepted
@@ -66,7 +68,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     else {
         return Err("I03.client positive LOOK did not return text".into());
     };
-    if refusal_reply.2 != wire::ItemLookResult::Refused(wire::ItemLookRefusal::NotAvailable) {
+    if refusal_reply.2
+        != wire::ItemLookResult::Refused(wire::ItemLookRefusal::NotAvailable)
+    {
         return Err("I03.client absent item did not return NotAvailable".into());
     }
 
@@ -82,8 +86,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
     match result {
         Ok(Ok(())) => evidence("e2e_all scenario=I03.client status=PASS"),
         Ok(Err(error)) => evidence(&format!(

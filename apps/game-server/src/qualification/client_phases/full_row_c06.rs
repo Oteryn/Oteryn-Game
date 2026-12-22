@@ -45,26 +45,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let caster =
-        character_prep::dedicated_character(clients, "NODE_BOOT_C06_CASTER_ACCOUNT").await?;
+    let caster = character_prep::dedicated_character(clients, "NODE_BOOT_C06_CASTER_ACCOUNT").await?;
     let (accounts, characters) = caster.replace_slot(clients, 1)?;
-    let scope = SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..*clients
-    };
+    let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let peer = character_prep::dedicated_character(&scope, "NODE_BOOT_C06_PEER_ACCOUNT").await?;
     let (accounts, characters) = peer.replace_slot(&scope, 0)?;
-    let clients = &SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..scope
-    };
-    if clients
-        .accounts
-        .iter()
-        .any(|account| !requires_platform_grant(account))
-    {
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
+    if clients.accounts.iter().any(|account| !requires_platform_grant(account)) {
         return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -174,23 +161,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let healing_spell = require_rune_eligibility(&mut client, HEAL_RUNE_ID, 4)?;
     let (spell, _) = native_spell_book()?
-        .source_indexed(
-            NonZeroU32::new(healing_spell.cast_index).ok_or("zero healing spell index")?,
-        )
-        .filter(|(spell, _)| {
-            matches!(
-                spell.carrier,
-                crate::spell::Carrier::Rune {
-                    item: HEAL_RUNE_ID,
-                    ..
-                }
-            )
-        })
+        .source_indexed(NonZeroU32::new(healing_spell.cast_index).ok_or("zero healing spell index")?)
+        .filter(|(spell, _)| matches!(spell.carrier, crate::spell::Carrier::Rune { item: HEAL_RUNE_ID, .. }))
         .ok_or("step=4 healing rune absent from pinned spell catalogue")?;
-    let cooldown = spell
-        .groups
-        .iter()
-        .map(|group| group.cooldown_micros)
+    let cooldown = spell.groups.iter().map(|group| group.cooldown_micros)
         .fold(spell.cooldown_micros, u64::max);
     super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 190)
         .await
@@ -239,22 +213,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         |event| {
             if let SessionEvent::ActorCooldowns(delta) = event {
                 let cooldowns = &delta.value;
-                if let Some(remaining) = cooldowns
-                    .entries
-                    .iter()
+                if let Some(remaining) = cooldowns.entries.iter()
                     .filter(|entry| match entry.kind {
-                        oteryn_protocol_oteryn::presentation::ActorCooldownKind::Spell => {
-                            entry.id == healing_spell.cast_index
-                        }
-                        oteryn_protocol_oteryn::presentation::ActorCooldownKind::Group => {
-                            healing_spell.cooldown_groups.contains(&entry.id)
-                        }
+                        oteryn_protocol_oteryn::presentation::ActorCooldownKind::Spell => entry.id == healing_spell.cast_index,
+                        oteryn_protocol_oteryn::presentation::ActorCooldownKind::Group => healing_spell.cooldown_groups.contains(&entry.id),
                     })
                     .map(|entry| entry.expires_at_ms.saturating_sub(cooldowns.server_now_ms))
                     .max()
                 {
-                    cooldown_until = cooldown_until
-                        .max(tokio::time::Instant::now() + Duration::from_millis(remaining));
+                    cooldown_until = cooldown_until.max(tokio::time::Instant::now() + Duration::from_millis(remaining));
                 }
             }
             matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged)
@@ -265,27 +232,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     // Move to a protection tile before baselining health, then use a nearby
     // passive player as the illegal target. Rat attacks cannot race the probe.
-    let mut peer =
-        super::full_e2ef4::keep_alive(&mut client, connect_character(clients, 0xc8, 0)).await?;
+    let mut peer = super::full_e2ef4::keep_alive(
+        &mut client, connect_character(clients, 0xc8, 0),
+    ).await?;
     let peer_position = tile(peer.world_spatial().actor_position)?;
-    let peer_identity = *peer
-        .world_entities()
-        .ok_or("step=5 missing peer spatial view")?
-        .own_identity();
+    let peer_identity = *peer.world_entities().ok_or("step=5 missing peer spatial view")?.own_identity();
     let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at != peer_position
-            && at.floor == peer_position.floor
-            && at
-                .x
-                .abs_diff(peer_position.x)
-                .max(at.y.abs_diff(peer_position.y))
-                <= 1
-            && world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|cell| cell.protection_zone())
-    })
-    .ok_or("step=5 no protection tile next to passive target")?;
+        at != peer_position && at.floor == peer_position.floor
+            && at.x.abs_diff(peer_position.x).max(at.y.abs_diff(peer_position.y)) <= 1
+            && world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| cell.protection_zone())
+    }).ok_or("step=5 no protection tile next to passive target")?;
     super::full_e2ef4::keep_alive(&mut peer, walk_town_actions(&mut client, world, &path)).await?;
     if let Some(remaining) = cooldown_until.checked_duration_since(tokio::time::Instant::now()) {
         if remaining > Duration::from_secs(5) {
@@ -293,15 +249,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         client.service_liveness(remaining).await?;
     }
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .find(|entry| entry.entity.identity == peer_identity)
-        })
-        .ok_or("step=5 passive target not visible")?
-        .entity;
+    let target = client.world_entities().and_then(|entities| {
+        entities.iter().find(|entry| entry.entity.identity == peer_identity)
+    }).ok_or("step=5 passive target not visible")?.entity;
     let charges = quantity(&client, healing)?;
     let before = client
         .actor_vitals()
@@ -312,8 +262,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let outcome = use_rune(&mut client, healing, Some(target)).await?;
         drain_after(&mut client, outcome.1).await?;
         Ok(outcome)
-    })
-    .await?;
+    }).await?;
     if illegal != oteryn_protocol_oteryn::world_object::UseDisposition::TargetIllegal
         || quantity(&client, healing)? != charges
         || client.actor_vitals().is_none_or(|v| v.health != before)
@@ -478,7 +427,8 @@ async fn acquire(
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
     let eligible_placement = |placement: &oteryn_world_bundle::npc::Placement| {
-        item_id != BLANK_RUNE_ID || (placement.x, placement.y, placement.floor) == THAIS_XODET
+        item_id != BLANK_RUNE_ID
+            || (placement.x, placement.y, placement.floor) == THAIS_XODET
     };
     let candidates = npcs.npcs.iter().filter(|npc| {
         sellers.contains(&npc.key)
@@ -496,8 +446,7 @@ async fn acquire(
             let approach = wire::TALK_RANGE_TILES - wander;
             rat_followup_route(world, here, |at| {
                 n.placements.iter().any(|p| {
-                    eligible_placement(p)
-                        && p.floor == at.floor
+                    eligible_placement(p) && p.floor == at.floor
                         && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
                 })
             })
@@ -525,8 +474,7 @@ async fn acquire(
                             .x
                             .abs_diff(i32::from(p.x))
                             .max(entry.position.y.abs_diff(i32::from(p.y)));
-                        eligible_placement(p)
-                            && position.floor == -i16::from(p.floor)
+                        eligible_placement(p) && position.floor == -i16::from(p.floor)
                             && if npc.key == XODET {
                                 distance <= XODET_WANDER_RADIUS
                                     && entry.display_name.is_none_or(|name| {

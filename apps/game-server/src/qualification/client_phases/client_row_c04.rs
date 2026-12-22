@@ -21,11 +21,7 @@ fn spell_book() -> TestResult<crate::spell::SpellBook> {
 }
 
 fn index(book: &crate::spell::SpellBook, words: &str) -> TestResult<std::num::NonZeroU32> {
-    let key = &book
-        .spoken(words)
-        .ok_or("C04 client spell absent")?
-        .spell
-        .key;
+    let key = &book.spoken(words).ok_or("C04 client spell absent")?.spell.key;
     (1..=book.source_len())
         .filter_map(|value| {
             u32::try_from(value)
@@ -52,9 +48,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let book = spell_book()?;
     let ordinary = index(&book, "exura")?;
     let aggressive = index(&book, "exevo vis lux")?;
-    let source = book
-        .indexed(ordinary)
-        .ok_or("C04 client indexed spell absent")?;
+    let source = book.indexed(ordinary).ok_or("C04 client indexed spell absent")?;
     let authored_groups: serde_json::Value = serde_json::from_slice(&std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tools/content-schema/spell-authoring/cooldown-groups.json"),
@@ -146,9 +140,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .entries
             .iter()
             .find(|entry| entry.kind == kind && entry.id == id)
-            .map_or(0, |entry| {
-                entry.expires_at_ms.saturating_sub(cooldowns.server_now_ms)
-            });
+            .map_or(0, |entry| entry.expires_at_ms.saturating_sub(cooldowns.server_now_ms));
         // The cast and cooldown sample both occurred within the observed request.
         // Complete updates round the absolute deadline up and the sample time down.
         let minimum_ms = duration_ms.saturating_sub(elapsed_ms).max(1);
@@ -169,11 +161,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             "spell={}:{} groups={} snapshot={} elapsed_ms={} pz=Rejected cast=Cast\n",
             ordinary,
             spell_ms,
-            groups
-                .iter()
-                .map(|(id, ms)| format!("{id}:{ms}"))
-                .collect::<Vec<_>>()
-                .join(","),
+            groups.iter().map(|(id, ms)| format!("{id}:{ms}")).collect::<Vec<_>>().join(","),
             cooldowns.snapshot,
             elapsed_ms,
         )

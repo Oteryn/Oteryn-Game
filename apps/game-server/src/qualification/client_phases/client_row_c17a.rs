@@ -4,22 +4,21 @@
 //! query reply, while `panel_text`/`status_text` in that feature's `view.rs` exposes Haste.
 
 use super::*;
-use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatSpeechMode};
 use oteryn_protocol_oteryn::condition_status::{
     CAPABILITY_CONDITION_STATUS_V1, COMMAND_TYPE_CONDITION_STATUS_QUERY, ConditionStatus,
 };
+use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatSpeechMode};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(30), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(30), verdict::observe(journey(clients))).await;
     match result {
         Ok(Ok(())) => evidence("SEAM_EVIDENCE e2e_all scenario=C17a.client status=PASS"),
         Ok(Err(error)) => evidence(&format!(
             "SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL evidence={error}"
         )),
-        Err(_) => {
-            evidence("SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL evidence=timeout")
-        }
+        Err(_) => evidence(
+            "SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL evidence=timeout",
+        ),
     }
 }
 
@@ -36,9 +35,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             ("c17a-strong-haste.bin", strong_payload),
         ] {
             if let Err(error) = std::fs::write(Path::new(&path).join(name), bytes) {
-                evidence(&format!(
-                    "C17A_CAPTURE_WRITE_ERROR file={name} error={error}"
-                ));
+                evidence(&format!("C17A_CAPTURE_WRITE_ERROR file={name} error={error}"));
             }
         }
         if let Err(error) = std::fs::write(Path::new(&path).join("c17a-expected.txt"), expected) {
@@ -76,11 +73,7 @@ async fn cast_and_query(
         return Err(format!("C17a condition query refused after {words}").into());
     }
     let status = ConditionStatus::decode(&reply.payload).ok_or("C17a malformed condition reply")?;
-    if !status
-        .conditions
-        .iter()
-        .any(|condition| condition.icon == 13)
-    {
+    if !status.conditions.iter().any(|condition| condition.icon == 13) {
         return Err(format!("C17a Haste icon absent after {words}").into());
     }
     Ok((status, reply.payload))

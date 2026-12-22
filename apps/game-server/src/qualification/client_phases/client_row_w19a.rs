@@ -16,9 +16,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "W19A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("W19A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -38,9 +36,7 @@ fn visible(inventory: &oteryn_dev_client::CharacterInventory) -> String {
         .collect()
 }
 
-async fn wait_inventory(
-    client: &mut DevClientSession,
-) -> TestResult<oteryn_dev_client::CharacterInventory> {
+async fn wait_inventory(client: &mut DevClientSession) -> TestResult<oteryn_dev_client::CharacterInventory> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         for event in client.take_events() {
@@ -73,18 +69,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 .map(|reference| (reference.get(), (reward.minimum, reward.maximum)))
         })
         .collect::<TestResult<BTreeMap<_, _>>>()?;
-    if !client.inventory().is_some_and(|inventory| {
-        inventory
-            .entries
-            .iter()
-            .any(|item| item.item_definition_ref == bag_ref)
-    }) {
+    if !client.inventory().is_some_and(|inventory| inventory.entries.iter().any(|item| item.item_definition_ref == bag_ref)) {
         (client, _) = super::full_row_w19a::acquire_bundles(client, clients).await?;
     }
-    let before = client
-        .inventory()
-        .cloned()
-        .ok_or("step=inventory snapshot absent")?;
+    let before = client.inventory().cloned().ok_or("step=inventory snapshot absent")?;
     let bag = before
         .entries
         .iter()
@@ -108,28 +96,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }),
     })
     .map_err(|error| format!("use-with encode: {error:?}"))?;
-    let refused = client.session_mut().world_context_use(&payload).await?;
-    let (detail, _) =
-        oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&refused.payload)
-            .map_err(|error| format!("step=use-with refusal detail: {error:?}"))?;
+    let refused = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
+    let (detail, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&refused.payload)
+        .map_err(|error| format!("step=use-with refusal detail: {error:?}"))?;
     let disposition = use_wire::decode_use_result(detail)
         .map_err(|error| format!("step=use-with result: {error:?}"))?;
     if refused.status != CommandStatus::Accepted
         || disposition != use_wire::UseDisposition::NothingToUse
         || client.inventory().map(units).as_ref() != Some(&held_before)
     {
-        return Err(format!(
-            "step=use-with status={:?} disposition={disposition:?}",
-            refused.status
-        )
-        .into());
+        return Err(format!("step=use-with status={:?} disposition={disposition:?}", refused.status).into());
     }
 
     client.take_events();
     let reply = client.use_item(bag.handle).await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.disposition != use_wire::UseDisposition::Committed
-    {
+    if reply.status != CommandStatus::Accepted || reply.disposition != use_wire::UseDisposition::Committed {
         return Err(format!("step=use reply={reply:?}").into());
     }
     let after = wait_inventory(&mut client).await?;
@@ -148,15 +132,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .map_err(|error| format!("inventory encode: {error:?}"))?;
     capture("w19a-before.bin", &before_payload);
     capture("w19a-after.bin", &after_payload);
-    capture("w19a-expected.txt", visible(&after).as_bytes());
+    capture(
+        "w19a-expected.txt",
+        visible(&after).as_bytes(),
+    );
     super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("bundle={} rewards={}", bag_ref.get(), rule.picks))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W19a.client status=CAPTURED evidence={observed}"
         )),

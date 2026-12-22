@@ -3,19 +3,11 @@ use super::*;
 use oteryn_protocol_oteryn::actor_spell;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(capture(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(capture(clients))).await;
     match result {
-        Ok(Ok(())) => evidence(
-            "e2e_all scenario=C06.client status=PASS evidence=inventory-and-vitals-payloads",
-        ),
-        Ok(Err(error)) => evidence(&format!(
-            "e2e_all scenario=C06.client status=FAIL evidence={error}"
-        )),
-        Err(_) => {
-            evidence("e2e_all scenario=C06.client status=FAIL evidence=240s-journey-deadline")
-        }
+        Ok(Ok(())) => evidence("e2e_all scenario=C06.client status=PASS evidence=inventory-and-vitals-payloads"),
+        Ok(Err(error)) => evidence(&format!("e2e_all scenario=C06.client status=FAIL evidence={error}")),
+        Err(_) => evidence("e2e_all scenario=C06.client status=FAIL evidence=240s-journey-deadline"),
     }
 }
 
@@ -50,9 +42,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| format!("C06 refusal encode: {error:?}"))?;
     let reply = client.session_mut().world_context_use(&payload).await?;
     if reply.status == CommandStatus::Accepted {
-        let (body, _) =
-            oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
-                .map_err(|error| format!("C06 refusal detail: {error:?}"))?;
+        let (body, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+            .map_err(|error| format!("C06 refusal detail: {error:?}"))?;
         let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(body)
             .map_err(|error| format!("C06 use result: {error:?}"))?;
         if disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
@@ -60,8 +51,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         }
     }
     client.service_liveness(Duration::from_millis(20)).await?;
-    if client.inventory() != Some(&before_inventory)
-        || client.actor_vitals() != Some(&before_vitals)
+    if client.inventory() != Some(&before_inventory) || client.actor_vitals() != Some(&before_vitals)
     {
         return Err("C06 invalid target changed client inventory or vitals".into());
     }
@@ -90,9 +80,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             ("c06-expected.txt", expected.as_bytes()),
         ] {
             if let Err(error) = std::fs::write(Path::new(&path).join(name), bytes) {
-                evidence(&format!(
-                    "C06_CAPTURE_WRITE_ERROR file={name} error={error}"
-                ));
+                evidence(&format!("C06_CAPTURE_WRITE_ERROR file={name} error={error}"));
             }
         }
     }

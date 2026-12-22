@@ -20,8 +20,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         "The event epoch is written by christmas_epoch.sql, so this row proves its publication and not its scheduling",
     );
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(state)) if state.active => (
             "PASS",

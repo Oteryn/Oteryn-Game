@@ -19,9 +19,7 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
 const FIELD_CAPABILITIES: &[u32] = &[6, 286];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(capture(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(capture(clients))).await;
     match result.unwrap_or_else(|_| Err("C13.client journey timeout".into())) {
         Ok(()) => evidence(
             "e2e_all scenario=C13.client status=PASS evidence=observer-summon-enter-and-owner-end-leave",
@@ -94,13 +92,15 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             && at.floor == spot.floor
             && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 2
     };
-    let approach = route(world, tile(observer.world_spatial().actor_position)?, near)
-        .ok_or("C13.client observer has no route next to the owner")?;
+    let approach = route(
+        world,
+        tile(observer.world_spatial().actor_position)?,
+        near,
+    )
+    .ok_or("C13.client observer has no route next to the owner")?;
     walk(&mut observer, world, &approach).await?;
     owner.take_events();
-    observer
-        .service_liveness(Duration::from_millis(100))
-        .await?;
+    observer.service_liveness(Duration::from_millis(100)).await?;
     observer.take_events();
 
     let reply = owner
@@ -141,9 +141,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let owner_entity = baseline
         .entities
         .iter()
-        .find(|entity| {
-            entity.kind == EntityKind::Player && entity.entity.identity != baseline.own_identity
-        })
+        .find(|entity| entity.kind == EntityKind::Player && entity.entity.identity != baseline.own_identity)
         .map(|entity| entity.entity)
         .ok_or("C13.client observer does not see the owner")?;
 
@@ -180,19 +178,13 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
 
     let fields = EntityFields::selected(FIELD_CAPABILITIES);
     let lights = EntityLights::new();
-    let encoded_baseline =
-        encode_world_spatial_entities_snapshot_with_fields(&baseline, fields, &lights)
-            .map_err(|error| format!("C13.client baseline codec: {error:?}"))?;
+    let encoded_baseline = encode_world_spatial_entities_snapshot_with_fields(&baseline, fields, &lights)
+        .map_err(|error| format!("C13.client baseline codec: {error:?}"))?;
     let encoded_spawn = encode_world_spatial_entities_delta_with_fields(&spawn, fields, &lights)
         .map_err(|error| format!("C13.client spawn codec: {error:?}"))?;
     let encoded_ended = encode_world_spatial_entities_delta_with_fields(&ended, fields, &lights)
         .map_err(|error| format!("C13.client owner-end codec: {error:?}"))?;
-    let hex = |identity: &[u8; 16]| {
-        identity
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
+    let hex = |identity: &[u8; 16]| identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let path = Path::new(&path);
         std::fs::write(path.join("c13-baseline.bin"), &encoded_baseline)?;

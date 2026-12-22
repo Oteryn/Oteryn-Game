@@ -11,9 +11,7 @@ use std::time::Duration;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
     let status = match result {
         Ok(Ok(())) => "PASS",
         Ok(Err(error)) => {
@@ -42,10 +40,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_world(clients, 0xc1).await?;
-    let before = client
-        .actor_vitals()
-        .copied()
-        .ok_or("C10 client vitals absent")?;
+    let before = client.actor_vitals().copied().ok_or("C10 client vitals absent")?;
     let catalog = client
         .session_mut()
         .gated_snapshot(spell_wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
@@ -60,12 +55,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if cast.disposition != SpellCastDisposition::Cast {
         return Err(format!("C10 client cast reply: {cast:?}").into());
     }
-    let debit = wait_soul(
-        &mut client,
-        |soul| soul == before.soul.saturating_sub(spell.soul),
-        Duration::from_secs(5),
-    )
-    .await?;
+    let debit = wait_soul(&mut client, |soul| soul == before.soul.saturating_sub(spell.soul), Duration::from_secs(5)).await?;
     let refused = client.cast_spell(index, SpellTarget::None, false).await?;
     if refused.disposition != SpellCastDisposition::CoolingDown
         || client.actor_vitals() != Some(&debit.value)
@@ -73,16 +63,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("C10 client cooldown changed state: {refused:?}").into());
     }
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-    client_hunt::hunt(&mut client).await.map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        verdict::context(format!("C10 client hunt: {error}"), error)
-    })?;
-    let regenerated = wait_soul(
-        &mut client,
-        |soul| soul == debit.value.soul + 1,
-        Duration::from_secs(130),
-    )
-    .await?;
+    client_hunt::hunt(&mut client)
+        .await
+        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("C10 client hunt: {error}"), error) })?;
+    let regenerated = wait_soul(&mut client, |soul| soul == debit.value.soul + 1, Duration::from_secs(130)).await?;
     capture(&before, &debit, &regenerated);
     super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
@@ -126,15 +110,14 @@ fn capture(
         };
         std::fs::write(path.join("c10-saved-rest.bin"), encode(before)?)?;
         std::fs::write(path.join("c10-debit.bin"), encode(&debit.value)?)?;
-        std::fs::write(
-            path.join("c10-regenerated.bin"),
-            encode(&regenerated.value)?,
-        )?;
+        std::fs::write(path.join("c10-regenerated.bin"), encode(&regenerated.value)?)?;
         std::fs::write(
             path.join("c10-expected.txt"),
             format!(
                 "{} {} {}\n",
-                before.soul, debit.value.soul, regenerated.value.soul
+                before.soul,
+                debit.value.soul,
+                regenerated.value.soul
             ),
         )?;
         Ok(())

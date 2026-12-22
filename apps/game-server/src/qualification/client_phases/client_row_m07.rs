@@ -26,9 +26,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         return;
     }
     match verdict::observe(capture(clients)).await {
-        Ok(()) => {
-            evidence("e2e_all scenario=M07.client status=CAPTURED evidence=rope-ascent-delta")
-        }
+        Ok(()) => evidence("e2e_all scenario=M07.client status=CAPTURED evidence=rope-ascent-delta"),
         Err(error) => evidence(&format!(
             "e2e_all scenario=M07.client status=FAIL evidence={error}"
         )),
@@ -94,17 +92,16 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     // Walk deltas are behind the snapshot the replay starts from.
     client.take_events();
     let before = client.world_spatial().actor_position;
-    let entities = client
-        .world_entities()
-        .ok_or("M07 entity snapshot absent")?;
-    let snapshot_bytes =
-        encode_world_spatial_entities_snapshot_with_item_handles(&WorldSpatialEntitiesSnapshot {
+    let entities = client.world_entities().ok_or("M07 entity snapshot absent")?;
+    let snapshot_bytes = encode_world_spatial_entities_snapshot_with_item_handles(
+        &WorldSpatialEntitiesSnapshot {
             content_generation: client.world_spatial().content_generation,
             actor_position: before,
             own_identity: *entities.own_identity(),
             entities: entities.iter().copied().collect(),
-        })
-        .map_err(|error| format!("M07 snapshot encode: {error:?}"))?;
+        },
+    )
+    .map_err(|error| format!("M07 snapshot encode: {error:?}"))?;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, 3003)?;
     let rope = client
@@ -130,7 +127,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         use_with_position: None,
     })
     .map_err(|error| format!("M07 rope intent: {error:?}"))?;
-    let result = client.session_mut().world_context_use(&payload).await?;
+    let result = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     if result.status != CommandStatus::Accepted
         || decode_use_result(&result.payload)
             .map_err(|error| format!("M07 rope result: {error:?}"))?

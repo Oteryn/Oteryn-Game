@@ -292,10 +292,7 @@ async fn fishing_journey(
         .iter()
         .find(|npc| npc.key == "oteryn:npc.gorn")
         .ok_or("step 1 Gorn is missing from the served bundle")?;
-    let placement = gorn
-        .placements
-        .first()
-        .ok_or("step 1 Gorn has no placement")?;
+    let placement = gorn.placements.first().ok_or("step 1 Gorn has no placement")?;
     let seller = TilePos {
         x: placement.x,
         y: placement.y,

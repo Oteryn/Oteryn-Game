@@ -13,9 +13,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "P03_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("P03_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -57,10 +55,7 @@ fn slot(reply: &wire::Reply, number: u8) -> TestResult<&wire::Slot> {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x23).await?;
-    if !client
-        .selected_capabilities()
-        .contains(&wire::CAPABILITY_PREY_V1)
-    {
+    if !client.selected_capabilities().contains(&wire::CAPABILITY_PREY_V1) {
         return Err("admission omitted Prey capability 140".into());
     }
     let (_, initial, _) = send(&mut client, wire::Request::Query, "query").await?;
@@ -111,9 +106,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P03.client status=CAPTURED evidence={expected}"
         )),

@@ -11,9 +11,7 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "P13_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+        evidence(&format!("P13_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
     }
 }
 
@@ -48,11 +46,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let snapshot = LoyaltySkills::decode(&payload).ok_or("undecodable loyalty snapshot")?;
     let (status, refused) = query(&mut client, &[0]).await?;
     if status != CommandStatus::Rejected || !refused.is_empty() {
-        return Err(format!(
-            "malformed query: status={status:?} payload={}",
-            refused.len()
-        )
-        .into());
+        return Err(format!("malformed query: status={status:?} payload={}", refused.len()).into());
     }
     let (status, after) = query(&mut client, &[]).await?;
     if status != CommandStatus::Accepted || after != payload {
@@ -77,9 +71,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-        .await
-    {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P13.client status=CAPTURED evidence={}",
             expected.replace(' ', "_")

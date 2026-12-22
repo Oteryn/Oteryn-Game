@@ -7,9 +7,7 @@ use oteryn_dev_client::SessionEvent;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if let Err(error) = verdict::observe(capture(clients)).await {
-        evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=I14.client status=FAIL evidence={error}"
-        ));
+        evidence(&format!("SEAM_EVIDENCE e2e_all scenario=I14.client status=FAIL evidence={error}"));
     }
 }
 
@@ -17,10 +15,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xb4).await?;
     let index = provisioning::item_index()?;
     let meat = provisioning::item_reference(&index, 3577)?;
-    let before = client
-        .inventory()
-        .ok_or("I14 client inventory absent")?
-        .clone();
+    let before = client.inventory().ok_or("I14 client inventory absent")?.clone();
     let handle = before
         .entries
         .iter()
@@ -64,7 +59,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
                 oteryn_protocol_oteryn::item_view::encode_character_inventory_with_equip_drop(
                     &before, true,
                 )
-                .map_err(|error| format!("I14 before codec: {error:?}"))?,
+                    .map_err(|error| format!("I14 before codec: {error:?}"))?,
             ),
             (
                 "i14-inventory-after.bin",
@@ -72,15 +67,13 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
                     &delta.value,
                     true,
                 )
-                .map_err(|error| format!("I14 after codec: {error:?}"))?,
+                    .map_err(|error| format!("I14 after codec: {error:?}"))?,
             ),
             ("i14-expected.txt", expected.into_bytes()),
         ];
         for (name, bytes) in writes {
             if let Err(error) = std::fs::write(path.join(name), bytes) {
-                evidence(&format!(
-                    "I14_CAPTURE_WRITE_ERROR file={name} error={error}"
-                ));
+                evidence(&format!("I14_CAPTURE_WRITE_ERROR file={name} error={error}"));
             }
         }
     }
