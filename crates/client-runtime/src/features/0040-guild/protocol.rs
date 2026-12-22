@@ -1,7 +1,7 @@
 //! Typed guild requests over capability 40.
 use guild::activity::{self, ActivityCursor, ActivityPage, ActivityQuery};
 use oteryn_session::guild_guest::{self, GuestRoom};
-pub use oteryn_session::{CommandStatus, guild};
+pub use oteryn_session::{ChatDisposition, CommandStatus, guild};
 use oteryn_session::{Session, SessionError, SessionStream};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +14,11 @@ pub enum GuildCommand {
     Activity(ActivityQuery),
     /// Every guild chat this session was invited to as a guest (capability 656).
     GuestRooms,
+    /// Invite a guest to the own guild's chat, or exclude one, by name (capability 801).
+    GuestEdit {
+        name: String,
+        invite: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +39,7 @@ pub enum GuildReply {
     GuestRooms {
         result: Option<Vec<GuestRoom>>,
     },
+    GuestEdit(ChatDisposition),
 }
 
 /// Activity and guest rooms extend `GUILD_QUERY`, so capability 40 owns their command.
@@ -135,10 +141,20 @@ pub async fn send<S: SessionStream>(
     let (kind, payload) = match command {
         GuildCommand::Activity(query) => return activity_page(session, query).await,
         GuildCommand::GuestRooms => return guest_rooms(session).await,
-        GuildCommand::Intent(value) => (
-            guild::COMMAND_TYPE_GUILD_INTENT,
-            guild::encode_guild_intent(value),
-        ),
+        GuildCommand::GuestEdit { name, invite } => {
+            let outcome = session.guild_guest_edit(name, *invite).await?;
+            return Ok(GuildReply::GuestEdit(outcome.disposition));
+        }
+        GuildCommand::Intent(value) => {
+            let capability = value.required_capability();
+            if !session.is_selected(capability) {
+                return Err(SessionError::CapabilityNotSelected { capability });
+            }
+            (
+                guild::COMMAND_TYPE_GUILD_INTENT,
+                guild::encode_guild_intent(value),
+            )
+        }
         GuildCommand::ChatOwn => (
             guild::COMMAND_TYPE_GUILD_QUERY,
             guild::encode_guild_query(&guild::GuildQuery::Own),

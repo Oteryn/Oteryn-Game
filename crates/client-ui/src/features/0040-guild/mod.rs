@@ -1,6 +1,10 @@
 mod input;
 pub use input::open_key;
+use oteryn_client_runtime::guild::ChatDisposition;
 pub use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
+
+/// The longest character name the by-name requests can carry.
+const MAX_CHARACTER_NAME_BYTES: usize = 29;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -17,7 +21,11 @@ pub enum Intent {
         character: [u8; 16],
         level: u8,
     },
-    RevokeInvite([u8; 16]),
+    /// Take back the open invitation of this character (capability 801).
+    RevokeInvite(String),
+    /// Let this character into the guild chat as a guest (capability 801).
+    InviteGuest(String),
+    ExcludeGuest(String),
     /// The newest member activity (capability 657).
     Activity,
     /// The activity older than the last entry shown.
@@ -38,6 +46,29 @@ pub struct GuildPanel {
     /// chsw (capability 513): names of the World's Channels for the roster's Channel column.
     pub channel_names: crate::social_channel::ChannelNames,
     pub activity: crate::guild_activity::GuildActivity,
+    /// Capability 801: invitations and chat guests can be addressed by character name.
+    pub by_name: bool,
+    /// The request in flight takes back an invitation, so its refusal reads differently.
+    pub revoking: bool,
+}
+
+/// The character an action by name is for. An action that cannot be sent says why.
+fn named_character(panel: &mut GuildPanel, name: &str) -> Option<String> {
+    let name = name.trim();
+    let refusal = if !panel.by_name {
+        tr!("This guild action is unavailable in this session")
+    } else if panel.own.is_none() {
+        tr!("You are not in a guild")
+    } else if name.is_empty()
+        || name.len() > MAX_CHARACTER_NAME_BYTES
+        || name.chars().any(char::is_control)
+    {
+        tr!("Enter a valid character name")
+    } else {
+        return Some(name.to_owned());
+    };
+    panel.feedback = Some(refusal.into());
+    None
 }
 
 pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
@@ -79,11 +110,26 @@ pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
                 expected_revision: own.revision,
             })
         }
-        Intent::RevokeInvite(character) => GuildCommand::Intent(guild::GuildIntent::RevokeInvite {
-            guild: panel.own.as_ref()?.guild,
-            character,
-        }),
+        Intent::RevokeInvite(name) => {
+            let name = named_character(panel, &name)?;
+            GuildCommand::Intent(guild::GuildIntent::RevokeInviteByName {
+                guild: panel.own.as_ref()?.guild,
+                name,
+            })
+        }
+        Intent::InviteGuest(name) => GuildCommand::GuestEdit {
+            name: named_character(panel, &name)?,
+            invite: true,
+        },
+        Intent::ExcludeGuest(name) => GuildCommand::GuestEdit {
+            name: named_character(panel, &name)?,
+            invite: false,
+        },
     };
+    panel.revoking = matches!(
+        command,
+        GuildCommand::Intent(guild::GuildIntent::RevokeInviteByName { .. })
+    );
     panel.pending = true;
     panel.feedback = None;
     Some(command)
@@ -110,6 +156,18 @@ fn guild_intent_feedback(code: u8) -> &'static str {
     }
 }
 
+fn guest_edit_feedback(disposition: ChatDisposition) -> &'static str {
+    match disposition {
+        ChatDisposition::Ok => tr!("Guild action accepted"),
+        // The server gives this one answer for a missing rank and for a name it cannot use.
+        ChatDisposition::NotAllowed => tr!(
+            "The guild chat guests did not change. Check your guild rank, the name and whether that player is online."
+        ),
+        ChatDisposition::ChatUnavailable => tr!("Chat is unavailable"),
+        _ => tr!("Guild request refused by the server"),
+    }
+}
+
 pub fn request_message(
     own: &guild::GuildSummary,
     text: &str,
@@ -132,7 +190,19 @@ pub fn request_message(
 
 pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {
     panel.pending = false;
+    let revoking = std::mem::take(&mut panel.revoking);
     match reply {
+        // Code 5 says that there is no invitation: here the named character's.
+        GuildReply::Intent {
+            result: Some(guild::GuildIntentResult { code: 5, .. }),
+            ..
+        } if revoking => {
+            panel.feedback =
+                Some(tr!("That character has no open invitation to your guild").into());
+        }
+        GuildReply::GuestEdit(disposition) => {
+            panel.feedback = Some(guest_edit_feedback(*disposition).into());
+        }
         GuildReply::Intent {
             result: Some(result),
             ..
