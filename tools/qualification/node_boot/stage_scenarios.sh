@@ -181,6 +181,7 @@ node_complete_assignment() {
     fi
   fi
   local control_socket_mode="uid${SERVICE_UID}_0600"
+  node_running "$NODE_PID" "$node_log" || return 1
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
     [[ "$(stat -c %a "$BASE/run/control.sock")" == 600 ]] || fail "control socket mode"
     control_socket_mode=0600
@@ -193,6 +194,7 @@ node_complete_assignment() {
 }
 
 control_socket_peer() {
+  node_running "$NODE_PID" "$node_log" || return 1
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
     timeout 30s python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
 import json
@@ -240,6 +242,7 @@ PY
 }
 
 character_bootstrap() { # §4.5 Characters from real Platform intents
+  node_running "$NODE_PID" "$node_log" || return 1
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
@@ -251,23 +254,23 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" ]] || requested_vocation=Monk
     [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" ]] || requested_vocation=Sorcerer
-    if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+    if ! timeout --kill-after=5s 60s python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
       failed=1
       continue
     fi
     if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$index" == 0/0/1 ]]; then
-      python3 "$GAME_SOURCE/tools/qualification/node_boot/bootstrap_intent_transport_recovers.py" \
+      timeout --kill-after=5s 300s python3 "$GAME_SOURCE/tools/qualification/node_boot/bootstrap_intent_transport_recovers.py" \
         "$GP_PG_CONTAINER" "$WORK/portal-report.json" \
         "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" \
         character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
         || fail bootstrap_intent_transport_recovers
     else
-      ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+      ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
     fi
     # An exact retry of the same operation id is idempotent.
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
+    ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
@@ -314,20 +317,23 @@ capture_e01() {
   selected="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" E01.client)" || return 1
   [[ "$selected" != 0 ]] || return 0
   [[ "$selected" == 1 ]] || return 1
-  shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$case_name")" || return 1
-  if ! proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
-    cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
+  if ! shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$case_name")" \
+    || ! proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
+    timeout --kill-after=10s 2400s cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
     || ! grep -qx 'POSTGRES_COMPLETED E01 shop and bank' <<< "$proof"; then
-    printf '%s\n' "${proof//"$ADMIN_URL"/[redacted]}"
-    echo "SEAM_EVIDENCE e2e_all scenario=E01.client status=FAIL seconds=$((SECONDS - started)) cause=assertion root=E01.client/dispatch-capture"
-    return 1
+    printf '%s\n' "${proof:+${proof//"$ADMIN_URL"/[redacted]}}"
+    # client_replay.py fails only E01.client for this; the other rows still run.
+    echo "SEAM_EVIDENCE e01_dispatch_capture status=FAIL seconds=$((SECONDS - started))"
+    return 0
   fi
   # The E01.client row reports the one indexed verdict; this dispatch proof is only evidence.
   echo "SEAM_EVIDENCE e01_dispatch_capture status=PASS seconds=$((SECONDS - started)) evidence=shop-bank-and-fresh-login"
 }
 
 seam_stages() { # §4.6 every #823 stage against the node's own port
+  if [[ -n "${NODE_PID:-}" ]]; then node_running "$NODE_PID" "$node_log" || return 1; fi
   if [[ -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+    [[ -z "${S16A_CAPTURE_STATUS:-}" ]] || echo "SEAM_EVIDENCE s16a_dispatch_capture status=$S16A_CAPTURE_STATUS"
     capture_e01
   fi
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
@@ -432,11 +438,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
 }
 
 graceful_shutdown() { # ready=false first, socket removed
+  node_running "$NODE_PID" "$node_log" || return 1
   node_signal -TERM "$NODE_PID"
-  local code=0
-  wait "$NODE_PID" 2>/dev/null || code=$?
-  # A process started by another stage's subshell is not our child; wait for it.
-  for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
+  node_stopped_cleanly "$NODE_PID" || return 1
   grep -q "event=readiness .*ready=false" "$node_log" || fail "no ready=false on shutdown"
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "no clean shutdown"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after graceful shutdown"
@@ -481,7 +485,7 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_REPLACEMENT_INSTANCE_ID" "$node" "$revision"; fi
   node_signal -TERM "$NODE_PID"
-  for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
+  node_stopped_cleanly "$NODE_PID" || return 1
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "replacement did not shut down cleanly"
   evidence "replacement=superseding custody=claimed content=reactivated_current_issuance readiness=cas"
 }
@@ -493,10 +497,10 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
   start_node ""
   await_log awaiting_assignment 120
   node_signal -TERM "$NODE_PID"
-  local code=0
-  wait "$NODE_PID" 2>/dev/null || code=$?
+  local stopped=0
+  node_stopped_cleanly "$NODE_PID" || stopped=1
   cat "$node_log"
-  [[ $code == 0 ]] || fail "signal in the assignment wait exit=$code"
+  [[ $stopped == 0 ]] || fail "signal in the assignment wait"
   grep -q 'event=shutdown .*signal before ready' "$node_log" || fail "no pre-ready shutdown event"
   ! grep -q "event=readiness .*ready=true" "$node_log" || fail "ready published after the signal"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after a pre-ready signal"
@@ -513,7 +517,14 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
 pvp_ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$PVP_BASE/ops/ops.toml" "$@"; }
 pvp_fail() { echo "--- PvP node log"; tail -n 120 "$WORK/pvp-node.log" 2>/dev/null || true; fail "$@"; }
 pvp_await_log() { # pattern seconds
-  for _ in $(seq 1 "$2"); do grep -q "$1" "$WORK/pvp-node.log" && return 0; sleep 1; done
+  for _ in $(seq 1 "$2"); do
+    grep -q "$1" "$WORK/pvp-node.log" && return 0
+    if node_exited "$PVP_NODE_PID"; then
+      grep -q "$1" "$WORK/pvp-node.log" && return 0
+      node_running "$PVP_NODE_PID" "$WORK/pvp-node.log" || return 1
+    fi
+    sleep 1
+  done
   pvp_fail "missing PvP node event: $1"
 }
 
@@ -647,8 +658,9 @@ SQL
 }
 
 pvp_world_shutdown() { # the Open PvP World's node ends cleanly before the lifecycle probes
+  node_running "$PVP_NODE_PID" "$WORK/pvp-node.log" || return 1
   node_signal -TERM "$PVP_NODE_PID"
-  for _ in $(seq 1 30); do node_signal -0 "$PVP_NODE_PID" 2>/dev/null || break; sleep 1; done
+  node_stopped_cleanly "$PVP_NODE_PID" || return 1
   grep -q "event=shutdown .*state=complete" "$WORK/pvp-node.log" || pvp_fail "PvP node did not shut down cleanly"
   [[ ! -e "$PVP_BASE/run/control.sock" ]] || fail "PvP socket left after graceful shutdown"
   report_holder_tag_summary "$WORK/pvp-node.log"

@@ -180,6 +180,18 @@ Each `SEAM_EVIDENCE` verdict names the replay and any failure cause. Node boot
 rejects a malformed or empty row batch and requires exactly one
 server verdict for every selected scenario.
 
+A captured row counts as passed in the shard summary only when every replay
+registered for it passed. A replay gets 25 minutes, build included; one that
+fails prints the end of its output and keeps its full log per test. The S16a and
+E01 PostgreSQL captures report `<row>_dispatch_capture`; a failure there fails
+that row alone. A `SKIPPED` row passes only with a reason listed in
+`ACCEPTED_SKIPS` (`matrix.py`), and each journey group must report the rows
+listed in `GROUP_ROWS`. `known_fail_rows.txt` excuses a row only while its cause,
+root and first failing assertion all equal the recorded ones.
+
+Every stage that waits for a node notices when the node has exited and reports
+its exit code and last error line. Shutdown stages require exit code 0.
+
 ## Parallel stacks, the single-row loop and diagnostics
 
 Local runs can start several isolated stacks at once. Unset knobs keep the CI

@@ -14,6 +14,11 @@ RESULT = re.compile(
     # A failing scenario names its own cause and the first failing row/check.
     r"(?: cause=([a-z][a-z-]*) root=(\S+))?$"
 )
+# client_replay.py reports each client replay beside the row's own server result.
+REPLAY = re.compile(
+    r"^SEAM_EVIDENCE e2e_all scenario=([A-Za-z0-9_.-]{1,64}) replay=([A-Za-z0-9_]{1,96}) "
+    r"status=(PASS|FAIL|SKIPPED)(?: cause=([a-z][a-z-]*))?$"
+)
 ROW = re.compile(r"^\| ([A-Z]\d\d[a-z]?) \| ([^|]+) \|")
 MAP_CHECK = re.compile(
     r"^(?:SEAM_EVIDENCE )?MAP_CHECK ([a-z][a-z0-9_]*) "
@@ -135,7 +140,7 @@ def matrix_rows(text):
 def results(text):
     found = {}
     for line in text.splitlines():
-        if "SEAM_EVIDENCE e2e_all " not in line:
+        if "SEAM_EVIDENCE e2e_all " not in line or REPLAY.fullmatch(line):
             continue
         match = RESULT.fullmatch(line)
         if not match:
@@ -164,6 +169,17 @@ def results(text):
     return found
 
 
+def replay_results(text):
+    """Every client replay verdict, in log order."""
+    found = {}
+    for match in filter(None, map(REPLAY.fullmatch, text.splitlines())):
+        scenario, replay, status, cause = match.groups()
+        if (scenario, replay) in found:
+            raise ValueError(f"duplicate replay result: {scenario} {replay}")
+        found[scenario, replay] = (status, cause)
+    return found
+
+
 def supplemental_rows(text):
     """Register later journeys separately from the immutable re-audit matrix.
 
@@ -188,7 +204,7 @@ def supplemental_rows(text):
 
 
 def summary(rows, found, node_status=0, client_status=0, map_evidence=None,
-            additional_rows=(), client_rows=()):
+            additional_rows=(), client_rows=(), replays=None):
     rows = [*rows, *additional_rows]
     known = {key for key, _ in rows}
     clients = {f"{key}.client" for key, _ in client_rows}
@@ -208,6 +224,9 @@ def summary(rows, found, node_status=0, client_status=0, map_evidence=None,
         if not scenario.endswith(".full"):
             output.append(f"slice {scenario} | {status} | {seconds:.3f} | {evidence or 'bounded assertion only'}")
             complete &= status == "PASS"
+    for (scenario, replay), (status, cause) in (replays or {}).items():
+        output.append(f"replay {scenario} {replay} | {status} | - | {cause or 'recorded server bytes'}")
+        complete &= status == "PASS"
     for name, status in [("node_boot", node_status), ("client_tests", client_status)]:
         output.append(f"{name} | {'PASS' if status == 0 else 'FAIL'} | - | exit={status}")
     if map_evidence is not None:
@@ -235,7 +254,7 @@ def main():
         output, complete = summary(
             matrix_rows(args.matrix.read_text()), results(log),
             args.node_status, args.client_status, map_results(log),
-            additional_rows=extra, client_rows=clients,
+            additional_rows=extra, client_rows=clients, replays=replay_results(log),
         )
     except (OSError, ValueError) as error:
         parser.exit(1, f"E2E-ALL FAIL: {error}\n")

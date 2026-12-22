@@ -306,7 +306,8 @@ stage_rows() { local event=e2e_all; [[ $2 != CAPTURED ]] || event='e2e_(all|capt
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-# Match the recorded failure, not every later failure of the same scenario.
+# Match the recorded failure, not every later failure of the same scenario: the cause, the root and
+# the first failing assertion (the text after `;`, or none) must all equal the row's verdict.
 stage_fail_rows() { # log known-failure-file new|known
   python3 - "$1" "$2" "$3" <<'PY_KNOWN_FAIL_ROWS'
 from pathlib import Path
@@ -322,10 +323,23 @@ for line in path.read_text().splitlines() if path.is_file() else ():
     line = line.strip()
     if not line or line.startswith("#"):
         continue
-    match = re.fullmatch(r"([A-Za-z0-9_.-]+) ([a-z-]+) at ([^;\s]+)(?:;.*)?", line)
+    match = re.fullmatch(r"([A-Za-z0-9_.-]+) ([a-z-]+) at ([^;\s]+)(?:;\s*(.*))?", line)
     if match is None or match[1] in known:
         raise SystemExit("invalid or duplicate known-failure entry")
-    known[match[1]] = (match[2], match[3])
+    known[match[1]] = (match[2], match[3], match[4] or "")
+
+def words(text):
+    # The list was seeded with punctuation written as "-"; every letter and digit still counts.
+    return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-")
+
+def recorded(entry, observed):
+    if observed is None or entry[:2] != observed[:2]:
+        return False
+    # The list was seeded with the first 140 characters of each assertion.
+    limit = 140
+    wanted, seen = entry[2], observed[2]
+    return words(wanted) == words(seen[:limit] if len(wanted) == limit else seen)
+
 failures = {}
 for line in Path(log_path).read_text(errors="replace").splitlines():
     row = re.search(r"e2e_all scenario=([^ ]+) status=FAIL(?: |$)", line)
@@ -336,10 +350,12 @@ for line in Path(log_path).read_text(errors="replace").splitlines():
     # Conflicting, incomplete or prefixed metadata must never grant an exception.
     fields = re.findall(r"(?:^|\s)(cause|root)=", payload)
     suffix = re.search(r"(?:^| )cause=([a-z-]+) root=(\S+)$", payload)
-    signature = suffix.groups() if fields == ["cause", "root"] and suffix else None
+    assertion = re.search(r"(?:^|\s)evidence=(.*?)(?: cause=[a-z-]+ root=\S+)?$", payload)
+    signature = ((*suffix.groups(), assertion[1] if assertion else "")
+                 if fields == ["cause", "root"] and suffix else None)
     failures.setdefault(row[1], set()).add(signature)
 matching = {row for row, signatures in failures.items()
-            if row in known and signatures == {known[row]}}
+            if row in known and all(recorded(known[row], seen) for seen in signatures)}
 selected = failures.keys() - matching if mode == "new" else matching
 print(",".join(sorted(selected)))
 PY_KNOWN_FAIL_ROWS
@@ -350,6 +366,12 @@ PY_KNOWN_FAIL_ROWS
 w19a_rows() {
   [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
   node_boot_row_selection w19a
+}
+
+# Later probes start new server incarnations and truncate node_log. Preserve the first failed
+# incarnation, so cleanup uploads the log that explains the failure and not a later clean shutdown.
+save_failed_node_log() {
+  [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
 }
 
 stage() { # name prerequisite... -- function
@@ -408,12 +430,14 @@ stage() { # name prerequisite... -- function
     if [[ -n "$capture_dir" ]]; then
       local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
       local stage_log="$WORK/stage-$name.log"
+      local -x NODE_BOOT_LIBTEST="${NODE_BOOT_LIBTEST:-}"
       if ! python3 "$replay" --validate "$stage_log"; then
         STATUS[$name]="FAIL(row batch)"
       elif ! python3 "$replay" "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
     fi
+    if [[ ${STATUS[$name]} != PASS ]]; then save_failed_node_log; fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the signature is
     # listed in known_fail_rows.txt (debt that every run prints).
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
@@ -424,8 +448,7 @@ stage() { # name prerequisite... -- function
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
     if [[ -n $new_rows ]]; then
       STATUS[$name]="FAIL(rows)"
-      # Later probes can overwrite the live log even when this process exited zero.
-      [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+      save_failed_node_log
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages ]]; then
@@ -436,6 +459,7 @@ stage() { # name prerequisite... -- function
         if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
           # Keep an earlier row batch or replay failure as the stage's cause.
           [[ ${STATUS[$name]} != PASS ]] || STATUS[$name]="FAIL(rows)"
+          save_failed_node_log
           echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
         fi
       done
@@ -446,10 +470,7 @@ stage() { # name prerequisite... -- function
     fi
   else
     STATUS[$name]="FAIL(exit $rc)"
-    # Later probes start new server incarnations and truncate node_log. Preserve
-    # the first failed incarnation now so cleanup uploads the log that explains
-    # the qualification failure rather than a subsequent successful shutdown.
-    [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+    save_failed_node_log
     echo "NODE_BOOT_STAGE_FAILED $name exit=$rc"
     report_character_authority_failures "$name"
     echo "--- session close events"

@@ -35,7 +35,7 @@ class CoverageTests(unittest.TestCase):
     def assert_groups_once(self, shards):
         planned = [name for s in shards if s["env"].get("NODE_BOOT_E2E_ONLY", "rows") != "rows"
                    for name in s["env"]["NODE_BOOT_E2E_ONLY"].split(",")]
-        self.assertEqual(sorted(planned), sorted(g for g in self.groups if g not in {"rows", "c19a", "p16"}))
+        self.assertEqual(sorted(planned), sorted(g for g in self.groups if g not in {"rows", "c19a", "p16"} and not matrix.opt_in(g)))
 
     def test_full_set_runs_every_group_row_and_mode_once(self):
         shards = matrix.plan("full")
@@ -209,6 +209,10 @@ class KnobTests(unittest.TestCase):
                                "NODE_BOOT_E2E_ONLY=rows\nNODE_BOOT_SKIP_BASIC=1\nOTERYN_E2E_ROW_BATCH=0:5\n")
 
 
+def passes(rows):
+    return "".join(f"SEAM_EVIDENCE e2e_all scenario={row} status=PASS seconds=1\n" for row in sorted(rows))
+
+
 class EvidenceTests(unittest.TestCase):
     LOG = (
         "SEAM_EVIDENCE e2e_all scenario=C19a.full status=PASS seconds=3.832\n"
@@ -279,13 +283,15 @@ class EvidenceTests(unittest.TestCase):
             root = Path(tmp)
             for s in shards:
                 (root / s["name"]).mkdir()
-                log = self.write(tmp, "log", "SEAM_EVIDENCE e2e_all scenario=I01.full status=PASS seconds=1\n"
-                                             "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
+                extra = ["I01.full"] if s["name"] == "g-f4" else []
+                log = self.write(tmp, "log", passes([*matrix.group_rows(s, []), *extra])
+                                 + "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
                 result = matrix.extract(log, name=s["name"], entry="node_boot", exit_code=0, seconds=60)
                 (root / s["name"] / "result.json").write_text(json.dumps(result))
             markdown, problems = matrix.summarize(shards, root, "")
-        self.assertEqual(problems, [])
+        self.assertEqual(problems, ["g-f4: I01.full is not declared in GROUP_ROWS"])
         self.assertIn("I01.full (g-core, g-f4)", markdown)
+        self.assertIn("### Opt-in groups not run\n\n- creature_sweep\n", markdown)
 
     def test_summary_reads_a_lone_artifact_extracted_without_its_directory(self):
         # download-artifact puts a single pattern match straight into its path (the reference set).
@@ -293,24 +299,121 @@ class EvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "shards"
             root.mkdir()
-            required = ''.join(f"SEAM_EVIDENCE e2e_all scenario={row['scenario']} status=PASS seconds=1\n"
-                               for row in shards[0]["expected_rows"])
-            log = self.write(tmp, "log", required + "SEAM_EVIDENCE e2e_all scenario=I01.full status=PASS seconds=1\n"
-                                         "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
+            rows = {row["scenario"] for row in shards[0]["expected_rows"]} | matrix.group_rows(
+                shards[0], matrix.journey_groups())
+            log = self.write(tmp, "log", passes(rows) + "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
             result = matrix.extract(log, name="reference", entry="node_boot", exit_code=0, seconds=60)
             (root / "result.json").write_text(json.dumps(result))
             markdown, problems = matrix.summarize(shards, root, "node-boot-1-1-")
             self.assertEqual(problems, [])
-            count = len(shards[0]["expected_rows"]) + 1
+            count = len(rows)
             self.assertIn(f"| reference | NODE_BOOT_PASS | 0 | 1.0 | {count} | {count} | 0 | 0 | 0 |", markdown)
             result["shard"] = "other"
             (root / "result.json").write_text(json.dumps(result))
             _, problems = matrix.summarize(shards, root, "node-boot-1-1-")
             self.assertEqual(problems, ["reference: no result evidence"])
 
+    def row_summary(self, index, *lines):
+        """Summarize one shard that runs one indexed row, with these evidence lines."""
+        shards = matrix.plan("custom", rows=f"{index}:{index + 1}")
+        with tempfile.TemporaryDirectory() as tmp:
+            log = self.write(tmp, "log", "".join(f"SEAM_EVIDENCE {line}\n" for line in lines)
+                             + "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
+            result = matrix.extract(log, name=shards[0]["name"], entry="node_boot", exit_code=0, seconds=60)
+            (Path(tmp) / "result.json").write_text(json.dumps(result))
+            return matrix.summarize(shards, Path(tmp), "x-")
+
+    def row_index(self, scenario):
+        return next(index for index, name in matrix.row_scenarios().items() if name == scenario)
+
+    def test_captured_row_passes_only_with_every_registered_replay(self):
+        captured = "e2e_capture scenario=N02.client status=CAPTURED"
+        first, second = matrix.registered_replays()["N02.client"]
+
+        def replay(name, verdict):
+            return f"e2e_all scenario=N02.client replay={name} status={verdict}"
+
+        good = [replay(first, "PASS"), replay(second, "PASS")]
+        index = self.row_index("N02.client")
+        markdown, problems = self.row_summary(index, captured, *good)
+        self.assertEqual(problems, [])
+        self.assertIn("| 1 | 1 | 0 | 0 | 0 |", markdown)
+        self.assertIn("indexed row verdicts: 1/1", markdown)
+        for case in (
+            [],
+            good[:1],
+            [good[0], replay(second, "FAIL cause=replay-failed")],
+            [good[0], replay(second, "SKIPPED cause=server-skipped")],
+            [*good, good[0]],
+            [*good, replay("e2e_other", "PASS")],
+        ):
+            with self.subTest(case=case):
+                markdown, problems = self.row_summary(index, captured, *case)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("N02.client is not proven", problems[0])
+                self.assertIn("| 1 | 0 | 1 | 0 | 0 |", markdown)
+        for case in ([captured, captured, *good],
+                     [captured, "e2e_all scenario=N02.client status=PASS seconds=1", *good]):
+            with self.subTest(case=case):
+                self.assertTrue(self.row_summary(index, *case)[1])
+        # Without a capture the replays prove nothing.
+        self.assertIn("rows-%03d-%03d: missing terminal verdict for N02.client" % (index, index + 1),
+                      self.row_summary(index, *good)[1])
+
+    def test_server_pass_still_needs_its_registered_replay(self):
+        name = matrix.registered_replays()["S18.client"][0]
+        server = "e2e_all scenario=S18.client status=PASS seconds=1"
+        index = self.row_index("S18.client")
+        self.assertEqual(
+            self.row_summary(index, server, f"e2e_all scenario=S18.client replay={name} status=PASS")[1], [])
+        self.assertIn("reported nothing", self.row_summary(index, server)[1][0])
+
+    def test_only_a_listed_reason_accepts_a_skip(self):
+        index = self.row_index("S16c.full")
+        reason = "content:no-dawnport-trial-tile-action-25000-25008-in-compiled-world"
+        skip = "e2e_all scenario=S16c.full status=SKIPPED seconds=0.1"
+        self.assertEqual(self.row_summary(index, f"{skip} evidence={reason}")[1], [])
+        for line in (skip, f"{skip} evidence=not-today", f"{skip} evidence=x;{reason}"):
+            with self.subTest(line=line):
+                self.assertIn("skipped without an accepted reason", self.row_summary(index, line)[1][0])
+        self.assertFalse(matrix.accepted_skip("C01.full", f"evidence={reason}"))
+        sources = "".join(path.read_text() for path in (ROOT / matrix.CLIENT_PHASES).rglob("*.rs"))
+        for _, accepted in matrix.ACCEPTED_SKIPS:
+            self.assertIn(accepted, sources)
+
+    def test_every_group_declares_rows_its_sources_report(self):
+        groups = [name for name in matrix.journey_groups() if name != "rows" and not matrix.opt_in(name)]
+        self.assertEqual(sorted(matrix.GROUP_ROWS), sorted(groups))
+        sources = "".join(path.read_text() for path in (ROOT / matrix.CLIENT_PHASES).rglob("*.rs"))
+        for name, rows in matrix.GROUP_ROWS.items():
+            self.assertEqual(sorted(set(rows)), sorted(rows), name)
+            for row in rows:
+                with self.subTest(group=name, row=row):
+                    short = row.removesuffix(".full")
+                    self.assertRegex(sources, rf'"{re.escape(short)}"|scenario={re.escape(row)} ')
+
+    def test_group_row_without_a_verdict_is_reported(self):
+        shards = matrix.plan("custom", groups="f7add")
+        rows = matrix.group_rows(shards[0], [])
+        with tempfile.TemporaryDirectory() as tmp:
+            log = self.write(tmp, "log", passes(rows - {"S13b.full"}) + "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
+            result = matrix.extract(log, name="g-f7add", entry="node_boot", exit_code=0, seconds=60)
+            (Path(tmp) / "result.json").write_text(json.dumps(result))
+            _, problems = matrix.summarize(shards, Path(tmp), "x-")
+        self.assertEqual(problems, ["g-f7add: missing terminal verdict for group row S13b.full"])
+
+    def test_sweep_groups_run_only_when_named(self):
+        sweeps = {name for name in matrix.journey_groups() if matrix.opt_in(name)}
+        self.assertEqual(sweeps, {"creature_sweep", "interaction_sweep", "npc_sweep", "quest_sweep"})
+        for planned in (matrix.plan("pr"), matrix.plan("full")):
+            names = {name for s in planned for name in s["env"].get("NODE_BOOT_E2E_ONLY", "").split(",")}
+            self.assertFalse(names & sweeps)
+        shard, = matrix.plan("custom", groups="quest_sweep")
+        self.assertEqual((shard["name"], shard["env"]["NODE_BOOT_E2E_ONLY"]), ("g-quest-sweep", "quest_sweep"))
+
     def test_redact_drops_secret_bearing_lines(self):
         with tempfile.TemporaryDirectory() as tmp:
-            source = self.write(tmp, "in", "keep\nPASSWORD=x\npostgres://u@h\nmysql://a\nSecret\nauth token\n"
+            source = self.write(tmp, "in", "keep\nPASSWORD=x\npostgres://u@h\npostgresql://u@h\nmysql://a\nSecret\nauth token\n"
                                            "api_key=1\nGRANT ALL\nkeep too\n")
             destination = Path(tmp) / "out"
             matrix.redact(source, destination)

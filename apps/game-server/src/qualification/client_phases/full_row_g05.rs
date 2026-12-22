@@ -30,7 +30,7 @@ async fn client_settings() -> TestResult {
                 "--kill-after=10s",
                 "900s",
                 "cargo",
-                "+1.100.0",
+                "+1.100.1",
                 "test",
                 "--locked",
                 "-p",

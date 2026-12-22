@@ -81,6 +81,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 declare -A STATUS
                 VARS="$WORK/vars"
                 node_log="$WORK/node.log"
+                failed_node_log="$WORK/failed-node.log"
                 NODE_BOOT_WORLD=1
                 NODE_BOOT_SPELLS=0
                 evidence() { :; }
@@ -89,7 +90,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 pg_observability_dump() { :; }
                 ''')
             stage_test += '\n'.join(function(name) for name in (
-                'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage'))
+                'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'save_failed_node_log', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
@@ -132,6 +133,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             declare -A STATUS
             VARS="$WORK/vars"
             node_log="$WORK/node.log"
+            failed_node_log="$WORK/failed-node.log"
             NODE_BOOT_WORLD=1
             NODE_BOOT_SPELLS=0
             NODE_BOOT_D150_LEGACY=0
@@ -159,7 +161,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             }
             ''')
         script += '\n'.join(function(name) for name in (
-            'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage', 'cleanup'))
+            'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'save_failed_node_log', 'stage', 'cleanup'))
         script += '\ntrap cleanup EXIT\nstage seam_stages -- server\n'
         script += RUN_TEXT[RUN_TEXT.index('echo "NODE_BOOT_STAGES"'):]
 
@@ -277,9 +279,18 @@ class CloudRunSummaryTests(unittest.TestCase):
                         capture_output=True, text=True,
                     )
                     self.assertEqual(result.returncode, int(verdict != 'PASS'), result.stderr)
-                    self.assertEqual(result.stdout.strip(),
+                    *tail, reported = result.stdout.strip().splitlines()
+                    self.assertEqual(reported,
                                      'SEAM_EVIDENCE e2e_all scenario=S18.client '
                                      f'replay=e2e_s18_say_and_whisper_echo_replay status={verdict}')
+                    # A replay that failed shows its own output; no line of it reads as a verdict.
+                    shown = called and verdict in (
+                        'FAIL cause=replay-not-run', 'FAIL cause=replay-failed')
+                    self.assertEqual(bool(tail), shown)
+                    self.assertTrue(all(line.lstrip().startswith('replay| ') for line in tail), tail)
+                    if called:
+                        kept = work / 'node-S18-e2e_s18_say_and_whisper_echo_replay.replay.log'
+                        self.assertIn('test result: ok.', kept.read_text())
                     calls = work / 'cargo.calls'
                     self.assertEqual(calls.exists(), called)
                     if called:
@@ -324,6 +335,8 @@ class CloudRunSummaryTests(unittest.TestCase):
         for row, test in registered:
             if row.endswith('.client'):
                 rows.setdefault(row, []).append(test)
+        self.assertEqual(targets['S19.full'], [('e2e_s19_observer_typing_replay', [
+            ('oteryn-game-server', targets['S19.full'][0][1][0][1])])])
         self.assertEqual(rows['C04.client'], ['replays_c04_server_cooldowns_and_refusals'])
         self.assertEqual(len(rows['N02.client']), 2)
         for row, tests in rows.items():
@@ -333,6 +346,123 @@ class CloudRunSummaryTests(unittest.TestCase):
                 for test, found in resolved:
                     self.assertEqual(len(found), 1, test)
                     self.assertTrue(found[0][0].startswith('oteryn-'))
+
+    def test_every_selected_client_row_has_exactly_one_replay_definition(self):
+        # The registry test covers the listed rows; this one starts from the rows a run selects.
+        replay = load('client_replay')
+        targets = replay.replay_targets()
+        selected, _ = replay.selected_rows('all')
+        client = {row for row in selected if row.endswith('.client')}
+        self.assertGreater(len(client), 100)
+        for row in sorted(client):
+            with self.subTest(row=row):
+                if row in replay.INLINE_REPLAYS:
+                    self.assertNotIn(row, targets)
+                    name = row.split('.')[0].lower()
+                    source = replay.PHASES / f'client_row_{name}.rs'
+                    # The row itself feeds its captured bytes to the client before it passes.
+                    self.assertRegex(source.read_text(), r'\breplay\(&\[')
+                    continue
+                self.assertTrue(targets.get(row), 'no registered replay')
+                for test, found in targets[row]:
+                    self.assertEqual(len(found), 1, test)
+
+    def run_replay(self, tmp, batch, evidence, replay_output='', captures=(), validate=False):
+        """client_replay.py over one log, with a cargo and a library test binary that print a replay."""
+        work = Path(tmp)
+        directory = work / 'captures'
+        directory.mkdir(exist_ok=True)
+        for name in captures:
+            (directory / name).write_bytes(b'fresh')
+        log = work / 'node.log'
+        log.write_text(evidence)
+        binary = work / 'runner'
+        binary.write_text('#!/bin/bash\nprintf "%s|%s\\n" "$PWD" "$*" >> "$0.calls"\n'
+                          f'cat <<"OUTPUT"\n{replay_output}\nOUTPUT\n')
+        binary.chmod(0o700)
+        arguments = [sys.executable, str(HERE / 'client_replay.py')]
+        result = subprocess.run(
+            [*arguments, *(['--validate'] if validate else []), str(log)],
+            env={**os.environ, 'E2E_ALL_CAPTURE_DIR': str(directory), 'CARGO': str(binary),
+                 'NODE_BOOT_LIBTEST': str(binary), 'OTERYN_E2E_ROW_BATCH': batch},
+            capture_output=True, text=True,
+        )
+        calls = work / 'runner.calls'
+        return result, calls.read_text().splitlines() if calls.exists() else []
+
+    def row_batch(self, scenario):
+        """The one-row batch of a registered scenario."""
+        replay = load('client_replay')
+        for index in range(400):
+            selected, _ = replay.selected_rows(f'{index}:1')
+            if selected == {scenario}:
+                return f'{index}:1'
+        self.fail(f'{scenario} is not a registered row')
+
+    def test_a_row_the_server_did_not_capture_names_the_servers_reason(self):
+        for status, verdict, code in (
+            ('MISSING-SERVER evidence=source:a.rs:1', 'FAIL cause=server-missing-server', 1),
+            ('SKIPPED evidence=content:none', 'SKIPPED cause=server-skipped', 0),
+        ):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                result, calls = self.run_replay(
+                    tmp, self.row_batch('I11.client'),
+                    f'SEAM_EVIDENCE e2e_all scenario=I11.client status={status}\n')
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertRegex(result.stdout.strip(), rf'replay=\w+ status={verdict}$')
+                self.assertEqual(calls, [])
+
+    def test_the_server_library_replays_its_own_observer_row(self):
+        replay = load('client_replay')
+        test, found = replay.replay_targets()['S19.full'][0]
+        passed = (f'test qualification::{test} ... ok\n'
+                  'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out')
+        marker = 'QUALIFICATION_REPLAY_HEAD=' + 'a' * 40 + '\n'
+        evidence = 'SEAM_EVIDENCE e2e_all scenario=S19.full status=PASS\n'
+        captures = sorted(found[0][1]) or ['s19-capture.bin']
+        # The test passes without a capture directory; only its marker proves that it replayed.
+        for output, verdict in ((marker + passed, 'PASS'), (passed, 'FAIL cause=replay-not-run')):
+            with self.subTest(verdict=verdict), tempfile.TemporaryDirectory() as tmp:
+                result, calls = self.run_replay(
+                    tmp, self.row_batch('S19.full'), evidence, output, captures)
+                self.assertTrue(result.stdout.strip().endswith(f'status={verdict}'), result.stdout)
+                self.assertEqual(calls, [f'{HERE.parents[2] / "apps/game-server"}|{test} --nocapture'])
+
+    def test_a_skip_without_an_accepted_reason_fails_the_batch(self):
+        batch = self.row_batch('S18.client')
+        for scenario, status, accepted in (
+            ('S18.client', 'SKIPPED seconds=0.000 evidence=content:none', False),
+            ('S18.client', 'CAPTURED', True),
+        ):
+            kind = 'e2e_capture' if status == 'CAPTURED' else 'e2e_all'
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                result, _ = self.run_replay(
+                    tmp, batch, f'SEAM_EVIDENCE {kind} scenario={scenario} status={status}\n',
+                    validate=True)
+                self.assertEqual(result.returncode, int(not accepted), result.stdout)
+                self.assertEqual('cause=unaccepted-skip scenario=S18.client' in result.stdout,
+                                 not accepted)
+
+    def test_a_failed_dispatch_capture_fails_only_its_own_row(self):
+        output = ('test tests::e2e_s18::e2e_s18_say_and_whisper_echo_replay ... ok\n'
+                  'test result: ok. 1 passed; 0 failed; 0 ignored')
+        for row, failed in (('s18', True), ('s16a', False)):
+            with self.subTest(row=row), tempfile.TemporaryDirectory() as tmp:
+                result, calls = self.run_replay(
+                    tmp, '184:1',
+                    f'SEAM_EVIDENCE {row}_dispatch_capture status=FAIL seconds=3\n'
+                    'SEAM_EVIDENCE e2e_capture scenario=S18.client status=CAPTURED\n',
+                    output, ('s18-say.bin', 's18-whisper.bin', 's18-expected.txt'))
+                verdict = 'FAIL cause=dispatch-capture-failed' if failed else 'PASS'
+                self.assertTrue(result.stdout.strip().endswith(f'status={verdict}'), result.stdout)
+                self.assertEqual(result.returncode, int(failed))
+                self.assertEqual(len(calls), int(not failed))
+
+    def test_a_hung_replay_ends_with_its_own_cause(self):
+        replay = load('client_replay')
+        for code in (124, 137):
+            result = subprocess.CompletedProcess([], code, stdout='Compiling\n')
+            self.assertEqual(replay.replay_output_cause('e2e_x', result), 'replay-timeout')
 
     def test_summary_counts_client_replay_verdict_only(self):
         with tempfile.TemporaryDirectory() as tmp:

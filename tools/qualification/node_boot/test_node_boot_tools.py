@@ -23,8 +23,8 @@ KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 class ControlSocketPeerTests(unittest.TestCase):
     def test_current_uid_peer_retries_until_ready(self):
         script = (
-            function("control_socket_peer")
-            + '\nBASE=$1; NODE_BOOT_UNPRIVILEGED=1\n'
+            function("control_socket_peer") + "\n" + function("node_exited") + "\n" + function("node_running")
+            + '\nBASE=$1; WORK=$1; NODE_PID=1; node_log=$1/node.log; NODE_BOOT_UNPRIVILEGED=1\n'
             + 'evidence() { printf "%s\\n" "$1"; }\ncontrol_socket_peer\n'
         )
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server:
@@ -250,13 +250,15 @@ class KnobTests(unittest.TestCase):
             node.write_text('#!/bin/bash\nprintf "%s\\n" "$@" >&2\n')
             node.chmod(0o755)
             digest = 'a' * 64
-            result = bash(function('launch_node') + '''
+            result = bash(function('launch_node') + '\n' + function('node_exited') + '\n'
+                          + function('node_stopped_cleanly') + '\n' + function('fail') + '''
                 set -Eeuo pipefail
+                WORK=$BASE
                 as_service=()
                 NODE_GAMEPLAY_ENV=()
                 NODE_NPC_ARGS=(--npc-data-project "$BASE/npc-data/content/world" --npc-data-sha256 "$NPC_DIGEST")
                 launch_node pid "$BASE/node.toml" "$BASE/node.log"
-                wait "$pid"
+                node_stopped_cleanly "$pid"
             ''', {'BASE': temporary, 'NODE_BOOT_UNPRIVILEGED': '0', 'NPC_DIGEST': digest})
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((base / 'node.log').read_text().splitlines(), [
@@ -264,6 +266,58 @@ class KnobTests(unittest.TestCase):
                 '--npc-data-project', str(base / 'npc-data' / 'content' / 'world'),
                 '--npc-data-sha256', digest,
             ])
+
+    def launch(self, temporary, server, script):
+        """Launch a node in one stage process and run `script` in the next, as the stages do."""
+        node = Path(temporary, 'bin', 'oteryn-game-server')
+        node.parent.mkdir()
+        node.write_text('#!/bin/bash\n' + server)
+        node.chmod(0o755)
+        helpers = '\n'.join(function(name) for name in (
+            'fail', 'launch_node', 'node_exited', 'node_running', 'node_stopped_cleanly', 'await_log'))
+        return bash(helpers + '''
+            set -Eeuo pipefail
+            WORK=$BASE; node_log="$BASE/node.log"
+            as_service=(); NODE_GAMEPLAY_ENV=(); NODE_NPC_ARGS=()
+            ( set -e; launch_node NODE_PID "$BASE/node.toml" "$node_log"; echo "$NODE_PID" > "$BASE/pid" ) | cat
+            NODE_PID="$(<"$BASE/pid")"
+            ''' + script, {'BASE': temporary, 'NODE_BOOT_UNPRIVILEGED': '0'})
+
+    def test_a_dead_node_is_reported_with_its_exit_code_and_last_error(self):
+        server = ('echo "oteryn-game-server ts=1 level=info module=node event=readiness ready=true" >&2\n'
+                  'echo "oteryn-game-server ts=2 level=error module=node event=boot_failed code=E2010" >&2\n'
+                  'exit 18\n')
+        with tempfile.TemporaryDirectory() as temporary:
+            # An event logged before the exit still counts; the next wait ends at once.
+            result = self.launch(temporary, server, '''
+                await_log ready=true 60
+                started=$SECONDS
+                if await_log content_activated 60; then exit 9; fi
+                (( SECONDS - started < 20 ))
+                ''')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r'NODE_BOOT_FAILURE the node exited with code 18: .*code=E2010')
+        self.assertNotIn('missing node event', result.stdout)
+
+    def test_shutdown_requires_exit_code_zero_from_another_stages_node(self):
+        for code in (0, 21):
+            server = f'trap "exit {code}" TERM\necho started >&2\nwhile :; do sleep 0.1; done\n'
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                result = self.launch(temporary, server, '''
+                    await_log started 20
+                    node_running "$NODE_PID" "$node_log"
+                    kill -TERM "$NODE_PID"
+                    node_stopped_cleanly "$NODE_PID"
+                    ''')
+                self.assertEqual(result.returncode, int(code != 0), result.stdout + result.stderr)
+                if code:
+                    self.assertIn('the node exited with code 21 after the signal', result.stdout)
+
+    def test_every_shutdown_stage_checks_the_exit_code(self):
+        for name in ('graceful_shutdown', 'superseding_replacement', 'signal_before_ready', 'pvp_world_shutdown'):
+            with self.subTest(name=name):
+                self.assertRegex(
+                    function(name), r'node_signal -TERM "\$(PVP_)?NODE_PID"\n(  local \w+=0\n)?  node_stopped_cleanly ')
 
     def preflight_bin(self, temporary):
         bin_dir = Path(temporary, 'bin')
@@ -751,7 +805,7 @@ class StageDumpTests(unittest.TestCase):
                 durability_report_lines() {{ cat; }}; sleep() {{ :; }}
                 start_runtime_diagnostics() {{ :; }}; stop_runtime_diagnostics() {{ :; }}
                 pg_observe() {{ echo "PG_OBSERVE $*"; }}
-                ''') + function('pg_observability_dump') + '\n' + function('stage') + f'\nstage sample -- {command}\n'
+                ''') + function('pg_observability_dump') + '\n' + function('save_failed_node_log') + '\n' + function('stage') + f'\nstage sample -- {command}\n'
             return bash(script).stdout
 
     def test_each_stage_end_dumps_postgres_and_a_failed_stage_is_verbose(self):
@@ -778,7 +832,7 @@ class StageDumpTests(unittest.TestCase):
                     printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=1 cause=assertion root=%s\n' "$2" "$3"
                 }
                 ''') + '\n'.join(function(name) for name in (
-                    'stage_rows', 'known_rows', 'stage_fail_rows', 'stage')) + textwrap.dedent(r'''
+                    'stage_rows', 'known_rows', 'stage_fail_rows', 'save_failed_node_log', 'stage')) + textwrap.dedent(r'''
                 stage known -- sample_row known C20b.full C20b/earned-loss-eligible-level
                 [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
                 stage first -- sample_row first Unknown.full Unknown/first
