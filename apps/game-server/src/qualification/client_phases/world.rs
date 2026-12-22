@@ -188,6 +188,7 @@ include!("client_row_w22a_mount.rs");
 include!("client_row_w22b_mount.rs");
 include!("client_row_w23_mount.rs");
 include!("client_row_w24_mount.rs");
+include!("client_row_w_npc_mount.rs");
 include!("client_row_w_panels_mount.rs");
 include!("client_row_w_use_mount.rs");
 include!("client_row_n07a_mount.rs");
@@ -3671,6 +3672,25 @@ pub(super) async fn journeys(
                     release_row_characters(clients).await
                 })
                 .await;
+            }
+            if e2e_row_selected(335) {
+                character_prep::indexed_with_position_restore(
+                    "W19c.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_w_npc::run_w19c(clients, fixture).await,
+                )
+                .await?;
+            }
+            if e2e_row_selected(336) {
+                // Requires current Premium.
+                character_prep::indexed_with_position_restore(
+                    "W15c.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_w_npc::run_w15c(clients, fixture).await,
+                )
+                .await?;
             }
         }
         for index in 0..clients.accounts.len() {

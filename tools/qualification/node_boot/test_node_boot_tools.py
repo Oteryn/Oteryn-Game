@@ -712,7 +712,7 @@ class ReuseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             for row in ("E06.full", "C12.full", "S07.full", "W12.full", "S13c.full",
                         "P14.full", "S13a.client", "S13b.client", "S13c.client",
-                        "W15c.full", "I07.client", "P06.full", "P20.full", "S05.full"):
+                        "W15c.full", "W15c.client", "I07.client", "P06.full", "P20.full", "S05.full"):
                 with self.subTest(row=row):
                     self.assertEqual(self.save_state(temp, batch=f"{rows[row]}:1").returncode, 0)
                     result = self.run_guard(
