@@ -555,7 +555,7 @@ WORK=.
                 for row in ("C05_EXIVA_ACCOUNT", "C05_TARGET_ACCOUNT", "C06_CASTER_ACCOUNT",
                             "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT", "C20D_ACCOUNT",
                             "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT", "G13_MONK_ACCOUNT",
-                            "I17_ACCOUNT", "P22D_ACCOUNT"):
+                            "I17_ACCOUNT", "P22D_CLIENT_ACCOUNT"):
                     account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
                     self.assertIn(account, accounts)
 

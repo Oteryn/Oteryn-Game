@@ -533,7 +533,7 @@ async fn journey(clients: &SeamClients<'_>, row: Row) -> TestResult<String> {
     let identity;
     let owned;
     let (clients, index) = if row == Row::LiveRefresh {
-        identity = character_prep::dedicated_character(clients, "NODE_BOOT_P22D_ACCOUNT").await?;
+        identity = character_prep::dedicated_character(clients, "NODE_BOOT_P22D_CLIENT_ACCOUNT").await?;
         owned = identity.clients(clients);
         prepare_hunter(&owned).await?;
         (&owned, 0)
