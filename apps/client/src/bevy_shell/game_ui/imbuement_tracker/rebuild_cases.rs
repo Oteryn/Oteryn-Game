@@ -65,10 +65,20 @@ fn new_timer_text_does_not_rebuild_the_tracker() -> TestResult {
     install(&mut app);
     app.update();
     assert!(texts(app.world_mut()).contains("10 minutes"));
-    let body = app
+    // The scroll viewport that holds the timer text; the shell has scroll areas of its own.
+    let mut body = app
         .world_mut()
-        .query_filtered::<Entity, With<ScrollArea>>()
-        .single(app.world())?;
+        .query::<(Entity, &Text)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| text.0.contains("10 minutes").then_some(entity))
+        .ok_or("timer text")?;
+    while app.world().get::<ScrollArea>(body).is_none() {
+        body = app
+            .world()
+            .get::<ChildOf>(body)
+            .ok_or("tracker body")?
+            .parent();
+    }
     app.world_mut()
         .get_mut::<ScrollPosition>(body)
         .ok_or("body position")?

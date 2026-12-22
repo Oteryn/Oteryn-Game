@@ -106,7 +106,15 @@ fn short_history_page_offers_no_next_page() -> TestResult {
     response(
         &outbox,
         TabView::RecentDeaths(vec![(1234, "only one".into())])
-            .encode()
+            .encode_extended(&TabExtension {
+                vocation_id: None,
+                deaths: Some(vec![DeathDetails {
+                    level: 80,
+                    killer: "Rat".into(),
+                    most_damage: "Rat".into(),
+                    unjustified: false,
+                }]),
+            })
             .map_err(|error| format!("{error:?}"))?,
     );
     app.update();

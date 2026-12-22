@@ -40,6 +40,8 @@ fn weekly_delivery_is_sent_only_after_confirmation() -> TestResult {
             delivered: false,
         });
     let (mut app, mut commands, _outbox) = extra_fixture(value)?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Weekly)))?;
+    while commands.try_recv().is_ok() {}
     extra_click(&mut app, |kind| matches!(kind, Kind::Deliver(0)))?;
     assert!(
         commands.try_recv().is_err(),

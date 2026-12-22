@@ -8,10 +8,8 @@ fn kill_tracker_window_sets_a_goal_and_refreshes_tasks() -> TestResult {
         server_sequence: 2,
         base_revision: 2,
         new_revision: 3,
-        value: vec![AnalyserFact::KillLoot {
+        value: vec![AnalyserFact::Kill {
             race: std::num::NonZeroU32::new(5),
-            corpse_items: vec![],
-            gold: 0,
         }],
     })]);
     select(&mut app, Tool::Kills)?;

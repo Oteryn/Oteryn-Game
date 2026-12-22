@@ -714,15 +714,18 @@ fn queued_cyclopedia_history_next_captures_recent_deaths_and_offset() -> TestRes
     )?;
     response(&outbox, vec![]);
     assert_eq!(command(&outbox, &mut commands)?.payload, [2, 0, 0, 20]);
-    let deaths = TabView::RecentDeaths(vec![(1234, "Rat".into())])
+    let deaths = TabView::RecentDeaths(vec![(1234, "Rat".into()); 20])
         .encode_extended(&TabExtension {
             vocation_id: None,
-            deaths: Some(vec![DeathDetails {
-                level: 80,
-                killer: "Rat".into(),
-                most_damage: "Rat".into(),
-                unjustified: false,
-            }]),
+            deaths: Some(vec![
+                DeathDetails {
+                    level: 80,
+                    killer: "Rat".into(),
+                    most_damage: "Rat".into(),
+                    unjustified: false,
+                };
+                20
+            ]),
         })
         .map_err(|error| format!("{error:?}"))?;
     response(&outbox, deaths.clone());

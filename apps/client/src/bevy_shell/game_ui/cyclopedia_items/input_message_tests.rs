@@ -22,7 +22,8 @@ fn over_long_search_explains_itself() -> TestResult {
 
 #[test]
 fn price_that_is_not_a_number_explains_itself() -> TestResult {
-    let (mut app, link, _receiver, _outbox) = catalogue_window()?;
+    let (mut app, link, _receiver, outbox) = catalogue_window()?;
+    outbox.bevy_analyser_initialize();
     click(&mut app, Action::Select(42))?;
     app.update();
     type_into::<OwnPrice>(&mut app, "10k")?;
@@ -60,6 +61,8 @@ fn level_filter_rereads_the_level_each_time_it_is_turned_on() -> TestResult {
     });
     app.update();
     click(&mut app, Action::Level)?;
+    // The next frame rebuilds the window; a later click uses the new controls.
+    app.update();
     while receiver.try_recv().is_ok() {}
     click(&mut app, Action::Level)?;
     assert!(asked(&mut receiver), "a later level-up is never reread");
