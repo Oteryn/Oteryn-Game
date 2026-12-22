@@ -164,20 +164,17 @@ impl AudioOutput {
             {
                 continue;
             }
-            if let Err(error) = self.play(
-                cue,
-                if cue.ambient {
-                    settings.ambient_gain()
-                } else {
-                    settings.classified_gain(
-                        cue.source,
-                        self.catalog.channel(cue.id),
-                        self.catalog.battle_class(cue.id),
-                    )
-                },
-            ) {
-                self.error = Some(error);
-            }
+            let gain = if cue.ambient {
+                settings.ambient_gain()
+            } else {
+                settings.classified_gain(
+                    cue.source,
+                    self.catalog.channel(cue.id),
+                    self.catalog.battle_class(cue.id),
+                )
+            };
+            // A later cue that plays clears an earlier failure.
+            self.error = self.play(cue, gain).err();
         }
     }
 

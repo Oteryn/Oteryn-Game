@@ -1,5 +1,7 @@
 use super::*;
 
+const MAX_PENDING_WRITES: usize = 8;
+
 impl PreferenceStore {
     pub(in super::super) fn save_impact_records(
         &mut self,
@@ -60,7 +62,7 @@ impl PreferenceStore {
             .clone();
         let edited = preferences.clone();
         let replacing = self.replacing;
-        self.enqueue(move |path| {
+        self.enqueue_newest(move |path| {
             let result = (|| {
                 let mut previous = baseline
                     .lock()
@@ -98,6 +100,7 @@ impl PreferenceStore {
     pub(in super::super) fn load_in_background(path: PathBuf, template: Option<PathBuf>) -> Self {
         let mut store = Self::defaults(path.clone());
         store.replacing = true;
+        store.loading = true;
         let task = bevy_tasks::IoTaskPool::get().spawn(async move {
             let result = (|| {
                 let _lock = crate::atomic_file::lock(&path)?;
@@ -125,11 +128,40 @@ impl PreferenceStore {
         self.replacing
     }
 
+    pub(in super::super) fn loading(&self) -> bool {
+        self.loading
+    }
+
+    /// Edits are cumulative, so a full writer keeps only the newest one instead of refusing.
+    fn enqueue_newest(
+        &mut self,
+        save: impl FnOnce(PathBuf) -> SaveResult + Send + 'static,
+    ) -> io::Result<()> {
+        if self.queued < MAX_PENDING_WRITES {
+            return self.enqueue(save);
+        }
+        let mut waiting = self
+            .newest
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if waiting.replace(Box::new(save)).is_none() {
+            let newest = self.newest.clone();
+            drop(waiting);
+            self.chain(move |path| {
+                let save = newest
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                save.map_or(Ok(None), |save| save(path))
+            });
+        }
+        Ok(())
+    }
+
     fn enqueue(
         &mut self,
         save: impl FnOnce(PathBuf) -> SaveResult + Send + 'static,
     ) -> io::Result<()> {
-        const MAX_PENDING_WRITES: usize = 8;
         if self.queued >= MAX_PENDING_WRITES {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -137,6 +169,11 @@ impl PreferenceStore {
             ));
         }
         self.queued += 1;
+        self.chain(save);
+        Ok(())
+    }
+
+    fn chain(&mut self, save: impl FnOnce(PathBuf) -> SaveResult + Send + 'static) {
         let path = self.path.clone();
         let previous = self.save_task.take();
         self.save_task = Some(bevy_tasks::IoTaskPool::get().spawn(async move {
@@ -147,7 +184,6 @@ impl PreferenceStore {
             results.push(save(path));
             results
         }));
-        Ok(())
     }
 
     pub(in super::super) fn saving(&self) -> bool {
@@ -178,6 +214,7 @@ impl PreferenceStore {
         self.save_task = None;
         self.queued = 0;
         self.replacing = false;
+        self.loading = false;
         if let Some(baseline) = self.io_baseline.take()
             && let Ok(saved) = baseline.lock()
         {

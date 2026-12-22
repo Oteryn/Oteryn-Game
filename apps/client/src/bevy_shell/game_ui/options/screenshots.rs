@@ -60,6 +60,14 @@ pub(super) fn build(
     commands
         .entity(parent)
         .add_children(&[label, field, button]);
+    section::label(
+        commands,
+        parent,
+        skins,
+        oteryn_client_ui::tr!(
+            "The backlog holds at most 64 MiB of frames, about 8 at 1920x1080 and 2 at 4K."
+        ),
+    );
 }
 #[derive(Resource, Default)]
 pub(super) struct FolderLaunch(Option<(u64, bevy_tasks::Task<std::io::Result<()>>)>);

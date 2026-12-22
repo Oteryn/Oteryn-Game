@@ -70,6 +70,25 @@ pub enum Report {
     Player,
 }
 
+fn custom_action_name(action: &super::CustomAction) -> String {
+    use super::CustomAction;
+    use oteryn_client_ui::localization::tr;
+    match action {
+        CustomAction::Unassigned => tr("Unassigned").into(),
+        CustomAction::Special { action } => tr(action.label()).into(),
+        CustomAction::Utility { action } => tr(action.label()).into(),
+        CustomAction::Text { text, .. } => text.clone(),
+        CustomAction::ActionBar { slot } => lfmt!("Action bar slot {slot}", slot = slot),
+        CustomAction::Object { definition, .. } => {
+            lfmt!("Object {definition}", definition = definition)
+        }
+        CustomAction::Passive { cast_index } => {
+            lfmt!("Passive ability {cast_index}", cast_index = cast_index)
+        }
+        CustomAction::PassiveStatus { .. } => tr("Passive ability status").into(),
+    }
+}
+
 impl SettingsState {
     pub fn help_text(&self, topic: Topic) -> String {
         match topic {
@@ -85,8 +104,11 @@ impl SettingsState {
                     }
                 }
                 for (key, action) in &self.preferences.custom_hotkeys {
-                    text.push_str(&action.hotkey_label(key));
-                    text.push_str("\r\n");
+                    text.push_str(&format!(
+                        "{} - {}\r\n",
+                        action.hotkey_label(key),
+                        custom_action_name(action)
+                    ));
                 }
                 text.push_str(tr!("\r\nUse the Controls settings pages to edit shortcuts. Gameplay settings choose mouse behavior and chase cancellation. Screenshots chooses the destination, capture scope and automatic events."));
                 text

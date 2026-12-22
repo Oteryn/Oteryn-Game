@@ -27,6 +27,8 @@ impl SettingsState {
         let mut completion = PreferenceSaveCompletion::default();
         let mut failure = None;
         let mut saved = false;
+        let loading = self.store.as_ref().is_some_and(PreferenceStore::loading);
+        let mut load_failed = false;
         if let Some(results) = self
             .store
             .as_mut()
@@ -46,6 +48,7 @@ impl SettingsState {
                 self.accept_replaced(restored);
             }
             failure = results.into_iter().find_map(Result::err);
+            load_failed = loading && failure.is_some();
             saved = self.session_save.is_none() && self.feedback == "Saving preferences…";
         }
         self.outgoing_stores.retain_mut(|store| {
@@ -62,7 +65,6 @@ impl SettingsState {
                 .and_then(bevy_tasks::futures::check_ready)
         {
             self.session_save = None;
-            self.session_queued = 0;
             match result {
                 Err(error) => failure = failure.or_else(|| Some(io::Error::other(error))),
                 Ok(()) if self.feedback == "Saving preferences…" => saved = true,
@@ -73,10 +75,17 @@ impl SettingsState {
             self.feedback = tr!("Applied and saved").into();
         }
         if let Some(error) = failure {
-            let message = lfmt!(
-                "Applied for this session; could not save: {error}",
-                error = error
-            );
+            let message = if load_failed {
+                lfmt!(
+                    "Could not load these options; defaults are in use: {error}",
+                    error = error
+                )
+            } else {
+                lfmt!(
+                    "Applied for this session; could not save: {error}",
+                    error = error
+                )
+            };
             self.feedback.clone_from(&message);
             completion.error = Some(message);
         }

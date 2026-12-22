@@ -100,7 +100,8 @@ fn chat_typing_chord(
     modifiers: oteryn_input_actions::Modifiers,
 ) -> bool {
     use oteryn_input_actions::Modifier;
-    ((4..=39).contains(&code.get()) || code.get() == 44)
+    // Letters, digits, space and the numpad digits (89-98).
+    ((4..=39).contains(&code.get()) || code.get() == 44 || (89..=98).contains(&code.get()))
         && ![Modifier::Control, Modifier::Alt, Modifier::Super]
             .iter()
             .any(|modifier| modifiers.contains(*modifier))

@@ -65,7 +65,14 @@ fn shift(
         return;
     };
     owner.edit_preferences(|draft| {
-        draft.move_status_entry(true, index, down);
+        if draft.move_status_entry(true, index, down) {
+            // The Skills window widget lists its rows from the saved layout.
+            let order = &draft.skill_order;
+            draft
+                .skills_layout
+                .order
+                .sort_by_key(|field| order.iter().position(|row| row == field));
+        }
     });
     state.revision = state.revision.wrapping_add(1);
 }

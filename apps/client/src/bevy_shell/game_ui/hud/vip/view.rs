@@ -192,6 +192,7 @@ pub(super) fn project(
             } else {
                 format!("Could not copy {name} to the clipboard")
             },
+            panel.feedback.clone(),
         ));
         state.copy_pending = None;
     }
@@ -202,26 +203,21 @@ pub(super) fn project(
         .unwrap_or(&[]);
     let presence = play.link.vip_presence_panel();
     let (_, channel_names) = play.link.social_channels();
+    let copy_result = state
+        .clipboard_feedback
+        .as_ref()
+        .filter(|(revision, _, seen)| *revision == panel.revision && *seen == panel.feedback)
+        .map(|(_, message, _)| message.as_str());
     let message = if !panel.selected {
         "VIP unavailable in this session".to_owned()
+    } else if let Some(copy_result) = copy_result {
+        copy_result.to_owned()
     } else if let Some(feedback) = &panel.feedback {
         feedback.clone()
     } else if panel.pending {
         "Updating…".to_owned()
     } else {
-        snapshot
-            .as_ref()
-            .err()
-            .copied()
-            .or_else(|| {
-                state
-                    .clipboard_feedback
-                    .as_ref()
-                    .filter(|(revision, _)| *revision == panel.revision)
-                    .map(|(_, message)| message.as_str())
-            })
-            .unwrap_or("")
-            .to_owned()
+        snapshot.as_ref().err().copied().unwrap_or("").to_owned()
     };
     for mut text in &mut messages {
         if text.0 != message {

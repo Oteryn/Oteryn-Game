@@ -2,8 +2,11 @@
 use super::*;
 use bevy::{ui::ScrollPosition, ui_widgets::ScrollArea};
 
-#[derive(Component)]
-pub(super) struct ReportPanel;
+#[derive(Component, Default)]
+pub(super) struct ReportPanel {
+    shown: Option<(u64, u64)>,
+    dismissed: Option<(u64, u64)>,
+}
 
 #[derive(Component)]
 pub(super) enum ReportLine {
@@ -14,7 +17,7 @@ pub(super) enum ReportLine {
 pub(super) fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
     let panel = commands
         .spawn((
-            ReportPanel,
+            ReportPanel::default(),
             ScrollArea,
             ScrollPosition::default(),
             GlobalZIndex(6),
@@ -53,16 +56,34 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
             .id();
         commands.entity(panel).add_child(line);
     }
+    let dismiss = commands
+        .spawn((
+            Name::new("death_report.dismiss"),
+            source::button(skins.buttons.clone(), 80.),
+        ))
+        .observe(
+            |_: On<bevy::ui_widgets::Activate>, mut panels: Query<&mut ReportPanel>| {
+                for mut panel in &mut panels {
+                    panel.dismissed = panel.shown;
+                }
+            },
+        )
+        .id();
+    let caption = commands
+        .spawn(source::button_caption(tr!("Dismiss"), skins.font.clone()))
+        .id();
+    commands.entity(dismiss).add_child(caption);
+    commands.entity(panel).add_child(dismiss);
     commands.entity(world).add_child(panel);
 }
 
 pub(super) fn project(
     owner: NonSend<HostOwner>,
-    mut panel: Query<(&mut Node, &mut ScrollPosition), With<ReportPanel>>,
+    mut panel: Query<(&mut Node, &mut ScrollPosition, &mut ReportPanel)>,
     mut lines: Query<(&ReportLine, &mut Text, &mut Node), Without<ReportPanel>>,
     mut previous: Local<Option<(u64, u64)>>,
 ) {
-    let Ok((mut panel, mut offset)) = panel.single_mut() else {
+    let Ok((mut panel, mut offset, mut report)) = panel.single_mut() else {
         return;
     };
     let notice = owner.play.as_ref().and_then(|play| {
@@ -75,7 +96,10 @@ pub(super) fn project(
         *previous = key;
     }
     let (details, feedback) = text.unwrap_or_default();
-    let display = if key.is_some() {
+    if report.shown != key {
+        report.shown = key;
+    }
+    let display = if key.is_some() && key != report.dismissed {
         Display::Flex
     } else {
         Display::None

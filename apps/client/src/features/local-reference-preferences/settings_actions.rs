@@ -263,8 +263,6 @@ impl SettingsState {
             background_preferences: false,
             #[cfg(bevy_shell)]
             session_save: None,
-            #[cfg(bevy_shell)]
-            session_queued: 0,
             preferences: {
                 let mut preferences = preferences;
                 preferences.reconcile_controls(None);

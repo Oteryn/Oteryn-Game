@@ -415,8 +415,6 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
         let mut app = app(Page::Hud, Some(path.clone()))?;
         for (id, value) in [
             ("hud.resource_values", false),
-            ("hud.resource_soul", false),
-            ("hud.resource_stamina", false),
             ("hud.resource_conditions", false),
             ("hud.resource_rest", false),
             ("hud.resource_combo", true),
@@ -439,8 +437,9 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
             crate::play::ResourceHudOptions {
                 combo: true,
                 values: false,
-                soul: false,
-                stamina: false,
+                // Greyed out: the saved value is kept.
+                soul: true,
+                stamina: true,
                 conditions: false,
                 rest: false,
             }
