@@ -19,7 +19,8 @@
 //! XP oracle: the authored `experience` through the server's own
 //! `crates/gameplay/characters/src/hunting_experience.rs:13 hunting_experience` (called from
 //! `crates/gameplay/durability/src/durability/party_kill_xp.rs:369`), with no prey, the observed daily boost, full
-//! stamina and no premium for a solo level-100 kill (`animus_mastery_experience` adds nothing without
+//! stamina and Premium only when `npc_sweep` is also selected (provision_stack.sh grants it to the
+//! sweep Account then) for a solo level-100 kill (`animus_mastery_experience` adds nothing without
 //! mastery, `crates/gameplay/combat/src/combat/death_reward.rs:939`).
 //! Loot oracle: the authored loot table. `crates/gameplay/items/src/loot_plan.rs:370 roll_entries`
 //! draws each entry independently with a 95..105% chance factor (`loot_factor_percent`), so an empty
@@ -530,6 +531,8 @@ async fn sweep_species(
     {
         rows.fail(stop.step, stop.cause, &stop.detail);
         rows.block_rest(stop.step);
+        // A hunt can stop mid-fight or mid-command: the next species needs a fresh admission.
+        *session = None;
     }
     rows.finish(started, tally, evidence)
 }
@@ -947,7 +950,7 @@ async fn hunt(
         0,
         0,
         FULL_STAMINA_MINUTES,
-        false,
+        sweep_account_is_premium(),
         level,
     )
     .map_err(|_| {
@@ -1030,6 +1033,18 @@ async fn hunt(
     };
     match open_corpse(client, handle).await {
         Err(error) => rows.fail("loot", "protocol", &error.to_string()),
+        // An empty corpse proves nothing about a reward boss: its loot is a private reward.
+        Ok(got)
+            if definition.reward_boss
+                && got.is_empty()
+                && matches!(&species.loot, LootBinding::Table(entries) if !entries.is_empty()) =>
+        {
+            rows.fail(
+                "loot",
+                "harness-gap.private-reward-oracle-missing",
+                "corpse-empty;private-boss-reward-not-checked",
+            );
+        }
         Ok(got) => {
             let row = if physical {
                 Some(rewards.row(&species.key).map_err(|error| {
@@ -1346,6 +1361,12 @@ async fn open_corpse(
 
 fn fixture_ready(_level: u32, classed: bool, equipped_and_supplied: bool) -> bool {
     classed && equipped_and_supplied
+}
+
+/// The same condition under which provision_stack.sh grants the sweep Account Premium.
+fn sweep_account_is_premium() -> bool {
+    std::env::var("NODE_BOOT_E2E_ONLY")
+        .is_ok_and(|list| list.split(',').any(|group| group.trim() == "npc_sweep"))
 }
 
 fn expects_physical_loot(private_reward: bool, stamina: u16) -> bool {
