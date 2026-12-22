@@ -1,73 +1,9 @@
 //! S4: Platform purchase -> durable Inbox -> backpack -> depot -> successor admission.
-use super::super::store_fixtures::{
-    platform_answer, platform_balance, platform_bytes, platform_intent, sha256,
-};
+use super::super::store_fixtures::{FakePlatform, Ledger, uuid};
 use super::*;
-use crate::native_admission_source::descriptor::Operation;
-use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
+use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::store as wire;
 use std::sync::Mutex;
-
-#[derive(Default)]
-struct PlatformLedger {
-    purchases: u64,
-    balance: u64,
-    receipts: u64,
-    intent: Option<serde_json::Value>,
-}
-struct Platform(Arc<Mutex<PlatformLedger>>);
-impl StoreTransport for Platform {
-    fn exchange<'a>(
-        &'a mut self,
-        operation: Operation,
-        body: &'a str,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<Vec<u8>, TransportFailure>> + Send + 'a>,
-    > {
-        let result = (|| {
-            let mut ledger = self.0.lock().map_err(|_| TransportFailure::NotFound)?;
-            let request: serde_json::Value =
-                serde_json::from_str(body).map_err(|_| TransportFailure::NotFound)?;
-            assert_eq!(request["source_authority"], "oteryn-game/store-consumer");
-            let answer = match operation {
-                Operation::ReadStoreBalanceV1 => platform_balance(&request, ledger.balance),
-                Operation::PurchaseStoreOfferV1 => {
-                    let price = request["unit_price"]
-                        .as_str()
-                        .and_then(|price| price.parse::<u64>().ok())
-                        .and_then(|price| price.checked_mul(request["quantity"].as_u64()?))
-                        .ok_or(TransportFailure::NotFound)?;
-                    ledger.purchases += 1;
-                    ledger.balance = ledger
-                        .balance
-                        .checked_sub(price)
-                        .ok_or(TransportFailure::NotFound)?;
-                    let operation = crate::gameplay_transport::canonical_uuid(&id(101));
-                    let order = crate::gameplay_transport::canonical_uuid(&id(121));
-                    ledger.intent = Some(platform_intent(&request, &operation, &order));
-                    platform_answer(&request, Some((&order, &operation)), ledger.balance, body)
-                }
-                Operation::ReadStoreOperationIntentV1 => {
-                    let intent = ledger.intent.as_ref().ok_or(TransportFailure::NotFound)?;
-                    assert_eq!(request["operation_id"], intent["operation_id"]);
-                    assert_eq!(request["operation_kind"], intent["operation_kind"]);
-                    intent.clone()
-                }
-                Operation::PublishStoreDeliveryReceiptV1 => {
-                    let intent = ledger.intent.as_ref().ok_or(TransportFailure::NotFound)?;
-                    assert_eq!(request["operation_id"], intent["operation_id"]);
-                    assert_eq!(request["binding_digest"], sha256(&platform_bytes(intent)));
-                    assert_eq!(request["result_code"], "STORE_OK");
-                    ledger.receipts += 1;
-                    serde_json::json!({"contract_version":1,"result":"accepted"})
-                }
-                _ => return Err(TransportFailure::NotFound),
-            };
-            Ok(platform_bytes(&answer))
-        })();
-        Box::pin(async { result })
-    }
-}
 
 #[test]
 fn s4_store_inbox_inventory_depot_replay_and_relogin() -> TestResult {
@@ -91,12 +27,14 @@ fn scenario() -> TestResult {
                                  owner,
                                  fence,
                                  admitted| {
-        let platform = Arc::new(Mutex::new(PlatformLedger {
+        let platform = Arc::new(Mutex::new(Ledger {
             balance: 60,
-            ..PlatformLedger::default()
+            world: uuid(admitted.world_id.as_bytes()),
+            advertise_claims: true,
+            ..Ledger::default()
         }));
         owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
-            Box::new(Platform(platform.clone())),
+            Box::new(FakePlatform(platform.clone())),
             "oteryn-game/store-consumer".into(),
         ))));
         let account: Vec<u8> = sqlx::query_scalar("SELECT decode(replace(account_id::text,'-',''),'hex') FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
@@ -170,12 +108,31 @@ fn scenario() -> TestResult {
             client_id: 28552,
             all: true,
         };
-        let moved = owner
+        // An unclaimed Store delivery leaves the Inbox only through its CLAIM.
+        let unclaimed = owner
             .depot_search_command(actor, admitted, 70, retrieve)
             .await;
         assert_eq!(
-            (moved.outcome, moved.retrieved),
-            (oteryn_protocol_oteryn::depot_search::Outcome::Retrieved, 1)
+            (unclaimed.outcome, unclaimed.retrieved),
+            (oteryn_protocol_oteryn::depot_search::Outcome::NotFound, 0)
+        );
+        let claim = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
+            fulfilment_unit_id: uuid(&id(101)),
+        })
+        .map_err(debug)?;
+        let claimed = exchange(
+            &owner,
+            &mut admitted,
+            wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
+            &claim,
+        )
+        .await?;
+        assert_eq!(claimed.0, oteryn_protocol_oteryn::CommandStatus::Accepted);
+        assert_eq!(
+            wire::decode_claim_receipt(&claimed.1)
+                .map_err(debug)?
+                .result,
+            wire::StoreClaimCode::Committed
         );
         assert_eq!(
             count(
@@ -194,10 +151,14 @@ fn scenario() -> TestResult {
         );
         let moved_state = snapshot(&h).await?;
         assert_eq!(
-            owner
-                .depot_search_command(actor, admitted, 70, retrieve)
-                .await,
-            moved
+            exchange(
+                &owner,
+                &mut admitted,
+                wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
+                &claim
+            )
+            .await?,
+            claimed
         );
         assert_eq!(snapshot(&h).await?, moved_state);
         // XMECH-E2E-1 GAP: all enabled Store item products have UNKNOWN equipment
