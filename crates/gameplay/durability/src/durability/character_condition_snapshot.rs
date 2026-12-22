@@ -98,7 +98,9 @@ async fn read_conditions_in_transaction(
             .transpose()
             .map_err(|_| DurabilityError::InvalidStoredState)?
             .unwrap_or_default();
-        if !CharacterConditionSnapshot::valid_cooldown_keys(stored.iter().map(|(key, _)| key.as_str())) {
+        if !CharacterConditionSnapshot::valid_cooldown_keys(
+            stored.iter().map(|(key, _)| key.as_str()),
+        ) {
             return Err(DurabilityError::InvalidStoredState);
         }
         let mut spell_cooldowns = Vec::with_capacity(stored.len());
@@ -106,21 +108,37 @@ async fn read_conditions_in_transaction(
             // The time spent offline counts against every cooldown.
             let left = remaining.saturating_sub(offline_us);
             if left > 0 {
-                spell_cooldowns.push((key, sampled_at.checked_add(Duration::from_micros(left))
-                    .ok_or(DurabilityError::InvalidStoredState)?));
+                spell_cooldowns.push((
+                    key,
+                    sampled_at
+                        .checked_add(Duration::from_micros(left))
+                        .ok_or(DurabilityError::InvalidStoredState)?,
+                ));
             }
         }
         Ok::<_, DurabilityError>(CharacterConditionSnapshot {
-            lease_generation: row.try_get::<String, _>("character_lease_generation")?.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
-            content_digest: row.try_get::<Vec<u8>, _>("content_digest")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+            lease_generation: row
+                .try_get::<String, _>("character_lease_generation")?
+                .parse()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            content_digest: row
+                .try_get::<Vec<u8>, _>("content_digest")?
+                .try_into()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
             conditions: row.try_get("snapshot")?,
             pve_logout_deadline: if remaining > 0 {
-                Some(sampled_at.checked_add(Duration::from_micros(remaining as u64))
-                    .ok_or(DurabilityError::InvalidStoredState)?)
-            } else { None },
+                Some(
+                    sampled_at
+                        .checked_add(Duration::from_micros(remaining as u64))
+                        .ok_or(DurabilityError::InvalidStoredState)?,
+                )
+            } else {
+                None
+            },
             spell_cooldowns,
         })
-    }).transpose()
+    })
+    .transpose()
 }
 
 impl DurabilityRoot {
@@ -150,9 +168,10 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let conditions = read_conditions_in_transaction(&mut tx, character).await?;
                     *phase = LoginConditionReadPhase::Gourmet;
-                    let gourmet =
-                        super::item_use::gourmet::read_conditions_in_transaction(&mut tx, character)
-                            .await?;
+                    let gourmet = super::item_use::gourmet::read_conditions_in_transaction(
+                        &mut tx, character,
+                    )
+                    .await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok((conditions, gourmet))
                 })
@@ -170,13 +189,17 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let saved = read_conditions_in_transaction(&mut tx, character).await?;
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(saved))
-        })).await?
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let saved = read_conditions_in_transaction(&mut tx, character).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(saved))
+                })
+            })
+            .await?
     }
 
     pub async fn save_character_conditions(

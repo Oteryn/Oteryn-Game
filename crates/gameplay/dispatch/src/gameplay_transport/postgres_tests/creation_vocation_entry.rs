@@ -156,6 +156,27 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                         .map_err(debug)?;
                     assert!(familiar.is_familiar, "native Familiar policy must be installed");
                 }
+                if regression.is_none() {
+                    // Compare the detached projections before normal first entry.
+                    h.root.await_ready().await.map_err(debug)?;
+                    let (learned, monk) = h
+                        .root
+                        .read_login_spell_and_monk(&authority, character)
+                        .await
+                        .map_err(debug)?;
+                    h.root.await_ready().await.map_err(debug)?;
+                    assert_eq!(
+                        learned,
+                        h.root.read_character_known_spells(&authority, character).await.map_err(debug)?,
+                    );
+                    h.root.await_ready().await.map_err(debug)?;
+                    let old_monk = h.root.read_character_monk_state(&authority, character)
+                        .await.map_err(debug)?;
+                    assert_eq!(
+                        (monk.harmony(), monk.serene_forced_remaining_micros()),
+                        (old_monk.harmony(), old_monk.serene_forced_remaining_micros()),
+                    );
+                }
                 let budget = AdmissionRetryBudget::for_root(&session, &h.root);
                 let entry = Box::pin(
                     owner.enter_committed_actor(&budget, &request, session, transport, deps.actor),
@@ -384,6 +405,56 @@ async fn check_checkout_success(
         familiar.state().granted_looks.is_empty(),
         "fenced REVOKED must remove the seeded grant"
     );
+    // Exercise the equipment reader which the production Familiar path just used:
+    // keep the exact live session, lease, scope, node, and Content binding, and
+    // change only the expected Character revision.
+    let current = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    let mut stale = current;
+    stale.expected_character_revision = crate::domain::CharacterRevision::new(
+        current
+            .expected_character_revision
+            .get()
+            .checked_add(1)
+            .ok_or("Familiar fixture revision overflow")?,
+    )
+    .map_err(debug)?;
+    h.root.await_ready().await.map_err(debug)?;
+    let before = h
+        .root
+        .read_lifecycle_durable_facts(owner.character, owner.holder, &current, native.source_digest())
+        .await
+        .map_err(debug)?;
+    assert_eq!(
+        before.equipment.character_revision,
+        current.expected_character_revision.get()
+    );
+    h.root.await_ready().await.map_err(debug)?;
+    assert!(
+        matches!(
+            h.root
+                .read_lifecycle_durable_facts(
+                    owner.character,
+                    owner.holder,
+                    &stale,
+                    native.source_digest(),
+                )
+                .await,
+            Err(crate::durability::character_equipment::EquipmentError::Durability(
+                crate::durability::DurabilityError::Unavailable,
+            )),
+        ),
+        "an otherwise current lifecycle fence cannot read with another Character revision"
+    );
+    h.root.await_ready().await.map_err(debug)?;
+    let after = h
+        .root
+        .read_character_familiar_state(owner.character, current.character_id)
+        .await?;
+    assert_eq!(
+        after, familiar,
+        "a refused lifecycle read must not change Familiar state"
+    );
+
     let (backpacks, kit): (i64, i64) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE kit_destination=0 AND outcome=1), count(*) FILTER (WHERE kit_destination>0 AND outcome=1) FROM game_character_starter_grants WHERE character_id=encode($1,'hex')::uuid",
     )
