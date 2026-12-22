@@ -14,8 +14,7 @@ A test in the `quests` crate (`quest_key_literals_tests.rs`) counts the Quest, p
 transition key literals of each production source against
 `crates/gameplay/quests/tests/fixtures/quest_key_literals.txt`. A new file or a higher count
 fails: put the key in an entry file. A lower count fails too: lower the number, so that the
-list only shrinks. Comments and inline tests count; `*_tests.rs`, `tests/` and the published
-definition hashes do not.
+list only shrinks. Comments and inline tests count; `*_tests.rs` and `tests/` do not.
 
 ## Entry files
 

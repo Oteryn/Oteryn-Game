@@ -1,5 +1,5 @@
 //! The native kill objectives are rows in `content/quests/kill-objectives/r4_<name>.json`.
-use super::KillObjective;
+use super::{KillObjective, PHASE, QUEST};
 use crate::quest::{KEY_PREFIX, valid_quest_key};
 use crate::r4_entries::{R4_KILL_OBJECTIVES, parse_rows};
 use serde::Deserialize;
@@ -81,6 +81,13 @@ impl Table {
             || row.minimum.2 > row.maximum.2
         {
             return Err("invalid bounds".to_owned());
+        }
+        // Only the Elvenbane phase moves; any other one is a gate of 0 or 1.
+        let phase = (row.phase_track.as_str(), row.phase_before, row.phase_after);
+        if (row.quest == QUEST) != (phase.0 == PHASE)
+            || (row.quest != QUEST && (phase.1, phase.2) != (1, 1))
+        {
+            return Err(format!("invalid phase of {}", row.quest));
         }
         let list = match row.kind {
             Kind::Objective => &mut self.objectives,

@@ -40,6 +40,8 @@ fn invalid_counter_documents_are_refused_with_their_file_name() -> Result<(), St
         vec![changed("settles_from", serde_json::json!([0, 1]))],
         vec![changed("kind", "phase_settlement".into())],
         vec![changed("kind", "fugue".into())],
+        vec![changed("kind", "great_dragon_hunt".into())],
+        vec![changed("organisms_task", true.into())],
         vec![changed(
             "death_area",
             serde_json::json!({"minimum": [2, 2, 7], "maximum": [1, 2, 7]}),

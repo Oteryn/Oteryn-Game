@@ -13,7 +13,7 @@ fn row() -> serde_json::Value {
         "quest": "oteryn:quest.black_knight_quest",
         "phase_track": "oteryn:quest-progress/test/phase",
         "phase_before": 1,
-        "phase_after": 2,
+        "phase_after": 1,
         "creature": "oteryn:creature.rat",
         "counter": {"track": "oteryn:quest-progress/test/rats", "maximum": 2},
         "minimum": [1, 1, 7],
@@ -44,7 +44,10 @@ fn invalid_objective_documents_are_refused_with_their_file_name() -> Result<(), 
             serde_json::json!({"track": "oteryn:quest-progress/test/rats", "maximum": 0}),
         )],
         vec![changed("minimum", serde_json::json!([3, 1, 7]))],
-        vec![row(), changed("phase_after", 3.into())],
+        vec![changed("phase_after", 2.into())],
+        vec![changed("phase_track", PHASE.into())],
+        vec![changed("quest", QUEST.into())],
+        vec![row(), changed("creature", "oteryn:creature.bat".into())],
     ] {
         let text = document(&rows);
         let error = parse(&[(NAME, &text)])

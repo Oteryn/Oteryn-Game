@@ -86,6 +86,16 @@ impl Table {
         if row.death_area.is_some_and(|area| !area.valid()) {
             return Err("invalid death area".to_owned());
         }
+        // Each flag works only with the rule that reads it.
+        if row.organisms_task && row.track != super::ORGANISMS {
+            return Err("an organisms_task row counts the organisms track".to_owned());
+        }
+        if row.kind == Kind::GreatDragonHunt && !row.credits_party {
+            return Err("a great_dragon_hunt row credits the party".to_owned());
+        }
+        if row.authored_stage && row.kind != Kind::Counter {
+            return Err("authored_stage needs a counter row".to_owned());
+        }
         match (row.kind, row.settles_from) {
             (Kind::PhaseSettlement, Some([minimum, maximum]))
                 if (0..=maximum).contains(&minimum) && maximum < row.maximum => {}
