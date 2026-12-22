@@ -220,6 +220,9 @@ fn scenario(scenario: Scenario) -> TestResult {
         admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
         admitted.item_fence =
             Some(crate::gameplay_transport::item_fence_of(current).ok_or("fence")?);
+        // Bind the lease that a normal first entry binds.
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+            .await?;
         let mut controller = admitted.controller.ok_or("controller")?;
         controller.account_id = account.try_into().map_err(|_| "account length")?;
         admitted.controller = Some(controller);
