@@ -19,8 +19,8 @@ jobs:
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 2c02741281d5277750d6d2c012617a723068ff6b
-      APPROVED_PREDECESSOR_TREE: f7fa3ce623d46d508ad2f20bea2755ee557b0d81
+      APPROVED_PREDECESSOR: d0595c8f03f0d34d8e076be1274a4dde5429e6af
+      APPROVED_PREDECESSOR_TREE: 22f4f55ea7ac04083d205a0378db408fd7f0ea02
       GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
       GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
       GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
@@ -30,7 +30,11 @@ jobs:
         crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs
         crates/gameplay/durability/src/durability/character_equipment.rs
         docs/contracts/logging/events/gameplay_transport.json
-      GAME_FIX_SHA: ebbe752d8962af1dcb718f97dcd4de468099eaec
+      GAME_FIX_SHA: 451f82072f7a48c1fd3d2896a697eda0b6fa7c6e
+      GAME_FENCE_BASE: ebbe752d8962af1dcb718f97dcd4de468099eaec
+      GAME_FENCE_PARENT: 9ce39aea39ccc47cfe2701de9dc522067192cb15
+      GAME_FENCE_PARENT_TREE: f9bfe4bc5d208da75713be9193043a5367fab2c0
+      GAME_FENCE_TREE: 18e9492036430b29ad48f5a20ff81bdd9fa26ec0
       GAME_WATERMARK_PARENT: a7bc972c583f28e585d7ca887a3149a30ed4c767
       GAME_WATERMARK_TREE: 877698d89763636009c97f7622f549d611d7c2d2
       GAME_MONK_PARENT: 2d25b7bad4cf5f35ed04971c86f4e59b18581116
@@ -80,10 +84,10 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ebbe752d8962af1dcb718f97dcd4de468099eaec
+          ref: 451f82072f7a48c1fd3d2896a697eda0b6fa7c6e
           path: _gamefix
           persist-credentials: false
-          fetch-depth: 13
+          fetch-depth: 15
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
@@ -111,8 +115,12 @@ jobs:
           test "$(git -C _stationary_client rev-parse HEAD:tools/qualification/node_boot/world_epoch.sql)" = e786f4c6d680e50fae82cc6e0b53df66ccea2770
           test "$(git -C _stationary_client rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
           test "$(git -C _gamefix rev-parse HEAD)" = "$GAME_FIX_SHA"
-          test "$(git -C _gamefix show -s --format=%P HEAD)" = "$GAME_WATERMARK_PARENT"
-          test "$(git -C _gamefix rev-parse 'HEAD^{tree}')" = "$GAME_WATERMARK_TREE"
+          test "$(git -C _gamefix show -s --format=%P HEAD)" = "$GAME_FENCE_PARENT"
+          test "$(git -C _gamefix rev-parse 'HEAD^{tree}')" = "$GAME_FENCE_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_FENCE_PARENT")" = "$GAME_FENCE_BASE"
+          test "$(git -C _gamefix rev-parse "$GAME_FENCE_PARENT^{tree}")" = "$GAME_FENCE_PARENT_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_FENCE_BASE")" = "$GAME_WATERMARK_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_FENCE_BASE^{tree}")" = "$GAME_WATERMARK_TREE"
           test "$(git -C _gamefix show -s --format=%P "$GAME_WATERMARK_PARENT")" = "$GAME_MONK_PARENT"
           test "$(git -C _gamefix rev-parse "$GAME_WATERMARK_PARENT^{tree}")" = "$GAME_MONK_TREE"
           test "$(git -C _gamefix show -s --format=%P "$GAME_MONK_PARENT")" = "$GAME_TIMING_PARENT"
@@ -211,10 +219,19 @@ jobs:
               b"crates/gameplay/native-admission-source/src/account_characters.rs",
               b"docs/contracts/logging/events/admission.json",
           }
-          if product_paths(os.environ["GAME_WATERMARK_PARENT"], "HEAD") != watermark:
+          if product_paths(os.environ["GAME_WATERMARK_PARENT"], os.environ["GAME_FENCE_BASE"]) != watermark:
               raise SystemExit("unexpected paths in isolated watermark trace successor")
-          if product_paths(os.environ["ASSETS_SHA"], "HEAD") != product_paths(os.environ["ASSETS_SHA"]) | telemetry | initial | restore | equipment | timing | monk | watermark:
-              raise SystemExit("unexpected complete diff in watermark trace successor")
+          reconciliation = b"crates/gameplay/durability/src/durability/fresh_admission/reconciliation.rs"
+          fences = {
+              b"crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/current_fence_receipt_read.rs",
+              b"crates/gameplay/durability/src/durability/character_authority.rs",
+              b"crates/gameplay/durability/src/durability/fresh_admission/lifecycle.rs",
+              reconciliation,
+          }
+          if (product_paths(os.environ["GAME_FENCE_BASE"], os.environ["GAME_FENCE_PARENT"]) != fences
+                  or product_paths(os.environ["GAME_FENCE_PARENT"], "HEAD") != {reconciliation}
+                  or product_paths(os.environ["ASSETS_SHA"], "HEAD") != product_paths(os.environ["ASSETS_SHA"]) | telemetry | initial | restore | equipment | timing | monk | watermark | fences):
+              raise SystemExit("unexpected paths in isolated reconnect state successor")
           third = {p.encode("ascii") for p in os.environ["THIRD_FIX_PATHS"].splitlines()}
           fourth = {p.encode("ascii") for p in os.environ["FOURTH_FIX_PATHS"].splitlines()}
           fifth = {p.encode("ascii") for p in os.environ["FIFTH_FIX_PATHS"].splitlines()}
@@ -1039,7 +1056,7 @@ jobs:
           mapfile -d '' -t approved_product_paths < <(git -C _gamefix diff --name-only --no-renames -z "$ASSETS_SHA" HEAD)
           (
             cd _gamefix
-            GAME_FIX_PARENT="$GAME_WATERMARK_PARENT" \
+            GAME_FIX_PARENT="$GAME_FENCE_PARENT" \
               bash "$RUNNER_TEMP/lcfa-alt-scripts/build_lcfa_overlay.sh" \
               verified-existing-ghcr-pair "$GAME_FIX_SHA" \
               "${approved_product_paths[@]}"
@@ -1052,7 +1069,7 @@ jobs:
             printf 'game_build_profile=release-opt1-lto-off-jobs1\nthroughput_measured=false\n'
             printf 'admission_telemetry=familiar_timing_promotion_last_owner_initial_leaf_v2\nbase_pair_source=verified-existing-ghcr-pair\ncondition_restore=one_fenced_holder_pass\nequipment_read=existing_locked_character_proof\nclosed_diagnostics=serve_end_and_holder_wait_v1\nadmission_stage_timing=sequential_headroom_v1\nspells_monk=one_fenced_holder_pass\nwatermark_stage_trace=closed_v1\nissuance_counts=bounded_final_outcomes_v1\n'
             printf 'base_game_ref=%s\nbase_platform_ref=%s\n' "$GAME_REF" "$PLATFORM_REF"
-            printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
+            printf 'fenced_reconnect_state=bounded_origin_row_reuse\ntargeted_postgres_regression=separate_run_50957233025\n'
           } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
       - name: Diagnose ten native admissions without qualification
         env:
@@ -1067,7 +1084,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-watermark-stage-alt-profile-diagnostic
+          name: oteryn-reconnect-state-matched-alt-profile-diagnostic
           path: |
             ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/diagnostic-receipt.json
