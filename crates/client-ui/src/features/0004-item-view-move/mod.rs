@@ -70,6 +70,9 @@ pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "tests/e2e_w_use.rs"]
+mod e2e_w_use;
+#[cfg(test)]
 mod tests;
 
 #[path = "state.rs"]
