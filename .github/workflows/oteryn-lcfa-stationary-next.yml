@@ -1,4 +1,4 @@
-name: Oteryn stock account projection diagnostic
+name: Oteryn watermark failure stage diagnostic
 on:
   push:
     branches: [capacity-session-origin-live-20261221]
@@ -15,15 +15,54 @@ jobs:
   repaired-game:
     if: github.repository == 'Oteryn/Oteryn-Game' && github.ref == 'refs/heads/capacity-session-origin-live-20261221'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       PLATFORM_SHA: 615f3adaf8009f19eef4594fc3cf46f6cb91aca2
       ASSETS_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
-      APPROVED_PREDECESSOR: 5c915626d7af08103d537713229c8ed3329c3627
-      APPROVED_PREDECESSOR_TREE: e47aaac14978e2cd07aab69132271fae20a06528
-      GAME_FIX_SHA: ca4a171c35e4e3715a3048a95e7ea4a5ac605b92
+      APPROVED_PREDECESSOR: 2c02741281d5277750d6d2c012617a723068ff6b
+      APPROVED_PREDECESSOR_TREE: f7fa3ce623d46d508ad2f20bea2755ee557b0d81
+      GAME_LCFA_BASE: 44fdbd8eaced22b1c1e9ac0ef8617fd37e596536
+      GAME_FIX_PARENT: f3652186d8fdeb56a3a8b8854aad44a87ef5f7d3
+      GAME_FIX_TREE: 45cada3c439d6874d394a63bcde9bff3a8ac4236
+      THIRD_FIX_PATHS: |
+        crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs
+        crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs
+        crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs
+        crates/gameplay/durability/src/durability/character_equipment.rs
+        docs/contracts/logging/events/gameplay_transport.json
+      GAME_FIX_SHA: ebbe752d8962af1dcb718f97dcd4de468099eaec
+      GAME_WATERMARK_PARENT: a7bc972c583f28e585d7ca887a3149a30ed4c767
+      GAME_WATERMARK_TREE: 877698d89763636009c97f7622f549d611d7c2d2
+      GAME_MONK_PARENT: 2d25b7bad4cf5f35ed04971c86f4e59b18581116
+      GAME_MONK_TREE: d32aef8ffb83dd12d9203e604404e26e6d9d2bab
+      GAME_TIMING_PARENT: a7ed1bc056d2ff6168233693dac71b3f5df110dc
+      GAME_TIMING_TREE: f8bf2c66063fef8b42d816e652ecb2a29c5a0e09
+      GAME_EQUIPMENT_PARENT: 6b9a6f94a1a936b035aecdc2efb6ae116bc5b177
+      GAME_EQUIPMENT_TREE: 6d27139a31d09f9d142ffbf60951c1e85398572d
+      GAME_RESTORE_PARENT: 2ff457cd6c41ece9eeeb632fc09b1346c70f2300
+      GAME_RESTORE_TREE: f9b584ea6cc0c8d7c63af9b82b1993869402a891
+      GAME_INITIAL_PARENT: c6a951746e20d55d3070849e52407b6d2fe4bba2
+      GAME_INITIAL_TREE: 81e299fbaa1be6c588862d655c68269fcffa474b
+      GAME_TELEMETRY_PARENT: 0e92ad23fb29afe41bdb55698872f1157182937c
+      GAME_TELEMETRY_TREE: 4c87f2210b205066b84050f18aed49097b0ea7be
       GAME_REF: ghcr.io/oteryn/oteryn-full-stack-game@sha256:304d0b68f7b5d4f356877ab2d3db703236a9b3e2c75dca549f919ca905c7d983
       PLATFORM_REF: ghcr.io/oteryn/oteryn-full-stack-portal@sha256:f06bda46c4f570805682dad9ccd5afbc2aa3c6efd079d5e44c0e31bc289c11fe
+      GAME_CHAT_PARENT: 7fb890c242d2b778289d9aaba616f183c2eab749
+      GAME_CHAT_TREE: 8ee84157ed2683054334d4c63fbba0a10932b768
+      FIFTH_FIX_PATHS: |
+        crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/chat_speaker_projection.rs
+        crates/gameplay/durability/src/durability/character_chat_name.rs
+        crates/gameplay/durability/src/durability/character_progression.rs
+        crates/gameplay/durability/src/durability/chat_public.rs
+      GAME_FIX_TREE_NEXT: 7496d18798cba1a37417dbfc2b6b14bfc47b55f7
+      GAME_FIX_NEXT_PARENT: fed8941c852db3b119e5cdc9e862a58e487ab3e8
+      FOURTH_FIX_PATHS: |
+        crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/staged_boss_admission.rs
+        crates/gameplay/durability/src/durability/fresh_admission/lifecycle.rs
+      SECOND_FIX_PATHS: |
+        crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs
+        crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/loop_training.rs
+        crates/gameplay/durability/src/durability/character_build/persistence.rs
       CLIENT_SHA: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
       CLIENT_TREE: 9ea5f3f5efeed50dc2d983fe5781fa4ecc14e33a
       FULL_STACK_PREBUILT: "1"
@@ -41,6 +80,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ebbe752d8962af1dcb718f97dcd4de468099eaec
+          path: _gamefix
+          persist-credentials: false
+          fetch-depth: 13
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
           ref: 9d9cd4b5e09b222a65aebce2556ec9df20b7bbc8
           path: _stationary_client
           persist-credentials: false
@@ -49,20 +94,153 @@ jobs:
         with:
           node-version: '22'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-      - name: Validate diagnostic source and client identity
+        with:
+          python-version: '3.12'
+      - name: Validate exact diagnostic-only successor
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/capacity-session-origin-live-20261221
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P HEAD)" = "$APPROVED_PREDECESSOR"
           test "$(git rev-parse "$APPROVED_PREDECESSOR^{tree}")" = "$APPROVED_PREDECESSOR_TREE"
-          test "$(git diff --name-only --no-renames "$APPROVED_PREDECESSOR" HEAD)" = .github/workflows/oteryn-lcfa-stationary-next.yml
           test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
+          [[ "$GAME_FIX_SHA" =~ ^[0-9a-f]{40}$ && "$GAME_FIX_SHA" != "$GITHUB_SHA" ]]
           test "$(git -C _stationary_client rev-parse HEAD)" = "$CLIENT_SHA"
+          test "$(git -C _stationary_client show -s --format=%P HEAD)" = c41368162f17278a4b1772696ddf7d50c6dc1b0b
           test "$(git -C _stationary_client rev-parse 'HEAD^{tree}')" = "$CLIENT_TREE"
           test "$(git -C _stationary_client rev-parse HEAD:tools/qualification/node_boot/world_epoch.sql)" = e786f4c6d680e50fae82cc6e0b53df66ccea2770
           test "$(git -C _stationary_client rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
-          test "$(git -C _stationary_client rev-parse HEAD:tools/qualification/capacity/stage.py)" = df363835d30665d967cfaa4ac21788812d68afbc
+          test "$(git -C _gamefix rev-parse HEAD)" = "$GAME_FIX_SHA"
+          test "$(git -C _gamefix show -s --format=%P HEAD)" = "$GAME_WATERMARK_PARENT"
+          test "$(git -C _gamefix rev-parse 'HEAD^{tree}')" = "$GAME_WATERMARK_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_WATERMARK_PARENT")" = "$GAME_MONK_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_WATERMARK_PARENT^{tree}")" = "$GAME_MONK_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_MONK_PARENT")" = "$GAME_TIMING_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_MONK_PARENT^{tree}")" = "$GAME_TIMING_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_TIMING_PARENT")" = "$GAME_EQUIPMENT_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_TIMING_PARENT^{tree}")" = "$GAME_EQUIPMENT_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_EQUIPMENT_PARENT")" = "$GAME_RESTORE_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_EQUIPMENT_PARENT^{tree}")" = "$GAME_RESTORE_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_RESTORE_PARENT")" = "$GAME_INITIAL_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_RESTORE_PARENT^{tree}")" = "$GAME_INITIAL_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_INITIAL_PARENT")" = "$GAME_TELEMETRY_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_INITIAL_PARENT^{tree}")" = "$GAME_TELEMETRY_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_TELEMETRY_PARENT")" = "$GAME_CHAT_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_TELEMETRY_PARENT^{tree}")" = "$GAME_CHAT_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_CHAT_PARENT")" = "$GAME_FIX_NEXT_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_CHAT_PARENT^{tree}")" = "$GAME_FIX_TREE_NEXT"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_FIX_NEXT_PARENT")" = "$GAME_FIX_PARENT"
+          test "$(git -C _gamefix rev-parse "$GAME_FIX_NEXT_PARENT^{tree}")" = "$GAME_FIX_TREE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_FIX_PARENT")" = "$GAME_LCFA_BASE"
+          test "$(git -C _gamefix show -s --format=%P "$GAME_LCFA_BASE")" = "$ASSETS_SHA"
+          test "$(git -C _gamefix rev-parse HEAD:Cargo.lock)" = dcbe413979b9a8744581084da97a58885e786792
+          test "$(git -C _gamefix rev-parse HEAD:deploy/oracle/game.Dockerfile)" = 39aa1dbb8932a547ad85553716bf2eda53ac91fe
+          test "$(git -C _gamefix rev-parse HEAD:content/world/pins/oteryn.json)" = 3bbb156f109062e71e285fa7ea279e623cacea13
+          git merge-base --is-ancestor "$ASSETS_SHA" HEAD
+          python3 - <<'PY'
+          import os, re, subprocess
+          approved = {
+              b".github/workflows/oteryn-lcfa-stationary-next.yml",
+          }
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--name-only", "--no-renames", "-z",
+               os.environ["APPROVED_PREDECESSOR"], "HEAD"]).split(b"\0")) - {b""}
+          if changed != approved:
+              raise SystemExit("unexpected paths in isolated LCFA test harness")
+          client_changed = set(subprocess.check_output(
+              ["git", "-C", "_stationary_client", "diff", "--name-only", "--no-renames", "-z",
+               "HEAD^", "HEAD"]).split(b"\0")) - {b""}
+          if client_changed != {b"tools/dev-client/examples/capacity_driver.rs", b"tools/qualification/capacity/stage.py"}:
+              raise SystemExit("unexpected paths in isolated diagnostic client")
+          product_approved = {
+              b"apps/game-server/tests/character_authority_postgres.rs",
+              b"crates/gameplay/durability/src/durability/account_characters_projection.rs",
+          }
+          successor = os.environ["SECOND_FIX_PATHS"].splitlines()
+          if (not successor or len(successor) != len(set(successor)) or any(
+              not re.fullmatch(r"(?:crates/gameplay/[A-Za-z0-9_/-]+|apps/game-server/(?:src|tests)/[A-Za-z0-9_/-]+)\.rs", p)
+              for p in successor)):
+              raise SystemExit("bind the exact reviewed successor product paths before launch")
+          successor = {p.encode("ascii") for p in successor}
+          def product_paths(base, target=None):
+              return set(subprocess.check_output(
+                  ["git", "-C", "_gamefix", "diff", "--name-only", "--no-renames", "-z",
+                   base, target or os.environ["GAME_TELEMETRY_PARENT"]]).split(b"\0")) - {b""}
+          telemetry = {
+              b"crates/gameplay/dispatch/src/gameplay_transport/familiar_cast.rs",
+              b"crates/gameplay/dispatch/src/gameplay_transport/promotion_login.rs",
+              b"docs/contracts/logging/events/gameplay_transport.json",
+          }
+          initial = {
+              b"crates/gameplay/dispatch/src/gameplay_transport/connection/serve/snapshot.rs",
+              b"docs/contracts/logging/events/gameplay_transport.json",
+          }
+          if product_paths(os.environ["GAME_TELEMETRY_PARENT"], os.environ["GAME_INITIAL_PARENT"]) != telemetry:
+              raise SystemExit("unexpected paths in isolated telemetry predecessor")
+          restore = {
+              b"crates/gameplay/durability/src/durability/character_condition_snapshot.rs",
+              b"crates/gameplay/durability/src/durability/item_use/gourmet.rs",
+              b"crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs",
+              b"crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/native_condition_relogin.rs",
+          }
+          if product_paths(os.environ["GAME_INITIAL_PARENT"], os.environ["GAME_RESTORE_PARENT"]) != initial:
+              raise SystemExit("unexpected paths in isolated initial telemetry predecessor")
+          if product_paths(os.environ["GAME_RESTORE_PARENT"], os.environ["GAME_EQUIPMENT_PARENT"]) != restore:
+              raise SystemExit("unexpected paths in isolated condition restore successor")
+          equipment = {
+              b"crates/gameplay/durability/src/durability/character_equipment.rs",
+              b"crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/familiar_login_looks.rs",
+          }
+          if product_paths(os.environ["GAME_EQUIPMENT_PARENT"], os.environ["GAME_TIMING_PARENT"]) != equipment:
+              raise SystemExit("unexpected paths in isolated equipment proof successor")
+          timing = {
+              b"crates/gameplay/dispatch/src/gameplay_transport/composed_admission/admission.rs",
+              b"docs/contracts/logging/events/gameplay_transport.json",
+          }
+          if product_paths(os.environ["GAME_TIMING_PARENT"], os.environ["GAME_MONK_PARENT"]) != timing:
+              raise SystemExit("unexpected paths in isolated admission timing successor")
+          monk = {
+              b"crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs",
+              b"crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs",
+              b"crates/gameplay/durability/src/durability/monk_state.rs",
+          }
+          if product_paths(os.environ["GAME_MONK_PARENT"], os.environ["GAME_WATERMARK_PARENT"]) != monk:
+              raise SystemExit("unexpected paths in isolated spell and monk successor")
+          watermark = {
+              b"crates/gameplay/durability/src/durability/account_characters_projection.rs",
+              b"crates/gameplay/native-admission-source/src/account_characters.rs",
+              b"docs/contracts/logging/events/admission.json",
+          }
+          if product_paths(os.environ["GAME_WATERMARK_PARENT"], "HEAD") != watermark:
+              raise SystemExit("unexpected paths in isolated watermark trace successor")
+          if product_paths(os.environ["ASSETS_SHA"], "HEAD") != product_paths(os.environ["ASSETS_SHA"]) | telemetry | initial | restore | equipment | timing | monk | watermark:
+              raise SystemExit("unexpected complete diff in watermark trace successor")
+          third = {p.encode("ascii") for p in os.environ["THIRD_FIX_PATHS"].splitlines()}
+          fourth = {p.encode("ascii") for p in os.environ["FOURTH_FIX_PATHS"].splitlines()}
+          fifth = {p.encode("ascii") for p in os.environ["FIFTH_FIX_PATHS"].splitlines()}
+          if (len(fifth) != 4 or fifth & (fourth | third | successor | product_approved)
+                  or product_paths(os.environ["GAME_CHAT_PARENT"]) != fifth
+                  or len(fourth) != 2 or fourth & (third | successor | product_approved)
+                  or product_paths(os.environ["GAME_FIX_NEXT_PARENT"]) != fourth | fifth
+                  or len(third) != 5 or third & (successor | product_approved)
+                  or product_paths(os.environ["GAME_FIX_PARENT"]) != third | fourth | fifth
+                  or product_paths(os.environ["GAME_LCFA_BASE"]) != successor | third | fourth | fifth
+                  or product_paths(os.environ["ASSETS_SHA"]) != product_approved | successor | third | fourth | fifth):
+              raise SystemExit("unexpected paths in isolated LCFA binary candidate")
+          PY
+          bash -n tools/qualification/capacity/build_lcfa_overlay.sh
+          bash -n tools/qualification/capacity/run_lcfa_smoke_then_hold.sh
+          python3 tools/qualification/capacity/lcfa_smoke_hold_receipt.py --self-test
+          bash -n _stationary_client/tools/qualification/full_stack/docker.sh
+          python3 -m unittest discover -s tools/qualification/capacity -p 'test_*.py'
+      - name: Reclaim hosted disk and allow swap for the existing Game release build
+        run: |
+          set -euo pipefail
+          sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 16G /mnt/oteryn-lcfa.swap
+          sudo chmod 600 /mnt/oteryn-lcfa.swap
+          sudo mkswap /mnt/oteryn-lcfa.swap
+          sudo swapon /mnt/oteryn-lcfa.swap
       - name: Pull only the existing exact amd64 images with read access
         env:
           GHCR_READ_TOKEN: ${{ github.token }}
@@ -176,8 +354,7 @@ jobs:
           revision() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1"; }
           test "$(revision "$game")" = "$GAME_SOURCE_SHA"
           test "$(revision "$portal")" = "$GAME_PLATFORM_REF"
-          test "$GAME_SOURCE_SHA" = "$ASSETS_SHA"
-          test -z "$(docker image inspect -f '{{with .Config.Labels}}{{index . "com.oteryn.diagnostic.assets-revision"}}{{end}}' "$game")"
+          test "$(docker image inspect -f '{{index .Config.Labels "com.oteryn.diagnostic.assets-revision"}}' "$game")" = "$ASSETS_SHA"
           game_image="$(image_id "$game")"
           portal_image="$(image_id "$portal")"
           
@@ -271,7 +448,7 @@ jobs:
             python3 "$here/lcfa_smoke_hold_receipt.py" "$role" "$status" "$lcfa_ok" "$private" "$report/receipt.json"
           )
           test "${CAPACITY_NATIVE_DIAGNOSTIC_ONLY:-0}" = 1
-          printf '%s\n' '{"stationary_ten":"skipped_stock_feed_diagnostic","qualification":false}' >"$out/qualification-decision.json"
+          printf '%s\n' '{"stationary_ten":"skipped_watermark_trace_diagnostic","qualification":false}' >"$out/qualification-decision.json"
           run_case diagnostic-ten
           FEED_RUNNER
           cat >"$alt/lcfa_probe.py" <<'FEED_PROBE'
@@ -707,6 +884,21 @@ jobs:
           )
           
           
+          WATERMARK_FAILURE = re.compile(
+              r"oteryn-game-server ts=[0-9]{1,20} level=info module=admission "
+              r"event=account_characters_watermark_unavailable "
+              r"phase=(authority|checkout|wait_ticket|wait_turn|recheckout|pass_start|begin|recovery|query|commit|decode|pool_return|store|send_unavailable|send_budget) "
+              r"ms=([0-9]{1,6})"
+          )
+          
+          
+          def failure_event(line):
+              match = WATERMARK_FAILURE.fullmatch(line.removesuffix("\n"))
+              if match is None or int(match[2]) > 120000:
+                  return None
+              return match[1], int(match[2])
+          
+          
           def projection_event(line):
               match = PROJECTION.fullmatch(line.removesuffix("\n"))
               if match is None or int(match[3]) > 120000:
@@ -727,6 +919,16 @@ jobs:
               holders_emitted = 0
               for raw in sys.stdin.buffer:
                   line = raw.decode("ascii", errors="replace")
+                  failure = failure_event(line)
+                  if failure is not None:
+                      phase, ms = failure
+                      projection_counts[f"watermark_unavailable:{phase}"] += 1
+                      if projection_rows < 1024:
+                          print(f"watermark_unavailable phase={phase} ms={ms}")
+                          projection_rows += 1
+                      else:
+                          projection_counts["projection_rows_truncated"] += 1
+                      continue
                   projection = projection_event(line)
                   if projection is not None:
                       op, result, ms = projection
@@ -780,26 +982,78 @@ jobs:
           for bad in (good+" account_id=private", good+" operation=extra",
                       good.replace("superseded", "unexpected"), good.replace("ms=14", "ms=120001")):
               assert f(bad) is None
+          g = runpy.run_path(str(alt / "sanitize_entry_log.py"))["failure_event"]
+          failure = ("oteryn-game-server ts=123 level=info module=admission "
+                     "event=account_characters_watermark_unavailable phase=recheckout ms=0")
+          assert g(failure+"\n") == ("recheckout", 0)
+          assert g(failure.replace("recheckout", "send_budget")) == ("send_budget", 0)
+          assert g(failure.replace("recheckout", "unknown")) is None
+          assert g(failure+" subject=private") is None
+          assert g(failure.replace("ms=0", "ms=120001")) is None
           PY_PROJECTION_TEST
+          test "$(git hash-object "$alt/build_lcfa_overlay.sh")" = 222d6b2c1f20c09e84109d2276bb7257a26e0343
+          python3 - "$alt" <<'PY'
+          import sys
+          from pathlib import Path
+          alt = Path(sys.argv[1])
+          helper = alt / "build_lcfa_overlay.sh"
+          original = "dst.write_bytes(raw.replace(needle, needle.replace(b\"--jobs 2\", b\"--jobs 1\")))"
+          replacement = "dst.write_bytes(raw.replace(needle, b\"\\nRUN CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release --jobs 1 -p oteryn-game-server --bins\\n\"))"
+          text = helper.read_text()
+          if text.count(original) != 1:
+              raise SystemExit("unexpected serial build launcher")
+          text = text.replace(original, replacement)
+          for before, after in (
+              ("[[ \"$(sha256sum < \"$archive\" | cut -d' ' -f1)\" == \"$archive_sha\" ]]", "[[ \"$archive\" == verified-existing-ghcr-pair ]]"),
+              ("zstd -dc -- \"$archive\" | docker load", "registry_game='ghcr.io/oteryn/oteryn-full-stack-game@sha256:304d0b68f7b5d4f356877ab2d3db703236a9b3e2c75dca549f919ca905c7d983'\nregistry_portal='ghcr.io/oteryn/oteryn-full-stack-portal@sha256:f06bda46c4f570805682dad9ccd5afbc2aa3c6efd079d5e44c0e31bc289c11fe'\n[[ \"$(docker image inspect -f '{{.Id}}' \"$registry_game\")\" == sha256:dcaa5d11e0459c2201f563e7375adbe99cc0e7b054d8584a8d9803ad51fcc363 ]]\n[[ \"$(docker image inspect -f '{{.Id}}' \"$registry_portal\")\" == sha256:3c49b6f1a0a115e5407787c9808adce3615dfb3e0d43b7504b0ff1c7fee11bcf ]]\ndocker tag \"$registry_game\" \"$old\"\ndocker tag \"$registry_portal\" \"$portal\""),
+          ):
+              if text.count(before) != 1:
+                  raise SystemExit("unexpected original archive loader")
+              text = text.replace(before, after)
+          helper.write_text(text)
+          PY
+          bash -n "$alt/build_lcfa_overlay.sh"
       - name: Build the pinned headless client only
         working-directory: _stationary_client
         run: |
           set -euo pipefail
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --release --locked --jobs 2 -p oteryn-dev-client --example capacity_driver --features oteryn-session/capacity-diag
-      - name: Tag verified stock images for the fixture without rebuilding
+      - name: Build alternate-profile Game from exact source over verified assets
         run: |
           set -euo pipefail
+          docker_root=$(timeout 5 docker info --format '{{.DockerRootDir}}' 2>/dev/null || :)
+          sample_build_host() {
+            local elapsed mem avail swap disk oom full
+            read -r elapsed _ </proc/uptime
+            read -r mem avail swap < <(awk '/^MemTotal:/ {a=$2} /^MemAvailable:/ {b=$2} /^SwapFree:/ {c=$2} END {print a+0,b+0,c+0}' /proc/meminfo)
+            disk=na; oom=na; full=na
+            if [[ -d "$docker_root" ]]; then disk=$(df -Pk -- "$docker_root" | awk 'END {print $4+0}'); fi
+            if [[ -r /sys/fs/cgroup/memory.events ]]; then oom=$(awk '/^oom_kill / {n=$2} END {print n+0}' /sys/fs/cgroup/memory.events); fi
+            if [[ -r /proc/pressure/memory ]]; then full=$(awk '/^full / {sub(/^total=/,"",$NF); print $NF}' /proc/pressure/memory); fi
+            printf 'build_host uptime_s=%s cores=%s mem_total_kib=%s mem_available_kib=%s swap_free_kib=%s docker_free_kib=%s root_cgroup_oom_kill=%s memory_psi_full_us=%s\n' "${elapsed%%.*}" "$(nproc)" "$mem" "$avail" "$swap" "$disk" "$oom" "$full"
+          }
+          sample_build_host || :
+          trap 'sample_build_host || :' EXIT
           mkdir -m 700 "$RUNNER_TEMP/lcfa-stationary-report"
-          docker tag "$GAME_REF" "oteryn-full-stack-game:$GAME_FIX_SHA"
-          docker tag "$PLATFORM_REF" "oteryn-full-stack-portal:$PLATFORM_SHA"
+          mapfile -d '' -t approved_product_paths < <(git -C _gamefix diff --name-only --no-renames -z "$ASSETS_SHA" HEAD)
+          (
+            cd _gamefix
+            GAME_FIX_PARENT="$GAME_WATERMARK_PARENT" \
+              bash "$RUNNER_TEMP/lcfa-alt-scripts/build_lcfa_overlay.sh" \
+              verified-existing-ghcr-pair "$GAME_FIX_SHA" \
+              "${approved_product_paths[@]}"
+          )
           {
-            printf 'stock_game=%s\narchived_platform=%s\ndiagnostic_client=%s\n' "$GAME_FIX_SHA" "$PLATFORM_SHA" "$CLIENT_SHA"
+            printf 'patched_game=%s\nworld_inputs=%s\narchived_platform=%s\n' "$GAME_FIX_SHA" "$ASSETS_SHA" "$PLATFORM_SHA"
             docker image inspect -f 'game_image={{.Id}}' "oteryn-full-stack-game:$GAME_FIX_SHA"
             docker image inspect -f 'platform_image={{.Id}}' "oteryn-full-stack-portal:$PLATFORM_SHA"
+            printf 'diagnostic_client=%s\ndiagnostic_client_tree=%s\nqualification=false\n' "$CLIENT_SHA" "$CLIENT_TREE"
+            printf 'game_build_profile=release-opt1-lto-off-jobs1\nthroughput_measured=false\n'
+            printf 'admission_telemetry=familiar_timing_promotion_last_owner_initial_leaf_v2\nbase_pair_source=verified-existing-ghcr-pair\ncondition_restore=one_fenced_holder_pass\nequipment_read=existing_locked_character_proof\nclosed_diagnostics=serve_end_and_holder_wait_v1\nadmission_stage_timing=sequential_headroom_v1\nspells_monk=one_fenced_holder_pass\nwatermark_stage_trace=closed_v1\nissuance_counts=bounded_final_outcomes_v1\n'
             printf 'base_game_ref=%s\nbase_platform_ref=%s\n' "$GAME_REF" "$PLATFORM_REF"
-            printf 'qualification=false\nthroughput_measured=false\ngame_build=false\nstock_control=true\nissuance_counts=bounded_final_outcomes_v1\nprojection_events=closed_v1\n'
-          } >"$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
+            printf 'targeted_postgres_regression=not_run_by_this_workflow\n'
+          } > "$RUNNER_TEMP/lcfa-stationary-report/build-provenance.txt"
       - name: Diagnose ten native admissions without qualification
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
@@ -813,7 +1067,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-stock-projection-diagnostic
+          name: oteryn-watermark-stage-alt-profile-diagnostic
           path: |
             ${{ runner.temp }}/lcfa-stationary-report/build-provenance.txt
             ${{ runner.temp }}/lcfa-stationary-report/diagnostic-ten/diagnostic-receipt.json
