@@ -117,3 +117,18 @@ impl SettingsState {
         true
     }
 }
+
+#[cfg(test)]
+#[test]
+fn controls_help_names_each_custom_shortcut_action() {
+    let mut settings = SettingsState::new(None);
+    settings.preferences.custom_hotkeys.insert(
+        "F9".into(),
+        super::CustomAction::Text {
+            text: "exura".into(),
+            send: true,
+        },
+    );
+    let help = settings.help_text(Topic::Controls);
+    assert!(help.contains("F9 - exura"), "{help}");
+}

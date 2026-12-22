@@ -162,3 +162,39 @@ fn assert_shifted_loot_click(handles_selected: bool) -> Result<(), Box<dyn std::
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn loot_click_finds_the_corpse_under_a_creature() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
+    let (link, _commands, outbox) = play_channel();
+    let mut play = view()?;
+    let mut preferences = play.preferences().clone();
+    preferences.gameplay.loot_click = 2;
+    play.set_preferences(preferences)?;
+    crate::play::mailbox::lock(&link.mailbox).discovery.loot.selected = true;
+    let tile = play.scene().view().origin();
+    let floor = play.satellite_player().2;
+    let row = |number: u8, kind| WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind,
+        entity: EntityRef {
+            identity: [1, 144, 0, 0, 0, 0, 112, 0, 128, 0, 0, 0, 0, 0, 0, number],
+            generation: 0,
+        },
+        position: ActorPosition {
+            x: tile.x,
+            y: tile.y,
+            floor,
+        },
+        detail: EntityDetail::Object {
+            item_definition_ref: 42,
+            quantity: 1,
+            item_handle: None,
+        },
+    };
+    outbox.entities(vec![row(1, EntityKind::Corpse), row(2, EntityKind::Creature)]);
+    play.tick(&link).map_err(|_| "tick")?;
+    assert!(play.loot_click(&link, tile, true, Some(oteryn_input_actions::Modifier::Shift)));
+    Ok(())
+}

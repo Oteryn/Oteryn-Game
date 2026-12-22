@@ -139,3 +139,17 @@ pub(super) fn routed_action(
             })
         })
 }
+
+#[cfg(test)]
+#[test]
+fn chat_mode_keeps_numpad_digits_for_typing() -> Result<(), PreferenceError> {
+    use oteryn_input_actions::{KeyCode, Modifiers};
+    let mut preferences = ReferencePreferences::default();
+    preferences
+        .custom_hotkeys
+        .insert("NUMPAD5".into(), CustomAction::Unassigned);
+    let code = KeyCode::new(93).ok_or(PreferenceError)?;
+    assert!(routed_action(&preferences, code, Modifiers::NONE, false).is_some());
+    assert_eq!(routed_action(&preferences, code, Modifiers::NONE, true), None);
+    Ok(())
+}

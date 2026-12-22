@@ -12,6 +12,7 @@ enum Delivery {
     DefensiveHit,
     TwoAttackers,
     Legacy,
+    FailedSave,
     LegacyNewTimer,
     LegacyAttributedHitFirst,
     LegacyAttributedStatusFirst,
@@ -44,6 +45,12 @@ fn run_delivery(delivery: Delivery) -> Result<(), crate::play::capture_test_supp
         })?
         .join()
         .map_err(|_| "PvP screenshot scenario panicked")?
+}
+
+#[test]
+fn pvp_screenshot_failed_save_is_not_retried_every_frame()
+-> Result<(), crate::play::capture_test_support::Error> {
+    run_delivery(Delivery::FailedSave)
 }
 
 #[test]
@@ -121,6 +128,7 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
     let placed = matches!(
         delivery,
         Delivery::HitFirst
+            | Delivery::FailedSave
             | Delivery::StatusFirst
             | Delivery::DefensiveHit
             | Delivery::TwoAttackers
@@ -145,6 +153,7 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
     let use_receipt_clock = matches!(
         delivery,
         Delivery::HitFirst
+            | Delivery::FailedSave
             | Delivery::LegacyNewTimer
             | Delivery::LegacyAttributedHitFirst
             | Delivery::LegacyAttributedStatusFirst
@@ -179,6 +188,7 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
     let mut sequence = 0;
     let steps: &[(u64, &[u64], usize)] = match delivery {
         Delivery::HitFirst => &[(0, &[], 0), (3, &[9], 1), (6, &[9, 10], 1)],
+        Delivery::FailedSave => &[(0, &[], 0), (3, &[9], 1)],
         Delivery::StatusFirst => &[(0, &[], 0), (3, &[9], 1)],
         Delivery::DefensiveHit => &[(0, &[], 0), (3, &[9], 1)],
         Delivery::Legacy => &[(0, &[], 0), (3, &[9], 0)],
@@ -205,7 +215,9 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
             }
             if use_receipt_clock {
                 // The frame clock drives polling. Pairing uses the mailbox receipt times.
-                let hit_at = if delayed_legacy || matches!(delivery, Delivery::HitFirst) {
+                let hit_at = if delayed_legacy
+                    || matches!(delivery, Delivery::HitFirst | Delivery::FailedSave)
+                {
                     start
                 } else {
                     start + Duration::from_secs(seconds - 1)
@@ -278,6 +290,24 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
             usize::from(captures != 0),
             "screenshot requests after PvP status {ids:?}"
         );
+        if matches!(delivery, Delivery::FailedSave) && captures != 0 {
+            // A file where the directory was makes the write fail.
+            std::fs::remove_dir_all(fixture.path())?;
+            std::fs::write(fixture.path(), b"")?;
+            complete_automatic_capture(&mut app)?;
+            for _ in 0..3 {
+                app.update();
+                let pending = app
+                    .world_mut()
+                    .query::<&Screenshot>()
+                    .iter(app.world())
+                    .count();
+                assert_eq!(pending, 0, "a failed situation is not captured again");
+            }
+            std::fs::remove_file(fixture.path())?;
+            std::fs::create_dir(fixture.path())?;
+            return Ok(());
+        }
         let before = std::fs::read_dir(fixture.path())?.count();
         for saved in 1..=captures {
             complete_automatic_capture(&mut app)?;

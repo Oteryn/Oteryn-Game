@@ -156,6 +156,17 @@ mod tests {
                     .ok_or("Clear Bar button")?;
                 app.world_mut().trigger(Activate { entity: button });
                 app.world_mut().non_send_mut::<HostOwner>().poll([800, 600]);
+                // Nothing changes before Apply or OK.
+                let untouched = app
+                    .world()
+                    .non_send::<HostOwner>()
+                    .play
+                    .as_ref()
+                    .ok_or("play")?
+                    .link
+                    .spell_slot_labels();
+                assert!(untouched[target * ROW_SLOTS].contains("Archived healing"));
+                assert!(untouched[target * ROW_SLOTS + 1].contains(side));
                 let ok = app.world_mut().spawn(Control::Ok).observe(activate).id();
                 app.world_mut().trigger(Activate { entity: ok });
                 app.world_mut().non_send_mut::<HostOwner>().poll([800, 600]);

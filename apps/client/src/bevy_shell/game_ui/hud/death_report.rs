@@ -101,3 +101,103 @@ pub(super) fn project(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{bevy_shell::owner::ActivePlay, combat_input::PlayCommand, play::PlayView};
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn publish(
+        app: &mut App,
+        outbox: &crate::play::Outbox,
+        sequence: u64,
+        health: u32,
+    ) -> TestResult {
+        let mut occurrence = [1; 16];
+        occurrence[6] = 0x70;
+        occurrence[8] = 0x80;
+        outbox.push(vec![oteryn_session::SessionEvent::ActorVitals(
+            oteryn_session::AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: oteryn_session::ActorVitals {
+                    health,
+                    max_health: 100,
+                    death_occurrence_id: (health == 0).then_some(occurrence),
+                    ..default()
+                },
+            },
+        )]);
+        tick(app)
+    }
+    fn tick(app: &mut App) -> TestResult {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        play.view.tick(&play.link).map_err(|e| format!("{e:?}"))?;
+        Ok(())
+    }
+    fn display(app: &mut App) -> Result<Display, Box<dyn std::error::Error>> {
+        Ok(app
+            .world_mut()
+            .query_filtered::<&Node, With<ReportPanel>>()
+            .single(app.world())?
+            .display)
+    }
+
+    #[test]
+    fn dismiss_hides_the_kept_death_report() -> TestResult {
+        let (link, mut receiver, outbox) = crate::play::play_channel();
+        let mut owner = HostOwner::new(None)?;
+        owner.play = Some(ActivePlay {
+            view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 0, &[])?,
+            link,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(owner)
+            .add_systems(
+                Startup,
+                (
+                    crate::bevy_shell::ui::setup,
+                    |mut commands: Commands, skins: Res<Skins>| {
+                        let world = commands.spawn(Node::default()).id();
+                        spawn(&mut commands, &skins, world);
+                    },
+                )
+                    .chain(),
+            )
+            .add_systems(Update, project);
+        app.update();
+        outbox.bevy_death_query_fixture(true);
+        publish(&mut app, &outbox, 1, 0)?;
+        publish(&mut app, &outbox, 2, 100)?;
+        let PlayCommand::Feature(query) = outbox.bevy_next_death_query(&mut receiver)? else {
+            return Err("death report query".into());
+        };
+        outbox.bevy_death_query_reply(&query, vec![0]);
+        tick(&mut app)?;
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let play = owner.play.as_mut().ok_or("play")?;
+            assert!(play.view.acknowledge_death(&play.link));
+        }
+        app.update();
+        assert_eq!(display(&mut app)?, Display::Flex);
+        let dismiss = app
+            .world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == "death_report.dismiss").then_some(entity))
+            .ok_or("Dismiss button")?;
+        app.world_mut()
+            .trigger(bevy::ui_widgets::Activate { entity: dismiss });
+        app.update();
+        app.update();
+        assert_eq!(display(&mut app)?, Display::None);
+        Ok(())
+    }
+}

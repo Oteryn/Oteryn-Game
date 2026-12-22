@@ -213,3 +213,96 @@ impl PreferenceStore {
         Some(results)
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+#[test]
+fn a_busy_writer_keeps_the_newest_options_instead_of_refusing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let pool = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    let mut settings = SettingsState::new(Some(path.clone()));
+    settings.use_background_preferences();
+    let (release, blocked) = tokio::sync::oneshot::channel::<()>();
+    let store = settings.store.as_mut().ok_or("store")?;
+    store.save_task = Some(pool.spawn(async move {
+        let _ = blocked.await;
+        Vec::new()
+    }));
+    store.queued = 1;
+    for step in 0..12 {
+        let mut preferences = settings.preferences.clone();
+        preferences.tooltip_delay_ms = 100 + step;
+        settings.persist_preferences(&preferences)?;
+        settings.preferences = preferences;
+    }
+    release.send(()).map_err(|()| "writer")?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while settings.preference_save_pending() {
+        settings.poll_background_save();
+        if std::time::Instant::now() >= deadline {
+            return Err("writer did not finish".into());
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(PreferenceStore::read_transfer(&path)?.tooltip_delay_ms, 111);
+    Ok(())
+}
+
+#[cfg(all(test, bevy_shell))]
+#[test]
+fn a_record_reset_made_during_a_transfer_is_not_lost() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::analyser_transport::{AnalyserFact, AnalyserImpact};
+    let folder = tempfile::tempdir()?;
+    let mut settings = SettingsState::new(Some(folder.path().join("settings.json")));
+    settings.select_character(Some([1; 16]));
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.analyser_initialize(true);
+    let now = std::time::Instant::now();
+    settings.prepare_screenshots(now, Some(&link));
+    outbox.push(vec![oteryn_session::SessionEvent::AnalyserFacts(
+        oteryn_session::AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: vec![AnalyserFact::Impact(AnalyserImpact::Healing(
+                75u32.try_into()?,
+            ))],
+        },
+    )]);
+    settings.prepare_screenshots(now, Some(&link));
+    assert_eq!(settings.preferences.impact_records, [0, 75]);
+    settings.store.as_mut().ok_or("store")?.replacing = true;
+    link.analyser_reset_high();
+    settings.prepare_screenshots(now, Some(&link));
+    settings.store.as_mut().ok_or("store")?.replacing = false;
+    settings.prepare_screenshots(now, Some(&link));
+    assert_eq!(settings.preferences.impact_records, [0, 0]);
+    Ok(())
+}
+
+#[cfg(all(test, bevy_shell))]
+#[test]
+fn a_failed_options_load_does_not_claim_the_options_were_applied()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let base = folder.path().join("settings.json");
+    let character = PreferenceStore::character_path(&base, [2; 16]);
+    std::fs::create_dir_all(character.parent().ok_or("parent")?)?;
+    std::fs::write(&character, b"{ not json")?;
+    let mut settings = SettingsState::new(Some(base));
+    settings.use_background_preferences();
+    settings.select_character(Some([2; 16]));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let error = loop {
+        if let Some(error) = settings.poll_background_save().error {
+            break error;
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("load did not finish".into());
+        }
+        std::thread::yield_now();
+    };
+    assert!(error.starts_with("Could not load"), "{error}");
+    Ok(())
+}

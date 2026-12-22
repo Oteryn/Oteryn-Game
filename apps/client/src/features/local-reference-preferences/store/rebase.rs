@@ -132,3 +132,85 @@ fn c2c_stale_item_bindings_merge() -> io::Result<()> {
     assert_eq!(bindings[..2], [NonZeroU32::new(123), NonZeroU32::new(456)]);
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn stale_edits_of_one_bar_action_replace_the_whole_action() -> io::Result<()> {
+    use crate::play::BarAction;
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let mut seed = PreferenceStore::load(path.clone())?;
+    let mut start = seed.preferences().clone();
+    start.bar_actions.0.insert(
+        1,
+        BarAction::Text {
+            text: "start".into(),
+            send_automatically: false,
+        },
+    );
+    start
+        .custom_hotkeys
+        .insert("F9".into(), CustomAction::ActionBar { slot: 2 });
+    seed.apply(start)?;
+    let mut first = PreferenceStore::load(path.clone())?;
+    let mut second = PreferenceStore::load(path.clone())?;
+    let mut own = first.preferences().clone();
+    own.custom_hotkeys.insert(
+        "F9".into(),
+        CustomAction::Text {
+            text: "hello".into(),
+            send: true,
+        },
+    );
+    own.bar_actions.0.insert(
+        1,
+        BarAction::Text {
+            text: "first".into(),
+            send_automatically: false,
+        },
+    );
+    first.apply(own)?;
+    let mut other = second.preferences().clone();
+    other
+        .custom_hotkeys
+        .insert("F9".into(), CustomAction::ActionBar { slot: 3 });
+    other.bar_actions.0.insert(
+        1,
+        BarAction::Text {
+            text: "start".into(),
+            send_automatically: true,
+        },
+    );
+    second.apply(other)?;
+    let saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(
+        saved.custom_hotkeys.get("F9"),
+        Some(&CustomAction::ActionBar { slot: 3 })
+    );
+    assert_eq!(
+        saved.bar_actions.0.get(&1),
+        Some(&BarAction::Text {
+            text: "start".into(),
+            send_automatically: true,
+        })
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn stale_edits_of_different_fixed_array_slots_both_survive() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let mut first = PreferenceStore::load(path.clone())?;
+    let mut second = PreferenceStore::load(path.clone())?;
+    let mut own = first.preferences().clone();
+    own.audio.channel_volumes[0] = 21;
+    first.apply(own)?;
+    let mut other = second.preferences().clone();
+    other.audio.channel_volumes[1] = 38;
+    second.apply(other)?;
+    let saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(saved.audio.channel_volumes[..2], [21, 38]);
+    Ok(())
+}

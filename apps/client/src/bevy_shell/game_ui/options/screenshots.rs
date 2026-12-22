@@ -183,6 +183,21 @@ fn use_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_states_the_backlog_frame_limit() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = super::super::navigation_tests::options_page(Page::Screenshots)?;
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0.contains("64 MiB"))
+        );
+        Ok(())
+    }
     #[test]
     fn folder_action_uses_applied_capture_directory() -> Result<(), Box<dyn std::error::Error>> {
         let fixture = tempfile::tempdir()?;
