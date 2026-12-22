@@ -1,12 +1,11 @@
 {
     // Run before profile_journey provisions Character 0 through the root fixture.
     // Both peers here must retain their ordinary Platform-created starter state.
-    evidence(&format!("E2EF4_GAP lifecycle {}", full_e2ef4::platform_admission_gap()));
-    let started: TestResult<_> = async {
+    let started: TestResult<_> = with_platform_admission(async {
         let rat_xp = generation.rewards.row("oteryn:creature.rat")
             .map_err(|reason| format!("E2EF4 rat reward unavailable: {reason:?}"))?.xp_amount.get();
         Ok((rat_xp, connect_world(clients, 0x80).await?))
-    }.await;
+    }).await;
     let economy_social: TestResult = match started {
         Err(error) => {
             full_e2ef4::fail_rows(&*error);
@@ -14,7 +13,7 @@
         }
         Ok((rat_xp, client)) => {
             let mut client = Some(client);
-            let fixture = full_e2ef4::run(&mut client, clients, world, &metadata.npcs, &metadata.spawns, rat_xp).await;
+            let fixture = with_platform_admission(full_e2ef4::run(&mut client, clients, world, &metadata.npcs, &metadata.spawns, rat_xp)).await;
             let logout: TestResult = match client.as_mut() {
                 // `run` already returned why the session is gone.
                 None => Ok(()),

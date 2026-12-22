@@ -4151,25 +4151,29 @@ async fn character_admission_token(
     tag: u8,
     index: usize,
 ) -> TestResult<String> {
-    Ok(if requires_platform_grant(&clients.accounts[index]) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-        let (nonce, attempt) = fresh_grant_material(tag)?;
-        let grant = Grant {
-            signing: clients.signing,
-            key_id: clients.key_id,
-            account_id: &clients.accounts[index],
-            character_id: clients.characters[index],
-            world_id: clients.world,
-            channel_id: clients.channel,
-            security_generation: generation,
-            scope_generation: clients.scope_generation,
-            nonce,
-            attempt,
-        };
-        sign_grant(&grant, now_seconds()?)
-    })
+    let platform = platform_admission_active();
+    Ok(
+        if platform || requires_platform_grant(&clients.accounts[index]) {
+            platform_row_grant(clients, index).await?
+        } else {
+            let generation =
+                platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+            let (nonce, attempt) = fresh_grant_material(tag)?;
+            let grant = Grant {
+                signing: clients.signing,
+                key_id: clients.key_id,
+                account_id: &clients.accounts[index],
+                character_id: clients.characters[index],
+                world_id: clients.world,
+                channel_id: clients.channel,
+                security_generation: generation,
+                scope_generation: clients.scope_generation,
+                nonce,
+                attempt,
+            };
+            sign_grant(&grant, now_seconds()?)
+        },
+    )
 }
 
 fn character_join_request<'a>(
@@ -5028,6 +5032,21 @@ async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResu
         .into());
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+tokio::task_local! {
+    /// Set while a journey must prove Platform-issued admission.
+    static PLATFORM_ADMISSION: ();
+}
+
+/// Runs `journey` with every admission issued by the Platform instead of the local signer.
+/// An account the Platform cannot log in fails its admission; there is no fallback.
+pub(super) async fn with_platform_admission<T>(journey: impl Future<Output = T>) -> T {
+    PLATFORM_ADMISSION.scope((), Box::pin(journey)).await
+}
+
+pub(super) fn platform_admission_active() -> bool {
+    PLATFORM_ADMISSION.try_with(|()| ()).is_ok()
 }
 
 pub(super) fn requires_platform_grant(account: &str) -> bool {
