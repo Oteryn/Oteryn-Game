@@ -6,8 +6,8 @@ use crate::durability::guild_chat_fixture as characters;
 use crate::foundation::{MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AFTER_COMMAND_INPUT_GUARDS, AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    AFTER_COMMAND_INPUT_GUARDS, AdmittedSession, ConnectionEnd, FirstEntryOutcome,
+    FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
 use crate::gameplay_transport::player_report::PlayerReportOutcome;
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
@@ -52,27 +52,58 @@ fn a_report_that_meets_a_busy_holder_is_answered_on_the_same_connection_postgres
     Ok(())
 }
 
+type Turn = (tokio::sync::Notify, tokio::sync::Notify);
+
+/// When the client writes its commands.
+#[derive(Clone, Copy)]
+enum Pace<'a> {
+    /// All at once, so later commands wait behind a parked one.
+    Together,
+    /// The next one only after the first was answered and the holder is free again.
+    AfterFirst(&'a Turn),
+}
+
+async fn pass_guards(guards: &Turn) -> std::convert::Infallible {
+    loop {
+        guards.0.notified().await;
+        guards.1.notify_one();
+    }
+}
+
 /// The input guards have finished when the first notification arrives, so the holder is busy
-/// exactly for the command's own pass. It is released once the command has parked.
+/// exactly for the command's own pass. It is released once the command has parked, or, with
+/// `outlast`, only after the parked command has been answered.
 async fn hold_until_parked(
     h: &Harness,
-    guards: &(tokio::sync::Notify, tokio::sync::Notify),
+    guards: &Turn,
     mut parks: tokio::sync::mpsc::UnboundedReceiver<RopeHolderRegistration>,
+    outlast: Option<&Turn>,
 ) -> TestResult<std::convert::Infallible> {
     guards.0.notified().await;
-    let held = loop {
-        match fixture_checkout(h.root.checkout_semantic_pass()) {
+    let mut held = loop {
+        match fixture_checkout(h.root.checkout_ready()) {
             Ok(held) => break held,
             Err(_) => tokio::task::yield_now().await,
         }
     };
     guards.1.notify_one();
-    while parks.recv().await.ok_or("the command never parked")? != RopeHolderRegistration::Command {}
-    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-    loop {
-        guards.0.notified().await;
-        guards.1.notify_one();
+    while parks.recv().await.ok_or("the command never parked")? != RopeHolderRegistration::Command {
     }
+    let mut pass_guards = std::pin::pin!(pass_guards(guards));
+    if let Some(first) = outlast {
+        tokio::select! {
+            () = first.0.notified() => {}
+            never = pass_guards.as_mut() => return Ok(never),
+        }
+    }
+    held.return_to_pool_observed_until(
+        std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+    )
+    .await;
+    if let Some(first) = outlast {
+        first.1.notify_one();
+    }
+    Ok(pass_guards.await)
 }
 
 fn busy_holder_scenario() -> TestResult {
@@ -112,33 +143,71 @@ fn busy_holder_scenario() -> TestResult {
             SelectedCapabilities::select(owner.offered_capabilities(), &[CAPABILITY_PLAYER_REPORT_V1])
                 .ok_or("selection")?;
 
-        let guards = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-        let (parked, parks) = tokio::sync::mpsc::unbounded_channel();
-        let holding = hold_until_parked(&h, &guards, parks);
-        let request = bug("busy");
-        let reporting = ROPE_HOLDER_REGISTRATIONS.scope(
-            parked,
-            AFTER_COMMAND_INPUT_GUARDS.scope(
-                std::sync::Arc::clone(&guards),
-                report(&owner, &mut admitted, 1, &request, CommandStatus::Accepted),
-            ),
-        );
-        let reply = tokio::select! {
-            reply = reporting => reply?,
-            ended = holding => return Err(format!("holder fixture ended: {ended:?}").into()),
+        let mut stored = 0;
+        // The first command parks while the second waits behind it. Both run once, in order.
+        let replies = while_holder_is_busy(&h, &owner, &mut admitted, [1, 2], Pace::Together).await?;
+        for (id, (answered, status, payload)) in (1..).zip(replies) {
+            assert_eq!((answered, status), (id, CommandStatus::Accepted));
+            let reply = decode_player_report_reply(&payload).map_err(debug)?;
+            assert_eq!(reply.code, PlayerReportCode::Accepted);
+            stored += 1;
+        }
+        assert_eq!(stored_reports(&h).await?, stored);
+
+        // A holder that stays busy past the command's window ends the repeats with the ordinary
+        // refusal. The report is not stored later, and the connection serves the next command.
+        let first = Turn::default();
+        let replies =
+            while_holder_is_busy(&h, &owner, &mut admitted, [3, 4], Pace::AfterFirst(&first)).await?;
+        let [(refused, status, _), (served, next, _)] = replies.as_slice() else {
+            return Err(format!("expected two replies: {replies:?}").into());
         };
-        assert_eq!(reply.code, PlayerReportCode::Accepted);
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_reports")
-                .fetch_one(&h.pool)
-                .await?,
-            1
-        );
+        assert_eq!((*refused, *status), (3, CommandStatus::Rejected));
+        assert_eq!((*served, *next), (4, CommandStatus::Accepted));
+        assert_eq!(stored_reports(&h).await?, stored + 1);
         drop(owner);
         drop(authority);
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn while_holder_is_busy(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    ids: [u64; 2],
+    pace: Pace<'_>,
+) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
+    let guards = std::sync::Arc::new(Turn::default());
+    let (parked, parks) = tokio::sync::mpsc::unbounded_channel();
+    let outlast = match pace {
+        Pace::Together => None,
+        Pace::AfterFirst(turn) => Some(turn),
+    };
+    let holding = hold_until_parked(h, &guards, parks, outlast);
+    let mut commands = Vec::new();
+    for id in ids {
+        let request = encode_player_report_request(&bug(&format!("busy {id}"))).map_err(debug)?;
+        commands.push((id, request));
+    }
+    let reporting = ROPE_HOLDER_REGISTRATIONS.scope(
+        parked,
+        AFTER_COMMAND_INPUT_GUARDS.scope(
+            std::sync::Arc::clone(&guards),
+            exchange_all(owner, admitted, &commands, pace),
+        ),
+    );
+    tokio::select! {
+        replies = reporting => replies,
+        ended = holding => Err(format!("holder fixture ended: {ended:?}").into()),
+    }
+}
+
+async fn stored_reports(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT count(*) FROM game_player_reports")
+        .fetch_one(&h.pool)
+        .await?)
 }
 
 fn bug(comment: &str) -> PlayerReportRequest {
@@ -174,6 +243,22 @@ async fn exchange(
     id: u64,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    let commands = [(id, payload.to_vec())];
+    let (answered, status, payload) = exchange_all(owner, admitted, &commands, Pace::Together)
+        .await?
+        .pop()
+        .ok_or("no report reply")?;
+    assert_eq!(answered, id);
+    Ok((status, payload))
+}
+
+/// Serve one connection for `commands` and return every result in the order it arrived.
+async fn exchange_all(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u64, Vec<u8>)],
+    pace: Pace<'_>,
+) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(4096);
     let serving = async move {
@@ -190,43 +275,55 @@ async fn exchange(
                 break;
             }
         }
-        write_frame(
-            &mut client,
-            &encode_client_command(
-                before.continuity.connection_generation,
-                &ClientCommandValue {
-                    command_id: id,
-                    command_type: COMMAND_TYPE_PLAYER_REPORT,
-                    payload,
-                },
-            )
-            .map_err(debug)?,
-        )
-        .await?;
-        let reply = loop {
+        let (mut sent, mut replies) = (0, Vec::new());
+        while replies.len() < commands.len() {
+            let due = match pace {
+                Pace::Together => commands.len(),
+                Pace::AfterFirst(_) => replies.len() + 1,
+            };
+            for (id, payload) in &commands[sent..due] {
+                write_frame(
+                    &mut client,
+                    &encode_client_command(
+                        before.continuity.connection_generation,
+                        &ClientCommandValue {
+                            command_id: *id,
+                            command_type: COMMAND_TYPE_PLAYER_REPORT,
+                            payload,
+                        },
+                    )
+                    .map_err(debug)?,
+                )
+                .await?;
+            }
+            sent = due;
             let frame = read_frame(&mut client).await?;
             let env = decode_wire_envelope(&frame).map_err(debug)?;
             if env.message_type() == MessageType::CommandResult {
                 let r = decode_command_result(env.payload()).map_err(debug)?;
-                assert_eq!(r.command_id, id);
                 assert!(r.payload.len() <= MAX_REPLY_BYTES);
-                break (r.status, r.payload.to_vec());
+                replies.push((r.command_id, r.status, r.payload.to_vec()));
+                if let (Pace::AfterFirst(turn), 1) = (pace, replies.len()) {
+                    turn.0.notify_one();
+                    turn.1.notified().await;
+                }
             }
-        };
+        }
         client.shutdown().await?;
-        Ok(reply)
+        Ok(replies)
     };
-    let (ended, result): (_, TestResult<(CommandStatus, Vec<u8>)>) = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        fixture::join_two(serving, driving),
-    )
-    .await?;
+    let (ended, result): (_, TestResult<Vec<(u64, CommandStatus, Vec<u8>)>>) =
+        tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            fixture::join_two(serving, driving),
+        )
+        .await?;
     if let ConnectionEnd::AdmittedThenDisconnected(current)
     | ConnectionEnd::AdmittedThenClosed(current, _) = &ended
     {
         *admitted = *current;
     }
-    result.map_err(|error| format!("report command {id} ended {ended:?}: {error}").into())
+    result.map_err(|error| format!("report commands ended {ended:?}: {error}").into())
 }
 async fn report(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
