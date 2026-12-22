@@ -264,6 +264,13 @@ stub_ops 0 "$(active "" ruleset.t2)"; refuse_interpretation "different ruleset" 
 grep -q "ruleset=ruleset.t2 .*ruleset=ruleset.t1 " "$tmp/err" || { echo "FAIL interpretation: the message does not name both tokens" >&2; exit 1; }
 stub_ops 0 "$(active "" "" content.t2)"; refuse_interpretation "different content" interpretation_mismatch
 stub_ops 0 "$(active "" "" "" starter.2)"; refuse_interpretation "different starter" interpretation_mismatch
+# The database allows 128 characters for the profile and starter tokens, the first one alphanumeric.
+long="s$(printf '%064d' 0)"
+sub "$MANIFEST" "s|^starter_template_revision = .*|starter_template_revision = \"$long\"|"
+render; expect_ok "65-character starter token"
+stub_ops 0 "$(active "" "" "" "$long")"; interpretation || { echo "FAIL 65-character starter: $(cat "$tmp/err")" >&2; exit 1; }
+fill_manifest; sub "$MANIFEST" "s|^starter_template_revision = .*|starter_template_revision = \".starter\"|"; render; expect_refused "starter token first character"
+fill_manifest; render
 stub_ops 5 ""; refuse_interpretation "database unreachable" interpretation_unreadable
 stub_ops 5 "$(active)"; refuse_interpretation "failed read with output" interpretation_unreadable
 stub_ops 0 ""; refuse_interpretation "empty answer" interpretation_unreadable

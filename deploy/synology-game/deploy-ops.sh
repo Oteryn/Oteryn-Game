@@ -49,6 +49,10 @@ not_placeholder() { # <label> <value>
 }
 mv_() { local v; v="$(m "$1" "$2")"; not_placeholder "[$1] $2" "$v"; printf '%s' "$v"; } # manifest value, no placeholder
 token_ok() { [[ "$2" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail "manifest: invalid token $1"; }
+# The database rule for profile and starter tokens (game_character_interpretations). The ruleset and content tokens
+# must equal the readiness ones, so token_ok bounds those.
+character_token='[A-Za-z0-9][A-Za-z0-9._:-]{0,127}'
+character_token_ok() { [[ "$2" =~ ^$character_token$ ]] || fail "manifest: invalid token $1"; }
 private_ipv4() { # exactly four decimal octets 0-255 (no leading zeros) in 10/8, 172.16/12 or 192.168/16
   local o
   [[ "$1" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || fail "manifest: $2 is not a dotted IPv4 address"
@@ -219,7 +223,8 @@ topology_check() {
   mv_ route route_version >/dev/null
   [[ "$(mv_ certificates platform_internal_san)" = "$peer" ]] || fail "manifest: platform_internal_san differs from platform peer_name"
   [[ "$(mv_ certificates node_gameplay_san)" = "$(mv_ route tls_server_name)" ]] || fail "manifest: node_gameplay_san differs from route tls_server_name"
-  for k in profile_revision ruleset_revision content_revision starter_template_revision; do token_ok "interpretation $k" "$(mv_ interpretation "$k")"; done
+  for k in profile_revision starter_template_revision; do character_token_ok "interpretation $k" "$(mv_ interpretation "$k")"; done
+  for k in ruleset_revision content_revision; do token_ok "interpretation $k" "$(mv_ interpretation "$k")"; done
   [[ "$(mv_ interpretation ruleset_revision)" = "$(mv_ readiness ruleset_revision)" && "$(mv_ interpretation content_revision)" = "$(mv_ readiness content_revision)" ]] ||
     fail "manifest: interpretation and readiness ruleset/content revisions differ"
 
@@ -257,7 +262,8 @@ interpretation_check() {
   want=""
   for k in profile ruleset content starter; do
     case "$k" in starter) line=starter_template_revision ;; *) line="${k}_revision" ;; esac
-    line="$(mv_ interpretation "$line")"; token_ok "interpretation $k" "$line"
+    line="$(mv_ interpretation "$line")"
+    case "$k" in profile | starter) character_token_ok "interpretation $k" "$line" ;; *) token_ok "interpretation $k" "$line" ;; esac
     want+=" $k=$line"
   done
   out="$("$OPS" --config "$CONFIG" character active-interpretation)" ||
@@ -267,7 +273,7 @@ interpretation_check() {
     echo "deploy-ops: no active character interpretation yet"
     return 0
   fi
-  [[ "$line" =~ ^character_interpretation=active\ revision=[0-9]{1,18}(\ profile=$token\ ruleset=$token\ content=$token\ starter=$token)$ ]] ||
+  [[ "$line" =~ ^character_interpretation=active\ revision=[0-9]{1,18}(\ profile=$character_token\ ruleset=$token\ content=$token\ starter=$character_token)$ ]] ||
     fail "interpretation_unreadable: unexpected answer about the active character interpretation; nothing was issued"
   [[ "${BASH_REMATCH[1]}" = "$want" ]] ||
     fail "interpretation_mismatch: the database runs${BASH_REMATCH[1]} but the manifest has$want; keep the active tokens (README, Revision tokens); nothing was issued"
