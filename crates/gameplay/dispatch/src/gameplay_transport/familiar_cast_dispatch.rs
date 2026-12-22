@@ -384,16 +384,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 active_spell,
             )
             .await;
-        let states = self.states.spell_states.lock().await;
-        if states
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
             .pending_familiars
             .iter()
             .any(|p| p.is_for(actor, session))
         {
-            caller.keep_pending("familiar_pass", "original_unsettled")
-        } else {
-            NativeCastDispatch::Outcome(result.unwrap_or_else(SpellCastOutcome::rejected))
+            return caller.keep_pending("familiar_pass", "original_unsettled");
         }
+        if let Some(outcome) = result {
+            return NativeCastDispatch::Outcome(outcome);
+        }
+        // The pass ended without an answer, possibly before it looked for a committed cast of
+        // this command. Only a command with no committed or uncertain original is refused.
+        if caller == CastCaller::Foreground
+            && let Some(content) = self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+            && let Ok(command) = CommandId::new(command_id)
+        {
+            return self
+                .refuse_unstarted_native_cast(
+                    "familiar_pass",
+                    actor,
+                    CommandRef::new(session, command),
+                    content,
+                )
+                .await;
+        }
+        NativeCastDispatch::Outcome(SpellCastOutcome::rejected())
     }
 
     /// Resumes a parked familiar attempt on its own retained retry path under the held lane

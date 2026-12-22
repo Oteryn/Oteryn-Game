@@ -1770,6 +1770,23 @@ async fn without_command_parking<F: std::future::Future>(follow_up: F) -> F::Out
         .await
 }
 
+/// Runs one attempt and returns the holder refusal it flagged, without flagging the enclosing
+/// command: its caller retries the attempt and decides whether the refusal still counts.
+async fn observe_parking<F: std::future::Future>(attempt: F) -> (F::Output, Option<HolderBusy>) {
+    PARK_COMMAND
+        .scope(
+            HolderAttempt {
+                guarded: holder_wait_guarded(),
+                busy: std::cell::Cell::new(None),
+            },
+            async {
+                let output = attempt.await;
+                (output, PARK_COMMAND.with(|attempt| attempt.busy.get()))
+            },
+        )
+        .await
+}
+
 fn detect_parked_command<T>(
     attempt: impl std::future::Future<Output = T>,
 ) -> impl std::future::Future<Output = Result<T, HolderBusy>> {

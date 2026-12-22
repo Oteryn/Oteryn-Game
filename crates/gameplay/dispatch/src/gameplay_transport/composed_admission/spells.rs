@@ -174,7 +174,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A payable Find Fiend proves the durable mute together with its
         // receipt. The no-feedback route still checks the sanction first.
         let staff_muted = if missing_fiend_feedback {
-            self.observe_staff_mute(game_session_id).await?
+            let Some(muted) = self.observe_staff_mute(game_session_id).await else {
+                CastCaller::Foreground.keep_pending("staff_mute", "unavailable");
+                return None;
+            };
+            muted
         } else {
             !find_fiend && self.staff_muted(game_session_id).await
         };
@@ -270,8 +274,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if !self.ensure_source_map_initialized().await {
-            CastCaller::Foreground.keep_pending("source_map", "not_initialized");
-            return None;
+            let (Some(content), Ok(command)) = (
+                self.active_generation
+                    .and_then(|active| active.native_gameplay()),
+                crate::foundation::CommandId::new(command_id),
+            ) else {
+                CastCaller::Foreground.keep_pending("source_map", "not_initialized");
+                return None;
+            };
+            let command = crate::foundation::CommandRef::new(game_session_id, command);
+            return match self
+                .refuse_unstarted_native_cast("source_map", actor, command, content)
+                .await
+            {
+                actor_spell::NativeCastDispatch::Outcome(outcome) => Some(outcome),
+                _ => None,
+            };
         }
         if self
             .active_generation

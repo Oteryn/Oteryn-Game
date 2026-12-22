@@ -674,7 +674,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !runtime.has_pending_source_creature_deaths()
         {
             // An empty or entirely passive area still parks until the next cadence. A swing that
-            // is still due has not read this area yet, so it returns as soon as it may.
+            // is still due has not read this area yet, so it returns at its next refused census;
+            // with no creature to think or swing, an earlier free holder wakes nothing here.
             states.next_monster_ai_pass_us = if swing_due && !swing_pass {
                 due.min(states.monster_melee.next_refused_census_us)
             } else {

@@ -251,7 +251,7 @@ async fn first_winner(h: &Harness) -> TestResult {
     let winner = legacy("raid:pass-winner", 80, 60)?;
     let mut request = request(vec![winner.clone()])?;
     assert!(counted(h, &authority, &request).await?.0.firings.is_empty());
-    // A due raid ahead of the winner, and a new one behind it.
+    // A raid seen for the first time (not due yet) ahead of the winner, and new ones behind it.
     request.candidates = vec![
         calendar("raid:pass-calendar", 82)?,
         winner.clone(),
@@ -278,6 +278,70 @@ async fn first_winner(h: &Harness) -> TestResult {
     let fired: (String, String, i64) = sqlx::query_as("SELECT revision::text,next_firing_ordinal::text,last_fired_at_ms FROM game_world_raid_schedules WHERE raid_key='raid:pass-winner'")
         .fetch_one(&h.pool).await?;
     assert_eq!(fired, ("2".into(), "2".into(), 60_000));
+    Ok(())
+}
+
+/// A firing is planned from its row as stored. The checks recorded before it in the same pass
+/// must reach PostgreSQL first, and the check that fires must be counted once.
+#[test]
+fn firing_flushes_the_earlier_checks_and_counts_its_own_once() -> TestResult {
+    case("raid_pass_flush", |h| Box::pin(flush_before_firing(h)))
+}
+
+async fn flush_before_firing(h: &Harness) -> TestResult {
+    activate(h, 1).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let mut winner = lua("raid:pass-lua-winner", 84)?;
+    winner
+        .lua
+        .as_mut()
+        .ok_or("Lua candidate without a policy")?
+        .policy = LuaRaidPolicy {
+        initial_chance: Some(100.0),
+        target_chance_per_day: 100.0,
+        max_chance_per_check: 100.0,
+        min_gap_ms: 0,
+        allowed_weekdays: Vec::new(),
+        min_active_players: 0,
+        max_checks_per_day: None,
+    };
+    let mut request = request(vec![
+        calendar("raid:pass-due", 82)?,
+        winner.clone(),
+        legacy("raid:pass-behind", 81, NEVER_S)?,
+    ])?;
+    assert!(counted(h, &authority, &request).await?.0.firings.is_empty());
+    request.now_ms = 60_000;
+    let (outcome, _) = counted(h, &authority, &request).await?;
+    assert_eq!(
+        outcome.firings,
+        vec![(winner.firing_id, winner.key.clone())]
+    );
+    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT raid_key,check_ordinal::text,next_firing_ordinal::text,next_check_at_ms FROM game_world_raid_schedules ORDER BY raid_key COLLATE \"C\"",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    let row = |key: &str, firing: &str| (key.into(), "1".into(), firing.into(), 120_000);
+    assert_eq!(
+        rows,
+        [
+            row("raid:pass-behind", "1"),
+            row("raid:pass-due", "1"),
+            row("raid:pass-lua-winner", "2"),
+        ]
+    );
+    let lua_checks: Vec<String> =
+        sqlx::query_scalar("SELECT state->>'check_ordinal' FROM game_world_raid_lua_states")
+            .fetch_all(&h.pool)
+            .await?;
+    assert_eq!(lua_checks, ["1"]);
+    assert_eq!(h.count("game_world_raid_firings").await?, 1);
     Ok(())
 }
 
