@@ -1,4 +1,4 @@
-name: Oteryn fresh-login spell and monk PostgreSQL regression
+name: Oteryn relation-fenced reconnect state PostgreSQL regression
 on:
   push:
     branches: [capacity-session-origin-pg-20261221]
@@ -17,13 +17,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: cb1d2429d0505666c107fecefcb13c7a515f586d
-      HARNESS_PARENT_TREE: 69a21548a86145b0131d1bbe91a50016b5431ff7
-      EXACT_PRODUCT: a7bc972c583f28e585d7ca887a3149a30ed4c767
-      EXACT_PRODUCT_TREE: d32aef8ffb83dd12d9203e604404e26e6d9d2bab
-      PRODUCT_PARENT: 2d25b7bad4cf5f35ed04971c86f4e59b18581116
+      HARNESS_PARENT: 4ca8695f0ccc8eb6f4186ef6e628189c5b024ce8
+      HARNESS_PARENT_TREE: dc54572f400f95d72ff1b81115c4271a3abc3667
+      EXACT_PRODUCT: 9ce39aea39ccc47cfe2701de9dc522067192cb15
+      EXACT_PRODUCT_TREE: f9bfe4bc5d208da75713be9193043a5367fab2c0
+      PRODUCT_PARENT: ebbe752d8962af1dcb718f97dcd4de468099eaec
       PG_IMAGE: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
-      PG_CASE: gameplay_transport::monk_save::postgres_tests::creation_vocation_entry::bootstrap_v4_every_vocation_first_entry_without_progression_postgres
+      PG_CASE: gameplay_transport::monk_save::postgres_tests::current_fence_receipt_read::current_fences_read_one_receipt_and_keep_replay_and_history_checks_postgres
       CARGO_BUILD_JOBS: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: a7bc972c583f28e585d7ca887a3149a30ed4c767
+          ref: 9ce39aea39ccc47cfe2701de9dc522067192cb15
           path: _product
           fetch-depth: 3
           persist-credentials: false
@@ -51,14 +51,15 @@ jobs:
           test "$(git -C _product rev-parse 'HEAD^{tree}')" = "$EXACT_PRODUCT_TREE"
           test "$(git -C _product show -s --format=%P HEAD)" = "$PRODUCT_PARENT"
           expected="$(printf '%s\n' \
-            crates/gameplay/durability/src/durability/monk_state.rs \
-            crates/gameplay/dispatch/src/gameplay_transport/composed_admission/first_entry.rs \
-            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/creation_vocation_entry.rs | LC_ALL=C sort)"
+            crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/current_fence_receipt_read.rs \
+            crates/gameplay/durability/src/durability/character_authority.rs \
+            crates/gameplay/durability/src/durability/fresh_admission/lifecycle.rs \
+            crates/gameplay/durability/src/durability/fresh_admission/reconciliation.rs | LC_ALL=C sort)"
           actual="$(git -C _product diff --name-only --no-renames "$PRODUCT_PARENT" HEAD | LC_ALL=C sort)"
           test "$actual" = "$expected"
       - name: Install only the pinned Rust toolchain for one dispatch test
         run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Run one mounted spell and monk case on dedicated canonical PostgreSQL
+      - name: Run one mounted current Character fence case on dedicated canonical PostgreSQL
         working-directory: _product
         run: |
           set +x
@@ -115,7 +116,7 @@ jobs:
               except OSError:
                   pass
           Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
-          print("Fresh spell and monk PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
+          print("Relation-fenced reconnect state PostgreSQL regression:", "PASS" if passed else "FAIL", phase, "shard", shard)
           PY
             local receipt_rc=$?
             if [[ "$private" == "$RUNNER_TEMP/training-pg-private."* && -d "$private" ]]; then
@@ -182,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-spell-monk-postgres-regression-redacted
+          name: oteryn-reconnect-state-postgres-regression-redacted
           path: ${{ runner.temp }}/training-pg-redacted/regression.json
           if-no-files-found: warn
           retention-days: 7
