@@ -136,21 +136,27 @@ fn an_entry_cannot_answer_the_word_of_a_binding_row() -> Result<(), String> {
         .reward_callbacks()
         .find(|row| row.key == "oteryn:quest-reward/drift-watch-start")
         .ok_or("Drift Watch start")?;
-    // Naming the Quest of the binding does not put the entry in its record.
+    // A disjoint gate excuses only rows of one record, and naming the Quest of the binding does
+    // not put the entry in its record.
     let mut entry = serde_json::to_value(start).map_err(|error| error.to_string())?;
     entry["key"] = json!("oteryn:quest-reward/r4a3-test-survey");
+    for (field, value) in [("minimum", 2), ("maximum", 2), ("set", 3)] {
+        entry["storage"][0][field] = json!(value);
+    }
     let entry = self::source(&entry);
     let compose = |entries: &[(&str, &str)]| {
         let mut rows = embedded_document(&[], entries)?.callbacks;
         rows.extend(source.reward_callbacks().cloned());
         Ok::<_, String>(rows)
     };
-    let accepted = shared::shared_event_lines(&source, &[], &compose(&[])?);
+    let shipped = compose(&[])?;
+    let accepted = shared::shared_event_lines(&source, &[], &shipped);
     let entries = [("r4_survey.json", entry.as_str())];
+    let extended = compose(&entries)?;
     let error = shared::refuse_shared_events(
         &source,
         &[],
-        &compose(&entries)?,
+        &extended,
         &accepted,
         &[bindings, ("npc-callbacks/", &entries)],
     )

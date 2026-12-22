@@ -17,10 +17,12 @@ fn refusal(callbacks: &[(&str, &str)], counterparts: &[(&str, &str)]) -> Result<
         rows.extend(source.world_callbacks().cloned());
         Ok::<_, String>(rows)
     };
-    let accepted = shared::shared_event_lines(&source, &compose(&[], &[])?, &[]);
+    let shipped = compose(&[], &[])?;
+    let accepted = shared::shared_event_lines(&source, &shipped, &[]);
+    let extended = compose(callbacks, counterparts)?;
     let error = shared::refuse_shared_events(
         &source,
-        &compose(callbacks, counterparts)?,
+        &extended,
         &[],
         &accepted,
         &[

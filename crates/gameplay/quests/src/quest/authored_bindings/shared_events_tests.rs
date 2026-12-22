@@ -43,14 +43,16 @@ fn check(rows: &RuntimeBindings, accepted: &str) -> Result<(), String> {
 fn stages_of_one_record_share_a_word_only_on_disjoint_gates() -> Result<(), String> {
     let mut bindings = fixture()?;
     talk(&mut bindings, TWIN, 0)?;
-    let error = check(&compose(&bindings)?, "")
+    let rows = compose(&bindings)?;
+    let error = check(&rows, "")
         .err()
         .ok_or("one gate for two answers was accepted")?;
     assert!(error.contains(START) && error.contains(TWIN), "{error}");
 
     let mut bindings = fixture()?;
     talk(&mut bindings, TWIN, 1)?;
-    check(&compose(&bindings)?, "")
+    let rows = compose(&bindings)?;
+    check(&rows, "")
 }
 
 #[test]
@@ -68,15 +70,15 @@ fn an_accepted_pair_covers_exactly_its_two_keys() -> Result<(), String> {
 
     let third = "oteryn:quest-reward/authored-kills-third";
     talk(&mut bindings, third, 0)?;
-    let error = check(&compose(&bindings)?, PAIR)
-        .err()
-        .ok_or("a third row was accepted")?;
+    let rows = compose(&bindings)?;
+    let error = check(&rows, PAIR).err().ok_or("a third row was accepted")?;
     assert!(error.contains(third), "{error}");
 
     let other = "oteryn:quest-reward/authored-kills-other";
     let mut swapped = fixture()?;
     talk(&mut swapped, other, 0)?;
-    let error = check(&compose(&swapped)?, PAIR)
+    let rows = compose(&swapped)?;
+    let error = check(&rows, PAIR)
         .err()
         .ok_or("a swapped key was accepted")?;
     assert!(error.contains(other), "{error}");
@@ -144,7 +146,8 @@ fn one_target_definition_takes_a_tool_from_one_row() -> Result<(), String> {
             "{error}"
         );
     }
-    check(&with_tool(other, &[])?, "")
+    let rows = with_tool(other, &[])?;
+    check(&rows, "")
 }
 
 /// With `OTERYN_QUEST_CAPTURE` set to a directory the test writes `shared_event_pairs.txt` there.

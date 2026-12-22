@@ -58,12 +58,19 @@ fn document_bounds<'a>(
 /// Combine `(path, text)` documents and name the file, or both files, of a refused one.
 fn combine_files(documents: &[(&str, &str)]) -> Result<Bindings, String> {
     document_bounds(documents.iter().map(|(_, document)| *document))?;
-    let mut owners = BTreeMap::<String, &str>::new();
+    // A Quest key and a transition key are separate names, as in `Bindings::validate`.
+    let mut quest_files = BTreeMap::<String, &str>::new();
+    let mut transition_files = BTreeMap::<String, &str>::new();
+    let bound_twice =
+        |path: &str, key: &str, first: &str| format!("{path}: {key} is already bound by {first}");
     let mut quests = Vec::new();
     for &(path, document) in documents {
         let parsed =
             Bindings::parse(document.as_bytes()).map_err(|error| format!("{path}: {error}"))?;
         for quest in &parsed.quests {
+            if let Some(first) = quest_files.insert(quest.quest.clone(), path) {
+                return Err(bound_twice(path, &quest.quest, first));
+            }
             let restart = quest
                 .occurrence
                 .iter()
@@ -72,12 +79,9 @@ fn combine_files(documents: &[(&str, &str)]) -> Result<Bindings, String> {
                 .stages
                 .iter()
                 .flat_map(|stage| stage.transition_keys());
-            for key in std::iter::once(quest.quest.as_str())
-                .chain(restart)
-                .chain(stages)
-            {
-                if let Some(first) = owners.insert(key.to_owned(), path) {
-                    return Err(format!("{path}: {key} is already bound by {first}"));
+            for key in restart.chain(stages) {
+                if let Some(first) = transition_files.insert(key.to_owned(), path) {
+                    return Err(bound_twice(path, key, first));
                 }
             }
         }

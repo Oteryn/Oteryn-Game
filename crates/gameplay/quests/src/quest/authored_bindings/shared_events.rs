@@ -28,12 +28,18 @@ pub(in crate::quest) fn shipped_documents() -> [Documents<'static>; 5] {
 /// Refuse a binding row that answers the event of another row, unless `accepted` lists the pair.
 ///
 /// `accepted` has one `world|reward <key> <key>` line per pair, the lower key first. Rows of one
-/// binding record may share an event while one track can never admit both. A shared mount or
-/// outfit, and a tool that two rows use on one target definition, are never accepted.
+/// binding record may share an event while one track can never admit both. A mount or outfit of
+/// two World rows, and a tool that two rows use on one target definition, are never accepted.
 ///
 /// This is an ownership check for authors. It does not promise which row the runtime selects:
 /// the known precedence stays in `dispatch`. It does not cover:
-/// - Skjaar, Jorge, Gnomargery, Gnomilly and the three key rows, which match words more loosely;
+/// - rows that `dispatch` matches in its own way (`matches_reward_keyword`): some or all rows of
+///   Skjaar, Jorge, Gnomilly, Gnombold, Gnomargery, Cael, Gnommander, Chavis, Curos, Zalamon and
+///   the Gnome Trooper, and the key rows `shirith-key-3033`, `l6-mad-mage-prisoner-apples` and
+///   `l6-mad-mage-prisoner-key`;
+/// - a word that `dispatch` takes at another topic, as `mission` for Rottin and Storkus;
+/// - a mount or outfit of reward rows: several rows grant one outfit on purpose, as the Shaman
+///   and Warmaster outfits;
 /// - a placement with a unique and an action id, which can match two unrelated selectors;
 /// - NPC rule programmes, and `terrain_use`, `door_use`, `collect`, `task_board_use`, `hit` and
 ///   `kill` stages, which have their own matchers.
