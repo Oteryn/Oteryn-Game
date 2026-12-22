@@ -299,9 +299,32 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(finish_inner(
+    let settles = commits_cast(&dispatch).then_some(session.admitted.game_session_id);
+    let publication = Box::pin(finish_inner(
         stream, authority, session, command, dispatch, batch, outcome,
-    ))
+    ));
+    Box::pin(async move {
+        let published = publication.await;
+        // The kills of a committed cast settle behind its result, also when the client is gone.
+        if let Some(game_session_id) = settles {
+            authority.settle_cast_rewards(game_session_id).await;
+        }
+        published
+    })
+}
+
+/// A committed rune answers as a committed item use.
+fn commits_cast(dispatch: &Dispatch) -> bool {
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+    match dispatch {
+        Dispatch::Spell(cast)
+        | Dispatch::ParameterSpell(cast, _)
+        | Dispatch::Chat(_, Some(cast)) => cast.disposition == SpellCastDisposition::Cast,
+        Dispatch::Use(used) => {
+            used.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+        }
+        _ => false,
+    }
 }
 
 async fn finish_inner<S, A>(

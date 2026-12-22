@@ -2508,6 +2508,12 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Settle the kills of a committed cast after its result left the connection. Logout still
+    /// waits for the same ordered queue.
+    fn settle_cast_rewards(&self, _game_session_id: GameSessionId) -> impl Future<Output = ()> {
+        std::future::ready(())
+    }
+
     /// After `wait` without restored control, record authoritative unexpected control loss
     /// for the ended admitted connection (`DISCONNECT-PROTECTION-V1` §§1, 4).
     fn lose_control(

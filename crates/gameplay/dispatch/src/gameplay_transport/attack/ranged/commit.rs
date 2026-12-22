@@ -1,106 +1,213 @@
 impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn pay_prepared_ranged_shot(
+    /// Live trade reservations of the shooter's launcher and projectile.
+    pub(super) fn shooter_items_free(
         &self,
-        permit: &mut SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        objects: &crate::world_runtime::LocalObjectRuntime,
+        session: GameSessionId,
+        selected: &SelectedSwing,
+    ) -> bool {
+        selected.weapon.ranged.as_ref().is_some_and(|ranged| {
+            self.states.player_trades.allows_combat_write(
+                session,
+                std::iter::once(ranged.weapon.item_instance_id)
+                    .chain(ranged.projectile.iter().map(|item| item.item_instance_id)),
+            )
+        })
+    }
+
+    /// Whether a shot may still hit `target`: a live creature, or a present, live and visible
+    /// player outside a trade that holds combat writes.
+    pub(super) fn shot_may_hit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        shooter: ExactActorRef,
+        target: ExactActorRef,
+    ) -> bool {
+        runtime.contains_live_creature(target)
+            || runtime
+                .present_player_lease(target)
+                .is_ok_and(|(session, _)| {
+                    self.states.player_trades.allows_combat_write(session, [])
+                        && !states.is_dead(target)
+                        && states
+                            .get(runtime, target, session)
+                            .is_some_and(|state| state.vitals().health != 0)
+                        && !states.player_hidden_from(runtime, shooter, target, self.owner_now())
+                })
+    }
+
+    /// Reads the PvP legality of the players this shot would hit. The caller holds no runtime or
+    /// spell-state guard. `false` refuses the shot before any cost: the aimed player is illegal
+    /// or could not be read.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn read_shot_players(
+        &self,
+        permit: &SpellLanePermit,
         room: &QualifiedNativeEntryRoom,
-        attempt: PendingShot,
-        entry: &mut ActorAttack,
-        selected: &super::drain::SelectedSwing,
-        equipment: Option<&super::super::pvp_live::StagedPvpEquipment>,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        attempt: &PendingShot,
+        players: &mut ShotPlayers,
+        equipment: &super::drain::PvpEquipment,
+    ) -> impl std::future::Future<Output = bool> {
+        Box::pin(async move {
+            for (actor, player) in std::mem::take(&mut players.prepared) {
+                let aimed = players.aimed == Some(actor);
+                let struck = matches!(
+                    &attempt.impact,
+                    ShotImpact::Area(targets) if targets.contains(&actor)
+                );
+                if !aimed && !struck {
+                    continue;
+                }
+                let legal = matches!(
+                    self.read_pvp_target(
+                        permit,
+                        room,
+                        command,
+                        modes,
+                        &player,
+                        equipment.get(&actor.placement_identity()),
+                        #[cfg(test)]
+                        super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
+                    )
+                    .await,
+                    Ok(Some(_))
+                );
+                if legal {
+                    players.prepared.push((actor, player));
+                } else if aimed {
+                    return false;
+                }
+            }
+            true
+        })
+    }
+
+    /// Commits the item cost of one shot. The caller holds no runtime or spell-state guard: the
+    /// window alone keeps the attempt, and parks it in the lane when this future is dropped.
+    pub(super) fn commit_ranged_shot(
+        &self,
+        window: &mut SpellCommitWindow<'_, PendingShot>,
+    ) -> impl std::future::Future<Output = ShotPayment> {
+        Box::pin(async move {
+            let attempt = window.attempt();
+            let (fence, request) = (attempt.fence, attempt.request.clone());
+            #[cfg(test)]
+            let session = attempt.session;
+            #[cfg(test)]
+            if let Some(ShotReadPause {
+                entered, resume, ..
+            }) = PAUSE_SHOT_PAYMENT.with(|pause| {
+                let mut pause = pause.borrow_mut();
+                if pause.as_ref().is_some_and(|pause| pause.session == session) {
+                    pause.take()
+                } else {
+                    None
+                }
+            }) {
+                let _ = entered.send(());
+                let _ = resume.await;
+            }
+            let result = self
+                .root
+                .commit_world_item_spell(
+                    window,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    None,
+                    SpellFieldOrigin::System,
+                )
+                .await;
+            match result {
+                Ok(_) => {
+                    #[cfg(test)]
+                    if LOSE_SHOT_ACK.with(|fault| {
+                        if fault.get() != Some(session) {
+                            return false;
+                        }
+                        fault.set(None);
+                        true
+                    }) {
+                        return ShotPayment::Unknown;
+                    }
+                    ShotPayment::Paid
+                }
+                Err(_) if window.commit_called() => ShotPayment::Unknown,
+                Err(_) => ShotPayment::Refused,
+            }
+        })
+    }
+
+    /// What a paid shot still does. No guard was held while it was paid, so the shooter and its
+    /// targets are read again. The shot stays fired and paid in every case.
+    ///
+    /// `None` when the shooter died, left, changed its session or lease, is frozen by a pending
+    /// write or holds the shot's items in a trade. A target that is gone, dead, out of reach or
+    /// protected leaves an empty impact: a shot that hits nothing. The sight line is not read
+    /// again, so a target that only stepped behind a wall is still hit.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn paid_shot_impact(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+        attempt: &PendingShot,
+        now: SemanticTimeMicros,
     ) -> Option<ShotImpact> {
-        // The projectile read may have waited behind another writer. Recheck
-        // live trade reservations and timed PvP restrictions before either cost.
+        let (actor, session) = (attempt.actor, attempt.session);
         let ranged = selected.weapon.ranged.as_ref()?;
-        let items = std::iter::once(ranged.weapon.item_instance_id)
-            .chain(ranged.projectile.iter().map(|item| item.item_instance_id));
-        if !self
-            .states
-            .player_trades
-            .allows_combat_write(entry.session, items)
+        let shooter = states.get(runtime, actor, session)?.vitals();
+        if states.is_dead(actor)
+            || shooter.health == 0
+            || !shooter_holds(runtime, states, actor, session, attempt.fence)
+            || !self.shooter_items_free(session, selected)
         {
             return None;
         }
-        if !runtime.contains_live_creature(selected.target) {
-            let (session, _) = runtime.present_player_lease(selected.target).ok()?;
-            if !self.states.player_trades.allows_combat_write(session, []) {
-                return None;
+        let reached = target_facts(runtime, room, actor, session, selected.target, now).is_ok_and(
+            |mut facts| {
+                let in_range = ranged
+                    .ready(facts.distance, facts.present_and_visible, shooter.mana)
+                    .is_ok();
+                // As in the swing selection: the launcher's range replaces the melee reach.
+                facts.distance = facts.distance.min(MELEE_RANGE);
+                in_range && facts.validity() == TargetValidity::Valid
+            },
+        ) && self.shot_may_hit(runtime, states, actor, selected.target);
+        Some(match &attempt.impact {
+            ShotImpact::Refused => ShotImpact::Refused,
+            _ if !reached => ShotImpact::Area(Vec::new()),
+            ShotImpact::Ordinary => ShotImpact::Ordinary,
+            ShotImpact::Area(targets) => {
+                let standing = staged.area.map_or_else(Vec::new, |(arrow, _)| {
+                    area_candidates(
+                        entry,
+                        runtime,
+                        room,
+                        staged.to.position(),
+                        arrow.radius() + 1,
+                        now,
+                    )
+                });
+                ShotImpact::Area(
+                    targets
+                        .iter()
+                        .copied()
+                        .filter(|target| {
+                            staged.candidates.iter().any(|candidate| {
+                                candidate.0 == *target && standing.contains(candidate)
+                            }) && self.shot_may_hit(runtime, states, actor, *target)
+                        })
+                        .collect(),
+                )
             }
-            self.pvp_target_legal(
-                permit,
-                runtime,
-                states,
-                room,
-                objects,
-                entry.actor,
-                selected.target,
-                selected.swing.lineage,
-                oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                    modes: entry.modes,
-                    expert: entry.expert_mode,
-                },
-                equipment,
-                #[cfg(test)]
-                super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
-            )
-            .await
-            .ok()??;
-        }
-        if attempt.request.operations.is_empty() {
-            return states
-                .commit(runtime, attempt.actor, attempt.session, attempt.paid)
-                .then_some(attempt.impact);
-        }
-        let mut window = permit.open_commit_window(attempt, park);
-        let a = window.attempt().clone();
-        match self
-            .root
-            .commit_world_item_spell(
-                &mut window,
-                self.character,
-                self.holder,
-                a.fence,
-                a.request.clone(),
-                None,
-                SpellFieldOrigin::System,
-            )
-            .await
-        {
-            Ok(_) => {
-                #[cfg(test)]
-                if LOSE_SHOT_ACK.with(|fault| {
-                    if fault.get() != Some(a.session) {
-                        return false;
-                    }
-                    fault.set(None);
-                    true
-                }) {
-                    window.park();
-                    return None;
-                }
-                let attempt = window.install();
-                states.analyser.supplies(
-                    attempt.actor,
-                    attempt.session,
-                    &attempt.request.operations,
-                );
-                if !states.commit(runtime, attempt.actor, attempt.session, attempt.paid) {
-                    return None;
-                }
-                entry.weapon = None;
-                Some(attempt.impact)
-            }
-            Err(_) => {
-                if !window.commit_called() {
-                    window.release();
-                }
-                // An unknown commit parks the entire attempt through the existing lane.
-                None
-            }
-        }
+        })
     }
 
     pub(super) fn stage_ranged_shot(
@@ -450,6 +557,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             before: staged.before.clone(),
             paid: staged.paid.clone(),
             impact,
+            in_flight: None,
         })
     }
 
@@ -458,20 +566,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &mut SpellLanePermit,
         attempt: PendingShot,
     ) {
-        // The lane owns the attempt before either lock is awaited, including cancellation.
+        // The lane owns the attempt before anything is awaited, including cancellation. No
+        // runtime or spell-state guard is held until the receipt is known. The shooter may have
+        // changed since the shot: the receipt decides the payment, never the current vitals.
         let mut window = permit.open_commit_window(attempt, park);
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let a = window.attempt().clone();
-        let same = states
-            .get(&runtime, a.actor, a.session)
-            .is_some_and(|state| {
-                state.revision() == a.before.revision() && state.vitals() == a.before.vitals()
-            });
-        if !same {
-            window.park();
-            return;
-        }
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(a.session)
@@ -556,17 +655,66 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             window.park();
             return;
         }
-        let mut attack = self.states.attack.lock().await;
-        let attempt = window.install();
-        states
-            .analyser
-            .supplies(attempt.actor, attempt.session, &attempt.request.operations);
+        let (runtime, mut states, _objects, mut attack) = self.lock_attack_owners().await;
         // Receipt reconciliation releases the item reservation. It never delivers a late hit.
-        if states.commit(&runtime, attempt.actor, attempt.session, attempt.paid)
-            && let Some(index) = attack.index(attempt.actor, attempt.session)
-        {
-            let entry = &mut attack.entries[index];
-            entry.weapon = None;
-        }
+        settle_shot_cost(
+            &runtime,
+            &mut states,
+            &mut attack,
+            window.install(),
+            self.owner_now(),
+        );
     }
+}
+
+/// Opens the commit window of a claimed shot. From here the attempt owns the claim.
+pub(super) fn open_shot_window(
+    permit: &mut SpellLanePermit,
+    mut attempt: PendingShot,
+    claim: Arc<()>,
+) -> SpellCommitWindow<'_, PendingShot> {
+    attempt.in_flight = Some(claim);
+    permit.open_commit_window(attempt, park)
+}
+
+/// Installs the cost of a shot that consumes no item, in the owner turn that rechecked it.
+pub(super) fn install_free_shot(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    attempt: PendingShot,
+) -> Option<ShotImpact> {
+    states
+        .commit(runtime, attempt.actor, attempt.session, attempt.paid)
+        .then_some(attempt.impact)
+}
+
+/// Installs the durable cost of a shot and ends its claim. The shooter's state may have moved
+/// while the payment ran, so a changed state takes the same cost as its own successor. A dead or
+/// absent shooter has nothing left to settle.
+pub(super) fn settle_shot_cost(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
+    mut attempt: PendingShot,
+    now: SemanticTimeMicros,
+) {
+    drop(attempt.in_flight.take());
+    let (actor, session) = (attempt.actor, attempt.session);
+    states
+        .analyser
+        .supplies(actor, session, &attempt.request.operations);
+    let (before, paid) = (&attempt.before, &attempt.paid);
+    let next = states.get(runtime, actor, session).and_then(|current| {
+        if current.revision() == before.revision() && current.vitals() == before.vitals() {
+            Some(paid.clone())
+        } else {
+            let mana = before.vitals().mana.saturating_sub(paid.vitals().mana);
+            current.after_weapon_shot(mana, now.get())
+        }
+    });
+    if let Some(next) = next {
+        states.commit(runtime, actor, session, next);
+    }
+    // The ammunition changed: a weapon read that raced the payment must not be stored either.
+    attack.forget_weapon(actor, session);
 }

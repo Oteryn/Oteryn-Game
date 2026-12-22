@@ -2993,6 +2993,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.tick_actor_combat(actor, game_session_id).await
     }
 
+    async fn settle_cast_rewards(&self, game_session_id: GameSessionId) {
+        self.drain_committed_cast_rewards(game_session_id).await;
+    }
+
     async fn reconnect_controller_current(&self, admitted: AdmittedSession) -> bool {
         self.reconnect_controller_is_current(admitted).await
     }

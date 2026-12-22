@@ -314,6 +314,28 @@ impl ActorAttack {
         self.clear_target();
         self.finished_primary = finished;
     }
+
+    /// Gives back the swing of a shot whose payment was refused. A target chosen while the
+    /// payment ran stays, and a hit taken meanwhile keeps its in-fight deadline.
+    fn return_unpaid_swing(
+        &mut self,
+        (before, before_ordinal): (&AttackState<ExactActorRef, CommandRef>, u16),
+        (taken, taken_ordinal): (&AttackState<ExactActorRef, CommandRef>, u16),
+        interval_micros: u64,
+    ) {
+        if self.next_ordinal != taken_ordinal
+            || self.state.held_target_lineage() != taken.held_target_lineage()
+            || self.state.next_due(interval_micros) != taken.next_due(interval_micros)
+        {
+            return;
+        }
+        let in_fight_until = self.state.in_fight_until();
+        self.state = before.clone();
+        if let Some(until) = in_fight_until {
+            self.state.record_hit(until, 0);
+        }
+        self.next_ordinal = before_ordinal;
+    }
 }
 
 /// CHASE-1: how soon a step that found its actor's clock held by another connection's step in
@@ -351,9 +373,31 @@ pub struct ChannelAttackStates {
     /// its connection, so a client step and a chase step share one clock and a replaced or
     /// resumed connection keeps it. Only held clocks are kept.
     step_clocks: Vec<(ExactActorRef, StepClock)>,
+    /// The paid shot each player actor has in flight. The attempt owns the claim, so it ends
+    /// with the attempt on every exit: installed, released, resolved after a park, or dropped.
+    shots_in_flight: Vec<(ExactActorRef, Weak<()>)>,
 }
 
 impl ChannelAttackStates {
+    /// Whether a shot of `actor` waits for its payment or for the lane to resolve it.
+    pub(super) fn shot_in_flight(&self, actor: ExactActorRef) -> bool {
+        self.shots_in_flight
+            .iter()
+            .any(|(shooter, claim)| *shooter == actor && claim.strong_count() > 0)
+    }
+
+    /// Claims the one shot `actor` may have in flight, or `None` while an earlier one is.
+    fn claim_shot(&mut self, actor: ExactActorRef) -> Option<Arc<()>> {
+        self.shots_in_flight
+            .retain(|(_, claim)| claim.strong_count() > 0);
+        if self.shot_in_flight(actor) {
+            return None;
+        }
+        let claim = Arc::new(());
+        self.shots_in_flight.push((actor, Arc::downgrade(&claim)));
+        Some(claim)
+    }
+
     pub(super) fn holds_swing(
         &self,
         (runtime, states): (&ChannelRuntimeV1, &super::actor_spell::ChannelSpellStates),

@@ -281,6 +281,43 @@ enum DueShot {
     SoulWindow,
     WaitForOwner,
     WaitForShotRead,
+    WaitForPayment,
+    DieDuringPayment,
+    CancelPayment,
+}
+
+/// One paid bow shot at the adjacent rat.
+fn paid_shot(name: &'static str, shot: DueShot) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+        ranged_scenario_with_due_shot(
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
+            Some(shot),
+        )
+    })
+}
+
+#[test]
+fn due_ranged_shot_holds_no_owner_while_its_ammunition_is_paid() -> TestResult {
+    paid_shot("ranged-payment-guards", DueShot::WaitForPayment)
+}
+
+#[test]
+fn due_ranged_shot_spends_its_arrow_when_the_target_dies_during_the_payment() -> TestResult {
+    paid_shot("ranged-payment-death", DueShot::DieDuringPayment)
+}
+
+#[test]
+fn due_ranged_shot_cancelled_in_its_payment_settles_once_and_frees_the_shooter() -> TestResult {
+    paid_shot("ranged-payment-cancel", DueShot::CancelPayment)
 }
 
 #[test]
@@ -1041,6 +1078,97 @@ fn ranged_scenario_with_due_shot(
                     })
                     .await?;
                     observed?;
+                }
+                DueShot::WaitForPayment | DueShot::DieDuringPayment => {
+                    let dies = matches!(shot, DueShot::DieDuringPayment);
+                    let (entered, paying) = tokio::sync::oneshot::channel();
+                    let (resume, paused) = tokio::sync::oneshot::channel();
+                    crate::gameplay_transport::attack::ranged::pause_shot_payment_for(
+                        session, entered, paused,
+                    );
+                    let shot = owner.drain_auto_attacks_at(now);
+                    let observe = async {
+                        paying.await?;
+                        {
+                            let mut runtime = runtime
+                                .try_lock()
+                                .map_err(|_| "the payment holds the Channel")?;
+                            assert!(
+                                owner.states.spell_states.try_lock().is_ok(),
+                                "the payment holds the spell states"
+                            );
+                            assert!(door.try_lock().is_ok(), "the payment holds the objects");
+                            let attack = owner
+                                .states
+                                .attack
+                                .try_lock()
+                                .map_err(|_| "the payment holds the attack states")?;
+                            assert!(attack.shot_in_flight(actor));
+                            if dies {
+                                runtime.set_test_creature_health(target, 0).map_err(debug)?;
+                            }
+                        }
+                        resume.send(()).map_err(|()| "shot payment cancelled")?;
+                        Ok::<(), Box<dyn std::error::Error>>(())
+                    };
+                    let (_, observed) = tokio::time::timeout(Duration::from_secs(5), async {
+                        tokio::join!(shot, observe)
+                    })
+                    .await?;
+                    observed?;
+                    let health = runtime
+                        .lock()
+                        .await
+                        .companion_snapshot_including_dead(target)
+                        .map_err(debug)?
+                        .health;
+                    let attack = owner.states.attack.lock().await;
+                    assert!(!attack.shot_in_flight(actor), "the shot is over");
+                    if dies {
+                        assert_eq!(health, 0);
+                        assert!(
+                            !attack.kills().has_session(session),
+                            "the late shot hit a dead target"
+                        );
+                    } else {
+                        assert!(health < initial_health, "the paid shot must still land");
+                    }
+                }
+                DueShot::CancelPayment => {
+                    let (entered, paying) = tokio::sync::oneshot::channel();
+                    let (_resume, paused) = tokio::sync::oneshot::channel();
+                    crate::gameplay_transport::attack::ranged::pause_shot_payment_for(
+                        session, entered, paused,
+                    );
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        tokio::select! {
+                            biased;
+                            _ = owner.drain_auto_attacks_at(now) => Err("the payment did not wait"),
+                            entered = paying => entered.map_err(|_| "the shot was never paid"),
+                        }
+                    })
+                    .await??;
+                    // The dropped turn left the shot to the lane, still claimed. The shooter's
+                    // state moves before the lane settles it.
+                    assert!(owner.states.attack.lock().await.shot_in_flight(actor));
+                    {
+                        let runtime = runtime.lock().await;
+                        let mut states = owner.states.spell_states.lock().await;
+                        states
+                            .get_mut(&runtime, actor, session)
+                            .ok_or("shooter")?
+                            .restore_saved_vitals(1, mana);
+                    }
+                    for _ in 0..2 {
+                        owner.drain_auto_attacks_at(now).await;
+                    }
+                    let runtime = runtime.lock().await;
+                    let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+                    assert_eq!(health, initial_health, "a cancelled shot never lands late");
+                    let states = owner.states.spell_states.lock().await;
+                    let shooter = states.get(&runtime, actor, session).ok_or("shooter")?;
+                    assert_eq!(shooter.vitals().health, 1);
+                    assert!(!owner.states.attack.lock().await.shot_in_flight(actor));
                 }
                 DueShot::SoulWindow => {
                     let window = {

@@ -44,7 +44,7 @@ use oteryn_gameplay_progression::hit_training::HitBlock;
 use sha2::Digest;
 use std::collections::BTreeMap;
 
-type PvpEquipment = BTreeMap<[u8; 16], StagedPvpEquipment>;
+pub(super) type PvpEquipment = BTreeMap<[u8; 16], StagedPvpEquipment>;
 
 #[derive(Debug, Clone)]
 pub(super) struct SelectedSwing {
@@ -518,7 +518,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         for (actor, session) in attackers {
-            if attack.pending_pvp.iter().any(|hit| hit.actor == actor) {
+            if attack.pending_pvp.iter().any(|hit| hit.actor == actor)
+                || attack.shot_in_flight(actor)
+            {
                 continue;
             }
             let Some(index) = attack.index(actor, session) else {
@@ -749,6 +751,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(staged) = staged else {
                     continue;
                 };
+                let Some(mut players) = ranged::ShotPlayers::capture(
+                    &runtime,
+                    &states,
+                    &objects,
+                    room,
+                    entry,
+                    &selected,
+                    &staged,
+                    self.owner_now(),
+                ) else {
+                    continue;
+                };
                 let epoch = entry.weapon_epoch;
                 let weapon = entry.weapon.clone();
                 let modes = (entry.modes, entry.expert_mode);
@@ -767,8 +781,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &staged,
                     )
                     .await;
+                let players_read = match &prepared {
+                    Some(attempt) => {
+                        self.read_shot_players(
+                            &pvp_permit,
+                            room,
+                            selected.swing.lineage,
+                            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                                modes: modes.0,
+                                expert: modes.1,
+                            },
+                            attempt,
+                            &mut players,
+                            &equipment,
+                        )
+                        .await
+                    }
+                    None => false,
+                };
                 (runtime, states, objects, attack) = self.lock_attack_owners().await;
-                let Some(attempt) = prepared else {
+                let Some(mut attempt) = prepared.filter(|_| players_read) else {
                     continue;
                 };
                 let Some(index) = attack.index(actor, session) else {
@@ -799,37 +831,97 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         constants,
                     )
                     .is_none()
+                    || !players.recheck(
+                        &runtime,
+                        &states,
+                        &objects,
+                        room,
+                        &equipment,
+                        self.owner_now(),
+                        &mut attempt,
+                    )
+                    || !self.shooter_items_free(session, &selected)
+                    || !self.shot_may_hit(&runtime, &states, actor, selected.target)
                 {
                     continue;
                 }
-                entry.state = state_after.clone();
-                entry.next_ordinal = ordinal_after;
-                let Some(impact) = self
-                    .pay_prepared_ranged_shot(
-                        &mut pvp_permit,
-                        &mut runtime,
-                        &mut states,
-                        &objects,
-                        room,
-                        attempt,
-                        entry,
-                        &selected,
-                        equipment.get(&selected.target.placement_identity()),
-                    )
-                    .await
-                else {
-                    if pvp_permit.has_unresolved() {
-                        break;
+                let impact = if attempt.is_free() {
+                    entry.state = state_after;
+                    entry.next_ordinal = ordinal_after;
+                    let Some(impact) = ranged::install_free_shot(&runtime, &mut states, attempt)
+                    else {
+                        entry.state = state_before;
+                        entry.next_ordinal = ordinal_before;
+                        continue;
+                    };
+                    impact
+                } else {
+                    let Some(claim) = attack.claim_shot(actor) else {
+                        continue;
+                    };
+                    let entry = &mut attack.entries[index];
+                    entry.state = state_after.clone();
+                    entry.next_ordinal = ordinal_after;
+                    // The window owns the attempt from here: dropping this turn parks it in the
+                    // lane. Nobody waits for the payment behind a runtime or spell-state guard.
+                    let mut window = ranged::open_shot_window(&mut pvp_permit, attempt, claim);
+                    drop(attack);
+                    drop(objects);
+                    drop(states);
+                    drop(runtime);
+                    let payment = self.commit_ranged_shot(&mut window).await;
+                    (runtime, states, objects, attack) = self.lock_attack_owners().await;
+                    match payment {
+                        ranged::ShotPayment::Paid => {
+                            let attempt = window.install();
+                            let impact = attack.index(actor, session).and_then(|index| {
+                                self.paid_shot_impact(
+                                    &runtime,
+                                    &states,
+                                    room,
+                                    &attack.entries[index],
+                                    &selected,
+                                    &staged,
+                                    &attempt,
+                                    now,
+                                )
+                            });
+                            ranged::settle_shot_cost(
+                                &runtime,
+                                &mut states,
+                                &mut attack,
+                                attempt,
+                                now,
+                            );
+                            let Some(impact) = impact else {
+                                continue;
+                            };
+                            impact
+                        }
+                        ranged::ShotPayment::Refused => {
+                            window.release();
+                            if let Some(index) = attack.index(actor, session) {
+                                attack.entries[index].return_unpaid_swing(
+                                    (&state_before, ordinal_before),
+                                    (&state_after, ordinal_after),
+                                    constants.attack_interval_micros(),
+                                );
+                            }
+                            continue;
+                        }
+                        ranged::ShotPayment::Unknown => {
+                            window.park();
+                            break;
+                        }
                     }
-                    entry.state = state_before;
-                    entry.next_ordinal = ordinal_before;
-                    continue;
                 };
                 #[cfg(test)]
                 if CLEAR_RANGED_TARGET_AFTER_PAYMENT
-                    .try_with(|session| *session == entry.session)
+                    .try_with(|held| *held == session)
                     .is_ok_and(|matches| matches)
+                    && let Some(index) = attack.index(actor, session)
                 {
+                    let entry = &mut attack.entries[index];
                     entry.clear_target();
                     entry.modes.fight_mode = oteryn_protocol_oteryn::attack::FightMode::Defensive;
                 }
@@ -932,6 +1024,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // Only eligible player victims participate in the blast divisor. Each
             // queued impact is qualified again before spending a block or applying harm.
+            // The players of an area shot were read before its payment, with no guard held.
             let mut qualified = Vec::with_capacity(targets.len());
             for target in targets {
                 if runtime.contains_live_creature(target) {
@@ -945,6 +1038,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 }
                 if target == primary
+                    || has_area
                     || matches!(
                         self.pvp_target_legal(
                             &pvp_permit,
@@ -3312,7 +3406,8 @@ fn settle_kill(
         now.get() / 1_000,
         Some(now),
     );
-    if clear {
+    // The shooter may have chosen another target while its shot was being paid.
+    if clear && entry.state.target().is_none_or(|held| held == target) {
         entry.finish_primary();
     }
 }
