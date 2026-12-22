@@ -7,8 +7,9 @@
 //!    and another revision increment.
 //! 4. Grade a compatible modifier with command 424; expect the grade delta plus the quoted gold
 //!    and fragment debits.
-//! 5. Reveal another gem, lock/unlock it with command 309, switch its domain with command 424,
-//!    then socket it through Wheel command 161; expect lock, domain and vessel deltas.
+//! 5. Reveal another gem, lock/unlock it with command 309, require the retired Switch Domain of
+//!    command 424 to be refused unchanged, then socket the gem through Wheel command 161; expect
+//!    lock and vessel deltas. A vessel opens only from allocated Wheel points.
 //! 6. Replay a stale Atelier revision; expect a refused reply with no state or resource delta.
 //! 7. Log out, freshly admit the same character, and query again; expect the exact durable gems,
 //!    grades, locks, domains, vessel assignment and resource balances committed above. Resonance
@@ -91,11 +92,7 @@ async fn query(
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("P07 logout observed={reply:?}").into());
-    }
-    Ok(())
+    full_row_p05::logout_after_combat(client).await
 }
 
 pub(super) async fn live_wheel_effects(
@@ -320,6 +317,8 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         observed => seen.fail("5-unlock", (&response.status, observed)),
     }
 
+    // Switch Domain went with the gem domain (Winter Update 2026): refused, no write.
+    let before_switch = query(&mut client).await?;
     let switch = atelier::MutateRequest {
         occurrence: occurrence(session, 7),
         expected_revision: revision,
@@ -331,15 +330,13 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
         atelier::encode_mutate(&switch).map_err(|e| format!("switch encode: {e:?}"))?,
     )
     .await?;
-    match atelier_reply(&response) {
-        Ok(reply)
-            if response.status == CommandStatus::Accepted
-                && !reply.refused
-                && reply.revision > revision =>
-        {
-            seen.pass("5-switch-domain");
-        }
-        observed => seen.fail("5-switch-domain", (&response.status, observed)),
+    if response.status == CommandStatus::Accepted
+        && atelier_reply(&response).is_ok_and(|reply| reply.refused)
+        && query(&mut client).await? == before_switch
+    {
+        seen.pass("5-switch-domain-retired");
+    } else {
+        seen.fail("5-switch-domain-retired", &response);
     }
 
     let wheel_query = wheel::WheelAllocationRequest {
@@ -398,7 +395,10 @@ async fn journey(clients: &SeamClients<'_>, seen: &mut Observations) -> TestResu
             seen.fail("5-resonance-effect", &active);
         }
     } else {
-        seen.fail("5-socket-vessel", &response);
+        seen.fail(
+            "5-socket-vessel",
+            ("needed: a promoted Premium character with a vessel opened by allocated Wheel points", &response),
+        );
     }
 
     let before_stale = query(&mut client).await?;

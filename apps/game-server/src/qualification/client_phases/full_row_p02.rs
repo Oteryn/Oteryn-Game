@@ -132,6 +132,16 @@ async fn kill(
     s: &oteryn_world_bundle::spawn::Table,
     key: &str,
 ) -> TestResult {
+    let killed = attack_until_dead(c, w, s, key).await;
+    full_row_p05::leave_hunt_on_error(c, w, killed).await
+}
+
+async fn attack_until_dead(
+    c: &mut DevClientSession,
+    w: &BundleWorld,
+    s: &oteryn_world_bundle::spawn::Table,
+    key: &str,
+) -> TestResult {
     let target = full_row_p05::wait_for_spawn(c, w, s, key).await?;
     let r = c.session_mut().attack_target(Some(&target.entity)).await?;
     if r.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
@@ -336,7 +346,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step slot-refusal: reply={refused:?}").into());
     }
     row.pass("slot-refusal", &refused);
-    full_row_p05::logout_after_combat(&mut c).await?;
+    full_row_s15b::retreat_and_logout(&mut c, world).await?;
     drop(c);
     let mut c = connect_world(clients, 0xb3).await?;
     let durable = snapshot(&mut c).await?;

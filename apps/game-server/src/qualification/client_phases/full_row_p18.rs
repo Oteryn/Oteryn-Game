@@ -169,12 +169,7 @@ fn validate_history(step: &str, observation: &Observation, applied: &[&Observati
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-7 ordinary logout refused".into());
-    }
-    Ok(())
+    full_row_p05::logout_after_combat(client).await
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {

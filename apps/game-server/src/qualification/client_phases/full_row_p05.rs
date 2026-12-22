@@ -317,6 +317,7 @@ pub(super) async fn wait_for_spawn(
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     use oteryn_dev_client::EntityKind;
     let points = spawn_points(spawns, race);
+    let name = creature_sweep::display_name(race)?;
     let from = tile(client.world_spatial().actor_position)?;
     let approach = |at: TilePos| {
         world
@@ -341,17 +342,17 @@ pub(super) async fn wait_for_spawn(
                 .iter()
                 .find(|entity| {
                     entity.kind == EntityKind::Creature
-                        && tile(entity.position).is_ok_and(|position| {
-                            next_to(at, position)
-                                && points.iter().any(|(point, _)| *point == position)
-                        })
+                        && entity
+                            .display_name
+                            .is_some_and(|shown| shown.as_str() == Ok(name))
+                        && tile(entity.position).is_ok_and(|position| next_to(at, position))
                 })
                 .copied()
         }) {
             return Ok(target);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step=spawn-respawn race={race} no creature on an adjacent authored spawn before deadline").into());
+            return Err(format!("step=spawn-respawn race={race} no adjacent {name} before deadline").into());
         }
         for (point, _) in &points {
             if next_to(at, *point) && !searched.contains(point) {
@@ -471,8 +472,33 @@ pub(super) async fn hunt_for_race(
     spawns: &oteryn_world_bundle::spawn::Table,
     key: &str,
 ) -> TestResult<KillSample> {
-    let target = wait_for_spawn(client, world, spawns, key).await?;
-    hunt_target(client, key, target).await
+    let hunted = match wait_for_spawn(client, world, spawns, key).await {
+        Ok(target) => hunt_target(client, key, target).await,
+        Err(error) => Err(error),
+    };
+    leave_hunt_on_error(client, world, hunted).await
+}
+
+/// A failed hunt leaves the fight before the row drops its connection, so the
+/// next row does not meet a character still in combat. The row's own error stays
+/// the verdict.
+pub(super) async fn leave_hunt_on_error<T>(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    hunted: TestResult<T>,
+) -> TestResult<T> {
+    match hunted {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            if let Err(retreat) = full_row_s15b::retreat_and_logout(client, world).await {
+                evidence(&format!("HUNT_EXIT retreat failed: {retreat}"));
+                if let Err(logout) = logout_after_combat(client).await {
+                    evidence(&format!("HUNT_EXIT logout failed: {logout}"));
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 fn p04_visible_blockers(client: &DevClientSession) -> BTreeSet<TilePos> {
@@ -536,7 +562,8 @@ pub(super) async fn hunt_p04_fixture(
         client.service_liveness(Duration::from_millis(50)).await?;
     };
     evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
-    hunt_target(client, key, target).await
+    let hunted = hunt_target(client, key, target).await;
+    leave_hunt_on_error(client, world, hunted).await
 }
 
 async fn hunt_target(
@@ -792,17 +819,12 @@ async fn buy_talisman_from_hanna(
         ChannelId::decode(&clients.channel)?,
     )?;
     let from = tile(client.world_spatial().actor_position)?;
+    // NPCs wander and may stand behind a counter: `live_npc` closes to talk range.
     let near_hanna = |at: TilePos| {
-        hanna.placements.iter().any(|p| {
-            next_to(
-                at,
-                TilePos {
-                    x: p.x,
-                    y: p.y,
-                    floor: p.floor,
-                },
-            )
-        })
+        hanna
+            .placements
+            .iter()
+            .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
     };
     let path = route(world, from, near_hanna).ok_or("Hanna has no walking route")?;
     walk(client, world, &path).await?;
@@ -824,7 +846,7 @@ async fn buy_talisman_from_hanna(
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = npc::decode_npc_trade_window(&delta.payload)
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("Hanna trade window: {error:?}"))?;
     let (index, offer) = window
         .offers
@@ -855,7 +877,27 @@ async fn buy_talisman_from_hanna(
     Ok(())
 }
 
+/// Hanna's Bounty Talisman costs 5,000 gold, which the row budget cannot earn.
+async fn seed_talisman_price(clients: &SeamClients<'_>) -> TestResult {
+    character_prep::declare_seeded(
+        "P05.full",
+        "5000-carried-gold",
+        "the row budget cannot earn the Bounty Talisman price",
+    );
+    let mut seed = connect_character(clients, 0xd4, 0).await?;
+    character_prep::grant_items(&seed, &[(3035, 50)]).await?;
+    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
+    seed_talisman_price(clients)
+        .await
+        .map_err(|error| StepFailure {
+            step: 3,
+            observed: format!("talisman-price-fixture-{error}"),
+            source: Some(error),
+        })?;
     let mut client = connect_character(clients, 0xd5, 0).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         StepFailure {
@@ -974,7 +1016,13 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
         );
     }
     let saved = accepted(7, command(&mut client, 4, 0).await?)?;
-    logout(&mut client).await?;
+    retreat_from_hunt(&mut client, clients)
+        .await
+        .map_err(|error| StepFailure {
+            step: 7,
+            observed: error.to_string(),
+            source: Some(error),
+        })?;
     drop(client);
     let mut fresh = connect_character(clients, 0xd6, 0)
         .await
@@ -994,9 +1042,21 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
     logout(&mut fresh).await?;
     Err(StepFailure {
         step: 6,
-        observed: "need=wire-equipment-slot-10-for-talisman-combat-and-loot;source=crates/protocol-oteryn/src/item_view.rs:209".into(),
+        observed: "need=step-6-not-driven:equip-51978-in-the-Ammo-slot-and-observe-an-attributed-talisman-combat-proc-and-increased-loot;source=crates/protocol-oteryn/src/item_view.rs:265".into(),
         source: None,
     })
+}
+
+async fn retreat_from_hunt(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    full_row_s15b::retreat_and_logout(client, world).await
 }
 
 pub(super) async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {

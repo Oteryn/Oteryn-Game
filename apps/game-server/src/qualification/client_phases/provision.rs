@@ -29,7 +29,9 @@ pub(in crate::qualification) async fn provision_profile(
     let socket = client_world::pvp_fixture::control_socket(clients.world)?;
     let vocation = match profile {
         "explorer" | "gem-use" => "knight",
-        "c10-soul" | "c16c-sorcerer" | "death-sorcerer" | "g23" | "levitate" => "sorcerer",
+        "c10-soul" | "c16c-sorcerer" | "death-sorcerer" | "g23" | "levitate" | "w09-aid-audit" => {
+            "sorcerer"
+        }
         crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };

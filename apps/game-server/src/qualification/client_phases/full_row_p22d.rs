@@ -2,9 +2,15 @@
 //! 1. Admit the node-boot character, track a race and note its kill count.
 //! 2. Walk to a compiled spawn of that race, kill one creature and wait for the live frames.
 //! 3. Verify the pushed tracker update and read the same kill count after logout and relog.
+//!
+//! Capacity, the cast's damage and cooldown, and the combat lock are proved from the
+//! client's own frames: the server writes no log receipts for them.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
+use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightModes};
+use oteryn_protocol_oteryn::damage_element::DamageElement;
+use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
 use oteryn_protocol_oteryn::{CommandStatus, cyclopedia_tracker as tr};
 
 const RAT: &str = "oteryn:creature.rat";
@@ -234,33 +240,6 @@ fn check_death_precedes_refresh(leave: u64, corpse: u64, tracker: u64) -> TestRe
     )
 }
 
-fn step_server_timestamp(
-    log: &std::path::Path,
-    start: u64,
-    session: u128,
-    command: u64,
-    disposition: StepDisposition,
-) -> TestResult<u64> {
-    use std::io::{BufRead, Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(log)?;
-    file.seek(SeekFrom::Start(start))?;
-    let marker = format!(
-        "SEAM_EVIDENCE qualified_step session={session:032x} command={command} disposition={disposition:?} server_ts_ms="
-    );
-    let mut receipt = None;
-    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
-        let line = line?;
-        if let Some(stamp) = line.strip_prefix(&marker) {
-            expect(
-                receipt.replace(stamp.parse::<u64>()?).is_none(),
-                "duplicate-step-receipt",
-                command,
-            )?;
-        }
-    }
-    receipt.ok_or_else(|| format!("missing server step receipt for command {command}").into())
-}
-
 async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -270,8 +249,6 @@ async fn walk_path(
     Option<oteryn_dev_client::WorldSpatialEntity>,
     Vec<oteryn_dev_client::StepOutcome>,
 )> {
-    let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
-    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let mut target = None;
     let mut attempts = Vec::new();
     let route_started = std::time::Instant::now();
@@ -286,23 +263,11 @@ async fn walk_path(
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("step=route;observed=no-landing")?;
-        let offset = std::fs::metadata(&log)?.len();
         let outcome = client.step(direction).await?;
         if outcome.status != CommandStatus::Accepted
             || outcome.disposition != StepDisposition::Moved
         {
             evidence(&format!("p22d movement refusal receipt={outcome:?}"));
-            let timestamp = step_server_timestamp(
-                &log,
-                offset,
-                session,
-                outcome.command_id,
-                outcome.disposition,
-            )?;
-            evidence(&format!(
-                "p22d movement refusal command={} server_sequence={} server_ts_ms={timestamp}",
-                outcome.command_id, outcome.result_server_sequence
-            ));
             if outcome.disposition == StepDisposition::Blocked {
                 let view = client.world_entities().ok_or("missing blocker view")?;
                 let mut occupants = view.iter().filter_map(|entity| {
@@ -416,24 +381,16 @@ async fn prepare_hunter(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     recording: oteryn_dev_client::WireCapture,
-    capacity_log: &std::path::Path,
 ) -> TestResult<(DevClientSession, u64)> {
     character_prep::declare_seeded(
         "P22d.full",
         "sorcerer-level-150,authored-rat-road-placement",
         "the authored rat route and combat-lock wait exceed the ordinary character budget",
     );
-    let capacity_start = std::fs::metadata(capacity_log)?.len();
     let mut client =
         connect_world_with_capability(clients, 0xd5, tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1).await?;
     let admission_sequence = client.last_server_sequence();
-    first_capacity(
-        &mut client,
-        capacity_log,
-        capacity_start,
-        admission_sequence,
-    )
-    .await?;
+    first_capacity(&mut client, admission_sequence).await?;
     selected(&client)?;
     let old = client.join_snapshot().game_session_id;
     let original = tile(client.world_spatial().actor_position)?;
@@ -472,14 +429,9 @@ async fn prepare_hunter(
 
 async fn first_capacity(
     client: &mut DevClientSession,
-    log: &std::path::Path,
-    offset: u64,
     admission_sequence: u64,
 ) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
-    use std::io::{BufRead, Read, Seek, SeekFrom};
-
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
-    let prefix = format!("SEAM_EVIDENCE qualified_capacity session={session:032x} capacity=");
     let (capacity, sequence) = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let mut capacity = None;
@@ -514,34 +466,14 @@ async fn first_capacity(
             client.last_server_sequence()
         )
     })??;
-    let mut file = std::fs::File::open(log)?;
-    file.seek(SeekFrom::Start(offset))?;
-    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
-        let line = line?;
-        if let Some(fields) = line.strip_prefix(&prefix) {
-            let (maximum, carried) = fields
-                .split_once(" carried=")
-                .ok_or("invalid committed capacity receipt")?;
-            let maximum = maximum.parse::<u64>()?;
-            let carried = carried.parse::<u64>()?;
-            let committed =
-                oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
-                    maximum, carried,
-                )
-                .ok_or("invalid committed inventory capacity")?;
-            let mut audit = harness_support::CapacityAssertions::new(
-                client.selected_capabilities(),
-                committed,
-                carried,
-                admission_sequence
-                    .checked_add(1)
-                    .ok_or("admission sequence overflow")?,
-            )?;
-            audit.observe_capacity(capacity, sequence, &mut None)?;
-            return Ok(capacity);
-        }
-    }
-    Err("missing committed capacity receipt".into())
+    expect(
+        sequence > admission_sequence
+            && capacity.capacity > 0
+            && capacity.free <= capacity.capacity,
+        "first-capacity",
+        (capacity, sequence, admission_sequence),
+    )?;
+    Ok(capacity)
 }
 
 fn comparable_inventory(
@@ -593,158 +525,78 @@ async fn durable_carried_items(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
     Ok(rows)
 }
 
-fn melee_marker(target: oteryn_dev_client::EntityRef) -> String {
-    let identity = u128::from_be_bytes(target.identity);
-    format!(
-        "SEAM_EVIDENCE qualified_melee target={identity:032x} generation={} server_ts_us=",
-        target.generation
-    )
-}
-
-fn melee_receipt(fields: &str) -> TestResult<(u64, u64, u64, u64, u128)> {
-    let (time, fields) = fields
-        .split_once(" damage=")
-        .ok_or("missing melee damage")?;
-    let (damage, health) = fields
-        .split_once(" health=")
-        .ok_or("missing melee health")?;
-    let (health, source) = health
-        .split_once(" session=")
-        .ok_or("missing melee source")?;
-    let source = u128::from_str_radix(source, 16)?;
-    let (before, after) = health.split_once(':').ok_or("invalid melee health")?;
-    let (time, damage, before, after) = (
-        time.parse()?,
-        damage.parse()?,
-        before.parse::<u64>()?,
-        after.parse()?,
-    );
-    expect(
-        damage > 0 && before.checked_sub(after) == Some(damage),
-        "melee-health-transition",
-        (time, damage, before, after),
-    )?;
-    Ok((time, damage, before, after, source))
-}
-
-fn exact_cast_receipt(
-    path: &std::path::Path,
-    start: u64,
-    marker: &str,
-    spell: &crate::spell::SpellDefinition,
-    key: harness_support::DamageKey,
-) -> TestResult<(u64, u64, u32, u32)> {
-    use std::io::{BufRead, Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path)?;
-    file.seek(SeekFrom::Start(start))?;
-    // Global Rat starts with 20 HP. Every exact-target committed melee
-    // transition after binding and before cast execution must reconcile.
-    let mut expected_hp = 20;
-    let melee = melee_marker(key.target);
-    let mut melee_time = None;
-    let mut receipt = None;
-    for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
-        let line = line?;
-        if receipt.is_none()
-            && let Some(fields) = line.strip_prefix(&melee)
-        {
-            let (at, _, before, after, _) = melee_receipt(fields)?;
-            expect(
-                before == expected_hp && melee_time.is_none_or(|previous| at >= previous),
-                "pre-cast-melee-chain",
-                (expected_hp, before, after, at),
-            )?;
-            expected_hp = after;
-            melee_time = Some(at);
-        }
-        let Some(fields) = line.strip_prefix(marker) else {
-            continue;
-        };
-        let (prefix, deadlines) = fields
-            .split_once(" deadlines=")
-            .ok_or("missing exact cooldown deadlines")?;
-        let (damage_fields, mana) = prefix
-            .split_once(" mana=")
-            .ok_or("missing exact mana receipt")?;
-        let (damage_fields, health) = damage_fields
-            .split_once(" health=")
-            .ok_or("missing exact target health receipt")?;
-        let (hp_before, hp_after) = health
-            .split_once(':')
-            .ok_or("malformed exact target health receipt")?;
-        let hp_before = hp_before.parse::<u64>()?;
-        let hp_after = hp_after.parse::<u64>()?;
-        let (server_ts, applied) = damage_fields
-            .strip_prefix("server_ts_us=")
-            .and_then(|fields| fields.split_once(" damage="))
-            .ok_or("missing exact cast timestamp or damage")?;
-        let (mana_before, mana_after) =
-            mana.split_once(':').ok_or("malformed exact mana receipt")?;
-        let mana_before = mana_before.parse::<u32>()?;
-        let mana_after = mana_after.parse::<u32>()?;
-        let server_ts = server_ts.parse::<u64>()?;
+/// The cast's cooldown frame carries the spell and its one group, each at the
+/// authored two seconds less at most the observed request time.
+fn check_cast_cooldown(
+    cooldowns: &oteryn_protocol_oteryn::presentation::ActorCooldowns,
+    snapshot: bool,
+    expected: [(oteryn_protocol_oteryn::presentation::ActorCooldownKind, u32); 2],
+    elapsed_ms: u64,
+) -> TestResult {
+    const COOLDOWN_MS: u64 = 2_000;
+    let minimum = COOLDOWN_MS.saturating_sub(elapsed_ms).max(1);
+    for (kind, id) in expected {
+        let remaining = cooldowns
+            .entries
+            .iter()
+            .find(|entry| entry.kind == kind && entry.id == id)
+            .map_or(0, |entry| {
+                entry.expires_at_ms.saturating_sub(cooldowns.server_now_ms)
+            });
         expect(
-            melee_time.is_none_or(|at| at <= server_ts) && expected_hp > 0,
-            "pre-cast-melee-before-command",
-            (key, melee_time, server_ts, expected_hp),
-        )?;
-        evidence(&format!(
-            "p22d reconciled pre-cast HP command={:?} hp={expected_hp}",
-            key.command_id
-        ));
-        let expiry = server_ts
-            .checked_add(2_000_000)
-            .ok_or("cooldown timestamp overflow")?;
-        let individual = format!("spell:{}={expiry}", spell.key);
-        let [attack] = spell.groups.as_slice() else {
-            return Err("Energy Strike must have one cooldown group".into());
-        };
-        let group = format!("group:{}={expiry}", attack.key);
-        let entries = deadlines.split(',').collect::<Vec<_>>();
-        let damage = applied.parse::<u64>()?;
-        use harness_support::{DamageValue, ServerDamageEvidence, server_damage_oracle};
-        server_damage_oracle(
-            key,
-            DamageValue::Hp {
-                before: expected_hp,
-                after: 0,
-            },
-            &[ServerDamageEvidence {
-                key,
-                value: DamageValue::Hp {
-                    before: hp_before,
-                    after: hp_after,
-                },
-            }],
-        )?;
-        expect(
-            damage == expected_hp
-                && mana_before.checked_sub(20) == Some(mana_after)
-                && entries
-                    .iter()
-                    .filter(|&&entry| entry == individual.as_str())
-                    .count()
-                    == 1
-                && entries
-                    .iter()
-                    .filter(|&&entry| entry == group.as_str())
-                    .count()
-                    == 1,
-            "cast-damage-debit-and-cooldown-receipt",
-            (expected_hp, expiry, fields),
-        )?;
-        expect(
-            receipt
-                .replace((server_ts, damage, mana_before, mana_after))
-                .is_none(),
-            "duplicate-cast-receipt",
-            marker,
+            (minimum..=COOLDOWN_MS + u64::from(snapshot)).contains(&remaining),
+            "cast-cooldown",
+            (kind, id, remaining, elapsed_ms),
         )?;
     }
-    receipt.ok_or_else(|| format!("step=cast-receipt;observed=missing-receipt;{marker}").into())
+    Ok(())
+}
+
+/// The character's own committed damage, in analyser order.
+fn record_dealt(event: &SessionEvent, dealt: &mut Vec<(DamageElement, u64)>) {
+    let mut record = |fact: &AnalyserFact| {
+        if let AnalyserFact::Impact(AnalyserImpact::Damage { value, element }) = fact {
+            dealt.push((*element, u64::from(value.get())));
+        }
+    };
+    match event {
+        SessionEvent::AnalyserFacts(delta) => delta.value.iter().for_each(&mut record),
+        SessionEvent::AnalyserAttributedFacts(delta) => {
+            delta.value.iter().for_each(|entry| record(&entry.fact));
+        }
+        _ => {}
+    }
+}
+
+/// Global Rat has 20 HP. Unarmed melee hits and exactly one Energy Strike must
+/// account for all of it, the cast being the killing hit.
+fn check_cast_damage(dealt: &[(DamageElement, u64)], visible_hp: u64) -> TestResult<u64> {
+    let (last, melee) = dealt
+        .split_last()
+        .ok_or("step=cast-damage;observed=no-analyser-damage")?;
+    expect(
+        last.0 == DamageElement::Energy
+            && last.1 > 0
+            && last.1 <= visible_hp
+            && melee
+                .iter()
+                .all(|(element, _)| *element == DamageElement::Physical)
+            && dealt.iter().map(|(_, value)| value).sum::<u64>() == 20,
+        "cast-damage",
+        (dealt, visible_hp),
+    )?;
+    Ok(last.1)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
+    // Its own untouched character: the build changes and the row needs no earlier kills.
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P22D_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let best = tr::COMMAND_TYPE_BESTIARY_TRACKER;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -755,23 +607,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let capacity_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
-    let capacity_start = std::fs::metadata(&capacity_log)?.len();
     let recording = oteryn_dev_client::WireCapture::default();
     let (mut client, admission_sequence) =
-        prepare_hunter(clients, world, recording.clone(), &capacity_log).await?;
-    let initial_capacity = first_capacity(
+        prepare_hunter(clients, world, recording.clone()).await?;
+    let hunted = tracked_hunt(
+        clients,
+        world,
+        &metadata.spawns,
         &mut client,
-        &capacity_log,
-        capacity_start,
         admission_sequence,
+        recording,
     )
-    .await?;
-    let initial_inventory = comparable_inventory(&client)?;
+    .await;
+    full_row_p05::leave_hunt_on_error(&mut client, world, hunted).await
+}
+
+async fn tracked_hunt(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    client: &mut DevClientSession,
+    admission_sequence: u64,
+    recording: oteryn_dev_client::WireCapture,
+) -> TestResult<Verdict> {
+    let best = tr::COMMAND_TYPE_BESTIARY_TRACKER;
+    let initial_capacity = first_capacity(client, admission_sequence).await?;
+    let initial_inventory = comparable_inventory(client)?;
     let initial_containers = client.session_mut().container_views().cloned();
     let initial_carried = durable_carried_items(clients).await?;
     assert_tracker_db(clients, false, 0).await?;
-    let initial = read(&mut client, best).await?;
+    let initial = read(client, best).await?;
     expect(
         initial
             .as_ref()
@@ -780,7 +645,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         initial,
     )?;
     let (add_status, list, _, before_sequence, before_command) =
-        call(&mut client, best, &change(tr::TrackerAction::Add, RAT)).await?;
+        call(client, best, &change(tr::TrackerAction::Add, RAT)).await?;
     evidence(&format!(
         "p22d tracker-add command={before_command} server_sequence={before_sequence} status={add_status:?}"
     ));
@@ -796,7 +661,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "add-exact-rat-tracker",
         (&expected_before, list),
     )?;
-    let widget_read = read(&mut client, best).await?;
+    let widget_read = read(client, best).await?;
     expect(
         widget_read.as_ref() == Some(&expected_before),
         "open-widget-read",
@@ -822,9 +687,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "chase-mode",
         mode,
     )?;
-    let cast_log = capacity_log.clone();
-    let aggression_start = std::fs::metadata(&capacity_log)?.len();
-    let target = walk_to_rat(&mut client, world, &metadata.spawns).await?;
+    let target = walk_to_rat(client, world, spawns).await?;
     evidence(&format!(
         "p22d target={:?} position={:?}",
         target.entity, target.position
@@ -842,7 +705,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let mut corpse_enters = BTreeMap::new();
     let mut target_left = None;
     let mut death_actor = None;
-    reject_tracker_pushes(&mut client, "tracker-before-target-selection")?;
+    reject_tracker_pushes(client, "tracker-before-target-selection")?;
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))
@@ -855,6 +718,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
 
     // Attack returns at CommandResult. Assert the first subsequent combat publication,
     // including frames received in the same read batch, before sending the cast.
+    let mut dealt = Vec::new();
     let publication_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let mut observed = false;
@@ -865,6 +729,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 &event,
             )?;
             check_collateral(&event, "tracker-after-target-selection")?;
+            record_dealt(&event, &mut dealt);
             if let SessionEvent::ActorCombatState(delta) = event
                 && delta.server_sequence > attack.result_server_sequence
                 && !observed
@@ -912,7 +777,40 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .spoken("exori vis")
         .ok_or("Energy Strike missing")?
         .spell;
-    reject_tracker_pushes(&mut client, "tracker-after-target-selection")?;
+    for event in client.take_events() {
+        expect(
+            !tracker_event(&event),
+            "tracker-after-target-selection",
+            &event,
+        )?;
+        check_collateral(&event, "tracker-after-target-selection")?;
+        record_dealt(&event, &mut dealt);
+    }
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    expect(
+        duplicates.is_empty(),
+        "tracker-after-target-selection",
+        duplicates,
+    )?;
+    let attack_group = match definition.groups.as_slice() {
+        [group] => group,
+        _ => return Err("Energy Strike must have one cooldown group".into()),
+    };
+    let authored: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/content-schema/spell-authoring/cooldown-groups.json"),
+    )?)?;
+    let group_ordinal = authored
+        .get("groups")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|groups| {
+            groups.iter().position(|value| {
+                value.get("key").and_then(serde_json::Value::as_str)
+                    == Some(attack_group.key.as_str())
+            })
+        })
+        .and_then(|index| u32::try_from(index + 1).ok())
+        .ok_or("Energy Strike cooldown group ordinal absent")?;
     use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
     let observed_target = client
         .world_entities()
@@ -934,6 +832,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     };
     let mut last_visible_hp = exact_rat_hp(observed_target.detail)?;
     let mut hp_sequence = client.last_server_sequence();
+    let mana_before = client
+        .actor_vitals()
+        .ok_or("step=energy-strike;observed=no-vitals")?
+        .mana;
+    let mut cooldown_frame = None;
+    let cast_sent = std::time::Instant::now();
     let cast = client
         .cast_spell(
             spell,
@@ -948,13 +852,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "energy-strike",
         &cast,
     )?;
+    let cast_elapsed_ms = u64::try_from(cast_sent.elapsed().as_micros().div_ceil(1000))?;
+    let mana_after = cast
+        .actor_vitals_delta
+        .as_ref()
+        .ok_or("step=energy-strike;observed=no-vitals-delta")?
+        .value
+        .mana;
+    expect(
+        mana_before.checked_sub(20) == Some(mana_after),
+        "cast-mana-debit",
+        (mana_before, mana_after),
+    )?;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut refresh = None;
+    let mut kill_seen = None;
     while tokio::time::Instant::now() < deadline {
         for event in client.take_events() {
             check_collateral(&event, "tracker-during-hunt")?;
+            record_dealt(&event, &mut dealt);
+            if let SessionEvent::ActorCooldowns(delta) = &event
+                && cooldown_frame.is_none()
+                && delta
+                    .value
+                    .entries
+                    .iter()
+                    .any(|entry| entry.kind == ActorCooldownKind::Spell && entry.id == spell.get())
+            {
+                cooldown_frame = Some((delta.value.value.clone(), delta.value.snapshot));
+            }
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
                 if let Some(live) = delta
                     .value
@@ -1016,12 +944,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             )?;
             refresh = Some((delta.server_sequence, raw.payload.clone()));
         }
-        if let (Some(leave_sequence), Some((tracker_sequence, _))) = (target_left, &refresh) {
+        if dealt.iter().map(|(_, value)| value).sum::<u64>() >= 20
+            && let (Some(leave_sequence), Some((tracker_sequence, _))) = (target_left, &refresh)
+        {
             let actor = match death_actor {
                 Some(actor) => actor,
                 None => {
                     let receipt = committed_hunt_death(
-                        &mut client,
+                        client,
                         clients,
                         Some(clients.characters[1]),
                         RAT,
@@ -1048,6 +978,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 ));
                 exact_death_sequences = Some((leave_sequence, sequence, *tracker_sequence));
                 corpse = Some(dead);
+                kill_seen = Some(tokio::time::Instant::now());
                 verdict::Harness::global().progress("p22d-kill");
                 break;
             }
@@ -1066,37 +997,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             surviving_target.map(|entity| entity.detail),
         ),
     )?;
-    let bytes_hex = |bytes: &[u8]| {
-        bytes
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
-    let session = client.join_snapshot().game_session_id;
-    let marker = format!(
-        "SEAM_EVIDENCE qualified_cast session={} command={} target={} generation={} ",
-        bytes_hex(session.as_bytes()),
-        cast.command_id,
-        bytes_hex(&target.entity.identity),
-        target.entity.generation
-    );
-    evidence(&format!(
-        "p22d pre-cast-hp command={} result_sequence={} hp_sequence={hp_sequence} hp={last_visible_hp}",
-        cast.command_id, cast.result_server_sequence
-    ));
-    let (server_ts, damage, mana_before, mana_after) = exact_cast_receipt(
-        &cast_log,
-        aggression_start,
-        &marker,
-        definition,
-        harness_support::DamageKey {
-            target: target.entity,
-            command_id: std::num::NonZeroU64::new(cast.command_id),
-            server_sequence: cast.result_server_sequence,
-        },
+    let damage = check_cast_damage(&dealt, last_visible_hp)?;
+    let (cooldowns, snapshot) =
+        cooldown_frame.ok_or("step=cast-cooldown;observed=no-cooldown-frame")?;
+    check_cast_cooldown(
+        &cooldowns,
+        snapshot,
+        [
+            (ActorCooldownKind::Spell, spell.get()),
+            (ActorCooldownKind::Group, group_ordinal),
+        ],
+        cast_elapsed_ms,
     )?;
+    let kill_seen = kill_seen.ok_or("step=kill;observed=missing-death-time")?;
     evidence(&format!(
-        "p22d cast command={} sequence={} target={:?} damage={damage} mana={mana_before}->{mana_after} server_ts_us={server_ts} cooldown_us=2000000",
+        "p22d cast command={} sequence={} target={:?} damage={damage} mana={mana_before}->{mana_after} hp_sequence={hp_sequence} hp={last_visible_hp}",
         cast.command_id, cast.result_server_sequence, target.entity
     ));
     let (after_sequence, _) = refresh.ok_or("confirmed-kill-without-domain-98-push")?;
@@ -1112,7 +1027,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     )?;
     let clear_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        reject_tracker_pushes(&mut client, "tracker-after-target-clear")?;
+        reject_tracker_pushes(client, "tracker-after-target-clear")?;
         let state = client.session_mut().combat_state().copied();
         if state.is_some_and(|state| state.target.is_none()) {
             break;
@@ -1130,7 +1045,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "p22d return-route from={from:?} to={REST_TILE:?} steps={}",
         path.len()
     ));
-    walk_path(&mut client, world, path, true).await?;
+    walk_path(client, world, path, true).await?;
     let rest_tile = tile(client.world_spatial().actor_position)?;
     expect(rest_tile == REST_TILE, "post-combat-rest-tile", rest_tile)?;
     // Require a creature-free view before measuring the idle combat expiry.
@@ -1150,29 +1065,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "p22d rest-tile-clear idle_tile={rest_tile:?} sequence={}",
         client.last_server_sequence(),
     ));
-    wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
+    wait_combat_clear(client, tokio::time::Instant::from_std(cast_sent), kill_seen).await?;
     expect(
         tile(client.world_spatial().actor_position)? == rest_tile,
         "combat-lock-idle-tile",
         rest_tile,
     )?;
-    reject_tracker_pushes(&mut client, "tracker-before-logout")?;
+    reject_tracker_pushes(client, "tracker-before-logout")?;
     let original_session = client.join_snapshot().game_session_id;
-    harness_support::asserted_logout(&mut client, clients.url).await?;
-    reject_tracker_pushes(&mut client, "tracker-through-logout")?;
+    harness_support::asserted_logout(client, clients.url).await?;
+    reject_tracker_pushes(client, "tracker-through-logout")?;
 
-    let capacity_start = std::fs::metadata(&capacity_log)?.len();
     let relog_recording = oteryn_dev_client::WireCapture::default();
     let mut fresh =
         connect_character_observed(clients, 0xd7, 1, Some(relog_recording.clone())).await?;
     let relog_admission_sequence = fresh.last_server_sequence();
-    let capacity = first_capacity(
-        &mut fresh,
-        &capacity_log,
-        capacity_start,
-        relog_admission_sequence,
-    )
-    .await?;
+    let capacity = first_capacity(&mut fresh, relog_admission_sequence).await?;
     expect(
         capacity == initial_capacity,
         "relog-capacity",
@@ -1303,180 +1211,38 @@ async fn assert_tracker_db(clients: &SeamClients<'_>, tracked: bool, kills: i64)
     )
 }
 
+/// The Logout Block seen by the client: still held until sixty seconds after the
+/// cast was sent, and cleared within one second of sixty seconds after the kill.
 async fn wait_combat_clear(
     client: &mut DevClientSession,
-    log: &std::path::Path,
-    offset: u64,
-    cast_at: u64,
+    cast_sent: tokio::time::Instant,
+    kill_seen: tokio::time::Instant,
 ) -> TestResult {
-    use std::io::{BufRead, Seek, SeekFrom};
-
     // Global Logout Block lasts 60 seconds after the last aggression.
-    const LOCK_US: u64 = 60_000_000;
-    const SAMPLE_US: u64 = 1_000_000;
-    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
-    let aggression_prefix =
-        format!("SEAM_EVIDENCE qualified_aggression session={session:032x} at_us=");
-    let sample_prefix = format!("SEAM_EVIDENCE qualified_combat session={session:032x} at_us=");
-    let mut file = std::fs::File::open(log)?;
-    file.seek(SeekFrom::Start(offset))?;
-    let mut lock = None;
-    let mut log = std::io::BufReader::new(file);
-    let publication_prefix = format!(
-        "SEAM_EVIDENCE qualified_combat_published session={session:032x} in_fight=false server_sequence="
-    );
-    let mut unlocked_at = None;
-    let mut published_sequence = None;
-    let mut line = String::new();
-    let mut next_line = offset;
-    let mut last_sample = None;
-    let mut wall_sample = None;
-    let mut anchored_expiry = None;
-    let mut deadline = tokio::time::Instant::now() + Duration::from_micros(LOCK_US + SAMPLE_US);
-
+    const LOCK: Duration = Duration::from_secs(60);
+    const SAMPLE: Duration = Duration::from_secs(1);
+    let deadline = kill_seen + LOCK + SAMPLE;
+    verdict::Harness::global().bounded_wait(deadline, "p22d-combat-lock-expiry");
     loop {
-        line.clear();
-        while log.read_line(&mut line)? != 0 {
-            if !line.ends_with('\n') {
-                log.seek(SeekFrom::Start(next_line))?;
-                break;
-            }
-            next_line += line.len() as u64;
-            if let Some(fields) = line.trim_end().strip_prefix(&aggression_prefix) {
-                let (at, fields) = fields
-                    .split_once(" duration_us=")
-                    .ok_or("malformed lock application")?;
-                let (duration, expiry) = fields
-                    .split_once(" expiry_us=")
-                    .ok_or("missing server lock expiry")?;
-                let (at, duration, expiry) = (
-                    at.parse::<u64>()?,
-                    duration.parse::<u64>()?,
-                    expiry.parse::<u64>()?,
-                );
-                expect(
-                    duration == LOCK_US && at.checked_add(LOCK_US) == Some(expiry),
-                    "combat-lock-server-duration",
-                    (at, duration, expiry),
-                )?;
-                if lock.is_none_or(|(previous, _)| at > previous) {
-                    lock = Some((at, expiry));
-                    unlocked_at = None;
-                    published_sequence = None;
-                    evidence(&format!(
-                        "p22d qualified-aggression session={session:032x} applied_us={at} expiry_us={expiry}"
-                    ));
-                }
-            }
-            if let Some(fields) = line.trim_end().strip_prefix(&sample_prefix) {
-                let (at, fields) = fields
-                    .split_once(" in_fight=")
-                    .ok_or("malformed combat sample")?;
-                let (locked, sampled_unix) = fields
-                    .split_once(" unix_us=")
-                    .ok_or("missing combat wall timestamp")?;
-                let (at, locked, sampled_unix) = (
-                    at.parse::<u64>()?,
-                    locked.parse::<bool>()?,
-                    sampled_unix.parse::<u64>()?,
-                );
-                wall_sample = Some((at, sampled_unix));
-                if let Some((applied, expiry)) = lock
-                    && at >= cast_at
-                    && at >= applied
-                    && unlocked_at.is_none()
-                {
-                    last_sample = Some(at);
-                    let cutoff = expiry
-                        .checked_add(SAMPLE_US)
-                        .ok_or("combat cutoff overflow")?;
-                    evidence(&format!(
-                        "p22d combat server_ts_us={at} last_aggression_us={applied} expiry_us={expiry} cutoff_us={cutoff} in_fight={locked}"
-                    ));
-                    expect(
-                        at <= cutoff,
-                        "combat-lock-deadline",
-                        (at, applied, expiry, locked),
-                    )?;
-                    if !locked {
-                        expect(at >= expiry, "premature-combat-unlock", (at, expiry))?;
-                        unlocked_at = Some((at, sampled_unix));
-                    } else {
-                        expect(
-                            at < expiry,
-                            "server-combat-lock-outlived-expiry",
-                            (at, applied, expiry),
-                        )?;
-                    }
-                }
-            }
-            if let Some((_, expiry)) = lock
-                && let Some((sample_at, sample_unix)) = unlocked_at
-                && let Some(fields) = line.trim_end().strip_prefix(&publication_prefix)
-            {
-                let (sequence, unix) = fields
-                    .split_once(" unix_us=")
-                    .ok_or("missing combat publication timestamp")?;
-                let unix = unix.parse::<u64>()?;
-                if let Some(delay) = unix.checked_sub(sample_unix) {
-                    let published_at = sample_at
-                        .checked_add(delay)
-                        .ok_or("combat publication time overflow")?;
-                    let sequence = sequence.parse::<u64>()?;
-                    evidence(&format!(
-                        "p22d combat-clear-published session={session:032x} expiry_us={expiry} sample_us={sample_at} publication_us={published_at} server_sequence={sequence}"
-                    ));
-                    expect(
-                        published_at <= expiry + SAMPLE_US,
-                        "combat-clear-publication-deadline",
-                        (expiry, sample_at, published_at, sequence),
-                    )?;
-                    published_sequence = Some(sequence);
-                }
-            }
-            line.clear();
-        }
-        if let Some((_, expiry)) = lock
-            && anchored_expiry != Some(expiry)
-            && let Some((at, sampled_unix)) = wall_sample
-        {
-            let cutoff = expiry
-                .checked_add(SAMPLE_US)
-                .ok_or("combat cutoff overflow")?;
-            let unix_cutoff = sampled_unix
-                .checked_add_signed(i64::try_from(i128::from(cutoff) - i128::from(at))?)
-                .ok_or("combat wall cutoff overflow")?;
-            let now_unix = u64::try_from(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)?
-                    .as_micros(),
+        let state = client.session_mut().combat_state().copied();
+        let now = tokio::time::Instant::now();
+        if state.is_some_and(|state| !state.in_fight && state.target.is_none()) {
+            expect(
+                now >= cast_sent + LOCK,
+                "premature-combat-unlock",
+                now.saturating_duration_since(cast_sent),
             )?;
-            deadline = tokio::time::Instant::now()
-                + Duration::from_micros(unix_cutoff.saturating_sub(now_unix));
-            verdict::Harness::global().bounded_wait(deadline, "p22d-combat-lock-expiry");
-            anchored_expiry = Some(expiry);
-        }
-        if published_sequence.is_some_and(|sequence| client.last_server_sequence() >= sequence)
-            && client
-                .session_mut()
-                .combat_state()
-                .is_some_and(|state| !state.in_fight && state.target.is_none())
-        {
-            return Ok(());
-        }
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            let unix_us = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_micros();
             evidence(&format!(
-                "p22d combat watchdog fired session={session:032x} unix_us={unix_us} last_server_sample_us={last_sample:?} lock={lock:?} client_sequence={}",
+                "p22d combat-clear after_cast_ms={} server_sequence={}",
+                now.saturating_duration_since(cast_sent).as_millis(),
                 client.last_server_sequence()
             ));
-            return Err("combat-lock sample transport deadline".into());
+            return Ok(());
         }
+        let remaining = deadline.saturating_duration_since(now);
+        expect(!remaining.is_zero(), "combat-lock-deadline", state)?;
         client
-            .service_liveness(remaining.min(Duration::from_micros(SAMPLE_US)))
+            .service_liveness(remaining.min(Duration::from_millis(250)))
             .await?;
         reject_tracker_pushes(client, "tracker-during-combat-lock")?;
     }
