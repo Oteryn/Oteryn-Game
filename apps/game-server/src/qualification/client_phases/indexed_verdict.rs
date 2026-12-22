@@ -327,6 +327,7 @@ mod tests {
         let _active = watch.enter();
         assert!(harness.owns("C03.full/fixture1-released"));
         assert!(harness.owns("C03/fixture1-released"));
+        assert!(!harness.owns("C03.client/fixture1-released"));
         assert!(!harness.owns("C04.full/fixture1-released"));
         assert!(!harness.owns("core/fixture1-released"));
         Ok(())

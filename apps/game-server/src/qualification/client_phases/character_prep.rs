@@ -158,19 +158,22 @@ async fn write_released_position(
     at: TilePos,
     purpose: &str,
 ) -> TestResult {
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let updated = sqlx::query(
-        "UPDATE game_character_last_positions
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query(
+            "UPDATE game_character_last_positions
          SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
          WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
-    )
-    .bind(i32::from(at.x))
-    .bind(i32::from(at.y))
-    .bind(-i16::from(at.floor))
-    .bind(clients.characters[index].as_slice())
-    .bind(clients.world.as_slice())
-    .execute(&mut db)
-    .await?;
+        )
+        .bind(i32::from(at.x))
+        .bind(i32::from(at.y))
+        .bind(-i16::from(at.floor))
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .execute(&mut db)
+        .await
+    };
+    let updated = within_fixture_database(&format!("{row} position write"), write).await??;
     if updated.rows_affected() != 1 {
         return Err(
             format!("{row} fixture needs a saved position for the released character").into(),

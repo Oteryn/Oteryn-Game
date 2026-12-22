@@ -64,10 +64,14 @@ async fn release_unless_blocked(clients: &SeamClients<'_>, index: usize) -> Test
 async fn all_characters_released(clients: &SeamClients<'_>) -> TestResult {
     let mut failure: TestResult = Ok(());
     for index in 0..clients.accounts.len() {
-        failure = failure.and(wait_character_released(clients, index).await);
-    }
-    if let Err(error) = &failure {
-        evidence(&format!("world_fixture phase=terminal_release error={error}"));
+        let released = wait_character_released(clients, index).await;
+        // Only the first error is returned, so each one is printed here.
+        if let Err(error) = &released {
+            evidence(&format!(
+                "world_fixture phase=terminal_release account={index} error={error}"
+            ));
+        }
+        failure = failure.and(released);
     }
     failure
 }
@@ -89,8 +93,10 @@ async fn fixture_released(
     .await?)
 }
 
+const RELEASE_READ_LIMIT: Duration = Duration::from_secs(2);
+
 async fn fixture_released_now(clients: &SeamClients<'_>, index: usize) -> TestResult<bool> {
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(RELEASE_READ_LIMIT, async {
         let mut connection = sqlx::PgConnection::connect(clients.url).await?;
         let released = fixture_released(clients, index, &mut connection).await?;
         close_release_reader(index, connection).await;
@@ -188,21 +194,29 @@ async fn wait_release(
     deadline: tokio::time::Instant,
     mut released: impl AsyncFnMut() -> TestResult<bool>,
 ) -> Result<(), ReleaseError> {
-    tokio::time::timeout_at(deadline, async {
-        loop {
-            match released().await {
-                Ok(true) => return Ok(()),
-                Ok(false) => tokio::time::sleep(Duration::from_millis(100)).await,
-                Err(error) => return Err(ReleaseError::Unreadable(error)),
+    let mut held = false;
+    loop {
+        let asked = tokio::time::Instant::now();
+        match tokio::time::timeout_at(deadline, released()).await {
+            Ok(Ok(true)) => return Ok(()),
+            Ok(Ok(false)) => held = true,
+            Ok(Err(error)) => return Err(ReleaseError::Unreadable(error)),
+            // The deadline may cut off an ordinary read; one that has been silent for longer
+            // than a recheck may take says nothing about the character.
+            Err(_) if !held || asked.elapsed() >= RELEASE_READ_LIMIT => {
+                return Err(ReleaseError::Unreadable(
+                    "character release read did not answer".into(),
+                ));
             }
+            Err(_) => {}
         }
-    })
-    .await
-    .map_err(|_| {
-        ReleaseError::Unreleased(
-            "previous journey character was not terminally released after loss/grace".into(),
-        )
-    })?
+        if tokio::time::Instant::now() >= deadline {
+            return Err(ReleaseError::Unreleased(
+                "previous journey character was not terminally released after loss/grace".into(),
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 #[cfg(test)]
@@ -242,6 +256,11 @@ mod character_release_tests {
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
                 assert!(matches!(
                     wait_release(deadline, async || Err("session read failed".into())).await,
+                    Err(ReleaseError::Unreadable(_))
+                ));
+                let deadline = tokio::time::Instant::now() + Duration::from_millis(10);
+                assert!(matches!(
+                    wait_release(deadline, async || std::future::pending().await).await,
                     Err(ReleaseError::Unreadable(_))
                 ));
                 Ok(())
