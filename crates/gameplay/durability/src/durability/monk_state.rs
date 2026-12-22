@@ -362,9 +362,13 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ("known_spells", DurabilityError::Unavailable))?;
-        self.try_issue_semantic_pass()
-            .map_err(|error| ("known_spells", error))?
-            .run(move |holder, deadline| {
+        let pass = self
+            .try_issue_semantic_pass()
+            .map_err(|error| ("known_spells", error))?;
+        // Set before each read, so a failure or the pass deadline names the step it hit.
+        let mut step = "known_spells";
+        let result = pass
+            .run_with_context(&mut step, move |holder, deadline, step| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -374,16 +378,14 @@ impl DurabilityRoot {
                             character_id,
                         )
                         .await?;
-                    let monk = match read_monk_in_transaction(&mut tx, character_id).await {
-                        Ok(state) => state,
-                        Err(error) => return Ok(Err(("monk", error))),
-                    };
+                    *step = "monk";
+                    let monk = read_monk_in_transaction(&mut tx, character_id).await?;
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok((learned, monk)))
+                    Ok((learned, monk))
                 })
             })
-            .await
-            .map_err(|error| ("known_spells", error))?
+            .await;
+        result.map_err(|error| (step, error))
     }
 
     /// The durable values a new runtime actor loads: a fresh admission, and the first actor after
