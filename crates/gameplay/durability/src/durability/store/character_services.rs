@@ -3,7 +3,7 @@ use super::super::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::CurrentCharacterGameplayFence,
-    character_services::{Change, change, check_rename, sex_transition, trusted_now},
+    character_services::{Change, RenameRule, change, check_rename, sex_transition, trusted_now},
     db::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
@@ -179,7 +179,7 @@ impl DurabilityRoot {
                 let root = root_facts(&mut tx, character).await?;
                 let (name, sex) = match action {
                     StoreCharacterService::Rename(name) => {
-                        check_rename(&mut tx, &root, &name, None).await?
+                        check_rename(&mut tx, &root, &name, None, RenameRule::NewName).await?
                             .map_err(StoreDurabilityError::CharacterServiceRefused)?;
                         (Some(name), None)
                     }
@@ -325,7 +325,8 @@ impl DurabilityRoot {
                 let current_name: String = root.try_get("name")?;
                 let requested_name: Option<String> = reservation.try_get("requested_name")?;
                 let (purpose, new_name, sex_change) = if let Some(name) = requested_name.as_deref() {
-                    check_rename(&mut tx, &root, name, Some(purchase)).await?
+                    // No refusal of this delivery refunds the purchase.
+                    check_rename(&mut tx, &root, name, Some(purchase), RenameRule::PaidName).await?
                         .map_err(StoreDurabilityError::CharacterServiceRefused)?;
                     ("RENAME", name, None)
                 } else {

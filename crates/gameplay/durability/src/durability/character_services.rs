@@ -667,7 +667,7 @@ async fn execute(
     let (purpose, new_lifecycle) = match command {
         "RenameCharacter" => {
             let requested = text(intent, "requested_name")?;
-            if let Err(code) = check_rename(tx, root, requested, None).await? {
+            if let Err(code) = check_rename(tx, root, requested, None, RenameRule::NewName).await? {
                 return Ok(code);
             }
             new_name = requested.to_owned();
@@ -812,16 +812,27 @@ async fn execute(
     facts.extend(extra);
     Ok("CHAR_CMD_OK")
 }
+/// Which naming rules a rename applies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RenameRule {
+    /// A name that the Character may newly take, by the current naming policy.
+    NewName,
+    /// A name that was accepted and paid for, and that only a delivery can settle.
+    /// The reserved and blocked names of policy revision 2 do not apply to it.
+    PaidName,
+}
+
 pub(super) async fn check_rename(
     tx: &mut Tx<'_>,
     root: &sqlx::postgres::PgRow,
     requested: &str,
     store_purchase: Option<sqlx::types::Uuid>,
+    rule: RenameRule,
 ) -> Result<Result<String, &'static str>, DurabilityError> {
     let Ok(parsed) = CharacterName::parse(requested) else {
         return Ok(Err("CHAR_CMD_NAME_INVALID"));
     };
-    if check_new_name(&parsed).is_err() {
+    if rule == RenameRule::NewName && check_new_name(&parsed).is_err() {
         return Ok(Err("CHAR_CMD_NAME_INVALID"));
     }
     let key = parsed.comparison_key();

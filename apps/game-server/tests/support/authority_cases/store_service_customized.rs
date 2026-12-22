@@ -3,8 +3,9 @@
 use crate::bestiary_postgres_harness::{self as fixture, CHARACTER, Harness, TestResult, debug};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::store::{
-    HirelingStoreAction, StoreCharacterService, StoreServiceEffect, StoreServiceOffer,
-    StoreServicePresence, StoreServiceWait,
+    DeliveryIdentity, HirelingStoreAction, PurchaseRequest, StoreCharacterService,
+    StoreCharacterServiceDelivery, StoreServiceEffect, StoreServiceOffer, StoreServicePresence,
+    StoreServiceWait,
 };
 use crate::store_service_delivery::{Case, Decided, QUOTE, Unit, decided, uid};
 use oteryn_gameplay_native_admission_source::store::service::ServiceCode;
@@ -49,6 +50,7 @@ async fn exercise(h: &Harness) -> TestResult {
     sales.hireling_unlock().await?;
     sales.hireling_change().await?;
     sales.character_waits_for_its_session().await?;
+    sales.paid_name_is_delivered().await?;
     sales.character_changes_offline().await?;
     sales.refused_names_are_final().await?;
     sales.restored_session_does_not_block().await?;
@@ -381,6 +383,59 @@ impl Sales<'_, '_, '_> {
         Ok(())
     }
 
+    /// A rename that is not a service has no refund, so its delivery honours a name
+    /// that was paid for before naming policy revision 2.
+    async fn paid_name_is_delivered(&self) -> TestResult {
+        let unit = Unit(140);
+        self.reserve_character(unit, Some("Tutor"), (0, 0)).await?;
+        let bytes = |text: &str| -> TestResult<[u8; 16]> {
+            Ok(*sqlx::types::Uuid::parse_str(text)?.as_bytes())
+        };
+        let request = PurchaseRequest {
+            purchase_request_id: bytes(&unit.purchase())?,
+            account_id: bytes(&self.case.account)?,
+            character_id: fixture::id(CHARACTER),
+            binding: StoreCharacterService::Rename("Tutor".into())
+                .purchase_binding(QUOTE.as_bytes())
+                .ok_or("character service binding")?,
+        };
+        let plan = StoreCharacterServiceDelivery {
+            identity: DeliveryIdentity {
+                account_id: request.account_id,
+                character_id: request.character_id,
+                world_id: bytes(&self.case.world)?,
+                fulfilment_unit_id: "paid-name".into(),
+            },
+            request,
+            operation_id: bytes(&unit.operation())?,
+        };
+        let receipt = self
+            .case
+            .h
+            .root
+            .apply_store_character_service(
+                &self.authority,
+                &self.case.h.node,
+                plan,
+                fixture::fence(2)?,
+            )
+            .await
+            .map_err(debug)?;
+        assert_eq!(receipt.operation_id, unit.operation());
+        assert!(self.state(unit, 2).await?);
+        assert!(
+            self.holds(
+                unit,
+                "SELECT name='Tutor' AND character_revision=3
+                     AND EXISTS (SELECT 1 FROM store_delivery_receipts
+                                 WHERE purchase_request_id='{p}')
+                 FROM game_character_roots WHERE character_id='{c}'",
+            )
+            .await?
+        );
+        Ok(())
+    }
+
     async fn character_changes_offline(&self) -> TestResult {
         let unit = Unit(110);
         self.case
@@ -428,7 +483,7 @@ impl Sales<'_, '_, '_> {
         assert!(
             self.holds(
                 unit,
-                "SELECT name='Decided Hero' AND sex=1 AND character_revision=3
+                "SELECT name='Tutor' AND sex=1 AND character_revision=4
                  FROM game_character_roots WHERE character_id='{c}'",
             )
             .await?
@@ -455,7 +510,7 @@ impl Sales<'_, '_, '_> {
         assert!(
             self.holds(
                 Unit(135),
-                "SELECT name='Decided Hero' AND character_revision=3
+                "SELECT name='Tutor' AND character_revision=4
                      AND NOT EXISTS (SELECT 1 FROM game_character_name_reservations
                                      WHERE name_key IN ('kurwa','gamemaster'))
                  FROM game_character_roots WHERE character_id='{c}'",
