@@ -1,6 +1,7 @@
 [
  "Name: {}; owned hireling: {}",
  "Name: {}; sex: {}; owned hireling: {}",
+ "Remove the boss from slot {} for {} gold?\n",
  "Page {}",
  "{} | Grade {} | {} points | Not completed\n{}",
  "Guide — {} / 4 topics read this session",

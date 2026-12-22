@@ -7,6 +7,8 @@ pub struct Selector {
     pub races: Vec<Card>,
     pub race_pending: Option<Vec<u16>>,
     pub race_failed: bool,
+    /// The last name read was refused; a second refusal stops the reads.
+    pub race_refused: bool,
     pub attempted: bool,
     pub pending: Option<u8>,
     pub next: Option<u8>,

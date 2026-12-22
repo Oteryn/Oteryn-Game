@@ -1,4 +1,12 @@
 {
+  "Search text is too long": "Söktexten är för lång",
+  "Enter a price as a whole number": "Ange priset som ett heltal",
+  "Enter a level as a whole number": "Ange nivån som ett heltal",
+  "Creature race number": "Varelsens artnummer",
+  "Kill target": "Mål för dödade",
+  "Set kill goal": "Sätt dödningsmål",
+  "Remove kill goal": "Ta bort dödningsmål",
+  "Remove the boss from slot {} for {} gold?\n": "Ta bort bossen från plats {} för {} guld?\n",
  "Message of the Day: {motd}": "Dagens meddelande: {motd}",
  "The Guild changed. Send !setmotd again to retry": "Gillet har ändrats. Skicka !setmotd igen för att försöka på nytt",
  "VIP contact removed.": "VIP-kontakten har tagits bort.",
@@ -1049,5 +1057,7 @@
  "Exclude chat guest": "Uteslut chattgäst",
  "This guild action is unavailable in this session": "Den här gilleåtgärden är inte tillgänglig i den här sessionen",
  "That character has no open invitation to your guild": "Den karaktären har ingen öppen inbjudan till ditt gille",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Gästerna i gillechatten ändrades inte. Kontrollera din rang, namnet och om spelaren är online."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Gästerna i gillechatten ändrades inte. Kontrollera din rang, namnet och om spelaren är online.",
+ "Highest heal": "Högsta helning",
+ "Highest hit": "Högsta träff"
 }

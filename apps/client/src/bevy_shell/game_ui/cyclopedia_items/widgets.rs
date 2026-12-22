@@ -73,6 +73,13 @@ pub(super) fn build(
         commands.entity(search).try_insert(InteractionDisabled);
     }
     commands.entity(window).add_child(search);
+    commands.spawn((
+        ChildOf(window),
+        Notice,
+        Text::new(""),
+        source::font(skin.font.clone(), false),
+        TextColor(source::TEXT_COLOR),
+    ));
     label(
         commands,
         skin,

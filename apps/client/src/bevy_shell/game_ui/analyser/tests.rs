@@ -560,3 +560,6 @@ include!("parity_tests.rs");
 
 #[path = "negotiated_tests.rs"]
 mod negotiated;
+
+#[path = "kill_control_tests.rs"]
+mod kill_controls;

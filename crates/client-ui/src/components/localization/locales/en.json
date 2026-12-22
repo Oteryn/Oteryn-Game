@@ -1,4 +1,12 @@
 {
+  "Search text is too long": "Search text is too long",
+  "Enter a price as a whole number": "Enter a price as a whole number",
+  "Enter a level as a whole number": "Enter a level as a whole number",
+  "Creature race number": "Creature race number",
+  "Kill target": "Kill target",
+  "Set kill goal": "Set kill goal",
+  "Remove kill goal": "Remove kill goal",
+  "Remove the boss from slot {} for {} gold?\n": "Remove the boss from slot {} for {} gold?\n",
  "Message of the Day: {motd}": "Message of the Day: {motd}",
  "The Guild changed. Send !setmotd again to retry": "The Guild changed. Send !setmotd again to retry",
  "VIP contact removed.": "VIP contact removed.",
@@ -1049,5 +1057,7 @@
  "Exclude chat guest": "Exclude chat guest",
  "This guild action is unavailable in this session": "This guild action is unavailable in this session",
  "That character has no open invitation to your guild": "That character has no open invitation to your guild",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "The guild chat guests did not change. Check your guild rank, the name and whether that player is online."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.",
+ "Highest heal": "Highest heal",
+ "Highest hit": "Highest hit"
 }

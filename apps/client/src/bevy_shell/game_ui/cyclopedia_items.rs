@@ -91,6 +91,9 @@ impl LootControls {
 struct Search;
 #[derive(Component)]
 struct OwnPrice;
+/// Why the typed search or price was not used.
+#[derive(Component)]
+struct Notice;
 #[derive(Resource, Default)]
 struct State {
     overlay: Option<Entity>,
@@ -269,6 +272,7 @@ fn finish(
     guard: ModalGuard,
     own: Query<&EditableText, With<OwnPrice>>,
     search: Query<&EditableText, With<Search>>,
+    mut notice: Query<&mut Text, With<Notice>>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
@@ -333,6 +337,10 @@ fn finish(
             };
             if let Some(price) = price {
                 play.link.catalogue_choose_price(id, source, price);
+            } else if control.action == Action::OwnValue
+                && let Ok(mut text) = notice.single_mut()
+            {
+                text.0 = tr!("Enter a price as a whole number").into();
             }
         }
         Action::Track | Action::ExcludeSale => {
@@ -373,7 +381,9 @@ fn finish(
                 _ => return,
             }
             let character = play.link.cyclopedia_character_panel();
-            if state.filters.level && character.general.is_none()
+            // A level-up leaves the retained level stale, so reread it on every use.
+            if state.filters.level
+                && (control.action == Action::Level || character.general.is_none())
                 || state.filters.vocation && character.vocation_id.is_none()
             {
                 play.link.catalogue_character_request(
@@ -456,6 +466,9 @@ fn finish(
                 let value = search.value().to_string();
                 let value = value.trim();
                 if catalogue::items(0, 0, value).is_err() {
+                    if let Ok(mut text) = notice.single_mut() {
+                        text.0 = tr!("Search text is too long").into();
+                    }
                     return;
                 }
                 changed = value != panel.search.trim();

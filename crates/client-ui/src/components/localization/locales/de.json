@@ -1,4 +1,12 @@
 {
+  "Search text is too long": "Der Suchtext ist zu lang",
+  "Enter a price as a whole number": "Gib einen Preis als ganze Zahl ein",
+  "Enter a level as a whole number": "Gib ein Level als ganze Zahl ein",
+  "Creature race number": "Nummer der Kreaturenart",
+  "Kill target": "Tötungsziel",
+  "Set kill goal": "Tötungsziel festlegen",
+  "Remove kill goal": "Tötungsziel entfernen",
+  "Remove the boss from slot {} for {} gold?\n": "Den Boss aus Platz {} für {} Gold entfernen?\n",
  "Message of the Day: {motd}": "Nachricht des Tages: {motd}",
  "The Guild changed. Send !setmotd again to retry": "Die Gilde hat sich geändert. Sende !setmotd erneut",
  "VIP contact removed.": "VIP-Kontakt entfernt.",
@@ -1049,5 +1057,7 @@
  "Exclude chat guest": "Chatgast ausschließen",
  "This guild action is unavailable in this session": "Diese Gildenaktion ist in dieser Sitzung nicht verfügbar",
  "That character has no open invitation to your guild": "Dieser Charakter hat keine offene Einladung in deine Gilde",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Die Gäste des Gildenchats wurden nicht geändert. Prüfe deinen Gildenrang, den Namen und ob der Spieler online ist."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Die Gäste des Gildenchats wurden nicht geändert. Prüfe deinen Gildenrang, den Namen und ob der Spieler online ist.",
+ "Highest heal": "Höchste Heilung",
+ "Highest hit": "Höchster Treffer"
 }

@@ -58,6 +58,7 @@ struct State {
     tracking: Option<Tracking>,
     loot_snapshot: Option<quick_loot::Panel>,
     root: Option<Entity>,
+    load_progress: bool,
     load_catalogue: bool,
     /// Every charm catalogue page is still to be loaded for this opening.
     load_charms: bool,
@@ -143,6 +144,7 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
+    editors: Query<(Entity, &bevy::text::EditableText), With<CreatureSearch>>,
 ) {
     let panel = owner
         .play
@@ -159,6 +161,7 @@ fn project(
         state.snapshot = None;
         state.tracking = None;
         state.loot_snapshot = None;
+        state.load_progress = false;
         state.load_catalogue = false;
         state.load_charms = false;
         state.charm_cursor = None;
@@ -173,12 +176,15 @@ fn project(
         return;
     };
     if state.root.is_none() && state.snapshot.is_none() {
+        state.load_progress = true;
         state.load_catalogue = true;
         state.load_charms = true;
         state.charm_cursor = None;
-        if panel.selected && !panel.pending {
-            play.link.charm_progression_request(Intent::Query);
-        }
+    }
+    // A busy owner delays the progress query; it is not dropped.
+    if state.load_progress && panel.selected && !panel.pending {
+        play.link.charm_progression_request(Intent::Query);
+        state.load_progress = false;
         panel = play.link.charm_progression_panel();
     }
     if state.load_catalogue && panel.selected && !panel.pending {
@@ -239,6 +245,15 @@ fn project(
     {
         return;
     }
+    // An unsubmitted search and its focus outlive the rebuild.
+    let searched = (state.snapshot.as_ref())
+        .and_then(|previous| previous.catalogue.search.as_ref())
+        .map_or("", |search| search.name.as_str());
+    let editor = state.root.and_then(|_| editors.single().ok());
+    let focused = editor.is_some_and(|(entity, _)| focus.get() == Some(entity));
+    let draft = editor
+        .map(|(_, editor)| editor.value().to_string())
+        .filter(|value| value != searched);
     if let Some(root) = state.root.take() {
         clear_focus(&mut focus, root, &parents);
         commands.entity(root).despawn();
@@ -249,15 +264,19 @@ fn project(
         serial: state.serial,
         kind: Kind::Close,
     };
-    state.root = Some(widgets::build(
+    let (root, editor) = widgets::build(
         &mut commands,
         &skins,
         control,
-        &panel,
+        (&panel, draft.as_deref()),
         loot.as_ref(),
         state.confirm,
         tracking,
-    ));
+    );
+    if focused {
+        focus.set(editor, bevy::input_focus::FocusCause::Navigated);
+    }
+    state.root = Some(root);
     state.tracking = tracking;
     state.snapshot = Some(panel);
     state.loot_snapshot = loot;
