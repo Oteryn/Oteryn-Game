@@ -330,9 +330,10 @@ pub(super) async fn publish(
     Ok(())
 }
 
-/// Publish one receipt of the outbox. A decision that survived a restore is
-/// published only after its intent was read again: Platform may have refunded the
-/// unit since, and then nothing is published for it.
+/// Publish one decision of the outbox. Platform may hold its receipt from any
+/// generation before a restore: only the answer was lost then, and every other
+/// receipt conflicts. When all conflict, Platform may have refunded the unit, and
+/// then nothing is left to publish.
 async fn publish_entry(
     root: &DurabilityRoot,
     authority: Authority<'_, '_, '_>,
@@ -340,27 +341,20 @@ async fn publish_entry(
     entry: &StoreServicePublication,
 ) -> Result<(), Unsettled> {
     let operation = entry.operation_id.as_str();
-    if let Some(earlier) = &entry.earlier {
-        let kind = match entry.kind {
-            StoreServiceOperation::Deliver => OperationKind::Deliver,
-            StoreServiceOperation::Refund => OperationKind::RevokeUnclaimed,
-        };
-        match client.read_service(kind, operation).await {
-            Ok(Some(_)) => {}
-            Ok(None) => return Err(Unsettled::Alarm("INTENT_KIND_UNEXPECTED")),
-            Err(ProtocolError::Refunded) => {
-                return close(root, authority, entry.kind, operation).await;
-            }
-            Err(_) => return Err(Unsettled::Later),
-        }
-        // Platform may hold the receipt from before the restore: only its answer
-        // was lost then, and the receipt of the new generation would conflict.
-        let outcome = publish(root, authority, client, operation, earlier).await;
+    for receipt in entry.earlier.iter().chain([&entry.receipt]) {
+        let outcome = publish(root, authority, client, operation, receipt).await;
         if outcome != Err(Unsettled::Alarm("RECEIPT_CONFLICT")) {
             return outcome;
         }
     }
-    publish(root, authority, client, operation, &entry.receipt).await
+    let kind = match entry.kind {
+        StoreServiceOperation::Deliver => OperationKind::Deliver,
+        StoreServiceOperation::Refund => OperationKind::RevokeUnclaimed,
+    };
+    match client.read_service(kind, operation).await {
+        Err(ProtocolError::Refunded) => close(root, authority, entry.kind, operation).await,
+        _ => Err(Unsettled::Alarm("RECEIPT_CONFLICT")),
+    }
 }
 
 /// Publish one page of the outbox after the operation `after`. Returns the last

@@ -194,7 +194,9 @@ Store history has no pending-delivery field; this extension does not add one.
 `STORE_REFUSAL_REASON_V1` (802, requires STORE_V1) adds varint field 4 to the
 result of command 185. It is present only with `OfferUnavailable` (code 3), when
 Game refused a paid service after Platform charged it. Platform has then accepted
-that refusal and returned the coins in full.
+that refusal. The client shows the reason and says that the refund appears in the
+coin history. It never says that the coins are already back: support may still have
+to settle the refund.
 
 | Value | Reason |
 |---|---|

@@ -342,7 +342,9 @@ impl Completion {
                 id: 1,
                 title: "Store purchase".into(),
                 message: match reason {
-                    Some(reason) => format!("Purchase refused: {reason:?}. Your coins were returned."),
+                    Some(reason) => format!(
+                        "Purchase refused: {reason:?}. The refund appears in the coin history."
+                    ),
                     None => format!("Purchase: {:?}", result.code),
                 },
                 choices: Vec::new(),
