@@ -30,6 +30,7 @@ owned_paths:
   - apps/client/src/features/0082-creature-push/**
   - apps/client/src/features/0287-actor-spell-catalog/{archive,view}.rs
   - crates/client-ui/src/features/0064-target-move/**
+  - crates/client-ui/src/components/localization/locales/{de,en,es,pl,pt,sv}.json
   - docs/agents/tasks/archive/CRV-3.md
 ```
 

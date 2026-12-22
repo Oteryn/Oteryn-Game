@@ -355,10 +355,15 @@ fn activate_inner(
     slot: NonZeroU32,
     read_items: bool,
 ) -> bool {
-    // Nothing draws `spell_bar.feedback`: what this press reports goes to the notices.
+    with_notice(mailbox, |mailbox| {
+        activate_slot(mailbox, commands, slot, read_items)
+    })
+}
+/// Runs a press. Nothing draws `spell_bar.feedback`: what the press reports goes to the notices.
+fn with_notice<T>(mailbox: &mut Mailbox, press: impl FnOnce(&mut Mailbox) -> T) -> T {
     #[cfg(bevy_shell)]
     let before = std::mem::take(&mut mailbox.spell_bar.feedback);
-    let handled = activate_slot(mailbox, commands, slot, read_items);
+    let handled = press(mailbox);
     #[cfg(bevy_shell)]
     {
         let feedback = mailbox.spell_bar.feedback.clone();
@@ -392,7 +397,7 @@ fn activate_slot(
         return true;
     }
     if !action.equip_tier_supported(mailbox.hotkey_equip.tiered) {
-        mailbox.spell_bar.feedback = "This world does not support exact upgrade tiers.".into();
+        mailbox.spell_bar.feedback = tr!("This world does not support exact upgrade tiers.").into();
         return true;
     }
     if read_items && super::item_cooldowns::begin(mailbox, commands, slot, &action, true) {
@@ -547,7 +552,7 @@ fn activate_action(
             {
                 if !aim_supported(mailbox, aim, entry) {
                     mailbox.spell_bar.feedback =
-                        "This spell cannot be centered on your tile.".into();
+                        tr!("This spell cannot be centered on your tile.").into();
                     return;
                 }
                 if aim != SpellAim::SelfOrigin
@@ -560,7 +565,7 @@ fn activate_action(
                 let command = if aim == SpellAim::Cursor {
                     let Some((_, cursor)) = &mailbox.bar_actions.cursor else {
                         mailbox.spell_bar.feedback =
-                            "Cursor is outside the game window or battle list".into();
+                            tr!("Cursor is outside the game window or battle list").into();
                         return;
                     };
                     let position = oteryn_session::SpellTargetPosition {
@@ -609,7 +614,7 @@ fn activate_action(
                 };
                 let _ = commands.send(request);
             } else {
-                mailbox.spell_bar.feedback = "Spell unavailable in the live catalogue".into();
+                mailbox.spell_bar.feedback = tr!("Spell unavailable in the live catalogue").into();
             }
         }
         BarAction::ToggleContainer { definition } => {
@@ -679,7 +684,7 @@ fn activate_action(
             refresh_gift_status(mailbox, commands);
         }
         BarAction::Passive { .. } => {
-            mailbox.spell_bar.feedback = "Passive status: no cast command is sent".into();
+            mailbox.spell_bar.feedback = tr!("Passive status: no cast command is sent").into();
         }
     }
 }

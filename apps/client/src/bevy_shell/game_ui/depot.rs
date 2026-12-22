@@ -74,6 +74,19 @@ fn project(
     let mut offsets: Vec<_> = scrolls.iter().filter(|_| retained).collect();
     offsets.sort_by_key(|(scroll, _)| scroll.0);
     state.scrolls = offsets.into_iter().map(|(_, offset)| offset.0).collect();
+    // Another box or page is another list: it starts at the top. It is built before the carried one.
+    let shown = |panel: &Option<DepotPanel>| {
+        panel
+            .as_ref()
+            .and_then(|panel| panel.reply.as_ref())
+            .map(|reply| (reply.box_number, reply.page))
+    };
+    if shown(&state.panel) != shown(&panel)
+        && shown(&state.panel).is_some()
+        && let Some(index) = state.scrolls.len().checked_sub(2)
+    {
+        state.scrolls[index] = Vec2::ZERO;
+    }
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
     }

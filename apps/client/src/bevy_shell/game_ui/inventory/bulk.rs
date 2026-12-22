@@ -130,7 +130,7 @@ fn open(
     {
         return;
     }
-    let Some(views) = panel.views else {
+    let Some(views) = &panel.views else {
         return;
     };
     if !views.views.iter().any(|view| view == &button.source) {
@@ -188,22 +188,43 @@ fn open(
         generation: owner.generation(),
         logout_generation: play.link.logout_generation(),
         source: button.source.clone(),
-        captions: destinations
-            .iter()
-            .map(|view| {
-                let name = ui
-                    .windows
-                    .get(&view.view_id)
-                    .and_then(|window| window.name.clone())
-                    .unwrap_or_else(|| format!("Container #{}", view.view_id + 1));
-                format!("{name} ({}/{})", view.entries.len(), view.capacity)
-            })
-            .collect(),
+        captions: captions(&destinations, &panel, &ui),
         destinations,
         move_nested,
         managed_available,
         managed: false,
     });
+}
+/// Window titles with the fill count; a repeated title also carries its window number.
+fn captions(
+    destinations: &[ContainerView],
+    panel: &oteryn_client_ui::container_tree::ContainerPanel,
+    ui: &InventoryUi,
+) -> Vec<String> {
+    let names: Vec<_> = destinations
+        .iter()
+        .map(|view| {
+            ui.windows
+                .get(&view.view_id)
+                .and_then(|window| window.name.clone())
+                .unwrap_or_else(|| format!("Container #{}", view.view_id + 1))
+        })
+        .collect();
+    destinations
+        .iter()
+        .zip(&names)
+        .map(|(view, name)| {
+            let total = panel
+                .page(view)
+                .map_or(view.entries.len(), |page| usize::from(page.total));
+            let number = if names.iter().filter(|other| *other == name).count() > 1 {
+                format!(" #{}", view.view_id + 1)
+            } else {
+                String::new()
+            };
+            format!("{name}{number} ({total}/{})", view.capacity)
+        })
+        .collect()
 }
 fn choose(
     event: On<Activate>,

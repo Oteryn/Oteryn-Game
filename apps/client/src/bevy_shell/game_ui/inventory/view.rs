@@ -167,12 +167,23 @@ pub(super) fn project(
     }
     // Keep each window's scroll offset over the rebuild.
     for (body, scroll) in &bodies {
+        let same_page = snapshot.containers.views.as_ref().is_some_and(|views| {
+            views.views.iter().any(|view| {
+                view.view_id == body.0
+                    && presentation::page_offset(&snapshot.containers, view) == body.2
+            })
+        });
+        let offset = if same_page {
+            scroll.0.round().as_ivec2()
+        } else {
+            IVec2::ZERO
+        };
         for windows in [&mut ui.windows, &mut snapshot.windows] {
             if let Some(window) = windows
                 .get_mut(&body.0)
                 .filter(|window| window.handle == body.1)
             {
-                window.scroll = scroll.0.round().as_ivec2();
+                window.scroll = offset;
             }
         }
     }

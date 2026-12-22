@@ -17,7 +17,10 @@ pub(super) fn button(
         .observe(activate)
         .id();
     if matches!(control, Control::Count(..) | Control::All(_)) {
-        commands.entity(entity).observe(refocus_amount);
+        commands
+            .entity(entity)
+            .observe(refocus_amount)
+            .observe(refocus_amount_after_drag);
     }
     let caption = commands
         .spawn(source::button_caption(text, skins.font.clone()))
@@ -33,7 +36,24 @@ fn refocus_amount(
     fields: Query<(Entity, &super::amount::Field)>,
     focus: Option<ResMut<bevy::input_focus::InputFocus>>,
 ) {
-    let Ok(Control::Count(prompt, _) | Control::All(prompt)) = controls.get(event.entity) else {
+    focus_amount_field(event.entity, &controls, &fields, focus);
+}
+/// A drag off the button ends without a release on it.
+fn refocus_amount_after_drag(
+    event: On<bevy::picking::events::PointerDragEnd>,
+    controls: Query<&Control>,
+    fields: Query<(Entity, &super::amount::Field)>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    focus_amount_field(event.entity, &controls, &fields, focus);
+}
+fn focus_amount_field(
+    button: Entity,
+    controls: &Query<&Control>,
+    fields: &Query<(Entity, &super::amount::Field)>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    let Ok(Control::Count(prompt, _) | Control::All(prompt)) = controls.get(button) else {
         return;
     };
     if let Some(mut focus) = focus

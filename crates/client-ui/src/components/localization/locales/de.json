@@ -1034,5 +1034,16 @@
  "Found guild": "Gilde gründen",
  "Guild or character name": "Name der Gilde oder des Charakters",
  "Rank level": "Rangstufe",
- "Row number (members, then invitations)": "Zeilennummer (Mitglieder, dann Einladungen)"
+ "Row number (members, then invitations)": "Zeilennummer (Mitglieder, dann Einladungen)",
+ "This world does not support exact upgrade tiers.": "Diese Welt unterstützt keine genauen Aufwertungsstufen.",
+ "This spell cannot be centered on your tile.": "Dieser Zauber kann nicht auf deinem Feld zentriert werden.",
+ "Cursor is outside the game window or battle list": "Der Zeiger ist außerhalb des Spielfensters und der Kampfliste",
+ "Spell unavailable in the live catalogue": "Zauber im aktuellen Katalog nicht verfügbar",
+ "Passive status: no cast command is sent": "Passiver Status: Es wird kein Zauberbefehl gesendet",
+ "All multiaction slots are cooling down or unavailable": "Alle Mehrfachaktionen klingen ab oder sind nicht verfügbar",
+ "Item use unavailable or awaiting the server": "Gegenstandsnutzung nicht verfügbar oder wartet auf den Server",
+ "That item is not visible in inventory or an open container": "Dieser Gegenstand ist weder im Inventar noch in einem offenen Behälter sichtbar",
+ "No current server target is available": "Kein aktuelles Ziel vom Server verfügbar",
+ "Item cooldown query unavailable; no action sent": "Abklingzeit des Gegenstands nicht abfragbar; keine Aktion gesendet",
+ "Item cooldown data unavailable in this session": "Abklingzeiten von Gegenständen sind in dieser Sitzung nicht verfügbar"
 }

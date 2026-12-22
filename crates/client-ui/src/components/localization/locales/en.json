@@ -1034,5 +1034,16 @@
  "Found guild": "Found guild",
  "Guild or character name": "Guild or character name",
  "Rank level": "Rank level",
- "Row number (members, then invitations)": "Row number (members, then invitations)"
+ "Row number (members, then invitations)": "Row number (members, then invitations)",
+ "This world does not support exact upgrade tiers.": "This world does not support exact upgrade tiers.",
+ "This spell cannot be centered on your tile.": "This spell cannot be centered on your tile.",
+ "Cursor is outside the game window or battle list": "Cursor is outside the game window or battle list",
+ "Spell unavailable in the live catalogue": "Spell unavailable in the live catalogue",
+ "Passive status: no cast command is sent": "Passive status: no cast command is sent",
+ "All multiaction slots are cooling down or unavailable": "All multiaction slots are cooling down or unavailable",
+ "Item use unavailable or awaiting the server": "Item use unavailable or awaiting the server",
+ "That item is not visible in inventory or an open container": "That item is not visible in inventory or an open container",
+ "No current server target is available": "No current server target is available",
+ "Item cooldown query unavailable; no action sent": "Item cooldown query unavailable; no action sent",
+ "Item cooldown data unavailable in this session": "Item cooldown data unavailable in this session"
 }
