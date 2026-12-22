@@ -155,20 +155,22 @@ pub(super) type AuctionProperty = (String, &'static str, u64, Vec<[i32; 3]>);
 pub(super) fn auction_properties(
     map: &crate::map::boot::BundleWorld,
 ) -> Result<impl Iterator<Item = AuctionProperty> + '_, ()> {
+    // One pass over the House records: this runs on the serving task.
+    let mut tiles_by_house = map.facts().tiles_by_house();
     Ok(checked_metadata(map)?
         .into_iter()
-        .filter_map(|(source, row)| {
+        .filter_map(move |(source, row)| {
             let kind = match row.kind.as_str() {
                 "private_house" => "private_house",
                 "shop" => "shop",
                 _ => return None,
             };
-            let tiles: Vec<_> = map
-                .facts()
-                .house_tiles(source)
+            let tiles: Vec<_> = tiles_by_house
+                .remove(&source)?
+                .into_iter()
                 .map(|tile| [i32::from(tile.x), i32::from(tile.y), i32::from(tile.floor)])
                 .collect();
-            (!tiles.is_empty()).then_some((row.house_key, kind, row.rent_gold, tiles))
+            Some((row.house_key, kind, row.rent_gold, tiles))
         }))
 }
 
