@@ -925,7 +925,8 @@ fn revocation_gets_through_a_stream_of_logins() -> TestResult {
         })?;
         let done = std::sync::atomic::AtomicBool::new(false);
         let composed = std::sync::atomic::AtomicU64::new(0);
-        let (stream, revocation) = tokio::join!(
+        // The first error ends both sides, so a failed stream is not waited for.
+        tokio::try_join!(
             async {
                 while !done.load(Ordering::Relaxed) {
                     let revision = composed.fetch_add(1, Ordering::Relaxed) + 1;
@@ -943,11 +944,10 @@ fn revocation_gets_through_a_stream_of_logins() -> TestResult {
                     .accept_native_source_observation(&login.h.node, revoked)
                     .await;
                 done.store(true, Ordering::Relaxed);
-                accepted
+                accepted?;
+                TestResult::Ok(())
             },
-        );
-        stream?;
-        revocation?;
+        )?;
         assert_eq!(login.guard(OLD_KEY).await?, Some((11, false)));
         Ok(())
     })
