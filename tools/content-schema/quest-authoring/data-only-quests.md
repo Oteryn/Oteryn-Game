@@ -66,6 +66,9 @@ still need Rust:
    stay offered. An invalid row fails the boot; a Quest without a row has no policy.
 6. `content/quests/world-contributions/` holds the callbacks that take one Item and credit one
    of the two known World counters. A new counter needs Rust in `durability`.
+7. `content/quests/definition-predecessors/` chooses how the loader rebuilds an earlier
+   definition that saved Characters still hold, one row per changed Quest. The rows never
+   enter a definition hash. A definition that the forms cannot rebuild needs Rust.
 
 Hand lists of existing Quests keep their order: it is a precedence.
 

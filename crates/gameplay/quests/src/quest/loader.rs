@@ -223,6 +223,7 @@ pub fn load_embedded_quest_state(
     super::authored_bindings::personal_events::verify(&lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::world_contributions::verify(&lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::definition_predecessors::verify(&lowered.catalogue).map_err(QuestLoadError::Json)?;
     Ok(lowered)
 }
 

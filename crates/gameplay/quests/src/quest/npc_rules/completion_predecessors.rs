@@ -1,6 +1,6 @@
 //! Completion metadata preserves exact old NPC pins and existing absent-track semantics.
 use super::{NpcRuleCatalog, admission};
-use crate::quest::{NpcDefinitionPredecessor, QuestStateCatalogue};
+use crate::quest::{NpcDefinitionPredecessor, QuestStateCatalogue, definition_predecessors};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -8,10 +8,7 @@ pub(super) fn register(
     active: &mut QuestStateCatalogue,
     source: &NpcRuleCatalog,
 ) -> Result<(), String> {
-    for quest in [
-        "oteryn:quest.a_father_s_burden_quest",
-        "oteryn:quest.marlin_trophy_quest",
-    ] {
+    for quest in definition_predecessors::rules_without_completion()? {
         let mut transitions = active.transitions.clone();
         let mut changed = false;
         for program in source
