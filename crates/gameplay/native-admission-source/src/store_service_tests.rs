@@ -1,10 +1,9 @@
 #![allow(clippy::unwrap_used)]
 use super::service::{PRODUCT, ServiceCode, ServiceIntent, ServiceRequest, receipt};
 use super::{
-    BoxFuture, OperationKind, ProtocolError, PurchaseStoreOffer, StoreClient, StoreTransport,
-    TransportFailure, classify_response, digest, wire,
+    BoxFuture, Operation, OperationKind, ProtocolError, PurchaseStoreOffer, StoreClient,
+    StoreTransport, TransportFailure, classify_response, digest, wire,
 };
-use crate::Operation;
 use serde_json::Value;
 
 const SOURCE: &str = "oteryn-game/store-consumer";
