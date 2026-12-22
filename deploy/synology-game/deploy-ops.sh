@@ -246,6 +246,33 @@ topology_check() {
   report_identity_ok scope list "$node_id" || fail "report.toml: [[scope]] node_identities differs from the manifest node identity"
 }
 
+# interpretation_check: the four [interpretation] tokens of the manifest equal the interpretation active in the
+# database, or none is active yet. Saved characters are bound to the active tokens, so a difference is refused.
+# It runs from `issue`, not from check-setup: ops connects only when the database has exactly its own migrations,
+# and check-setup runs before the deploy migrates.
+interpretation_check() {
+  local out line want k
+  local token='[A-Za-z0-9._:-]{1,64}'
+  regular_root_file "$MANIFEST"
+  want=""
+  for k in profile ruleset content starter; do
+    case "$k" in starter) line=starter_template_revision ;; *) line="${k}_revision" ;; esac
+    line="$(mv_ interpretation "$line")"; token_ok "interpretation $k" "$line"
+    want+=" $k=$line"
+  done
+  out="$("$OPS" --config "$CONFIG" character active-interpretation)" ||
+    fail "interpretation_unreadable: cannot read the active character interpretation; nothing was issued"
+  line="$(grep '^character_interpretation=' <<< "$out" || true)"
+  if [[ "$line" = "character_interpretation=none" ]]; then
+    echo "deploy-ops: no active character interpretation yet"
+    return 0
+  fi
+  [[ "$line" =~ ^character_interpretation=active\ revision=[0-9]{1,18}(\ profile=$token\ ruleset=$token\ content=$token\ starter=$token)$ ]] ||
+    fail "interpretation_unreadable: unexpected answer about the active character interpretation; nothing was issued"
+  [[ "${BASH_REMATCH[1]}" = "$want" ]] ||
+    fail "interpretation_mismatch: the database runs${BASH_REMATCH[1]} but the manifest has$want; keep the active tokens (README, Revision tokens); nothing was issued"
+}
+
 # Sourced only by test-preprod-topology.sh: define the functions and stop before the root-only commands.
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
 
@@ -260,6 +287,7 @@ case "$command" in
     check "$number" "$1"; check "$number" "$2"
     args=(authorization issue --file "launch-$1-$2.json" --binding "preprod-$1-$2")
     if [[ $# -eq 3 ]]; then check "$uuid" "$3"; args+=(--supersedes "$3"); fi
+    interpretation_check
     ;;
   assign)
     # assign <assign|replace> <run-id> <attempt> <node-id> <revision>
