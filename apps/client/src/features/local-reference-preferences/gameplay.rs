@@ -67,14 +67,15 @@ impl PlayView {
         if !self.quick_loot_available(link) {
             return false;
         }
+        // The topmost corpse, also with a creature standing on it.
         let Some(entity) = self.entities.iter().rev().find(|row| {
-            row.position.x == tile.x && row.position.y == tile.y && row.position.floor == self.floor
+            row.position.x == tile.x
+                && row.position.y == tile.y
+                && row.position.floor == self.floor
+                && row.kind == oteryn_session::EntityKind::Corpse
         }) else {
             return false;
         };
-        if entity.kind != oteryn_session::EntityKind::Corpse {
-            return false;
-        }
         use oteryn_client_ui::quick_loot::Action;
         use oteryn_session::EntityDetail;
         let handles_selected = crate::play::mailbox::lock(&link.mailbox)

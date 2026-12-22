@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(test)]
+use crate::play::CustomAction;
 
 impl ReferencePreferences {
     /// Replay only edits made against the supplied baseline. This keeps untouched
@@ -50,9 +52,34 @@ fn overlay(
                 target.remove(key);
             }
             for (key, value) in after {
+                if matches!(key.as_str(), "custom_hotkeys" | "bar_actions")
+                    && let (Some(serde_json::Value::Object(target)), Some(before), Some(after)) = (
+                        target.get_mut(&key),
+                        before.get(&key).and_then(serde_json::Value::as_object),
+                        value.as_object(),
+                    )
+                {
+                    replace_entries(target, before, after);
+                    continue;
+                }
                 let fixed_array = matches!(
                     key.as_str(),
-                    "effect_opacity" | "hud_names" | "hud_bounds" | "origin" | "size" | "visible" | "rows" | "bindings" | "three_row_overrides_cleared"
+                    "effect_opacity"
+                        | "hud_names"
+                        | "hud_bounds"
+                        | "origin"
+                        | "size"
+                        | "visible"
+                        | "rows"
+                        | "bindings"
+                        | "three_row_overrides_cleared"
+                        | "public_rooms"
+                        | "local_channels"
+                        | "status_bar_skills"
+                        | "battle_filters"
+                        | "channel_volumes"
+                        | "ui_sounds"
+                        | "battle_volumes"
                 );
                 match (target.get_mut(&key), before.get(&key)) {
                     (Some(target), Some(before)) => overlay(fixed_array, target, before, value),
@@ -73,6 +100,23 @@ fn overlay(
             }
         }
         (target, _, after) => *target = after,
+    }
+}
+
+/// One action is one value: an edited entry replaces the stored entry as a whole, so two
+/// writers never mix the fields of different actions.
+fn replace_entries(
+    target: &mut serde_json::Map<String, serde_json::Value>,
+    before: &serde_json::Map<String, serde_json::Value>,
+    after: &serde_json::Map<String, serde_json::Value>,
+) {
+    for key in before.keys().filter(|key| !after.contains_key(*key)) {
+        target.remove(key);
+    }
+    for (key, value) in after {
+        if before.get(key) != Some(value) {
+            target.insert(key.clone(), value.clone());
+        }
     }
 }
 
@@ -130,5 +174,87 @@ fn c2c_stale_item_bindings_merge() -> io::Result<()> {
     second.apply(other)?;
     let bindings = PreferenceStore::read_transfer(&path)?.item_hotkeys.bindings;
     assert_eq!(bindings[..2], [NonZeroU32::new(123), NonZeroU32::new(456)]);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn stale_edits_of_one_bar_action_replace_the_whole_action() -> io::Result<()> {
+    use crate::play::BarAction;
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let mut seed = PreferenceStore::load(path.clone())?;
+    let mut start = seed.preferences().clone();
+    start.bar_actions.0.insert(
+        1,
+        BarAction::Text {
+            text: "start".into(),
+            send_automatically: false,
+        },
+    );
+    start
+        .custom_hotkeys
+        .insert("F9".into(), CustomAction::ActionBar { slot: 2 });
+    seed.apply(start)?;
+    let mut first = PreferenceStore::load(path.clone())?;
+    let mut second = PreferenceStore::load(path.clone())?;
+    let mut own = first.preferences().clone();
+    own.custom_hotkeys.insert(
+        "F9".into(),
+        CustomAction::Text {
+            text: "hello".into(),
+            send: true,
+        },
+    );
+    own.bar_actions.0.insert(
+        1,
+        BarAction::Text {
+            text: "first".into(),
+            send_automatically: false,
+        },
+    );
+    first.apply(own)?;
+    let mut other = second.preferences().clone();
+    other
+        .custom_hotkeys
+        .insert("F9".into(), CustomAction::ActionBar { slot: 3 });
+    other.bar_actions.0.insert(
+        1,
+        BarAction::Text {
+            text: "start".into(),
+            send_automatically: true,
+        },
+    );
+    second.apply(other)?;
+    let saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(
+        saved.custom_hotkeys.get("F9"),
+        Some(&CustomAction::ActionBar { slot: 3 })
+    );
+    assert_eq!(
+        saved.bar_actions.0.get(&1),
+        Some(&BarAction::Text {
+            text: "start".into(),
+            send_automatically: true,
+        })
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn stale_edits_of_different_fixed_array_slots_both_survive() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("preferences.json");
+    let mut first = PreferenceStore::load(path.clone())?;
+    let mut second = PreferenceStore::load(path.clone())?;
+    let mut own = first.preferences().clone();
+    own.audio.channel_volumes[0] = 21;
+    first.apply(own)?;
+    let mut other = second.preferences().clone();
+    other.audio.channel_volumes[1] = 38;
+    second.apply(other)?;
+    let saved = PreferenceStore::read_transfer(&path)?;
+    assert_eq!(saved.audio.channel_volumes[..2], [21, 38]);
     Ok(())
 }

@@ -7,6 +7,10 @@ use std::{
 
 #[cfg(bevy_shell)]
 type SaveResult = io::Result<Option<ReferencePreferences>>;
+/// The newest write that waits while the writer is full; a later one supersedes it.
+#[cfg(bevy_shell)]
+type NewestSave =
+    std::sync::Arc<std::sync::Mutex<Option<Box<dyn FnOnce(PathBuf) -> SaveResult + Send>>>>;
 #[cfg(bevy_shell)]
 #[path = "store/background.rs"]
 mod background;
@@ -32,6 +36,11 @@ pub struct PreferenceStore {
     replacing: bool,
     #[cfg(bevy_shell)]
     queued: usize,
+    #[cfg(bevy_shell)]
+    newest: NewestSave,
+    /// The pending task reads these options; it has not applied any yet.
+    #[cfg(bevy_shell)]
+    loading: bool,
     #[cfg(bevy_shell)]
     deferred_impact_records: Option<[u32; 2]>,
     #[cfg(bevy_shell)]
@@ -170,6 +179,10 @@ impl PreferenceStore {
             #[cfg(bevy_shell)]
             queued: 0,
             #[cfg(bevy_shell)]
+            newest: Default::default(),
+            #[cfg(bevy_shell)]
+            loading: false,
+            #[cfg(bevy_shell)]
             deferred_impact_records: None,
             #[cfg(bevy_shell)]
             retry_impact_at: None,
@@ -195,6 +208,10 @@ impl PreferenceStore {
             replacing: false,
             #[cfg(bevy_shell)]
             queued: 0,
+            #[cfg(bevy_shell)]
+            newest: Default::default(),
+            #[cfg(bevy_shell)]
+            loading: false,
             #[cfg(bevy_shell)]
             deferred_impact_records: None,
             #[cfg(bevy_shell)]

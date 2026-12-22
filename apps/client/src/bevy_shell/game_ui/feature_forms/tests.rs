@@ -569,182 +569,20 @@ fn hireling_management_banker_button_opens_the_banker_service() -> TestResult {
     Ok(())
 }
 
-/// Adds the shell's real world input route (`bevy_shell::input::route`) over a world region
-/// the mouse pointer hovers, as the production schedule does under the form window.
-fn with_world_route(app: &mut App) -> Result<Entity, Box<dyn std::error::Error>> {
-    use crate::bevy_shell::game_ui::{GameRegions, WorldRegion, viewport::WorldViewport};
-    use bevy::picking::{
-        backend::HitData,
-        hover::HoverMap,
-        pointer::{Location, PointerId, PointerLocation, PointerMap},
-    };
-    let (w, h) = app
-        .world()
-        .non_send::<HostOwner>()
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .view
-        .scene()
-        .view()
-        .viewport_px();
-    app.init_resource::<HoverMap>()
-        .init_resource::<PointerMap>()
-        .add_message::<bevy::winit::RawWinitWindowEvent>()
-        .insert_non_send(crate::bevy_shell::input::NativeInput::default())
-        .add_systems(Update, crate::bevy_shell::input::route);
-    crate::bevy_shell::game_ui::initialize_item_pointer_test_state(app);
-    let world = app.world_mut().spawn((WorldRegion, Node::default())).id();
-    let mut window = Window::default();
-    window.resolution.set_physical_resolution(w, h);
-    window.resolution.set_scale_factor_override(Some(1.));
-    let window = app
-        .world_mut()
-        .spawn((window, bevy::window::PrimaryWindow))
-        .id();
-    let target = bevy::camera::NormalizedRenderTarget::Window(
-        bevy::window::WindowRef::Entity(window)
-            .normalize(None)
-            .ok_or("window")?,
-    );
-    let pointer = app
-        .world_mut()
-        .spawn((
-            PointerId::Mouse,
-            PointerLocation::new(Location {
-                target,
-                position: Vec2::ZERO,
-            }),
-        ))
-        .id();
-    app.world_mut()
-        .resource_mut::<HoverMap>()
-        .entry(PointerId::Mouse)
-        .or_default()
-        .insert(world, HitData::new(window, 0., None, None));
-    app.insert_resource(WorldViewport {
-        origin: UVec2::ZERO,
-        size: UVec2::new(w, h),
-    })
-    .insert_resource(GameRegions {
-        vitals: world,
-        minimap: world,
-        equipment: world,
-        containers: world,
-        battle: world,
-        skills: world,
-        vip: world,
-        analyzers: world,
-        chat: world,
-        bars: world,
-        world,
-    });
-    // The first routed frame admits the session generation.
-    app.update();
-    Ok(pointer)
-}
-
-/// One mouse press and release on a map tile through the real window-event route.
-fn world_click(
-    app: &mut App,
-    pointer: Entity,
-    tile: (i32, i32),
-    button: winit::event::MouseButton,
-) -> TestResult {
-    use winit::{
-        dpi::PhysicalPosition,
-        event::{DeviceId, ElementState, WindowEvent},
-        window::WindowId,
-    };
-    let point = {
-        let owner = app.world().non_send::<HostOwner>();
-        let view = &owner.play.as_ref().ok_or("play")?.view;
-        let (w, h) = view.scene().view().viewport_px();
-        let target = oteryn_renderer::TileCoord::new(tile.0, tile.1);
-        (0..h)
-            .step_by(4)
-            .flat_map(|y| (0..w).step_by(4).map(move |x| (x, y)))
-            .find(|(x, y)| view.click_tile(f64::from(*x), f64::from(*y)) == Some(target))
-            .map(|(x, y)| Vec2::new(x as f32 + 1., y as f32 + 1.))
-            .ok_or("tile not on screen")?
-    };
-    app.world_mut()
-        .get_mut::<bevy::picking::pointer::PointerLocation>(pointer)
-        .ok_or("pointer")?
-        .location
-        .as_mut()
-        .ok_or("location")?
-        .position = point;
-    let event = |event| bevy::winit::RawWinitWindowEvent {
-        window_id: WindowId::dummy(),
-        event,
-    };
-    app.world_mut()
-        .write_message(event(WindowEvent::CursorMoved {
-            device_id: DeviceId::dummy(),
-            position: PhysicalPosition::new(f64::from(point.x), f64::from(point.y)),
-        }));
-    for state in [ElementState::Pressed, ElementState::Released] {
-        app.world_mut()
-            .write_message(event(WindowEvent::MouseInput {
-                device_id: DeviceId::dummy(),
-                state,
-                button,
-            }));
-    }
-    app.update();
-    app.update();
-    Ok(())
-}
-
-/// Summon needs a picked location: the banker form's Map location button arms a crosshair
-/// pick and hides the window, so the next map click through the real window-event route
-/// reaches the map; a click next to the player sets the target, the form returns and
-/// Summon sends it. Escape and a right-click leave the pick and bring the form back.
+/// The server always summons on the player's own tile, so the form offers no location pick
+/// and Summon sends at once.
 #[test]
-fn banker_summon_uses_the_adjacent_tile_the_player_picked() -> TestResult {
-    banker_summon_with_map_pick(false)
-}
-
-#[test]
-fn banker_map_pick_from_management_restores_both_forms() -> TestResult {
-    banker_summon_with_map_pick(true)
-}
-
-fn banker_summon_with_map_pick(management: bool) -> TestResult {
+fn banker_summon_sends_without_a_location_pick() -> TestResult {
     use oteryn_client_runtime::hireling::{
         CommandStatus, HirelingCommand, HirelingResponse, hireling::Request,
     };
-    use winit::event::MouseButton;
     let (mut app, mut commands, outbox) = fixture()?;
-    let pointer = with_world_route(&mut app)?;
     outbox.bevy_hireling_selected();
-    if management {
-        outbox.bevy_hireling_management_selected();
-    }
     press(
         &mut app,
         11,
         Modifiers::one(Modifier::Control).with(Modifier::Shift),
     )?;
-    if management {
-        assert!(form_open(&app, "Hireling management")?);
-        let PlayCommand::Feature(list) = commands.try_recv()? else {
-            return Err("hireling management list query missing".into());
-        };
-        assert_eq!(list.capability, 250);
-        outbox.bevy_hireling_management_result(&oteryn_session::GatedCommandResult {
-            command_id: 1,
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload: oteryn_client_ui::hireling_management::wire::Reply::State(vec![])
-                .encode()
-                .ok_or("empty hireling list")?,
-        });
-        app.update();
-        click(&mut app, Some(12))?;
-        app.update();
-    }
     assert!(form_open(&app, "Banker Hireling")?);
     assert!(matches!(
         commands.try_recv()?,
@@ -755,78 +593,13 @@ fn banker_summon_with_map_pick(management: bool) -> TestResult {
         active: Some(false),
     });
     app.update();
-
+    assert!(click(&mut app, Some(3)).is_err(), "no map location button");
     click(&mut app, Some(0))?;
-    assert!(commands.try_recv().is_err());
-    // The press is submitted after the editors settle; its feedback shows on the next frame.
     app.update();
-    // The press is submitted in PostUpdate, after this frame's projection; the refusal
-    // text appears on the next frame.
-    let refused = |app: &mut App| {
-        app.update();
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|text| text.0.contains("Select an adjacent summon location"))
-    };
-    assert!(refused(&mut app));
-
-    if management {
-        click(&mut app, Some(3))?;
-        app.update();
-        world_click(&mut app, pointer, (101, 100), MouseButton::Left)?;
-        assert!(
-            has_text(&mut app, "Banker Hireling"),
-            "map click never completed the pick"
-        );
-        assert!(form_open(&app, "Hireling management")?);
-    }
-
-    // Escape and a right-click leave the pick; the form comes back each time.
-    click(&mut app, Some(3))?;
-    app.update();
-    assert!(!has_text(&mut app, "Banker Hireling"));
-    assert!(!form_open(&app, "Hireling management")?);
-    press(
-        &mut app,
-        oteryn_input_actions::KeyCode::ESCAPE.get(),
-        Modifiers::NONE,
-    )?;
-    app.update();
-    assert!(has_text(&mut app, "Banker Hireling"));
-    assert_eq!(form_open(&app, "Hireling management")?, management);
-    click(&mut app, Some(3))?;
-    app.update();
-    assert!(!has_text(&mut app, "Banker Hireling"));
-    assert!(!form_open(&app, "Hireling management")?);
-    world_click(&mut app, pointer, (101, 100), MouseButton::Right)?;
-    assert!(has_text(&mut app, "Banker Hireling"));
-    assert_eq!(form_open(&app, "Hireling management")?, management);
-    assert!(commands.try_recv().is_err());
-
-    // A tile that is not next to the player keeps the pick armed and the form hidden.
-    click(&mut app, Some(3))?;
-    app.update();
-    assert!(!has_text(&mut app, "Banker Hireling"));
-    assert!(!form_open(&app, "Hireling management")?);
-    world_click(&mut app, pointer, (103, 100), MouseButton::Left)?;
-    assert!(!has_text(&mut app, "Banker Hireling"));
-    assert!(!form_open(&app, "Hireling management")?);
-    assert!(commands.try_recv().is_err());
-
-    world_click(&mut app, pointer, (101, 100), MouseButton::Left)?;
-    assert!(has_text(&mut app, "Banker Hireling"));
-    assert_eq!(form_open(&app, "Hireling management")?, management);
-    assert!(!refused(&mut app));
-    click(&mut app, Some(0))?;
-    assert_eq!(
+    assert!(matches!(
         commands.try_recv()?,
-        PlayCommand::Hireling(HirelingCommand(Request::Summon {
-            x: 101,
-            y: 100,
-            floor: 7
-        }))
-    );
+        PlayCommand::Hireling(HirelingCommand(Request::Summon { .. }))
+    ));
     Ok(())
 }
 
