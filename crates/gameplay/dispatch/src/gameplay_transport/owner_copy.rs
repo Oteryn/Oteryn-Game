@@ -348,9 +348,10 @@ impl OwnerCopies {
     }
 
     /// True while the channel must take no step: another owner holds the scope, or the last
-    /// successful proof read started too long ago.
+    /// successful proof read started too long ago. A poisoned lock can prove neither, so it
+    /// holds too.
     pub(super) fn holds(&self) -> bool {
-        self.lock().is_some_and(|copies| {
+        self.lock().is_none_or(|copies| {
             copies.replaced || copies.proven.is_some_and(|at| at.elapsed() >= HOLD_AFTER)
         })
     }

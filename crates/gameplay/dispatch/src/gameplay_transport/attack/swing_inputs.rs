@@ -19,7 +19,7 @@ pub(super) struct SwingInputs {
     talisman: Option<Arc<BountyTalismanSnapshot>>,
     /// The live tracks of the session hold every stored track.
     pub(super) tracked: bool,
-    /// No usable copy of the worn equipment was held.
+    /// The worn equipment was read for this swing, not taken from the copies.
     pub(super) equipment_read: bool,
 }
 
@@ -69,7 +69,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .proficiencies
                     .lock()
                     .is_ok_and(|sessions| sessions.contains_key(&session)));
-        let equipment_read = held.is_none();
         if let Some(held) = held
             && held.talisman.is_some()
             && proficient
@@ -80,7 +79,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 quiver: held.quiver,
                 talisman: held.talisman,
                 tracked: true,
-                equipment_read,
+                equipment_read: false,
             });
         }
         let definitions = self
@@ -145,6 +144,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(tracks) = read.proficiency
         {
             let mut sessions = self.states.proficiencies.lock().ok()?;
+            // A writer since the read has newer tracks: never put the read ones over them.
+            if !copies.unmoved(note) {
+                return None;
+            }
             let owner = sessions.entry(session).or_default();
             for stored in &tracks {
                 if let Some(track) = catalogue.live_track(stored) {
@@ -161,7 +164,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             quiver: Arc::clone(&quiver.entries),
             talisman: talisman.as_ref().map(|copy| Arc::clone(&copy.snapshot)),
             tracked: proficient || proficiency.is_some(),
-            equipment_read,
+            equipment_read: true,
         };
         copies.install_swing(note, &inputs.worn, quiver, talisman, proficiency);
         Some(inputs)

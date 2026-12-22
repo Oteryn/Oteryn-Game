@@ -316,6 +316,23 @@ async fn the_age_counts_from_the_start_of_the_last_successful_read() {
     assert_eq!(kept(&copies, 1), (true, true, true));
 }
 
+#[test]
+fn a_poisoned_lock_holds_the_channel() {
+    let copies = OwnerCopies::default();
+    assert!(!copies.holds());
+    let poisoned = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let _guard = copies.0.lock();
+                std::panic::resume_unwind(Box::new("poison"));
+            })
+            .join()
+            .is_err()
+    });
+    assert!(poisoned);
+    assert!(copies.holds());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_replaced_owner_holds_for_good_and_a_suspended_one_reads_again() {
     let copies = filled(1);
