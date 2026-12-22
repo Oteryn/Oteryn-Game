@@ -555,7 +555,8 @@ async fn serve_idle_successor(
     use crate::gameplay_transport::{
         GameplayListenerConfig, GameplaySeamOwners, composed_test_owner::empty_test_rooms,
         quest_log::QuestLogLines,
-        serve_gameplay, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
+        serve_gameplay, serving::SHARED_LOGIN_DATA_READY,
+        source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
     };
     use std::time::Duration;
 
@@ -567,7 +568,9 @@ async fn serve_idle_successor(
     let quest_log = QuestLogLines::new(journal.content).ok_or("quest log line bounds")?;
     let stop = oteryn_foundation::CancellationToken::new();
     let swept = Arc::new(tokio::sync::Notify::new());
-    let mut serving = Box::pin(
+    let login_data = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut serving = Box::pin(SHARED_LOGIN_DATA_READY.scope(
+        Arc::clone(&login_data),
         SOURCE_OWNER_SWEEP_COMPLETE.scope(
             Arc::clone(&swept),
             serve_gameplay(
@@ -628,7 +631,7 @@ async fn serve_idle_successor(
                 None,
             ),
         ),
-    );
+    ));
     for _ in 0..2 {
         tokio::time::timeout(Duration::from_secs(15), async {
             tokio::select! {
@@ -637,6 +640,10 @@ async fn serve_idle_successor(
             }
         }).await??;
     }
+    assert!(
+        login_data.load(std::sync::atomic::Ordering::Acquire),
+        "an idle node builds the shared login data before its first login"
+    );
     assert_eq!(
         museum_grant_count(h).await?,
         1,

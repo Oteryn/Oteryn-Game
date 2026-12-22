@@ -158,6 +158,29 @@ fn startup_owner_read_returns_busy_when_budget_is_exhausted()
         })
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Set once the shared login data exists; the first admission must never build it.
+    pub(super) static SHARED_LOGIN_DATA_READY: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Builds the process-wide content that every login reads: the catalogues behind the
+    /// capability offer and the discovery roster of this map. They are built on first use,
+    /// which was the first login of a node: the build blocks this task and its time came out
+    /// of that login's join window.
+    async fn prepare_shared_login_data(&self) {
+        // Nothing is selected for an empty client set; only the offer itself is evaluated.
+        let _ = connection::fresh_capability_selection(self, &[]).await;
+        if let Some(map) = self.bundle_map() {
+            let _ = cyclopedia::discovery_roster(map);
+        }
+        #[cfg(test)]
+        let _ = SHARED_LOGIN_DATA_READY
+            .try_with(|ready| ready.store(true, std::sync::atomic::Ordering::Release));
+    }
+}
+
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
 /// bounded FND-02 framing and fresh admission through the composed owners,
 /// served on `listener` until `shutdown`.
@@ -446,6 +469,7 @@ pub async fn serve_gameplay(
     // Recover retained boss awards before the listener and the other cadences
     // start competing for the durability holder.
     let _ = authority.reconcile_boss_achievement_queue().await;
+    authority.prepare_shared_login_data().await;
 
     // Retry deferred boss awards and QUEST-STATE-0 §5.4 obligations even in an empty Channel.
     let owner_retries = async {
