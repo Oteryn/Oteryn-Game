@@ -194,11 +194,17 @@ async fn talk(
         }
         break reply;
     };
+    // A named failure before the watchdog's no-progress abort.
+    let answer_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
+        let delta = tokio::time::timeout_at(
+            answer_deadline,
+            client
+                .session_mut()
+                .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1),
+        )
+        .await
+        .map_err(|_| format!("npc={NPC}:text={text}:no-conversation-delta-within-30s"))??;
         if delta.server_sequence <= reply.server_sequence {
             continue;
         }

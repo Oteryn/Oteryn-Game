@@ -166,6 +166,15 @@ async fn journey(
     let mut client = provisioning::provision_profile(client, clients, 1, 100, "monk").await?;
     full_e2ef5::player_logout(&mut client).await?;
     drop(client);
+    // The journal lists the quest only once its start track is set (production START sets both).
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        monk_shrines::QUEST,
+        monk_shrines::START_TRACK,
+        1,
+    )
+    .await?;
     character_prep::seed_quest_track(
         clients,
         1,
