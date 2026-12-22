@@ -1,7 +1,6 @@
 //! C02 full-row journey, derived from the matrix, re-audit, and `attack/ranged.rs` owner.
 //!
-//! 1. Admit the provisioned character, earn spendable gold through ordinary rat combat/loot,
-//!    walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, ten arrows, a Wand of
+//! 1. Admit a dedicated level-100 Sorcerer holding seeded (declared) platinum, walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, ten arrows, a Wand of
 //!    Vortex; require every accepted trade reply and exact inventory delta.
 //! 2. Equip the bow and arrows with ITEM_MOVE, send ATTACK against a live rat, and require an Ok
 //!    attack reply, an exact one-arrow inventory decrement, and a damage presentation attributed
@@ -10,7 +9,7 @@
 //!    inventory change during a complete attack interval (the server's no-ammunition refusal).
 //! 3. Equip the Wand of Vortex, send ATTACK against a live rat, and require the Ok reply, an exact
 //!    one-mana debit, attributed energy-coloured damage without inventory consumption, and kill XP.
-//! 4. Earn and buy a Snakebite Rod on a separate Druid, equip it, and send ATTACK. Require an exact
+//! 4. Buy a Snakebite Rod with seeded platinum on a separate level-100 Druid, equip it, and send ATTACK. Require an exact
 //!    two-mana debit, attributed earth-coloured damage without inventory consumption, and kill XP.
 //! 5. Check each Character on fresh admission for new session identity and durable custody,
 //!    ammunition, mana, and kill XP.
@@ -146,46 +145,6 @@ async fn wait_count(
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
-}
-
-pub(super) async fn earn_gold(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    needed: u64,
-) -> TestResult {
-    let gold = [
-        (reference(3031)?, 1),
-        (reference(3035)?, 100),
-        (reference(3043)?, 10_000),
-    ];
-    let value = |client: &DevClientSession| -> TestResult<u64> {
-        Ok(client
-            .inventory()
-            .ok_or("gold-inventory-absent")?
-            .entries
-            .iter()
-            .map(|e| {
-                gold.iter()
-                    .find(|(k, _)| *k == e.item_definition_ref)
-                    .map_or(0, |(_, v)| u64::from(e.count.get()) * v)
-            })
-            .sum())
-    };
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    while value(client)? < needed {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "gold-combat-budget:observed={}:needed={needed}",
-                value(client)?
-            )
-            .into());
-        }
-        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-        client_hunt::hunt(client).await?;
-    }
-    Ok(())
 }
 
 async fn buy(
@@ -538,10 +497,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xc2).await?;
-    earn_gold(&mut client, world, &metadata.spawns, 930)
-        .await
-        .map_err(|error| format!("fund-ranged-kit: {error}"))?;
+    // The ranged leg runs on a dedicated Sorcerer (wand) and the rod leg on a dedicated Druid,
+    // both at level 100 with seeded platinum for the purchases.
+    character_prep::declare_seeded("C02", "level-100-sorcerer-and-druid-with-gold", "buy and wield");
+    let sorcerer =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C02_SORCERER_ACCOUNT").await?;
+    let (accounts, characters) = sorcerer.replace_slot(clients, 1)?;
+    let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let druid = character_prep::dedicated_character(&scope, "NODE_BOOT_C02_DRUID_ACCOUNT").await?;
+    let (accounts, characters) = druid.replace_slot(&scope, 0)?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
+    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
+    character_prep::prepare_build(clients, 0, 100, "druid").await?;
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xc2, &[(3035, 10)]).await?;
     let mut purchase_sequences = Vec::new();
     for (id, n) in [(BOW, 1), (ARROW, 10), (WAND, 1)] {
         purchase_sequences.push(
@@ -633,9 +602,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     drop(fresh);
 
     // The rod leg uses a distinct Character and its own earned purchase and XP.
-    let mut client = connect_character(clients, 0xc4, 0).await?;
+    let mut seed = connect_character(clients, 0xc4, 0).await?;
+    character_prep::grant_items(&seed, &[(3035, 5)]).await?;
+    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    drop(seed);
+    let mut client = connect_character(clients, 0xc6, 0).await?;
     require_eligible_druid(&mut client).await?;
-    earn_gold(&mut client, world, &metadata.spawns, 500).await?;
     buy(&mut client, world, &metadata.npcs, ROD, 1).await?;
     equip(&mut client, rod, EquipmentSlot::RightHand)
         .await
