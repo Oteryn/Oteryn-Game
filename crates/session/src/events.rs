@@ -64,6 +64,9 @@ pub enum SessionEvent {
     AchievementEarned(AppliedDelta<AchievementEarned>),
     /// Domain 57: one server status, warning or advance message, retained in wire order.
     ServerMessage(AppliedDelta<ServerMessage>),
+    /// Domain 57 under capability 575: the category of the notice with the same
+    /// `server_sequence`, just before that notice. The default category has no event.
+    ServerMessageCategory(AppliedDelta<ServerMessageCategory>),
     /// Domain 57 delta type 2 under capability 576: a member joined or left the own Party.
     PartyMembershipNotice(AppliedDelta<party::PartyMembershipNotice>),
     /// Domain 1 `WORLD_SPATIAL_VISIBILITY`.
@@ -149,7 +152,7 @@ impl SessionEvent {
             Self::AchievementEarned(_) => {
                 oteryn_protocol_oteryn::achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES
             }
-            Self::ServerMessage(_) | Self::PartyMembershipNotice(_) => {
+            Self::ServerMessage(_) | Self::ServerMessageCategory(_) | Self::PartyMembershipNotice(_) => {
                 oteryn_protocol_oteryn::zones_nologout::STATE_DOMAIN_SERVER_MESSAGES
             }
             Self::WorldSpatial(_)

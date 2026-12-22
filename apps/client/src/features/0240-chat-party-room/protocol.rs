@@ -25,6 +25,21 @@ impl Outbox {
         completion.finish(chat_accepted(outcome));
     }
 
+    /// A refused guest line re-reads the room list: the invitation may have ended.
+    pub(in crate::play) fn chat_guild_guest_result(
+        &self,
+        outcome: &oteryn_session::ChatOutcome,
+        completion: Option<&crate::combat_input::ChatCompletion>,
+    ) {
+        self.local_chat_result(outcome);
+        if outcome.disposition == oteryn_session::ChatDisposition::NotAllowed {
+            lock(&self.0).chat.console.guests.refresh();
+        }
+        if let Some(completion) = completion {
+            completion.finish(chat_accepted(outcome));
+        }
+    }
+
     pub(in crate::play) fn chat_result(
         &self,
         intent: &oteryn_session::ChatIntent,

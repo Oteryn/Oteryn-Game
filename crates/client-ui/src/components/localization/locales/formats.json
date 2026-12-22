@@ -285,5 +285,21 @@
  "Server error {code}.",
  "Server error {code}. Connection trace {trace}.",
  "Looted {} of {} items from 1 corpse",
- "Looted {} of {} items from {} corpses"
+ "Looted {} of {} items from {} corpses",
+ "Bought {}: now in your inventory",
+ "Bought {}",
+ "Not bought: {}",
+ "Buying {}",
+ "Guild activity ({}):",
+ "{} invited {}",
+ "{} withdrew the invitation of {}",
+ "{} joined the guild",
+ "{} left the guild",
+ "{} excluded {}",
+ "{} founded the guild",
+ "{} changed the rank of {} from {} to {}",
+ "{} passed the leadership to {}",
+ "{} declined the invitation",
+ "{} disbanded the guild",
+ "{} (guest)"
 ]

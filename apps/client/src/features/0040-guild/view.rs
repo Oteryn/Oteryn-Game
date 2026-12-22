@@ -25,13 +25,15 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             "Roster",
             "More",
             "Join selected",
-            "Leave",
+            "Leave guild",
             "Kick selected",
             "Revoke selected",
-            "Found",
+            "Found guild",
             "Invite",
             "Set rank",
             "Guild chat",
+            "Activity",
+            "More activity",
         ],
         snapshot: |mailbox| {
             let panel = &mailbox.guild;
@@ -93,6 +95,8 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                         character: member.character,
                         level,
                     }),
+                12 => Some(Intent::Activity),
+                13 => Some(Intent::MoreActivity),
                 _ => None,
             };
             let Some(intent) = intent else {

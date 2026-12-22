@@ -2,20 +2,43 @@
   {
     "mechanic": "0579-familiar-appearance",
     "kind": "handlers",
-    "id": "0579-familiar-appearance-commands",
-    "status": "unsupported",
+    "id": "0579-familiar-appearance-change",
+    "status": "supported",
     "commands": [
-      6324,
       6325
     ],
     "direction": "client_to_server",
-    "reason": "The client lane owns the native controls for these negotiated commands.",
+    "capability": 579,
+    "entry_owner": "native",
+    "entry": "features/0579-familiar-appearance/protocol.rs::PlayLink::familiar_request",
+    "test": "bevy_shell/game_ui/outfit/gallery.rs::outfit_owned_familiar_is_saved_and_reloaded",
     "not_applicable": {
-      "state": "Game owns the state.",
-      "protocol": "The commands require the negotiated capability.",
-      "view": "The native client controls are pending.",
-      "input": "The native client controls are pending.",
-      "settings": "No client setting is required."
+      "state": "The confirmed reply replaces the saved familiar and its revision.",
+      "protocol": "Session sends the change on the negotiated capability.",
+      "view": "The outfit window marks the saved familiar.",
+      "input": "Save familiar submits the selected familiar.",
+      "settings": "This capability adds no client settings."
+    }
+  },
+  {
+    "mechanic": "0579-familiar-appearance",
+    "kind": "handlers",
+    "id": "0579-familiar-appearance-query",
+    "status": "supported",
+    "commands": [
+      6324
+    ],
+    "direction": "client_to_server",
+    "capability": 579,
+    "entry_owner": "native",
+    "entry": "features/0579-familiar-appearance/protocol.rs::PlayLink::familiar_request",
+    "test": "bevy_shell/game_ui/outfit/gallery.rs::outfit_owned_familiar_is_saved_and_reloaded",
+    "not_applicable": {
+      "state": "The outfit window keeps the owned familiars of the last reply.",
+      "protocol": "Session sends the query on the negotiated capability.",
+      "view": "The outfit window lists the owned familiars.",
+      "input": "Opening the outfit window requests them.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

@@ -34,6 +34,8 @@ struct ChatState {
     labels: Vec<String>,
     focus: bool,
     value: String,
+    /// The console's count of ended drafts that the message editor has followed.
+    drafts: u64,
     pending: Option<submission::Pending>,
     history: SentHistory,
     awaiting: Option<submission::Awaiting>,
@@ -53,6 +55,7 @@ impl Default for ChatState {
             labels: Vec::new(),
             focus: false,
             value: String::new(),
+            drafts: 0,
             pending: None,
             history: default(),
             awaiting: None,
@@ -79,6 +82,10 @@ impl SentHistory {
             }
             self.lines.push_back(value);
         }
+        self.leave();
+    }
+    /// Stops browsing and forgets the draft kept meanwhile; the sent lines stay.
+    fn leave(&mut self) {
         self.cursor = None;
         self.draft.clear();
     }
@@ -399,6 +406,16 @@ fn project(
     }
     let (panel, npc_target) = play.link.chat_transcript();
     state.npc_target = npc_target;
+    if state.drafts != panel.console.drafts {
+        state.drafts = panel.console.drafts;
+        state.pending.take_if(|pending| pending.is_message());
+        state.history.leave();
+        for (_, field, mut text) in &mut fields {
+            if *field == Field::Message {
+                set_text(&mut text, "");
+            }
+        }
+    }
     let mut changed = false;
     // Cache only the last projection; all edits and commands still belong to PlayLink.
     let selection_ended = state.selection.is_some()

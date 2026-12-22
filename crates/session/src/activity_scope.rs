@@ -177,6 +177,7 @@ impl<S: SessionStream> Session<S> {
         self.last_server_sequence = destination_sequence;
         self.last_probe_id = 0;
         self.duplicates.clear();
+        self.delivered_npc_purchases.clear();
         self.last_refusal_detail = None;
         self.vip_presence = None;
         self.last_received = tokio::time::Instant::now();

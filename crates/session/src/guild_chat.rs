@@ -1,5 +1,6 @@
 //! Negotiated CHAT_V1 room extensions. The client holds no role or membership authority.
 use super::*;
+use oteryn_protocol_oteryn::chat::guild_guest::{CAPABILITY_CHAT_GUILD_GUEST_V1, GUILD_GUEST_RANK};
 use oteryn_protocol_oteryn::chat::guild_room::{self, CAPABILITY_CHAT_GUILD_ROOM_V1};
 use oteryn_protocol_oteryn::chat::private_channel::CAPABILITY_CHAT_PRIVATE_CHANNEL_V1;
 use oteryn_protocol_oteryn::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1;
@@ -114,6 +115,13 @@ pub(super) fn check_line(line: ChatLine, selected: &[u32]) -> Result<ChatLine, S
     if matches!(line, ChatLine::Guild(_)) && !selected.contains(&CAPABILITY_CHAT_GUILD_ROOM_V1) {
         return Err(SessionError::CapabilityNotSelected {
             capability: CAPABILITY_CHAT_GUILD_ROOM_V1,
+        });
+    }
+    if matches!(&line, ChatLine::Guild(line) if line.rank == GUILD_GUEST_RANK)
+        && !selected.contains(&CAPABILITY_CHAT_GUILD_GUEST_V1)
+    {
+        return Err(SessionError::CapabilityNotSelected {
+            capability: CAPABILITY_CHAT_GUILD_GUEST_V1,
         });
     }
     if matches!(line, ChatLine::Party { .. })

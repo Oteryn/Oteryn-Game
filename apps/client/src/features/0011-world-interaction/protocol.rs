@@ -319,3 +319,7 @@ impl Outbox {
 #[cfg(test)]
 #[path = "tests/fishing_refusals.rs"]
 mod fishing_refusals;
+
+#[cfg(test)]
+#[path = "tests/world_use_outcomes.rs"]
+mod world_use_outcomes;

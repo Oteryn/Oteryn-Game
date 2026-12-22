@@ -404,3 +404,39 @@ fn decision_frames_refresh_both_peers_and_accept_surfaces_the_party_invitation()
         .join()
         .map_err(|_| "S14c client fixture thread panicked")?
 }
+
+#[test]
+fn a_team_finder_notice_reads_the_open_list_again() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let mut leader = Peer::connect(8).await?;
+                    leader.link.discovery_open(232);
+                    leader
+                        .page(true, applicant_page(MemberStatus::Pending, 0))
+                        .await?;
+                    leader.link.team_finder_select(1);
+                    leader.notice("The team application was updated.").await?;
+                    let page = applicant_page(MemberStatus::Invited, 0);
+                    leader
+                        .reply(
+                            team::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                            &team::encode_query(TeamFinderQuery::Applicants { after: None })
+                                .map_err(debug)?,
+                            &team::encode_result(&page).map_err(debug)?,
+                        )
+                        .await?;
+                    wait(|| leader.link.discovery_panel().teams.result.as_ref() == Some(&page))
+                        .await?;
+                    let panel = leader.link.discovery_panel().teams;
+                    assert_eq!((panel.selected_row, panel.handle()), (1, Some(APPLICANT)));
+                    leader.close().await
+                })
+        })?
+        .join()
+        .map_err(|_| "Team Finder notice fixture thread panicked")?
+}

@@ -2,20 +2,43 @@
   {
     "mechanic": "0607-quick-loot-destinations",
     "kind": "handlers",
-    "id": "0607-quick-loot-destinations-server-commands",
-    "status": "unsupported",
+    "id": "0607-quick-loot-destinations-distribute",
+    "status": "supported",
     "commands": [
-      6376,
       6377
     ],
     "direction": "client_to_server",
-    "reason": "Client wiring is delivered in its own lane.",
+    "capability": 607,
+    "entry_owner": "native",
+    "entry": "features/0098-quick-loot/view.rs::PlayLink::send_quick_loot_destination",
+    "test": "bevy_shell/game_ui/quick_loot/tests.rs::manage_containers_distributes_from_a_carried_source_and_reports_result",
     "not_applicable": {
-      "state": "The native client has not integrated the new server command.",
-      "protocol": "The protocol-oteryn crate owns the wire grammar.",
-      "view": "The native client lane owns the corresponding view.",
-      "input": "The native client lane owns the corresponding input.",
-      "settings": "The server command introduces no local settings."
+      "state": "The managed containers panel keeps the distribution result.",
+      "protocol": "Session sends the distribution on the negotiated capability.",
+      "view": "The Manage Loot Containers window reports the result.",
+      "input": "The window distributes from the chosen carried container.",
+      "settings": "This capability adds no client settings."
+    }
+  },
+  {
+    "mechanic": "0607-quick-loot-destinations",
+    "kind": "handlers",
+    "id": "0607-quick-loot-destinations-server-commands",
+    "status": "supported",
+    "commands": [
+      6376
+    ],
+    "direction": "client_to_server",
+    "capability": 607,
+    "entry_owner": "native",
+    "entry": "features/0098-quick-loot/view.rs::PlayLink::send_quick_loot_destination",
+    "test": "bevy_shell/game_ui/quick_loot/tests.rs::manage_containers_reads_and_edits_saved_destinations",
+    "not_applicable": {
+      "state": "The managed containers panel keeps the confirmed destinations.",
+      "protocol": "Session sends the query and edits on the negotiated capability.",
+      "view": "The Manage Loot Containers window lists the saved destinations.",
+      "input": "The window's controls read and edit the destinations.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

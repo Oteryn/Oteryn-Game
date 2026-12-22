@@ -6,12 +6,12 @@
     "status": "unsupported",
     "commands": [],
     "direction": "client_to_server",
-    "reason": "Guest chat native client consumer pending S6.",
+    "reason": "The native client lists the guest rooms, shows guest speakers and sends guest speech. Invite and exclude need a character id that the server never sends for a non-member, so the menu cannot send them.",
     "not_applicable": {
-      "state": "Guest access belongs to the active GameSession.",
-      "protocol": "Guest actions extend CHAT_INTENT, guest room lists extend GUILD_QUERY and guest speech adds a chat line kind.",
-      "view": "The guild chat tab will list invited rooms and display guest speakers.",
-      "input": "The guild chat menu will submit invite, exclude and guest speech actions.",
+      "state": "The chat panel keeps the guest rooms of the last guild query.",
+      "protocol": "Session decodes guest rooms and guest lines and encodes guest speech; invite and exclude have no name-addressed request.",
+      "view": "The guild chat tab lists invited rooms and displays guest speakers.",
+      "input": "The chat composer sends guest speech to the selected room; there is no invite or exclude control.",
       "settings": "The extension has no separate settings."
     }
   }

@@ -3,15 +3,22 @@
     "mechanic": "0626-cyclopedia-raid-warnings",
     "kind": "handlers",
     "id": "0626-cyclopedia-raid-warnings-overlay",
-    "status": "unsupported",
-    "reason": "The native Cyclopedia Map must negotiate capability 626, query selector 129 and render the returned area and subarea warnings.",
+    "status": "supported",
     "commands": [],
+    "direction": "client_to_server",
+    "capability": 626,
+    "entry_owner": "native",
+    "entry": "features/0057-cyclopedia-map/input/raid_warnings.rs::PlayLink::cyclopedia_raid_warnings_refresh",
+    "test": "bevy_shell/game_ui/cyclopedia_map/tests.rs::cyclopedia_map_queries_and_draws_area_and_subarea_raid_warnings",
+    "shared_commands": [
+      72
+    ],
     "not_applicable": {
-      "state": "The server derives the overlay from committed raid plans and character discovery.",
-      "protocol": "The native client has no negotiated handler for this payload.",
-      "view": "The Cyclopedia Map still renders the existing atlas.",
-      "input": "The existing map queries remain available.",
-      "settings": "The warning overlay introduces no independent setting."
+      "state": "The Cyclopedia Map state keeps the last warnings reply.",
+      "protocol": "The negotiated selector extends command 72.",
+      "view": "The Cyclopedia Map draws area and subarea warnings.",
+      "input": "Opening the map queries the warnings.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]
