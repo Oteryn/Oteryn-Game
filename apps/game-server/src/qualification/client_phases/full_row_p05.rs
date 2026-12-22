@@ -471,8 +471,33 @@ pub(super) async fn hunt_for_race(
     spawns: &oteryn_world_bundle::spawn::Table,
     key: &str,
 ) -> TestResult<KillSample> {
-    let target = wait_for_spawn(client, world, spawns, key).await?;
-    hunt_target(client, key, target).await
+    let hunted = match wait_for_spawn(client, world, spawns, key).await {
+        Ok(target) => hunt_target(client, key, target).await,
+        Err(error) => Err(error),
+    };
+    leave_hunt_on_error(client, world, hunted).await
+}
+
+/// A failed hunt leaves the fight before the row drops its connection, so the
+/// next row does not meet a character still in combat. The row's own error stays
+/// the verdict.
+pub(super) async fn leave_hunt_on_error<T>(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    hunted: TestResult<T>,
+) -> TestResult<T> {
+    match hunted {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            if let Err(retreat) = full_row_s15b::retreat_and_logout(client, world).await {
+                evidence(&format!("HUNT_EXIT retreat failed: {retreat}"));
+                if let Err(logout) = logout_after_combat(client).await {
+                    evidence(&format!("HUNT_EXIT logout failed: {logout}"));
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 fn p04_visible_blockers(client: &DevClientSession) -> BTreeSet<TilePos> {
@@ -536,7 +561,8 @@ pub(super) async fn hunt_p04_fixture(
         client.service_liveness(Duration::from_millis(50)).await?;
     };
     evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
-    hunt_target(client, key, target).await
+    let hunted = hunt_target(client, key, target).await;
+    leave_hunt_on_error(client, world, hunted).await
 }
 
 async fn hunt_target(
@@ -974,7 +1000,13 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
         );
     }
     let saved = accepted(7, command(&mut client, 4, 0).await?)?;
-    logout(&mut client).await?;
+    retreat_from_hunt(&mut client, clients)
+        .await
+        .map_err(|error| StepFailure {
+            step: 7,
+            observed: error.to_string(),
+            source: Some(error),
+        })?;
     drop(client);
     let mut fresh = connect_character(clients, 0xd6, 0)
         .await
@@ -997,6 +1029,18 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
         observed: "need=wire-equipment-slot-10-for-talisman-combat-and-loot;source=crates/protocol-oteryn/src/item_view.rs:209".into(),
         source: None,
     })
+}
+
+async fn retreat_from_hunt(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    full_row_s15b::retreat_and_logout(client, world).await
 }
 
 pub(super) async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {

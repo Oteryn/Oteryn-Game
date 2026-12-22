@@ -1315,7 +1315,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }),
     )
     .await?;
-    let first_kill = hunt_exact_creature(
+    let hunted = hunt_exact_creature(
         &mut client,
         target,
         rat.key(),
@@ -1324,7 +1324,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         Some(rat_stage),
         HuntEvidence::Principal(clients),
     )
-    .await?;
+    .await;
+    let first_kill = full_row_p05::leave_hunt_on_error(&mut client, world, hunted).await?;
     let current = query(&mut client, "p01-full-mastery.json", &mut frames).await?;
     let mut expected_mastery = initial.clone();
     expected_mastery
@@ -1573,7 +1574,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         troll.entity
     ));
     let mut contacts = CombatContacts::default();
-    let kill = hunt_exact_creature(
+    let hunted = hunt_exact_creature(
         &mut client,
         troll,
         troll_key,
@@ -1582,7 +1583,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         None,
         HuntEvidence::Contacts(clients, &mut contacts),
     )
-    .await?;
+    .await;
+    let kill = full_row_p05::leave_hunt_on_error(&mut client, world, hunted).await?;
     if kill.race != race || kill.raw_xp != 20 {
         return Err(format!("incorrect Troll kill credit: {kill:?}").into());
     }

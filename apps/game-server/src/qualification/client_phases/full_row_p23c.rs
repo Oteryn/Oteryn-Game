@@ -67,19 +67,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let retired = board.tasks.is_empty();
-    let expected = if retired {
+    let (expected, hunted_in) = if retired {
         // Legacy task IDs are one-based even when the retired list is empty.
         for (action, name) in [(1, "select"), (2, "claim")] {
             let reply = command(&mut client, action, 1).await?;
             check_refusal(name, &board, &reply)?;
         }
-        board
+        (board, None)
     } else {
-        complete_task(&mut client, clients, &board).await?
+        let (claimed, world) = complete_task(&mut client, clients, &board).await?;
+        (claimed, Some(world))
     };
 
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    match hunted_in {
+        Some(world) => full_row_s15b::retreat_and_logout(&mut client, world).await?,
+        None => logout(&mut client).await?,
+    }
     drop(client);
     let mut fresh = connect_character(clients, 0xc4, 1).await?;
     let persisted = command(&mut fresh, 0, 0).await?;
@@ -129,7 +133,7 @@ async fn complete_task(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     initial: &wire::TaskBoardReply,
-) -> TestResult<wire::TaskBoardReply> {
+) -> TestResult<(wire::TaskBoardReply, &'static BundleWorld)> {
     let (index, task) = initial
         .tasks
         .iter()
@@ -176,16 +180,17 @@ async fn complete_task(
             travel_to_spawn(client, world, &metadata.spawns, &task.race).await?;
             client_hunt::hunt(client).await
         };
-        tokio::time::timeout_at(deadline, hunt)
-            .await
-            .map_err(|_| {
-                format!(
-                    "step=hunting-task-credit race={} needed={} credited={}",
-                    task.race,
-                    task.required,
-                    kills - 1
-                )
-            })??;
+        let hunted = match tokio::time::timeout_at(deadline, hunt).await {
+            Ok(hunted) => hunted,
+            Err(_) => Err(format!(
+                "step=hunting-task-credit race={} needed={} credited={}",
+                task.race,
+                task.required,
+                kills - 1
+            )
+            .into()),
+        };
+        full_row_p05::leave_hunt_on_error(client, world, hunted).await?;
         let updated = command(client, 0, 0).await?;
         let expected = wire::TaskBoardReply {
             kills,
@@ -219,7 +224,7 @@ async fn complete_task(
     }
     let duplicate = command(client, 2, slot).await?;
     check_refusal("duplicate-claim", &board, &duplicate)?;
-    Ok(board)
+    Ok((board, world))
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {

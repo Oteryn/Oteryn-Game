@@ -321,7 +321,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             ));
         }
     }
-    full_row_p05::logout_after_combat(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     client = connect_world(clients, 0xca).await?;
     if wall(&mut client).await? != claimed
         || prey_state(&mut client).await?.wildcard_balance != after_cards

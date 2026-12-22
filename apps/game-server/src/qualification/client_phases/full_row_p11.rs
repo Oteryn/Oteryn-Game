@@ -795,8 +795,32 @@ async fn operate_lever(
             TestResult::Ok(())
         }
     );
-    combat?;
+    // Log the companions out; a dropped socket would leave them in the fight.
+    let left = std::cell::Cell::new(false);
+    let ((), leader_live) = tokio::join!(
+        async {
+            for member in &mut companions {
+                if let Err(error) = full_row_p05::logout_after_combat(member).await {
+                    evidence(&format!("P11_ROUTE companion logout failed: {error}"));
+                }
+            }
+            left.set(true);
+        },
+        async {
+            while !left.get() {
+                client.service_liveness(Duration::from_millis(100)).await?;
+            }
+            TestResult::Ok(())
+        }
+    );
+    if let Err(error) = combat {
+        if let Err(logout) = full_row_p05::logout_after_combat(client).await {
+            evidence(&format!("P11_ROUTE leader logout failed: {logout}"));
+        }
+        return Err(error);
+    }
     liveness?;
+    leader_live?;
     Ok(())
 }
 

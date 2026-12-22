@@ -242,7 +242,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("P03 step=effect-checkpoint observed={checkpoint:?}").into());
     }
 
-    full_row_p05::logout_after_combat(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
     let mut client = connect_world(clients, 0xa2).await?;
     if client.join_snapshot().game_session_id == initial_session {
