@@ -35,6 +35,12 @@ impl Cache {
                 ..default()
             })
         });
+        // Bevy binds the texture when it prepares the material, not when the atlas image
+        // changes, and does not order that after the image. An atlas of a new size is a new
+        // GPU texture, so the material is prepared again on every lit frame, like the meshes.
+        if let Some(mut material) = materials.get_mut(&*material) {
+            material.texture = Some(image.clone());
+        }
         for (index, vertices) in batches.into_iter().enumerate() {
             let mesh = vertices.mesh();
             if let Some((entity, handle)) = self.batches.get(index) {

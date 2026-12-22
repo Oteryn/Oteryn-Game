@@ -386,6 +386,87 @@ fn a_later_map_window_does_not_read_the_asset_pack_again() -> Result<(), Box<dyn
     Ok(())
 }
 
+/// Every value the scene, the lights and the minimap read from two worlds.
+fn assert_same_world(reused: &World, fresh: &World, step: &str) -> Result<(), BatchError> {
+    use crate::scene::Scene;
+    assert!(reused.atlas == fresh.atlas, "atlas pixels: {step}");
+    assert_eq!(reused.center, fresh.center, "{step}");
+    assert_eq!(reused.tiles, fresh.tiles, "{step}");
+    assert_eq!(reused.layers, fresh.layers, "{step}");
+    assert_eq!(reused.player, fresh.player, "{step}");
+    assert_eq!(reused.item_lights, fresh.item_lights, "{step}");
+    assert_eq!(reused.minimap_colors, fresh.minimap_colors, "{step}");
+    assert_eq!(reused.covering_tiles, fresh.covering_tiles, "{step}");
+    assert_eq!(reused.first_visible_floor, fresh.first_visible_floor);
+    assert_eq!(
+        format!("{:?}{:?}", reused.animations, reused.effects),
+        format!("{:?}{:?}", fresh.animations, fresh.effects),
+        "{step}"
+    );
+    let draw = |world: &World| {
+        let own = oteryn_renderer::TileCoord::new(world.center.0, world.center.1);
+        Scene::centered_on(
+            std::sync::Arc::new(world.clone()),
+            Some(oteryn_renderer::TileCoord::new(0, 0)),
+            own,
+            StepDir::South,
+            &[],
+        )
+    };
+    assert_eq!(
+        draw(reused)?.sprites().instances(),
+        draw(fresh)?.sprites().instances(),
+        "{step}"
+    );
+    Ok(())
+}
+
+#[test]
+fn reused_assets_draw_every_step_like_a_fresh_load() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let town = town(&root)?;
+    let start = town_window(&town, (0, 0, 7));
+    let mut cleared = start.clone();
+    let removed = cleared.tiles.remove(cleared.tiles.len() / 2);
+    let mut dropped = start.clone();
+    let tile = dropped
+        .tiles
+        .iter_mut()
+        .find(|tile| tile.position == start.header.origin)
+        .ok_or("own tile")?;
+    let gold = MapItem {
+        appearance_id: 3031,
+        count: 50,
+        ..tile.items[0]
+    };
+    tile.items.push(gold);
+    let mut overfull = start.clone();
+    let tile = overfull.tiles.first_mut().ok_or("tile")?;
+    tile.items = vec![gold; MAX_TILE_DRAWS + 1];
+    let mut reused = LiveAssets::open(&root)?;
+    let steps = [
+        ("start", start.clone()),
+        ("east", town_window(&town, (1, 0, 7))),
+        ("back", start.clone()),
+        ("tile cleared", cleared),
+        ("tile back", start.clone()),
+        ("item appears", dropped),
+        ("up", town_window(&town, (0, 0, 6))),
+        ("down", town_window(&town, (0, 0, 8))),
+        ("far", town_window(&town, (8, -6, 7))),
+    ];
+    assert!(!removed.items.is_empty());
+    for (name, map) in &steps {
+        let world = World::resolve_with(&mut reused, map)?;
+        let fresh = World::resolve_with(&mut LiveAssets::open(&root)?, map)?;
+        assert!(world.tile_count() > 0, "{name}");
+        assert_same_world(&world, &fresh, name)?;
+        // A refused window must not disturb the next one.
+        assert!(World::resolve_with(&mut reused, &overfull).is_err());
+    }
+    Ok(())
+}
+
 /// Temporary measurement, removed before the final commit.
 #[test]
 fn crv6_walk_timing() -> Result<(), Box<dyn std::error::Error>> {
@@ -405,6 +486,9 @@ fn crv6_walk_timing() -> Result<(), Box<dyn std::error::Error>> {
         let start = std::time::Instant::now();
         let world = World::resolve_live_map(&root, &map)?;
         resolve_ms.push(start.elapsed().as_secs_f64() * 1000.);
+        let start = std::time::Instant::now();
+        World::resolve_with(&mut LiveAssets::open(&root)?, &map)?;
+        let fresh_ms = start.elapsed().as_secs_f64() * 1000.;
         let start = std::time::Instant::now();
         view.set_live_map(&map)?;
         set_ms.push(start.elapsed().as_secs_f64() * 1000.);
@@ -442,7 +526,7 @@ fn crv6_walk_timing() -> Result<(), Box<dyn std::error::Error>> {
             .map(|sheet| &sheet.file)
             .collect();
         println!(
-            "CRV6 {at:?} tiles={} cells={} sheets={} resolve={:.1}ms set_live_map={:.1}ms",
+            "CRV6 {at:?} tiles={} cells={} sheets={} fresh={fresh_ms:.1}ms resolve={:.1}ms set_live_map={:.1}ms",
             map.tiles.len(),
             world.atlas().cell_count(),
             used.len(),
