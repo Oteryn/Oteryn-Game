@@ -1026,7 +1026,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
     logout(&mut fresh).await?;
     Err(StepFailure {
         step: 6,
-        observed: "need=wire-equipment-slot-10-for-talisman-combat-and-loot;source=crates/protocol-oteryn/src/item_view.rs:209".into(),
+        observed: "need=step-6-not-driven:equip-51978-in-the-Ammo-slot-and-observe-an-attributed-talisman-combat-proc-and-increased-loot;source=crates/protocol-oteryn/src/item_view.rs:265".into(),
         source: None,
     })
 }
