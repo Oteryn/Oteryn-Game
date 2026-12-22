@@ -173,8 +173,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         before_bread + 1,
     )
     .await?;
-    let delta_payload = item_view::encode_character_inventory(&delta.value)
-        .map_err(|error| format!("I11 inventory capture encode: {error:?}"))?;
+    let delta_payload =
+        super::client_row_w15b::encode_inventory(&delta.value, client.selected_capabilities())?;
+    capture(
+        "i11-session.txt",
+        super::client_row_w15b::session_capabilities(client.selected_capabilities()).as_bytes(),
+    );
     capture("i11-snapshot.bin", &snapshot.payload);
     capture("i11-inventory.bin", &delta_payload);
     capture(

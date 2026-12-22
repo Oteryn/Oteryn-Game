@@ -19,13 +19,11 @@ struct Fixture {
 fn e2e_m11a_replays_levitate_deltas_and_refuses_invalid_payload() -> Result<(), BoxError> {
     block_on(async {
         let fixture = fixture()?;
-        let (client, mut server) = tokio::io::duplex(64 * 1024);
-        let peer = tokio::spawn(async move {
-            send_vitals_join(&mut server).await?;
-            Ok::<(), BoxError>(())
-        });
-        let mut session = Session::admit(client, admission()?).await?;
-        peer.await??;
+        // The replay joins the World whose content generation the capture carries.
+        let generation = world_spatial::decode_world_spatial(&fixture.spatial[0])
+            .map_err(debug)?
+            .content_generation;
+        let (mut session, _peer) = vitals_pair_with_content(generation).await?;
 
         let mut spatial_revision = session.join_snapshot().world_spatial_revision;
         for (vitals_revision, index) in (3..).zip(0..2usize) {

@@ -1,6 +1,6 @@
 //! Capture the inventory and own-vitals payloads exposed after a real rune command.
 use super::*;
-use oteryn_protocol_oteryn::{actor_spell, item_view};
+use oteryn_protocol_oteryn::actor_spell;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(capture(clients))).await;
@@ -57,8 +57,11 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
 
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let inventory = item_view::encode_character_inventory(&before_inventory)
-            .map_err(|error| format!("C06 inventory encode: {error:?}"))?;
+        let inventory = super::client_row_w15b::encode_inventory(
+            &before_inventory,
+            client.selected_capabilities(),
+        )?;
+        let session = super::client_row_w15b::session_capabilities(client.selected_capabilities());
         let vitals = actor_spell::encode_actor_vitals(&before_vitals)
             .map_err(|error| format!("C06 vitals encode: {error:?}"))?;
         let expected = format!(
@@ -71,6 +74,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             before_inventory.entries.len()
         );
         for (name, bytes) in [
+            ("c06-session.txt", session.as_bytes()),
             ("c06-inventory.bin", inventory.as_slice()),
             ("c06-vitals.bin", vitals.as_slice()),
             ("c06-expected.txt", expected.as_bytes()),

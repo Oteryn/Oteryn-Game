@@ -44,6 +44,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             entry.handle, entry.item_definition_ref, entry.count
         ));
     }
+    capture(
+        "c19a-session.txt",
+        super::client_row_w15b::session_capabilities(client.selected_capabilities()).as_bytes(),
+    );
     capture("c19a-snapshot.bin", &snapshot.payload);
     capture("c19a-expected.txt", expected.as_bytes());
     let _ = client.session_mut().logout().await;

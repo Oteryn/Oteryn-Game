@@ -2,6 +2,24 @@
 use super::*;
 use oteryn_dev_client::SessionEvent;
 use oteryn_protocol_oteryn::world_object::*;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    WorldSpatialEntitiesSnapshot, encode_world_spatial_entities_delta_with_item_handles,
+    encode_world_spatial_entities_snapshot_with_item_handles,
+};
+
+/// Writes the entity deltas seen between a row's entity snapshot and the asserted delta.
+pub(super) fn write_priors(row: &str, priors: &[(u64, u64, Vec<u8>)]) -> std::io::Result<()> {
+    let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        return Ok(());
+    };
+    let directory = Path::new(&directory);
+    let mut revisions = String::new();
+    for (index, (base, new, payload)) in priors.iter().enumerate() {
+        std::fs::write(directory.join(format!("{row}-prior-{index}.bin")), payload)?;
+        revisions.push_str(&format!("{base} {new}\n"));
+    }
+    std::fs::write(directory.join(format!("{row}-prior.txt")), revisions)
+}
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
@@ -71,7 +89,19 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         })
         .ok_or("M07 client capture has no reachable rope spot")?;
     walk(&mut client, world, &path).await?;
+    // Walk deltas are behind the snapshot the replay starts from.
+    client.take_events();
     let before = client.world_spatial().actor_position;
+    let entities = client.world_entities().ok_or("M07 entity snapshot absent")?;
+    let snapshot_bytes = encode_world_spatial_entities_snapshot_with_item_handles(
+        &WorldSpatialEntitiesSnapshot {
+            content_generation: client.world_spatial().content_generation,
+            actor_position: before,
+            own_identity: *entities.own_identity(),
+            entities: entities.iter().copied().collect(),
+        },
+    )
+    .map_err(|error| format!("M07 snapshot encode: {error:?}"))?;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, 3003)?;
     let rope = client
@@ -109,21 +139,18 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         return Err("M07 rope ascent refused".into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let delta = loop {
+    let mut priors = Vec::new();
+    let delta = 'found: loop {
         client.service_liveness(Duration::from_millis(25)).await?;
-        if let Some(delta) = client
-            .take_events()
-            .into_iter()
-            .find_map(|event| match event {
-                SessionEvent::WorldSpatialEntities(delta)
-                    if delta.value.actor_position != before =>
-                {
-                    Some(delta)
+        for event in client.take_events() {
+            if let SessionEvent::WorldSpatialEntities(delta) = event {
+                if delta.value.actor_position != before {
+                    break 'found delta;
                 }
-                _ => None,
-            })
-        {
-            break delta;
+                let payload = encode_world_spatial_entities_delta_with_item_handles(&delta.value)
+                    .map_err(|error| format!("M07 prior encode: {error:?}"))?;
+                priors.push((delta.base_revision, delta.new_revision, payload));
+            }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("M07 spatial delta deadline".into());
@@ -147,6 +174,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         &std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory disappeared")?,
     )
     .to_path_buf();
+    write_priors("m07", &priors).map_err(|error| format!("M07 capture write: {error}"))?;
+    std::fs::write(path.join("m07-entities.bin"), snapshot_bytes)
+        .map_err(|error| format!("M07 capture write: {error}"))?;
     std::fs::write(path.join("m07-spatial.bin"), bytes)
         .and_then(|()| std::fs::write(path.join("m07-expected.txt"), expected))
         .map_err(|error| format!("M07 capture write: {error}"))?;

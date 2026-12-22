@@ -6,7 +6,7 @@
 //! The inventory views are session-owned views re-encoded by the row with the production encoder
 //! (the C09/I11 practice); the quest payloads are the raw bytes the client received.
 use super::*;
-use crate::tests::{BoxError, admission_with, join_peer_with};
+use crate::tests::{BoxError, replay_session};
 use oteryn_protocol_oteryn::{encode_state_delta, item_view};
 
 const SELECTED: &[u32] = &[
@@ -18,6 +18,7 @@ const SELECTED: &[u32] = &[
 ];
 
 struct Capture {
+    selected: Vec<u32>,
     inventory_before: Vec<u8>,
     inventory_after: Vec<u8>,
     quest_snapshot: Vec<u8>,
@@ -70,6 +71,10 @@ fn fixture() -> Result<Capture, BoxError> {
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let path = std::path::Path::new(&path);
         return Ok(Capture {
+            selected: replay_session::captured_capabilities(
+                &path.join("w15b-session.txt"),
+                SELECTED,
+            )?,
             inventory_before: std::fs::read(path.join("w15b-inventory-before.bin"))?,
             inventory_after: std::fs::read(path.join("w15b-inventory-after.bin"))?,
             quest_snapshot: std::fs::read(path.join("w15b-quest-snapshot.bin"))?,
@@ -105,6 +110,7 @@ fn fixture() -> Result<Capture, BoxError> {
         .map_err(|error| format!("{error:?}").into())
     };
     Ok(Capture {
+        selected: SELECTED.to_vec(),
         inventory_before: inventory(None)?,
         inventory_after: inventory(Some(entry(4, 3382, 1)?))?,
         quest_snapshot: quest_log::encode_quest_log(&quest_log::QuestLog::default())
@@ -134,15 +140,7 @@ fn e2e_w15b_reward_chest_claim_replay() -> Result<(), BoxError> {
     crate::tests::block_on(async {
         let capture = fixture()?;
         let expected = capture.expected.as_str();
-        let (client, mut server) = tokio::io::duplex(256 * 1024);
-        let (before, after) = (
-            capture.inventory_before.clone(),
-            capture.inventory_after.clone(),
-        );
-        let snapshot = capture.quest_snapshot.clone();
         let revision: u64 = value(expected, "snapshot_revision")?.parse()?;
-        let (quest_before, quest_after) =
-            (capture.quest_before.clone(), capture.quest_after.clone());
         let numbers = |stage: &str| -> Result<(u64, u64, u64), BoxError> {
             Ok((
                 value(expected, &format!("{stage}_sequence"))?.parse()?,
@@ -152,66 +150,67 @@ fn e2e_w15b_reward_chest_claim_replay() -> Result<(), BoxError> {
         };
         let (before_seq, before_base, before_new) = numbers("list_before")?;
         let (after_seq, after_base, after_new) = numbers("list_after")?;
-        let peer = tokio::spawn(async move {
-            join_peer_with(
-                &mut server,
-                SELECTED,
-                SELECTED,
-                &[],
-                entity_snapshot()?,
-                &[
-                    (
-                        STATE_DOMAIN_CHARACTER_INVENTORY,
-                        1,
-                        item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
-                        before,
-                    ),
-                    (quest_log::STATE_DOMAIN_QUEST_LOG, revision, 1, snapshot),
-                ],
-            )
-            .await?;
-            for (sequence, base, new, payload) in [
-                (before_seq, before_base, before_new, quest_before),
-                (after_seq, after_base, after_new, quest_after),
-            ] {
-                write_frame(
-                    &mut server,
-                    &encode_state_delta(
-                        1,
-                        sequence,
-                        quest_log::STATE_DOMAIN_QUEST_LOG,
-                        base,
-                        new,
-                        1,
-                        &payload,
-                    )?,
-                )
-                .await?;
-            }
-            write_frame(
-                &mut server,
-                &encode_state_delta(
-                    1,
-                    after_seq + 1,
+        // The real session numbered the second list after the first one.
+        assert!(before_seq < after_seq);
+        let (mut session, mut server) = replay_session::join(
+            capture.selected.clone(),
+            replay_session::own_actor_snapshot(
+                [0x11; 32],
+                [0xa0; 16],
+                ActorPosition {
+                    x: 0,
+                    y: 0,
+                    floor: 0,
+                },
+            )?,
+            5,
+            vec![
+                (
                     STATE_DOMAIN_CHARACTER_INVENTORY,
                     1,
-                    2,
-                    item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
-                    &after,
-                )?,
+                    item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                    capture.inventory_before.clone(),
+                ),
+                (
+                    quest_log::STATE_DOMAIN_QUEST_LOG,
+                    revision,
+                    1,
+                    capture.quest_snapshot.clone(),
+                ),
+            ],
+        )
+        .await?;
+        let mut sequence = replay_session::JOIN_SEQUENCE;
+        for (domain, base, new, delta_type, payload) in [
+            (
+                quest_log::STATE_DOMAIN_QUEST_LOG,
+                before_base,
+                before_new,
+                1,
+                &capture.quest_before,
+            ),
+            (
+                quest_log::STATE_DOMAIN_QUEST_LOG,
+                after_base,
+                after_new,
+                1,
+                &capture.quest_after,
+            ),
+            (
+                STATE_DOMAIN_CHARACTER_INVENTORY,
+                1,
+                2,
+                item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
+                &capture.inventory_after,
+            ),
+        ] {
+            sequence += 1;
+            write_frame(
+                &mut server,
+                &encode_state_delta(1, sequence, domain, base, new, delta_type, payload)?,
             )
             .await?;
-            std::future::pending::<()>().await;
-            Ok::<(), BoxError>(())
-        });
-        let mut session = match Session::admit(client, admission_with(SELECTED)?).await {
-            Ok(session) => session,
-            Err(error) => {
-                peer.abort();
-                let peer_error = peer.await;
-                return Err(format!("W15b admission: {error:?}; peer={peer_error:?}").into());
-            }
-        };
+        }
         assert_eq!(units(session.inventory()), value(expected, "before_units")?);
         assert_eq!(
             session
@@ -253,7 +252,7 @@ fn e2e_w15b_reward_chest_claim_replay() -> Result<(), BoxError> {
         let kept = session.inventory().cloned();
         let malformed = encode_state_delta(
             1,
-            after_seq + 2,
+            sequence + 1,
             STATE_DOMAIN_CHARACTER_INVENTORY,
             2,
             3,
@@ -263,50 +262,11 @@ fn e2e_w15b_reward_chest_claim_replay() -> Result<(), BoxError> {
         let envelope = decode_wire_envelope(&malformed)?;
         assert!(
             session
-                .apply_state_delta(after_seq + 2, envelope.payload())
+                .apply_state_delta(sequence + 1, envelope.payload())
                 .is_err()
         );
         assert_eq!(session.inventory(), kept.as_ref());
         assert_eq!(units(session.inventory()), value(expected, "after_units")?);
-        peer.abort();
-        assert!(peer.await.is_err());
         Ok(())
     })?
-}
-
-fn entity_snapshot() -> Result<(u32, Vec<u8>), BoxError> {
-    let position = ActorPosition {
-        x: 0,
-        y: 0,
-        floor: 0,
-    };
-    let own_identity = [0xa0; 16];
-    let own = WorldSpatialEntity {
-        motion: None,
-        display_name: None,
-        kind: EntityKind::Player,
-        entity: EntityRef {
-            identity: own_identity,
-            generation: 1,
-        },
-        position,
-        detail: EntityDetail::Actor {
-            direction: StepDirection::South,
-            appearance_ref: 1,
-            health_percent: 100,
-        },
-    };
-    let payload = world_spatial_entities::encode_world_spatial_entities_snapshot_with_item_handles(
-        &world_spatial_entities::WorldSpatialEntitiesSnapshot {
-            content_generation: [0x11; 32],
-            actor_position: position,
-            own_identity,
-            entities: vec![own],
-        },
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    Ok((
-        world_spatial_entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-        payload,
-    ))
 }

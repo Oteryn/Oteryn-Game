@@ -31,13 +31,14 @@ fn invisibility_visibility_payload_removes_target_and_rejects_replay() -> Result
             delta_payload,
             expected_identity,
             expected_generation,
-            sequence,
+            (sequence, base, new),
             selected,
+            priors,
         ) = if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
             let directory = std::path::Path::new(&directory);
             let expected = std::fs::read_to_string(directory.join("c17b-expected.txt"))?;
             let values = expected.split_whitespace().collect::<Vec<_>>();
-            let [_, _, sequence, identity, generation] = values.as_slice() else {
+            let [base, new, sequence, identity, generation] = values.as_slice() else {
                 return Err("invalid C17b expected capture".into());
             };
             (
@@ -45,8 +46,14 @@ fn invisibility_visibility_payload_removes_target_and_rejects_replay() -> Result
                 std::fs::read(directory.join("c17b-invisible.bin"))?,
                 decode_identity(identity)?,
                 generation.parse::<u64>()?,
-                sequence.parse::<u64>()?,
-                CLIENT_SUPPORTED_CAPABILITIES,
+                (
+                    sequence.parse::<u64>()?,
+                    base.parse::<u64>()?,
+                    new.parse::<u64>()?,
+                ),
+                // The row encodes both payloads with item handles.
+                &[4_u32, 6] as &'static [u32],
+                crate::tests::replay_session::captured_priors(directory, "c17b")?,
             )
         } else {
             let target = actor(EntityKind::Player, 9, 3, at(1, 0));
@@ -79,20 +86,34 @@ fn invisibility_visibility_payload_removes_target_and_rejects_replay() -> Result
                 .map_err(|error| format!("{error:?}"))?,
                 target.entity.identity,
                 target.entity.generation,
-                41,
+                (41, 5, 6),
                 &[6_u32] as &'static [u32],
+                Vec::new(),
             )
         };
         let target = EntityRef {
             identity: expected_identity,
             generation: expected_generation,
         };
-        let (client, peer) = entity_peer(
+        let (mut session, _server) = crate::tests::replay_session::join(
+            selected.to_vec(),
             (SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2, snapshot_payload),
-            selected,
-            vec![],
-        );
-        let mut session = Session::admit(client, entity_admission()?).await?;
+            priors.first().map_or(base, |prior| prior.0),
+            Vec::new(),
+        )
+        .await?;
+        for (prior_base, prior_new, prior) in &priors {
+            let frame = encode_state_delta(
+                1,
+                41,
+                STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                *prior_base,
+                *prior_new,
+                DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                prior,
+            )?;
+            session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload())?;
+        }
         assert!(
             session
                 .world_entities()
@@ -102,8 +123,8 @@ fn invisibility_visibility_payload_removes_target_and_rejects_replay() -> Result
             1,
             sequence,
             STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-            5,
-            6,
+            base,
+            new,
             DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
             &delta_payload,
         )?;
@@ -121,8 +142,6 @@ fn invisibility_visibility_payload_removes_target_and_rejects_replay() -> Result
             session.world_entities().map(WorldEntities::len),
             visible_after
         );
-        drop(session);
-        peer.await??;
         Ok(())
     })?
 }

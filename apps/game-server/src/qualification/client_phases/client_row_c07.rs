@@ -226,6 +226,14 @@ fn capture_map_delta(delta: &oteryn_dev_client::AppliedDelta<oteryn_protocol_ote
         .map_err(|error| format!("C07 map encode: {error:?}"))
         .and_then(|payload| std::fs::write(Path::new(&path).join(if present { "c07-map-placed.bin" } else { "c07-map-expired.bin" }), payload).map_err(|error| error.to_string()));
     if let Err(error) = result { evidence(&format!("C07_CAPTURE_WRITE_ERROR {error}")); }
+    if present {
+        // The replay joins a map view with the captured header.
+        let header = oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot { header: delta.value.header, tiles: vec![] };
+        let result = oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&header)
+            .map_err(|error| format!("C07 header encode: {error:?}"))
+            .and_then(|payload| std::fs::write(Path::new(&path).join("c07-map-header.bin"), payload).map_err(|error| error.to_string()));
+        if let Err(error) = result { evidence(&format!("C07_CAPTURE_WRITE_ERROR {error}")); }
+    }
 }
 
 fn capture_expected(

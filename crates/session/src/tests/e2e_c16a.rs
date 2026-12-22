@@ -21,6 +21,11 @@ fn e2e_c16a_replays_barrier_map_payloads() -> Result<(), BoxError> {
             first_visible_floor: 0,
         };
         let (snapshot, cases, expected) = fixture(&header)?;
+        // The captured map snapshot names the World the replay joins.
+        let header = decode_world_map_snapshot(&snapshot)
+            .map_err(|error| format!("{error:?}"))?
+            .header;
+        let content_generation = header.content_generation;
         let (client, mut server) = tokio::io::duplex(256 * 1024);
         let peer = tokio::spawn(async move {
             read_frame(&mut server).await?;
@@ -38,7 +43,10 @@ fn e2e_c16a_replays_barrier_map_payloads() -> Result<(), BoxError> {
                 })?,
             )
             .await?;
-            let spatial_payload = spatial(100);
+            let spatial_payload = encode_world_spatial(&WireSpatialObservation {
+                content_generation,
+                actor_position: header.origin,
+            });
             for frame in encode_single_chunk_snapshot(
                 1,
                 1,
