@@ -177,9 +177,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         generation: Option<u64>,
         retry_deadline: tokio::time::Instant,
     ) -> Result<(), crate::durability::DurabilityError> {
-        use crate::durability::{
-            DurabilityError, character_progression::CharacterProgressionError,
-        };
+        use crate::durability::character_progression::CharacterProgressionError;
         // Activities also use Instance scopes. Only a native House actor may
         // select the named-House custody reader. Never hold its runtime lock
         // while waiting for the durability holder.
