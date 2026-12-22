@@ -29,11 +29,8 @@ fn e2e_row_selected(index: usize) -> bool {
 async fn release_row_characters(clients: &SeamClients<'_>) -> TestResult {
     let mut failure = None;
     for index in 0..clients.accounts.len() {
-        if let Err(error) = wait_character_released(clients, index).await {
-            evidence(&format!("e2e_row_release account={index} error={error}"));
-            if failure.is_none() {
-                failure = Some(error);
-            }
+        if let Err(error) = release_unless_blocked(clients, index).await {
+            failure.get_or_insert(error);
         }
     }
     match failure {

@@ -26,6 +26,18 @@ impl Watch {
         (cause, root)
     }
 
+    fn failed(&self, scenario: &str, error: &(dyn Error + 'static)) {
+        self.remember(error);
+        let mut state = self.state();
+        state.failed_exit = true;
+        // The cancelled reporter did not get to serialize its typed failure.
+        if state.pending.is_empty() {
+            state.pending.push(format!(
+                "e2e_all scenario={scenario} status=FAIL seconds=0.000 evidence=watch-aborted-before-verdict"
+            ));
+        }
+    }
+
     fn ensure_failure_verdict(&self) {
         let mut state = self.state();
         if state.stall.is_some() && state.pending.is_empty() {
@@ -75,25 +87,61 @@ pub(crate) fn indexed(
     // Each row owns its future on the heap; hundreds of inline row temporaries
     // otherwise accumulate in journeys' debug-build poll frame.
     Box::pin(async move {
-        let mut watch = Watch::new(scenario, Harness::global());
-        watch.scenario = Some(scenario);
-        let result = watch.run(None, "indexed row", journey).await;
-        if let Err(error) = result {
-            watch.remember(error.as_ref());
-            watch.state().failed_exit = true;
-            // The cancelled reporter did not get to serialize its typed failure.
-            if watch.state().pending.is_empty() {
-                watch.state().pending.push(format!(
-                "e2e_all scenario={scenario} status=FAIL seconds=0.000 evidence=watch-aborted-before-verdict"
-            ));
-            }
-        }
-        watch.ensure_failure_verdict();
-        // `run` restored the previous active Watch, so flushing cannot recapture itself.
-        for line in watch.take_verdicts() {
+        for line in indexed_lines(
+            scenario,
+            Harness::global(),
+            &mut (),
+            async |_: &mut ()| journey.await,
+            async |_: &mut ()| Ok(()),
+        )
+        .await
+        {
             evidence(&line);
         }
     })
+}
+
+/// Like `indexed`, with a cleanup that also runs after the watchdog cancelled
+/// the journey. The verdict is printed after it, so a failed cleanup fails
+/// this row and never the rows behind it.
+pub(crate) fn indexed_with_cleanup<S>(
+    scenario: &'static str,
+    mut state: S,
+    journey: impl AsyncFnOnce(&mut S) -> TestResult,
+    cleanup: impl AsyncFnOnce(&mut S) -> TestResult,
+) -> impl Future<Output = ()> {
+    Box::pin(async move {
+        for line in indexed_lines(scenario, Harness::global(), &mut state, journey, cleanup).await {
+            evidence(&line);
+        }
+    })
+}
+
+async fn indexed_lines<S>(
+    scenario: &'static str,
+    harness: &'static Harness,
+    state: &mut S,
+    journey: impl AsyncFnOnce(&mut S) -> TestResult,
+    cleanup: impl AsyncFnOnce(&mut S) -> TestResult,
+) -> Vec<String> {
+    let mut watch = Watch::new(scenario, harness);
+    watch.scenario = Some(scenario);
+    if let Err(error) = watch.run(None, "indexed row", journey(state)).await {
+        watch.failed(scenario, error.as_ref());
+    }
+    let cleaned = {
+        let _active = watch.enter();
+        cleanup(state).await
+    };
+    if let Err(error) = cleaned {
+        evidence(&format!(
+            "e2e_row_cleanup scenario={scenario} error={error}"
+        ));
+        watch.failed(scenario, error.as_ref());
+    }
+    watch.ensure_failure_verdict();
+    // The previous active Watch is back, so flushing cannot recapture itself.
+    watch.take_verdicts()
 }
 
 /// Called after legacy line normalization, before output. Buffer only this
@@ -200,12 +248,88 @@ mod tests {
             assert_eq!(lines, vec!["e2e_all scenario=C03.full status=FAIL seconds=1 cause=precondition root=C03.full/fixture1-released"]);
             drop(active);
             let second = new_watch(harness);
-            let blocked = harness.fixture_gate(test_fixture(1), 1);
+            let blocked = harness.fixture_gate(test_fixture(1), 1, async || Ok(false)).await;
             let error = blocked.as_ref().err().ok_or("expected fixture block")?;
             second.remember(error.as_ref());
             assert_eq!(second.failure().0, Cause::BlockedBy { root });
             Ok(())
         })
+    }
+
+    #[test]
+    fn cleanup_runs_after_a_stalled_journey_and_fails_only_its_own_row() -> TestResult {
+        runtime()?.block_on(async {
+            let harness = Box::leak(Box::new(Harness::new(true, Some(Duration::from_secs(90)))));
+            let pass = "e2e_all scenario=W23.full status=PASS seconds=1.000";
+            let report = |line: &str| {
+                let watch = harness.active().clone();
+                if let Some(watch) = watch {
+                    watch.state().pending.push(line.to_owned());
+                }
+            };
+            // A failed restore turns this row's PASS into FAIL.
+            let lines = indexed_lines(
+                "W23.full",
+                harness,
+                &mut false,
+                async |_: &mut bool| {
+                    report(pass);
+                    Ok(())
+                },
+                async |restored: &mut bool| {
+                    *restored = true;
+                    Err("restore refused".into())
+                },
+            )
+            .await;
+            assert_eq!(lines.len(), 1);
+            assert!(lines[0].starts_with("e2e_all scenario=W23.full status=FAIL "));
+            assert!(lines[0].contains(" root=W23.full/"));
+            // The cleanup also runs once the watchdog dropped the journey.
+            let mut restored = false;
+            let lines = indexed_lines(
+                "W23.full",
+                harness,
+                &mut restored,
+                async |_: &mut bool| std::future::pending::<TestResult>().await,
+                async |restored: &mut bool| {
+                    *restored = true;
+                    Ok(())
+                },
+            )
+            .await;
+            assert!(restored);
+            assert!(lines[0].contains("status=FAIL") && lines[0].contains("cause=no-progress"));
+            // The next row of the batch starts clean and keeps its PASS.
+            let lines = indexed_lines(
+                "W10.full",
+                harness,
+                &mut (),
+                async |_: &mut ()| {
+                    report("e2e_all scenario=W10.full status=PASS seconds=1.000");
+                    Ok(())
+                },
+                async |_: &mut ()| Ok(()),
+            )
+            .await;
+            assert_eq!(
+                lines,
+                ["e2e_all scenario=W10.full status=PASS seconds=1.000"]
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn a_row_may_pass_over_another_rows_unreleased_fixture_but_not_its_own() -> TestResult {
+        let harness = Box::leak(Box::new(Harness::new(true, None)));
+        let watch = new_watch(harness);
+        let _active = watch.enter();
+        assert!(harness.owns("C03.full/fixture1-released"));
+        assert!(harness.owns("C03/fixture1-released"));
+        assert!(!harness.owns("C04.full/fixture1-released"));
+        assert!(!harness.owns("core/fixture1-released"));
+        Ok(())
     }
 
     #[test]
@@ -273,7 +397,12 @@ mod tests {
                 error.as_ref().err().map(|error| classify(error.as_ref())),
                 Some(Cause::Precondition { .. })
             ));
-            assert!(harness.fixture_gate(test_fixture(0), 0).is_err());
+            assert!(
+                harness
+                    .fixture_gate(test_fixture(0), 0, async || Ok(false))
+                    .await
+                    .is_err()
+            );
             let idle = new_watch(harness);
             let error = idle
                 .run(None, "no wall bound", std::future::pending::<TestResult>())

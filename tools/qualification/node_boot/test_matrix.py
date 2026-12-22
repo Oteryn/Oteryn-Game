@@ -121,13 +121,13 @@ class CoverageTests(unittest.TestCase):
                "                character_prep::indexed_with_position_restore(\n"
                "                    \"{sid}\",\n                    clients,\n                    {idx},\n"
                "                    async |fixture| {call},\n                )\n"
-               "                .await?;\n            }}\n")
+               "                .await;\n            }}\n")
         good = "full_row_w10::run_packet(clients, fixture).await"
         with tempfile.TemporaryDirectory() as tmp:
             world = Path(tmp) / matrix.CLIENT_PHASES / "world.rs"
             world.parent.mkdir(parents=True)
             passed = ("            if e2e_row_selected(3) {{\n"
-                      "                full_row_w11::run_packet(\"{sid}\", clients).await?;\n            }}\n")
+                      "                full_row_w11::run_packet(\"{sid}\", clients).await;\n            }}\n")
             (world.parent / "full_row_w11.rs").write_text(
                 'format!("e2e_all scenario=W11.full status={status}")')
             world.write_text(row.format(n=1, sid="W23.full", idx=1, call=good)

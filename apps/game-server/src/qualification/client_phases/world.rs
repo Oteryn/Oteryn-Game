@@ -1259,6 +1259,9 @@ pub(super) async fn journeys(
         let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         return interaction_sweep::run(&sweep.clients(clients), world, &bytes).await;
     }
+    // A fixture left behind between groups fails the stage at its end, after
+    // the rows that do not need it had their turn.
+    let mut packets_released: TestResult = Ok(());
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;
@@ -1286,7 +1289,7 @@ pub(super) async fn journeys(
         mod full_e2ef6;
         let verified_deaths = include!("full_e2ef6_mount.rs");
         if groups.runs("rows") {
-            release_row_characters(clients).await?;
+            packets_released = packets_released.and(all_characters_released(clients).await);
             if e2e_row_selected(1) {
                 verdict::indexed("C03.full", async {
                     full_row_c03::run_packet(clients).await;
@@ -1386,7 +1389,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w23::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(15) {
                 verdict::indexed("W15d.full", async {
@@ -1402,7 +1405,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w15a::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(17) {
                 character_prep::indexed_with_position_restore(
@@ -1411,7 +1414,7 @@ pub(super) async fn journeys(
                     W10_CHARACTER,
                     async |fixture| full_row_w10::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(18) {
                 verdict::indexed("W08.full", async {
@@ -1442,7 +1445,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(22) {
-                full_row_w11::run_packet("W11.full", clients).await?;
+                full_row_w11::run_packet("W11.full", clients).await;
             }
             if e2e_row_selected(23) {
                 verdict::indexed("W05a.full", async {
@@ -1530,7 +1533,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w16::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(35) {
                 verdict::indexed("W13.full", async {
@@ -1554,7 +1557,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w05c::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(38) {
                 verdict::indexed("W04.full", async {
@@ -1570,7 +1573,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w02::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(40) {
                 verdict::indexed("W01c.full", async {
@@ -1866,7 +1869,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_m10::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(81) {
                 verdict::indexed("M09.full", async {
@@ -1897,16 +1900,25 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(85) {
-                full_e2ef19::run_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("S04b.full", async {
+                    full_e2ef19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(86) {
-                full_e2ef18::run_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("C14.full", async {
+                    full_e2ef18::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(87) {
-                full_e2ef20::run_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("E02.full", async {
+                    full_e2ef20::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(88) {
                 verdict::indexed("C01.client", async {
@@ -1951,8 +1963,11 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(227) {
-                client_row_c07::run_client_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("C07.client", async {
+                    client_row_c07::run_client_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(94) {
                 verdict::indexed("C09.client", async {
@@ -2017,7 +2032,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| client_row_c16b::run_packet(clients, world, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(103) {
                 verdict::indexed("C16c.client", async {
@@ -2544,7 +2559,7 @@ pub(super) async fn journeys(
                     0,
                     async |fixture| client_row_p16::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(173) {
                 verdict::indexed("P17.client", async {
@@ -2931,16 +2946,12 @@ pub(super) async fn journeys(
         if groups.runs("f5") {
             full_e2ef5::run(clients, world).await;
         }
-        for index in 0..clients.accounts.len() {
-            wait_character_released(clients, index).await?;
-        }
+        packets_released = packets_released.and(all_characters_released(clients).await);
         if groups.runs("f4") {
             include!("full_e2ef4_mount.rs");
         }
         // F4 can drop its socket; require terminal release before the next journey.
-        for index in 0..clients.accounts.len() {
-            wait_character_released(clients, index).await?;
-        }
+        packets_released = packets_released.and(all_characters_released(clients).await);
         if groups.runs("rows") {
             if e2e_row_selected(233) {
                 verdict::indexed("G01.full", async {
@@ -3230,7 +3241,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_i17d::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(274) {
                 verdict::indexed("I18a.full", async {
@@ -3402,7 +3413,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(298) {
                 // Requires current Premium.
-                full_row_w15c::run_packet("W15c.full", clients).await?;
+                full_row_w15c::run_packet("W15c.full", clients).await;
             }
             if e2e_row_selected(299) {
                 verdict::indexed("W19b.full", async {
@@ -3418,7 +3429,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w19c::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(301) {
                 verdict::indexed("W19d.full", async {
@@ -3463,13 +3474,13 @@ pub(super) async fn journeys(
                 .await;
             }
         }
-        for index in 0..clients.accounts.len() {
-            wait_character_released(clients, index).await?;
+        packets_released = packets_released.and(all_characters_released(clients).await);
+        if packets_released.is_ok() {
+            evidence(&format!(
+                "world_fixture role=packets phase=terminal_release accounts={}",
+                clients.accounts.len()
+            ));
         }
-        evidence(&format!(
-            "world_fixture role=packets phase=terminal_release accounts={}",
-            clients.accounts.len()
-        ));
     }
     let mp_selected = groups.runs("mp");
     let sweep_selected = groups.runs("creature_sweep")
@@ -3505,7 +3516,7 @@ pub(super) async fn journeys(
     // The core/profile pair has not inherited packet movement, loot or death.
     if !groups.runs("core") {
         evidence("e2e_groups core=skipped");
-        return Ok(());
+        return packets_released;
     }
     let profile_result = profile_journey(clients, world, &bytes, &metadata.spawns).await;
     if let Err(error) = &profile_result {
@@ -3620,7 +3631,7 @@ pub(super) async fn journeys(
     ));
 
     drop(client);
-    profile_result
+    profile_result.and(packets_released)
 }
 
 async fn profile_journey(

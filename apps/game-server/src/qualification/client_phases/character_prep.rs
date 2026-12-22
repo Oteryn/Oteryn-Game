@@ -312,28 +312,56 @@ pub(super) async fn from_npc_fixture<T>(
         run(client).await
     })
     .await;
-    fixture.restore(clients).await?;
-    outcome?
+    let restored = fixture.restore(clients).await;
+    journey_error_first(
+        row,
+        outcome.unwrap_or_else(|elapsed| Err(elapsed.into())),
+        restored,
+    )
 }
 
-/// Keep the restored position outside the watchdog's cancellation boundary.
+/// A failed restore fails the row, but never replaces the journey's own error.
+fn journey_error_first<T>(
+    row: &str,
+    outcome: TestResult<T>,
+    restored: TestResult,
+) -> TestResult<T> {
+    match (outcome, restored) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Ok(_), Err(error)) => Err(error),
+        (Err(error), Ok(())) => Err(error),
+        (Err(error), Err(restore)) => {
+            evidence(&format!(
+                "FIXTURE_PLACEMENT row={row} purpose=restore-start error={restore}"
+            ));
+            Err(error)
+        }
+    }
+}
+
+/// Keep the restored position outside the watchdog's cancellation boundary but
+/// inside the row, so a failed restore fails this row only.
 pub(super) async fn indexed_with_position_restore(
     row: &'static str,
     clients: &SeamClients<'_>,
     index: usize,
     run: impl AsyncFnOnce(&mut PositionFixture),
-) -> TestResult {
-    let mut fixture = PositionFixture {
+) {
+    let fixture = PositionFixture {
         row,
         index,
         origin: None,
     };
-    verdict::indexed(row, async {
-        run(&mut fixture).await;
-        release_row_characters(clients).await
-    })
+    verdict::indexed_with_cleanup(
+        row,
+        fixture,
+        async |fixture| {
+            run(fixture).await;
+            release_row_characters(clients).await
+        },
+        async |fixture| fixture.restore(clients).await,
+    )
     .await;
-    fixture.restore(clients).await
 }
 
 pub(super) fn spawn_start(
@@ -375,4 +403,28 @@ pub(super) fn item_id(key: &str) -> TestResult<u32> {
         .strip_prefix("oteryn:item.tibia.i")
         .ok_or("seeded item has no numeric Tibia id")?
         .parse()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_restore_fails_the_row_without_hiding_the_journey_error() {
+        let text = |result: TestResult| result.map_err(|error| error.to_string());
+        let first = |outcome, restored| text(journey_error_first("W23.full", outcome, restored));
+        assert_eq!(first(Ok(()), Ok(())), Ok(()));
+        assert_eq!(
+            first(Ok(()), Err("restore".into())),
+            Err("restore".to_owned())
+        );
+        assert_eq!(
+            first(Err("journey".into()), Ok(())),
+            Err("journey".to_owned())
+        );
+        assert_eq!(
+            first(Err("journey".into()), Err("restore".into())),
+            Err("journey".to_owned())
+        );
+    }
 }
