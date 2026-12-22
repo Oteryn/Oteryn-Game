@@ -172,6 +172,35 @@ pub(super) async fn place_released_character(
     Ok(())
 }
 
+/// Set one quest track of a released character. Rows declare it as seeded and never use it for
+/// the state they are to prove.
+pub(super) async fn seed_quest_track(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+    track: &str,
+    value: i64,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    quest_sweep::write_track(
+        &mut tx,
+        &clients.characters[index],
+        &quest_sweep::SeedRow {
+            quest: quest.to_owned(),
+            track: track.to_owned(),
+            value,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 fn nearby_start(
     world: &BundleWorld,
     target: TilePos,

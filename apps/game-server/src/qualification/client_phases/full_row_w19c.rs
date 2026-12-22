@@ -16,11 +16,18 @@ use std::collections::{BTreeMap, BTreeSet};
 const NPC: &str = "oteryn:npc.stan";
 const TRUMPET: u32 = 6572;
 const PLAYED_TRUMPET: u32 = 6573;
+const GOLD_COIN: u32 = 3031;
+const TRUMPET_PRICE: u32 = 80;
 
 pub(super) async fn run_packet(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
 ) {
+    character_prep::declare_seeded(
+        "W19c.full",
+        "gold-coins-80,seller-placement",
+        "Buy one trumpet from its authored seller within the row budget",
+    );
     let started = std::time::Instant::now();
     let result = character_prep::from_npc_fixture(
         clients,
@@ -240,6 +247,9 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> Tes
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    character_prep::grant_items(&client, &[(GOLD_COIN, TRUMPET_PRICE)]).await?;
+    logout(&mut client).await?;
+    client = connect_world(clients, 0xe5).await?;
     let index = provisioning::item_index()?;
     let trumpet = provisioning::item_reference(&index, TRUMPET)?;
     let played = provisioning::item_reference(&index, PLAYED_TRUMPET)?;
