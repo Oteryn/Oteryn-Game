@@ -456,6 +456,7 @@ fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
     })
 }
 
+#[cfg(not(windows))]
 #[derive(Clone, Copy, PartialEq)]
 enum QuickCase {
     Restored,
@@ -561,7 +562,17 @@ fn quick_login_topology(case: QuickCase) -> TestResult {
             } else {
                 first.channel_id
             };
-            assert_eq!(result, (character, Some(channel)));
+            assert_eq!(result, (character, Some(channel.clone())));
+            let saved = config
+                .device_sessions
+                .saved_topology(MiscellaneousPreferences {
+                    quick_login: true,
+                    ..options()
+                });
+            assert_eq!(
+                saved.map(|saved| (saved.world_id, saved.channel_id)),
+                Some((config.world_ref.clone(), channel))
+            );
             let presented = usize::from(!restored);
             assert_eq!(topologies.load(Ordering::SeqCst), presented);
             assert_eq!(characters.load(Ordering::SeqCst), presented);

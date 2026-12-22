@@ -9,7 +9,7 @@ repository: Oteryn/Oteryn-Game
 base_branch: staging
 branch: claude/happy-davinci-ijz3wy-crvg5
 pr: null
-base_sha: 026b90359f
+base_sha: 026b90359ff5a94c6b2f083895c20b235a30f59a
 migration: no
 created_at: 2026-12-22
 updated_at: 2026-12-22
@@ -35,6 +35,12 @@ owned_paths:
 - Quick login enters the last World and Channel; if they or the character are gone, the normal
   choosers appear without a second sign-in. A file saved before this change has no World, so the
   topology chooser appears once, as before.
+
+## Open gaps
+
+- P3 backlog: a reveal marks the dock layout changed even when Containers is already open, so each
+  opened container or corpse costs one layout write.
+- No test covers a saved closed Containers flag staying closed across a login.
 
 ## Validation
 

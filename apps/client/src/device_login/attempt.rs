@@ -394,16 +394,23 @@ impl DeviceAttempt {
             channel_id: None,
         })
     }
-    pub fn remember_selection(
+    pub fn remember_selection(&self, character: &str, channel: Option<&str>) {
+        self.remember(character, None, channel);
+    }
+    /// Remembers the character and the World and Channel it entered.
+    pub(crate) fn remember_entry(
         &self,
         character: &str,
-        pair: Option<&crate::character_selection::TopologySelection>,
+        pair: &crate::character_selection::TopologySelection,
     ) {
+        self.remember(character, Some(&pair.world_id), Some(&pair.channel_id));
+    }
+    fn remember(&self, character: &str, world: Option<&str>, channel: Option<&str>) {
         if let Some(folder) = &self.folder {
             let data = LastCharacter {
                 character: character.into(),
-                world: pair.map(|pair| pair.world_id.clone()),
-                channel: pair.map(|pair| pair.channel_id.clone()),
+                world: world.map(String::from),
+                channel: channel.map(String::from),
             };
             if let Ok(bytes) = serde_json::to_vec(&data)
                 && std::fs::write(folder.join("last-character.next"), bytes).is_ok()

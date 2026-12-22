@@ -355,7 +355,7 @@ pub(super) async fn authorize(
                         return Err(rejected(PublicClass::RetryLogin));
                     };
                     if let Some(attempt) = &device {
-                        attempt.remember_selection(&character_id, Some(&pair));
+                        attempt.remember_entry(&character_id, &pair);
                     }
                     return Ok(Authorized {
                         ticket,
