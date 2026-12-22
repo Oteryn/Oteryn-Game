@@ -280,6 +280,12 @@ async fn retired_purchase_without_backpack(
     let (reply, _) = wire::full::decode_reply_with_extensions(payload, false, true).map_err(debug)?;
     assert_eq!(reply.refusal, 12);
     assert!(owner.states.command_ingress.resumable(admitted));
-    assert_eq!(full_board(owner, admitted, 4, 0, "").await?.refusal, 0);
+    // This session negotiated the claimed flag, so its follow-up reply carries it too.
+    let query = admitted.continuity.next_command_id;
+    let replies = serve_from(owner, admitted, query, &[full_request(4, 0, "")]).await?;
+    assert_eq!(replies[0].1, CommandStatus::Accepted, "{replies:?}");
+    let (reply, _) =
+        wire::full::decode_reply_with_extensions(&replies[0].2, false, true).map_err(debug)?;
+    assert_eq!(reply.refusal, 0);
     Ok(())
 }

@@ -18,63 +18,71 @@ use tokio::io::AsyncWriteExt;
 struct Recipe {
     gem: u16,
     shrine: u16,
-    output: u16,
     count: u32,
 }
 
-// Crystal 201189f8 data-global/scripts/actions/other/enchanting.lua:1-4,13-41,76-102.
-// Each shrine consumes the entire source stack at 300 mana and 2 soul per gem.
+// Global removed gem enchanting at the elemental shrines and on weapons. Only the
+// Rainbow Shield and the worn Firewalker Boots still take an enchanted gem.
 const AZURE: Recipe = Recipe {
     gem: 3029,
     shrine: 153,
-    output: 675,
     count: 1,
 };
 const GREEN: Recipe = Recipe {
     gem: 3032,
     shrine: 161,
-    output: 677,
     count: 50,
 };
 const RED: Recipe = Recipe {
     gem: 3030,
     shrine: 149,
-    output: 676,
     count: 100,
 };
+/// Live gem use on a carried Rainbow Shield. The shrine only builds the map.
+const LIVE: Recipe = Recipe {
+    gem: 676,
+    shrine: 153,
+    count: 3,
+};
+const RAINBOW_SHIELD: u16 = 8077;
+const FIERY_RAINBOW_SHIELD: u16 = 8078;
 
 fn key(id: u16) -> String {
     format!("oteryn:item.tibia.i{id}")
 }
 
 #[test]
-fn azure_shrine_consumes_single_gem_at_exact_cost() -> TestResult {
+fn azure_shrine_refuses_single_gem_without_spending() -> TestResult {
     check(
         AZURE,
-        Case::Shrine,
-        "azure_shrine_consumes_single_gem_at_exact_cost",
+        Case::Refused(Refusal::Retired),
+        "azure_shrine_refuses_single_gem_without_spending",
     )
 }
 
 #[test]
-fn green_shrine_consumes_stack_at_exact_cost() -> TestResult {
+fn green_shrine_refuses_stack_without_spending() -> TestResult {
     check(
         GREEN,
-        Case::Shrine,
-        "green_shrine_consumes_stack_at_exact_cost",
+        Case::Refused(Refusal::Retired),
+        "green_shrine_refuses_stack_without_spending",
     )
 }
 
 #[test]
-fn red_shrine_consumes_stack_at_exact_cost() -> TestResult {
-    check(RED, Case::Shrine, "red_shrine_consumes_stack_at_exact_cost")
+fn red_shrine_refuses_stack_without_spending() -> TestResult {
+    check(
+        RED,
+        Case::Refused(Refusal::Retired),
+        "red_shrine_refuses_stack_without_spending",
+    )
 }
 
 #[test]
 fn stale_shrine_refuses_without_spending() -> TestResult {
     check(
         AZURE,
-        Case::Refused(UseDisposition::StaleState),
+        Case::Refused(Refusal::Stale),
         "stale_shrine_refuses_without_spending",
     )
 }
@@ -83,7 +91,7 @@ fn stale_shrine_refuses_without_spending() -> TestResult {
 fn distant_shrine_refuses_without_spending() -> TestResult {
     check(
         AZURE,
-        Case::Refused(UseDisposition::TooFar),
+        Case::Refused(Refusal::Distant),
         "distant_shrine_refuses_without_spending",
     )
 }
@@ -92,15 +100,22 @@ fn distant_shrine_refuses_without_spending() -> TestResult {
 fn shrine_without_output_slot_refuses_without_spending() -> TestResult {
     check(
         AZURE,
-        Case::Refused(UseDisposition::NoRoom),
+        Case::Refused(Refusal::NoSlot),
         "shrine_without_output_slot_refuses_without_spending",
     )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    Retired,
+    Stale,
+    Distant,
+    NoSlot,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
-    Shrine,
-    Refused(UseDisposition),
+    Refused(Refusal),
     LostReply,
     LostCommitAck,
     Superseded,
@@ -108,20 +123,20 @@ enum Case {
 }
 
 #[test]
-fn lost_shrine_reply_replays_after_resume_and_charges_once() -> TestResult {
+fn lost_gem_use_reply_replays_after_resume_and_charges_once() -> TestResult {
     check(
-        AZURE,
+        LIVE,
         Case::LostReply,
-        "lost_shrine_reply_replays_after_resume_and_charges_once",
+        "lost_gem_use_reply_replays_after_resume_and_charges_once",
     )
 }
 
 #[test]
-fn shrine_commit_ack_loss_recovers_original_outcome_and_applies_vitals_once() -> TestResult {
+fn gem_use_commit_ack_loss_recovers_original_outcome_and_keeps_vitals() -> TestResult {
     check(
-        AZURE,
+        LIVE,
         Case::LostCommitAck,
-        "shrine_commit_ack_loss_recovers_original_outcome_and_applies_vitals_once",
+        "gem_use_commit_ack_loss_recovers_original_outcome_and_keeps_vitals",
     )
 }
 
@@ -135,9 +150,9 @@ fn resumed_shrine_rejects_command_from_superseded_generation() -> TestResult {
 }
 
 #[test]
-fn durable_weapon_and_ammunition_enchanting_matches_crystal_matrix() -> TestResult {
+fn enchanted_gems_refuse_retired_weapons_and_enchant_the_rainbow_shield() -> TestResult {
     check_cases(
-        "durable_weapon_and_ammunition_enchanting_matches_crystal_matrix",
+        "enchanted_gems_refuse_retired_weapons_and_enchant_the_rainbow_shield",
         || {
             for element in 0..4 {
                 scenario(AZURE, Case::Weapons(element))?;
@@ -173,10 +188,11 @@ fn check_cases(
 )]
 fn scenario(recipe: Recipe, case: Case) -> TestResult {
     let refusal = match case {
-        Case::Refused(disposition) => Some(disposition),
+        Case::Refused(refusal) => Some(refusal),
         _ => None,
     };
-    let player_x = if refusal == Some(UseDisposition::TooFar) {
+    let live = matches!(case, Case::LostReply | Case::LostCommitAck);
+    let player_x = if refusal == Some(Refusal::Distant) {
         3
     } else {
         6
@@ -210,6 +226,7 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
         let index = native.item_index().ok_or("index")?;
         let shrine = key(recipe.shrine);
         let gem = key(recipe.gem);
+        let shield = key(RAINBOW_SHIELD);
         let bag = "oteryn:item.tibia.i2854";
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
@@ -311,7 +328,7 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
-        if recovery.is_some() {
+        if recovery.is_some() || matches!(case, Case::Weapons(_)) {
             deps.runtime
                 .lock()
                 .await
@@ -341,9 +358,12 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
             return harness.cleanup().await;
         }
         let mut items = vec![(gem.as_str(), i64::from(recipe.count))];
-        if refusal == Some(UseDisposition::NoRoom) {
-            // A legacy over-capacity bag still has no free slot after the gem stack is retired.
+        if refusal == Some(Refusal::NoSlot) {
+            // A full bag must not change the refusal of the retired recipe.
             items.extend(std::iter::repeat_n(("oteryn:item.tibia.i3447", 1), 20));
+        }
+        if live {
+            items.push((shield.as_str(), 1));
         }
         super::item_look_fixtures::seed_main_backpack(&harness, &items).await?;
 
@@ -363,7 +383,7 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
             use_with: None,
             use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
                 placement,
-                expected_revision: u64::from(refusal == Some(UseDisposition::StaleState)),
+                expected_revision: u64::from(refusal == Some(Refusal::Stale)),
             })),
             use_with_position: None,
         };
@@ -387,8 +407,18 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                     .await?,
             )
         };
+        let crafts = async || -> TestResult<i64> {
+            Ok(
+                sqlx::query_scalar("SELECT count(*) FROM game_item_craft_records")
+                    .fetch_one(&harness.pool)
+                    .await?,
+            )
+        };
         let mut before = durable().await?;
         let definition = reference(&gem).ok_or("gem reference")?;
+        let target = live
+            .then(|| reference(&shield).ok_or("shield reference"))
+            .transpose()?;
         if case == Case::Superseded {
             owner.states.command_ingress.admit(admitted.game_session_id);
             let resumed = resume(&owner, admitted).await?;
@@ -399,6 +429,7 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                 UseWire::Resolve {
                     intent,
                     definition,
+                    target,
                     discard_reply: false,
                 },
                 1,
@@ -407,7 +438,8 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
             )
             .await?;
             assert_eq!(
-                reply, None,
+                reply,
+                Reply::Superseded,
                 "the predecessor's command never entered dispatch"
             );
         } else {
@@ -417,7 +449,8 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                 UseWire::Resolve {
                     intent,
                     definition,
-                    discard_reply: matches!(case, Case::LostReply | Case::LostCommitAck),
+                    target,
+                    discard_reply: live,
                 },
                 1,
                 1,
@@ -427,8 +460,8 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
             if case == Case::LostReply {
                 // The original peer shuts down its write half and drops its unread result.
                 // The new peer retries the same USE under the successor generation.
-                assert_eq!(reply, None);
-                assert_eq!(durable().await?, Some((0, 0)));
+                assert_eq!(reply, Reply::Unread);
+                assert_eq!(crafts().await?, 1);
                 let resumed = resume(&owner, lost).await?;
                 let generation = resumed.continuity.connection_generation;
                 let (after, replay, _) = exchange(
@@ -442,12 +475,12 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                 .await?;
                 assert_eq!(
                     replay,
-                    Some((CommandStatus::DuplicateReplay, UseDisposition::Committed))
+                    Reply::Result(CommandStatus::DuplicateReplay, UseDisposition::Committed)
                 );
                 assert_eq!(after.continuity.next_command_id, 2);
             } else if case == Case::LostCommitAck {
-                assert_eq!(reply, None);
-                assert_eq!(durable().await?, Some((0, 0)));
+                assert_eq!(reply, Reply::Unread);
+                assert_eq!(crafts().await?, 1);
                 let command = crate::foundation::CommandRef::new(
                     lost.game_session_id,
                     crate::foundation::CommandId::new(1).map_err(debug)?,
@@ -471,12 +504,15 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
                 );
                 assert!(!owner.states.command_ingress.pending_reconciliation(command));
             } else {
+                // A stale map target asks the client for a fresh map. Every current
+                // shrine answers the retired recipe before range and bag space.
                 assert_eq!(
                     reply,
-                    Some((
-                        CommandStatus::Accepted,
-                        refusal.unwrap_or(UseDisposition::Committed)
-                    ))
+                    if refusal == Some(Refusal::Stale) {
+                        Reply::MapResync
+                    } else {
+                        Reply::Result(CommandStatus::Accepted, UseDisposition::NothingToUse)
+                    }
                 );
             }
         }
@@ -505,26 +541,20 @@ fn scenario(recipe: Recipe, case: Case) -> TestResult {
             sqlx::query_scalar("SELECT enchanting FROM game_item_craft_records")
                 .fetch_all(&harness.pool)
                 .await?;
-        if refusal.is_some() || case == Case::Superseded {
-            assert_eq!((vitals.mana, vitals.soul), (mana, soul));
+        // The live recipe has no mana or soul cost, so no case may change the vitals.
+        assert_eq!((vitals.mana, vitals.soul), (mana, soul));
+        if live {
+            let unspent = (i32::try_from(mana)?, i32::try_from(soul)?);
+            assert!(durable().await?.is_none_or(|saved| saved == unspent));
+            assert_eq!(input, (i64::from(recipe.count) - 1, 1));
+            assert_eq!(outputs, [(key(FIERY_RAINBOW_SHIELD), 1, None)]);
+            assert_eq!(proofs.len(), 1);
+            assert_gem_proof(&proofs[0], &gem, RAINBOW_SHIELD)?;
+        } else {
             assert_eq!(durable().await?, before);
             assert_eq!(input, (i64::from(recipe.count), 1));
             assert!(outputs.is_empty());
             assert!(proofs.is_empty());
-        } else {
-            assert_eq!((vitals.mana, vitals.soul), (0, 0));
-            assert_eq!(durable().await?, Some((0, 0)));
-            assert_eq!(input, (0, 2));
-            assert_eq!(
-                outputs,
-                [(key(recipe.output), i64::from(recipe.count), None)]
-            );
-            assert_eq!(proofs.len(), 1);
-            assert_eq!(proofs[0]["shrine"], recipe.shrine);
-            let debits = proofs[0]["debits"].as_array().ok_or("enchanting debits")?;
-            assert_eq!(debits.len(), 1);
-            assert_eq!(debits[0]["before"]["definition_production_key"], gem);
-            assert_eq!(debits[0]["count"], recipe.count);
         }
         drop(owner);
         drop(authority);
@@ -544,9 +574,25 @@ struct Donor {
     rules: WeaponRecipes,
 }
 
-// Crystal 201189f8 data-global/scripts/actions/other/enchanting.lua:23-41,115-134.
-// The donor transforms the whole target (1000 charges for weapons, existing count for
-// ammunition) and removes exactly one enchanted gem. There is no mana or soul debit.
+/// One enchanted gem and one whole target are debited, without a mana or soul cost.
+fn assert_gem_proof(proof: &serde_json::Value, gem: &str, target: u16) -> TestResult {
+    assert!(proof["cost"].is_null());
+    assert_eq!(proof["shrine"], target);
+    let debits = proof["debits"].as_array().ok_or("gem use debits")?;
+    assert_eq!(debits.len(), 2);
+    assert_eq!(debits[0]["before"]["definition_production_key"], gem);
+    assert_eq!(debits[0]["count"], 1);
+    assert_eq!(
+        debits[1]["before"]["definition_production_key"],
+        key(target)
+    );
+    assert_eq!(debits[1]["count"], 1);
+    Ok(())
+}
+
+// Crystal 201189f8 data-global/scripts/actions/other/enchanting.lua:23-41,115-134 lists
+// the donor targets. Global retired every weapon and ammunition target; the Rainbow
+// Shield is the only one that still takes one enchanted gem.
 async fn weapon_matrix(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -588,6 +634,7 @@ async fn weapon_matrix(
             .ok_or("vitals")
     };
     let before = live().await?;
+    let mut enchanted = 0;
     for (index, (target, outputs)) in recipes.weapons.into_iter().enumerate() {
         let command_id = u64::try_from(index)? + 1;
         let target_item = id(72 + u8::try_from(index)?);
@@ -612,51 +659,51 @@ async fn weapon_matrix(
             )
             .await
             .ok_or("weapon craft result")?;
+        let enchants = target == RAINBOW_SHIELD;
         assert_eq!(
             outcome.disposition,
-            UseDisposition::Committed,
+            if enchants {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::NothingToUse
+            },
             "gem {gem}, target {target}"
         );
-        let (output, quantity, charges, proof): (String, i64, Option<i32>, serde_json::Value) =
-            sqlx::query_as(
-                "SELECT i.definition_production_key,i.quantity,t.charges,c.enchanting
+        let crafted: Option<(String, i64, Option<i32>, serde_json::Value)> = sqlx::query_as(
+            "SELECT i.definition_production_key,i.quantity,t.charges,c.enchanting
                 FROM game_item_craft_records c
                 JOIN game_item_instances i ON i.minted_transaction_id=c.transaction_id
                 LEFT JOIN game_item_timed_states t USING(item_instance_id)
                 WHERE c.command_id=$1::text::numeric AND i.lifecycle=1",
-            )
-            .bind(command_id.to_string())
-            .fetch_one(&harness.pool)
-            .await?;
-        assert_eq!(
-            (output, quantity, charges),
-            (
-                key(outputs[element]),
-                target_count(target),
-                (!matches!(target, 3447 | 8077)).then_some(1000),
-            )
-        );
-        assert!(proof["cost"].is_null());
-        assert_eq!(proof["shrine"], target);
-        let debits = proof["debits"].as_array().ok_or("weapon debit proof")?;
-        assert_eq!(debits.len(), 2);
-        assert_eq!(debits[0]["before"]["definition_production_key"], gem);
-        assert_eq!(debits[0]["count"], 1);
-        assert_eq!(
-            debits[1]["before"]["definition_production_key"],
-            key(target)
-        );
-        assert_eq!(debits[1]["count"], target_count(target));
+        )
+        .bind(command_id.to_string())
+        .fetch_optional(&harness.pool)
+        .await?;
+        if enchants {
+            let (output, quantity, charges, proof) = crafted.ok_or("shield craft record")?;
+            assert_eq!(
+                (output, quantity, charges),
+                (key(outputs[element]), 1, None)
+            );
+            assert_gem_proof(&proof, &gem, target)?;
+        } else {
+            assert!(crafted.is_none(), "gem {gem}, target {target}");
+        }
         let (gem_left, target_left): (i64, i64) = sqlx::query_as(
             "SELECT g.quantity,t.quantity FROM game_item_instances g CROSS JOIN game_item_instances t
              WHERE g.item_instance_id=encode($1,'hex')::uuid AND t.item_instance_id=encode($2,'hex')::uuid",
         ).bind(id(71).as_slice()).bind(target_item.as_slice()).fetch_one(&harness.pool).await?;
+        enchanted += i64::from(enchants);
         assert_eq!(
             (gem_left, target_left),
-            (gem_count - i64::try_from(command_id)?, 0)
+            (
+                gem_count - enchanted,
+                if enchants { 0 } else { target_count(target) }
+            )
         );
         assert_eq!(live().await?, before);
     }
+    assert_eq!(enchanted, 1);
     Ok(())
 }
 
@@ -696,12 +743,22 @@ enum UseWire {
     Resolve {
         intent: UseIntent,
         definition: std::num::NonZeroU32,
+        target: Option<std::num::NonZeroU32>,
         discard_reply: bool,
     },
     Replay(Vec<u8>),
 }
 
-type Reply = Option<(CommandStatus, UseDisposition)>;
+#[derive(Debug, PartialEq, Eq)]
+enum Reply {
+    /// The client dropped its connection without reading a result.
+    Unread,
+    /// The connection generation is no longer current.
+    Superseded,
+    /// The map target is stale, so the client must ask for a fresh map.
+    MapResync,
+    Result(CommandStatus, UseDisposition),
+}
 
 async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -714,13 +771,16 @@ async fn exchange(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let client_task = async {
         let mut source = None;
+        let mut target_handle = None;
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client)
                 .await
                 .map_err(|error| format!("snapshot: {error}"))?;
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
             if envelope.message_type() == MessageType::SnapshotChunk
-                && let UseWire::Resolve { definition, .. } = &wire
+                && let UseWire::Resolve {
+                    definition, target, ..
+                } = &wire
             {
                 let (_, domains) =
                     oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?;
@@ -733,11 +793,15 @@ async fn exchange(
                                 domain.payload,
                             )
                             .map_err(debug)?;
-                        source = inventory
-                            .entries
-                            .iter()
-                            .find(|entry| entry.item_definition_ref == *definition)
-                            .map(|entry| entry.handle);
+                        let handle = |definition: std::num::NonZeroU32| {
+                            inventory
+                                .entries
+                                .iter()
+                                .find(|entry| entry.item_definition_ref == definition)
+                                .map(|entry| entry.handle)
+                        };
+                        source = handle(*definition);
+                        target_handle = target.and_then(handle);
                     }
                 }
             }
@@ -748,10 +812,16 @@ async fn exchange(
         let (actual, discard_reply) = match wire {
             UseWire::Resolve {
                 mut intent,
+                target,
                 discard_reply,
                 ..
             } => {
                 intent.target = UseTarget::Item(source.ok_or("current gem handle")?);
+                if target.is_some() {
+                    intent.use_with_map_item = Some(MapUseTarget::Item(
+                        target_handle.ok_or("current shield handle")?,
+                    ));
+                }
                 (
                     encode_item_use_intent(&intent).map_err(debug)?,
                     discard_reply,
@@ -771,7 +841,7 @@ async fn exchange(
         client.write_all(&frame).await?;
         client.shutdown().await?;
         if discard_reply {
-            return Ok((None, actual));
+            return Ok((Reply::Unread, actual));
         }
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client)
@@ -780,12 +850,22 @@ async fn exchange(
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
             if envelope.message_type() == MessageType::ProtocolError {
                 let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())?;
+                if error.error_code
+                    == oteryn_protocol_oteryn::FoundationProtocolError::StateRevisionMismatch.code()
+                {
+                    assert_eq!(
+                        error.disposition,
+                        oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                    );
+                    assert_eq!(error.related_command_id, command_id);
+                    return Ok::<_, Box<dyn std::error::Error>>((Reply::MapResync, actual));
+                }
                 assert_eq!(
                     error.error_code,
                     oteryn_protocol_oteryn::FoundationProtocolError::StaleConnectionGeneration
                         .code()
                 );
-                return Ok::<_, Box<dyn std::error::Error>>((None, actual));
+                return Ok((Reply::Superseded, actual));
             }
             if envelope.message_type() == MessageType::CommandResult {
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
@@ -793,7 +873,7 @@ async fn exchange(
                     let disposition =
                         oteryn_protocol_oteryn::world_object::decode_use_result(result.payload)
                             .map_err(debug)?;
-                    return Ok((Some((result.status, disposition)), actual));
+                    return Ok((Reply::Result(result.status, disposition), actual));
                 }
             }
         }

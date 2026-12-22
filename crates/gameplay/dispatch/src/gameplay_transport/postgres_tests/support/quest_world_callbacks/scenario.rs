@@ -2811,6 +2811,7 @@ fn scenario_case(
             || barbarian
             || koshei
             || cook_journey
+            || cook
             || recifar
             || shards_research
             || light
@@ -3253,6 +3254,7 @@ fn scenario_case(
             || premium_classic_reward
             || name.contains("l8-hunter-")
             || koshei
+            || cook
             || paradox_source_probe
             || paradox_journey
             || name == "nx6-wayfarer"

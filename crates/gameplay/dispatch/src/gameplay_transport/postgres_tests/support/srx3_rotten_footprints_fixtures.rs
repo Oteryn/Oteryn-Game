@@ -41,6 +41,7 @@ pub(super) async fn exercise(
     } else {
         &[D::West]
     };
+    super::first_step_statics::load_first_step_statics(owner)?;
     for direction in directions {
         owner.clock_origin = owner
             .clock_origin

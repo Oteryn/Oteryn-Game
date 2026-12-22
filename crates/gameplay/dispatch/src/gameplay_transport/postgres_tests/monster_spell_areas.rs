@@ -102,6 +102,13 @@ fn fixture_input(caster: &str) -> TestResult<NativeGameplayInput> {
         behavior.movement.can_walk = false;
         behavior.attacks.clear();
         record.monster_melee = None;
+        // A source Item body is valid only while one of the kept schedules casts it.
+        record.source_item_abilities.retain(|ability| {
+            behavior
+                .defenses
+                .iter()
+                .any(|schedule| schedule.ability == ability.target)
+        });
         if key == CANDY_HORROR {
             // Crystal 201189f data-global/monster/magicals/candy_horror.lua and
             // data/scripts/spells/attack/candy_horror_wave.lua. The content lane's
