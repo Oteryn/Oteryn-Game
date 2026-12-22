@@ -56,7 +56,13 @@ async fn press(
         return Err(format!("step={step} observed=status:{:?}", response.status).into());
     }
     if !apply_result(panel, &response) {
-        return Err(format!("step={step} observed=view-not-applied:{:?}", panel.feedback).into());
+        return Err(format!(
+            "step={step} observed=view-not-applied:{:?};atelier={:?};atelier-reply={:?}",
+            panel.feedback,
+            panel.atelier_feedback,
+            response.atelier.as_ref().map(|reply| reply.as_ref().map(Vec::len))
+        )
+        .into());
     }
     Ok(())
 }
