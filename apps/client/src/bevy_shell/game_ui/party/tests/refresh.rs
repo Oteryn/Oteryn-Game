@@ -55,6 +55,7 @@ fn a_periodic_refresh_the_party_refuses_is_reported() -> Result {
 #[test]
 fn refresh_pressed_during_a_periodic_query_shows_its_failure() -> Result {
     let (mut app, mut commands, outbox) = polling()?;
+    let before = panel(&app)?.feedback;
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
     assert!(
         commands.try_recv().is_err(),
@@ -62,7 +63,7 @@ fn refresh_pressed_during_a_periodic_query_shows_its_failure() -> Result {
     );
     refuse(&outbox)?;
     app.update();
-    assert!(panel(&app)?.feedback.is_some());
+    assert_ne!(panel(&app)?.feedback, before);
     Ok(())
 }
 
