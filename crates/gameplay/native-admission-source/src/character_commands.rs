@@ -883,6 +883,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                         failure.label(),
                         started,
                     );
+                    if self.services_wire {
+                        self.report_held_finalization();
+                    }
                     backoff[wire] = if failure.backs_off() {
                         backoff[wire].saturating_mul(2).clamp(POLL, MAX_BACKOFF)
                     } else {
@@ -916,6 +919,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 }
             }
             if throttled {
+                if self.services_wire {
+                    self.report_held_finalization();
+                }
                 backoff[wire] = backoff[wire].saturating_mul(2).clamp(POLL, MAX_BACKOFF);
                 if self.services_enabled {
                     due[wire] = self.clock.elapsed().saturating_add(backoff[wire]);

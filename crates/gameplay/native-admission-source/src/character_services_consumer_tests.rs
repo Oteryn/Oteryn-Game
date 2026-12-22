@@ -395,6 +395,9 @@ impl Decider for LoggingDecider {
         self.push(format!("maintained {}", held.join(",")).trim_end());
     }
 }
+thread_local! {
+    static HELD_REASONS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 fn maintenance_log(
     command: &'static str,
     script: Vec<Result<usize, Failure>>,
@@ -418,7 +421,11 @@ fn maintenance_log(
                 },
                 LoggingDecider(log.clone()),
                 "oteryn:character-authority:primary".into(),
-                |_| {},
+                |event| {
+                    if let Some((_, reason)) = event.split_once("alarm=finalization_held ") {
+                        HELD_REASONS.with_borrow_mut(|reasons| reasons.push(reason.into()));
+                    }
+                },
             )
             .with_services(true);
             tokio::select! {
@@ -486,6 +493,17 @@ fn deletion_finalization_waits_until_a_listed_cancel_is_read()
     let log = maintenance_log(CANCEL_DELETION_COMMAND, vec![Ok(1)], vec![Ok(intent)])?;
     assert_eq!(log[2], format!("maintained {character}"));
     assert_eq!(log[3..5], ["listed 0", "maintained"]);
+    Ok(())
+}
+
+#[test]
+fn deletion_finalization_reports_a_listing_that_keeps_failing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let script = (0..60).map(|_| Err(Failure::RateLimited)).collect();
+    HELD_REASONS.take();
+    let log = maintenance_log(RENAME, script, vec![])?;
+    assert_eq!(log.iter().filter(|line| *line == "failed").count(), 60);
+    assert_eq!(HELD_REASONS.take(), ["reason=listing_incomplete"]);
     Ok(())
 }
 

@@ -83,16 +83,21 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
     /// Finalize due deletions once every cancel listed so far is accounted for.
     pub(super) async fn finalize_deletions(&mut self, entries: &[PendingEntry], short: bool) {
         self.cancels.end_page(entries, short);
-        let now = self.clock.elapsed();
+        self.report_held_finalization();
+        if let Some(held) = self.cancels.held(self.clock.elapsed()) {
+            self.decider.maintain_services(&held).await;
+        }
+    }
+
+    /// Report once why nothing may be finalized. Every turn of the services wire
+    /// calls it, also one whose listing failed or was throttled.
+    pub(super) fn report_held_finalization(&mut self) {
         if self.cancels.open.values().any(Option::is_none) {
             self.alarm_held("cancel_unread");
-        } else if self.cancels.stalled(now) {
+        } else if self.cancels.stalled(self.clock.elapsed()) {
             self.alarm_held("listing_incomplete");
         } else {
             self.cancels.alarmed = None;
-        }
-        if let Some(held) = self.cancels.held(now) {
-            self.decider.maintain_services(&held).await;
         }
     }
 

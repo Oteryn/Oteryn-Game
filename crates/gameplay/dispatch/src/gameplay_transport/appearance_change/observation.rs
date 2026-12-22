@@ -278,6 +278,10 @@ fn note_none<T>(value: Option<T>, class: &'static str) -> Option<T> {
     value
 }
 
+/// Object looks without a pinned item that this process already logged.
+static UNPINNED_LOOKS: std::sync::Mutex<std::collections::BTreeSet<u32>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 fn skip_entity(skipped: &mut Vec<wire::EntityRef>, entity: wire::EntityRef, reason: &'static str) {
     let identity = entity
         .identity
@@ -538,7 +542,15 @@ async fn observe_once(
                     note_none(creature.state.object_look_type, "content reason=object_look_missing")?;
                 let Some(definition_ref) = native.object_look_item_ref(source_id) else {
                     // A content gap of this one creature: the rest of the view stays live.
-                    skip_entity(&mut skipped, entity, "object_look_unpinned");
+                    // Every observation meets the gap again, so each look is logged once.
+                    if UNPINNED_LOOKS
+                        .lock()
+                        .is_ok_and(|mut looks| looks.insert(source_id))
+                    {
+                        skip_entity(&mut skipped, entity, "object_look_unpinned");
+                    } else {
+                        skipped.push(entity);
+                    }
                     continue;
                 };
                 wire::Look::Item { definition_ref: definition_ref.get() }
