@@ -54,7 +54,7 @@ impl Row {
 
     fn finish(self, result: TestResult) {
         match &result {
-            Ok(()) => evidence("P01_GAP status=CAPTURED"),
+            Ok(()) => evidence("P01_GAP status=PASS"),
             Err(error) => evidence(&format!(
                 "P01_GAP status=FAIL step={} observed={}",
                 self.step,
@@ -63,7 +63,7 @@ impl Row {
         }
         match result {
             Ok(()) => evidence(&format!(
-                "e2e_capture scenario=P01.full status=CAPTURED seconds={:.3}",
+                "SEAM_EVIDENCE e2e_all scenario=P01.full status=PASS seconds={:.3}",
                 self.started.elapsed().as_secs_f64()
             )),
             Err(error) => evidence(&format!(
