@@ -29,14 +29,17 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!("I14 replay action reply={:?}", reply.disposition).into());
     }
-    let delta = client
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            SessionEvent::Inventory(delta) => Some(delta),
-            _ => None,
-        })
-        .ok_or("I14 committed food use sent no inventory delta")?;
+    let delta = super::character_prep::await_state(
+        &mut client,
+        "I14 inventory delta of the committed food use",
+        |_, events| {
+            events.into_iter().find_map(|event| match event {
+                SessionEvent::Inventory(delta) => Some(delta),
+                _ => None,
+            })
+        },
+    )
+    .await?;
     let after = client.inventory().ok_or("I14 inventory absent after use")?;
     let visible = |inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory| {
         inventory

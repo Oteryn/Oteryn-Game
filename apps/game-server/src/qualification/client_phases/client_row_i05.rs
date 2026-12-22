@@ -98,14 +98,25 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if moved.outcome != items::ItemMoveOutcome::Moved {
         return Err(format!("i05-reequip-refused:{moved:?}").into());
     }
-    let delta = client
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            oteryn_dev_client::SessionEvent::Inventory(delta) => Some(delta),
-            _ => None,
-        })
-        .ok_or("i05-reequip-inventory-delta-missing")?;
+    let delta = super::character_prep::await_state(
+        &mut client,
+        "i05-reequip-inventory-delta",
+        |_, events| {
+            events.into_iter().find_map(|event| match event {
+                oteryn_dev_client::SessionEvent::Inventory(delta)
+                    if delta
+                        .value
+                        .equipment
+                        .iter()
+                        .any(|row| row.slot == items::EquipmentSlot::Ring) =>
+                {
+                    Some(delta)
+                }
+                _ => None,
+            })
+        },
+    )
+    .await?;
     let equipped = delta
         .value
         .equipment

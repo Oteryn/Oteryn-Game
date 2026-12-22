@@ -57,18 +57,22 @@ async fn accepted(client: &mut DevClientSession, intent: PrivateChannelIntent) -
     Ok(())
 }
 
-async fn channel_list(client: &mut DevClientSession) -> TestResult<ChatChannelList> {
+async fn channel_list(
+    client: &mut DevClientSession,
+    awaited: impl Fn(&ChatChannelList) -> bool,
+) -> TestResult<ChatChannelList> {
     accepted(client, PrivateChannelIntent::List).await?;
-    client.service_liveness(Duration::from_millis(250)).await?;
-    client
-        .take_events()
-        .into_iter()
-        .filter_map(|event| match event {
-            SessionEvent::ChatChannelList(delta) => Some(delta.value),
-            _ => None,
-        })
-        .next_back()
-        .ok_or_else(|| "channel list delta missing".into())
+    super::character_prep::await_state(client, "channel list delta", |_, events| {
+        events
+            .into_iter()
+            .filter_map(|event| match event {
+                SessionEvent::ChatChannelList(delta) => Some(delta.value),
+                _ => None,
+            })
+            .filter(|list| awaited(list))
+            .next_back()
+    })
+    .await
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -82,12 +86,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let selected: Vec<String> = b.selected_capabilities().iter().map(u32::to_string).collect();
 
     accepted(&mut a, PrivateChannelIntent::Create).await?;
-    let channel_id = channel_list(&mut a)
+    let channel_id = channel_list(&mut a, |list| list.own_channel.is_some())
         .await?
         .own_channel
         .ok_or("own channel absent after Create")?;
     accepted(&mut a, PrivateChannelIntent::Invite { name: b_name.clone() }).await?;
-    let invited = channel_list(&mut b).await?;
+    let invited = channel_list(&mut b, |list| {
+        list.invited.iter().any(|invite| invite.owner_name == a_name)
+    })
+    .await?;
     if !invited
         .invited
         .iter()
@@ -110,22 +117,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         },
     )
     .await?;
-    b.service_liveness(Duration::from_millis(250)).await?;
-    let line = b
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            SessionEvent::ChatLine(delta) => match &delta.value {
-                ChatLine::PrivateChannel(line)
-                    if line.channel_id == channel_id && line.text == text =>
-                {
-                    Some(delta.value)
-                }
+    let line = super::character_prep::await_state(
+        &mut b,
+        "channel line delivered to the peer",
+        |_, events| {
+            events.into_iter().find_map(|event| match event {
+                SessionEvent::ChatLine(delta) => match &delta.value {
+                    ChatLine::PrivateChannel(line)
+                        if line.channel_id == channel_id && line.text == text =>
+                    {
+                        Some(delta.value)
+                    }
+                    _ => None,
+                },
                 _ => None,
-            },
-            _ => None,
-        })
-        .ok_or("channel line not delivered to the peer")?;
+            })
+        },
+    )
+    .await?;
     capture(
         "s04b-line.bin",
         &chat::encode_chat_line(&line).map_err(|e| format!("encode line: {e:?}"))?,

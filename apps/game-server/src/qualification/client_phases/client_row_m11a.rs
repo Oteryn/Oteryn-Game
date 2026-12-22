@@ -23,20 +23,33 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
                 text: words.into(),
             })
             .await?;
-        client.service_liveness(Duration::from_millis(100)).await?;
-        let events = client.take_events();
-        let spatial = events.iter().find_map(|event| match event {
-            SessionEvent::WorldSpatial(delta) => Some(delta.value),
-            SessionEvent::WorldSpatialEntities(delta) => Some(world_spatial::WorldSpatialObservation {
-                content_generation: delta.value.content_generation,
-                actor_position: delta.value.actor_position,
-            }),
-            _ => None,
-        });
-        let vitals = events.iter().find_map(|event| match event {
-            SessionEvent::ActorVitals(delta) => Some(delta.value),
-            _ => None,
-        });
+        let (mut spatial, mut vitals) = (None, None);
+        // A missing delta is reported by `write_captures`.
+        let _ = super::character_prep::await_state(
+            &mut client,
+            "M11a spatial and vitals deltas",
+            |_, events| {
+                for event in events {
+                    match event {
+                        SessionEvent::WorldSpatial(delta) => {
+                            spatial.get_or_insert(delta.value);
+                        }
+                        SessionEvent::WorldSpatialEntities(delta) => {
+                            spatial.get_or_insert(world_spatial::WorldSpatialObservation {
+                                content_generation: delta.value.content_generation,
+                                actor_position: delta.value.actor_position,
+                            });
+                        }
+                        SessionEvent::ActorVitals(delta) => {
+                            vitals.get_or_insert(delta.value);
+                        }
+                        _ => {}
+                    }
+                }
+                (spatial.is_some() && vitals.is_some()).then_some(())
+            },
+        )
+        .await;
         captures.push((name, reply.status, spatial, vitals));
         let deadline = tokio::time::Instant::now() + Duration::from_millis(2_100);
         while tokio::time::Instant::now() < deadline {

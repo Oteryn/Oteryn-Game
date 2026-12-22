@@ -35,22 +35,28 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     let rat = creature_sweep::display_name("oteryn:creature.rat")?;
-    let target = client
-        .world_entities()
-        .ok_or("C18a capture has no entity projection")?
-        .iter()
-        .find(|entry| creature_sweep::creature_named(entry, rat))
-        .map(|entry| entry.entity)
-        .ok_or("C18a capture has no visible creature")?;
+    let target = super::character_prep::await_state(&mut client, "C18a visible rat", |client, _| {
+        client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .find(|entry| creature_sweep::creature_named(entry, rat))
+                .map(|entry| entry.entity)
+        })
+    })
+    .await?;
     client.session_mut().attack_target(Some(&target)).await?;
-    client.service_liveness(Duration::from_millis(25)).await?;
-    let combat = *client
-        .session_mut()
-        .combat_state()
-        .ok_or("C18a capture has no combat state")?;
-    if combat.target != Some(target) {
-        return Err("C18a server did not retain selected target".into());
-    }
+    let combat = super::character_prep::await_state(
+        &mut client,
+        "C18a server retaining the selected target",
+        |client, _| {
+            client
+                .session_mut()
+                .combat_state()
+                .copied()
+                .filter(|combat| combat.target == Some(target))
+        },
+    )
+    .await?;
     let result = client
         .cast_spell(std::num::NonZeroU32::MIN, actor_spell::SpellTarget::AttackTarget, true)
         .await?;
