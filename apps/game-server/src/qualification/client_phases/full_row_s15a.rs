@@ -3,7 +3,8 @@
 //! 2. On fresh admission, bind the live rat and require no monster-attributed damage
 //!    frame and no HP loss during the protection window.
 //! 3. After the window, require a monster-attributed damage frame and a lower HP, proving the
-//!    monster was only held back by the protection, then log out once the combat lock expires.
+//!    monster was only held back by the protection, then retreat to a protection zone and log
+//!    out once the combat lock expires.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent};
 use sqlx::Connection;
@@ -50,7 +51,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "step=after-window",
     )
     .await?;
-    logout_after_combat(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     Ok((
         "PASS",
         format!(
@@ -217,24 +218,6 @@ async fn require_damage(
         "{step};observed=damage-frame:{frame},hp-before:{before};needed=monster-damage-after-window"
     )
     .into())
-}
-
-/// A logout refused for combat is retried until the combat lock expires.
-async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(LogoutResult::Accepted) => return Ok(()),
-            Some(LogoutResult::InFight { .. } | LogoutResult::Busy)
-                if tokio::time::Instant::now() < deadline =>
-            {
-                client.service_liveness(Duration::from_millis(250)).await?;
-            }
-            other => return Err(format!("step=logout;observed={other:?}").into()),
-        }
-    }
 }
 
 type Verdict = (&'static str, String);

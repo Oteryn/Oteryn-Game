@@ -384,7 +384,7 @@ fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan> {
 
 type AuthoredHouse = (u32, String, TilePos);
 
-fn authored_houses() -> TestResult<Vec<AuthoredHouse>> {
+pub(super) fn authored_houses() -> TestResult<Vec<AuthoredHouse>> {
     let mut houses = Vec::new();
     for body in [
         include_str!("../../../../../content/houses/houses-00000-00499.json"),

@@ -524,10 +524,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step 5 logout refused".into());
     }
     drop(client);
-    let fresh = connect_world(clients, 0xba).await?;
-    if fresh.join_snapshot().game_session_id == old_session
-        || inventory_signature(&fresh)? != durable
-    {
+    let mut fresh = connect_world(clients, 0xba).await?;
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    let relogged = inventory_signature(&fresh)?;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut fresh).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
+    if fresh_session == old_session || relogged != durable {
         return Err(
             "step 5 fresh admission changed durable M09 custody or reused the session".into(),
         );

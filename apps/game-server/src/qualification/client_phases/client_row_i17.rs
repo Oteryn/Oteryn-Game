@@ -400,17 +400,21 @@ pub(super) async fn logout<S: SessionStream>(session: &mut Session<S>) -> TestRe
     Ok(())
 }
 
-/// Arrows inside this character's quivers. The client snapshot does not show them.
+/// Arrows inside this character's quivers, worn or carried: the starter quiver already holds
+/// some, and the row wears it only after the baseline. The client snapshot does not show them.
 async fn quiver_arrows(clients: &SeamClients<'_>) -> TestResult<i64> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let total = sqlx::query_scalar(
         "SELECT COALESCE(sum(a.quantity),0)::bigint
-           FROM game_character_equipment_slots s
+           FROM (SELECT item_instance_id FROM game_character_equipment_slots
+                  WHERE character_id=encode($1,'hex')::uuid
+                  UNION
+                 SELECT item_instance_id FROM game_item_container_entries
+                  WHERE character_id=encode($1,'hex')::uuid) s
            JOIN game_item_instances q ON q.item_instance_id=s.item_instance_id
            JOIN game_item_nested_entries e ON e.parent_item_instance_id=q.item_instance_id
            JOIN game_item_instances a ON a.item_instance_id=e.item_instance_id
-          WHERE s.character_id=encode($1,'hex')::uuid
-            AND q.definition_production_key='oteryn:item.tibia.i35562' AND q.lifecycle=1
+          WHERE q.definition_production_key='oteryn:item.tibia.i35562' AND q.lifecycle=1
             AND a.definition_production_key='oteryn:item.tibia.i3447' AND a.lifecycle=1",
     )
     .bind(clients.characters[0].as_slice())

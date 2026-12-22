@@ -307,6 +307,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let book = spell_book()?;
     let index = spell_index(&book, words)?;
     let spell = book.indexed(index).ok_or("indexed party spell absent")?;
+    let caster_prior = effects(&mut caster).await?.party_spell_remaining_ms[slot];
+    let peer_prior = effects(&mut peer).await?.party_spell_remaining_ms[slot];
     let before = caster
         .actor_vitals()
         .copied()
@@ -329,10 +331,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("cast-reply-and-mana");
     let caster_effects = effects(&mut caster).await?;
     let peer_effects = effects(&mut peer).await?;
-    if caster_effects.party_spell_remaining_ms[slot] == 0
-        || peer_effects.party_spell_remaining_ms[slot] == 0
+    // A recast restores the full duration, so both timers must exceed their value before it.
+    if caster_effects.party_spell_remaining_ms[slot] <= caster_prior
+        || peer_effects.party_spell_remaining_ms[slot] <= peer_prior
     {
-        return Err(format!("step=member-condition observed=caster-{caster_effects:?}-peer-{peer_effects:?} need=nonzero-slot-{slot}").into());
+        return Err(format!("step=member-condition observed=caster-{caster_effects:?}-peer-{peer_effects:?} need=slot-{slot}-above-{caster_prior}-and-{peer_prior}").into());
     }
     row.pass("member-condition-deltas");
     let refused_before = caster

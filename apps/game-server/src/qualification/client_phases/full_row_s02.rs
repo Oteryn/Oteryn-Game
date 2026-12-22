@@ -393,11 +393,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     drop((a, b));
     let mut a = connect_character(clients, 0xb2, 0).await?;
     let mut b = connect_character(clients, 0xb3, 1).await?;
-    if sessions
-        == (
-            a.join_snapshot().game_session_id,
-            b.join_snapshot().game_session_id,
-        )
+    if sessions.0 == a.join_snapshot().game_session_id
+        || sessions.1 == b.join_snapshot().game_session_id
     {
         return Err("step 6 fresh admission reused sessions".into());
     }

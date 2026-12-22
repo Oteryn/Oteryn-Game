@@ -473,6 +473,7 @@ async fn read_lease(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    full_row_s04a::gather_pair_at_town(clients, "S19").await?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     // Bind the actor from the join to its durable name via the ordinary CHAT
     // line. Typing delivery needs only the base spatial projection.

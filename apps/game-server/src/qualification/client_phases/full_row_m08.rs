@@ -515,6 +515,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "M08_CHECK stale-refusal PASS reply={refusal:?} object_delta=false appearance=7236"
     ));
     verify_after_relog(&mut client, clients, world, "pick", pick, pick_after).await?;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
     Ok(())
 }
 
