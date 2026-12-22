@@ -56,7 +56,8 @@ class IndexedVerdictTests(unittest.TestCase):
         for row, name in named:
             with self.subTest(self_watched=name):
                 body = packet_body((PHASES / (name + '.rs')).read_text())
-                self.assertIn('character_prep::indexed_with_position_restore(row, ', body)
+                self.assertRegex(
+                    body, r'character_prep::indexed_with_(?:position_restore|dedicated_character)\(\s*row,')
                 # A row that leaves before its watched journey still reports through the watch.
                 self.assertEqual(body.count('return'), body.count(
                     'verdict::indexed(row, async { Err(error) }).await;'))
