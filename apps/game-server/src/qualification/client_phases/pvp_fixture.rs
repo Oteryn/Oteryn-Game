@@ -116,7 +116,7 @@ impl PvpWorld {
         let accounts = members
             .iter()
             .map(|member| required(member.account_env))
-            .collect::<TestResult<_>>()?;
+            .collect::<std::io::Result<_>>()?;
         let opened = Self::open(accounts).await?;
         let clients = opened.clients(scope);
         for (index, member) in members.iter().enumerate() {
@@ -173,9 +173,10 @@ pub(super) fn control_socket(world: [u8; 16]) -> TestResult<String> {
     let pvp = std::env::var("NODE_BOOT_PVP_WORLD_ID")
         .ok()
         .and_then(|world| crate::node::uuid_bytes(&world));
-    required(if pvp == Some(world) {
+    let socket = if pvp == Some(world) {
         "NODE_BOOT_PVP_CONTROL_SOCKET"
     } else {
         "NODE_BOOT_CONTROL_SOCKET"
-    })
+    };
+    Ok(required(socket)?)
 }
