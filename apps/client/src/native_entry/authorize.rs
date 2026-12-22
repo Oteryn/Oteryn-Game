@@ -74,7 +74,6 @@ struct Pinned {
     pair: TopologySelection,
     character_id: String,
     train: bool,
-    enforce_preselection: bool,
 }
 
 pub(super) async fn authorize(
@@ -90,7 +89,6 @@ pub(super) async fn authorize(
                 pair: previous.pair.clone(),
                 character_id: previous.character_id.clone(),
                 train: previous.training_requested,
-                enforce_preselection: false,
             }),
         )
     } else {
@@ -106,7 +104,6 @@ pub(super) async fn authorize(
                 },
                 character_id: character_id.clone(),
                 train: false,
-                enforce_preselection: true,
             })
         } else {
             None
@@ -168,7 +165,6 @@ pub(super) async fn authorize(
                 pair: target,
                 character_id: selection.character_id,
                 train: true,
-                enforce_preselection: false,
             });
         }
         let mut device = if matches!(
@@ -222,6 +218,10 @@ pub(super) async fn authorize(
                         authentication = Authentication::Browser { enroll: true };
                         continue 'authorize;
                     }
+                    Err(error) if browser_fallback(&error, &cancellation) => {
+                        authentication = Authentication::Browser { enroll: false };
+                        continue 'authorize;
+                    }
                     Err(error) => return Err(login_rejected(error)),
                 }
             } else {
@@ -242,10 +242,8 @@ pub(super) async fn authorize(
             for row in &mut rows {
                 row.channels.retain(|channel| channel.id == pair.channel_id);
             }
-            let enforce_preselection = pinned
-                .as_ref()
-                .is_none_or(|target| target.enforce_preselection);
-            let explicit_id = if enforce_preselection {
+            // A pinned entry, as a Channel switch, already names its character.
+            let explicit_id = if pinned.is_none() {
                 config.character_id.as_str()
             } else {
                 ""
@@ -335,20 +333,11 @@ pub(super) async fn authorize(
                     } else if let Some(attempt) = &mut device {
                         match attempt.ticket(client, cancellation.clone()).await {
                             Ok(ticket) => ticket,
-                            Err(
-                                NativeLoginError::TicketSpent
-                                | NativeLoginError::DeviceRefused(DeviceRefusal {
-                                    status: 401, ..
-                                })
-                                | NativeLoginError::Platform(
-                                    oteryn_platform_client::PlatformClientError::InvalidPayload,
-                                ),
-                            ) => {
+                            Err(error) if browser_fallback(&error, &cancellation) => {
                                 pinned = Some(Pinned {
                                     pair: pair.clone(),
                                     character_id,
                                     train: training_requested,
-                                    enforce_preselection: false,
                                 });
                                 authentication = Authentication::Browser { enroll: false };
                                 continue 'authorize;
@@ -358,9 +347,7 @@ pub(super) async fn authorize(
                     } else {
                         return Err(rejected(PublicClass::RetryLogin));
                     };
-                    if let Some(attempt) = &device {
-                        attempt.remember_entry(&character_id, &pair);
-                    }
+                    config.device_sessions.remember_entry(&character_id, &pair);
                     return Ok(Authorized {
                         ticket,
                         from_device,
@@ -417,6 +404,15 @@ fn device_roster_fallback(error: &NativeLoginError) -> bool {
                 oteryn_platform_client::PlatformClientError::InvalidPayload
             )
     )
+}
+
+/// A failed remembered login goes to the browser, except on cancel or a release gate.
+fn browser_fallback(error: &NativeLoginError, cancellation: &CancellationToken) -> bool {
+    !cancellation.is_cancelled()
+        && !matches!(
+            error,
+            NativeLoginError::UpdateRequired(_) | NativeLoginError::Maintenance { .. }
+        )
 }
 
 async fn account_services(

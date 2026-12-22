@@ -14,16 +14,35 @@ migration: no
 created_at: 2026-12-22
 updated_at: 2026-12-22
 owned_paths:
-  - apps/client/src/bevy_shell/window_drag.rs
-  - apps/client/src/bevy_shell/window_drag/tests.rs
-  - apps/client/src/bevy_shell/owner/options_draft.rs
   - apps/client/src/bevy_shell/game_ui/hud_panes.rs
   - apps/client/src/bevy_shell/game_ui/hud_panes_tests.rs
   - apps/client/src/bevy_shell/game_ui/options/frame_tests.rs
-  - apps/client/src/features/local-reference-preferences/settings_actions.rs
-  - apps/client/src/native_entry/authorize.rs
+  - apps/client/src/bevy_shell/owner.rs
+  - apps/client/src/bevy_shell/owner/device_sign_out.rs
+  - apps/client/src/bevy_shell/owner/options_draft.rs
+  - apps/client/src/bevy_shell/owner/selection_return_tests.rs
+  - apps/client/src/bevy_shell/owner/web_link.rs
+  - apps/client/src/bevy_shell/selection.rs
+  - apps/client/src/bevy_shell/selection/bridge.rs
+  - apps/client/src/bevy_shell/selection/picker_lifecycle_tests.rs
+  - apps/client/src/bevy_shell/ui/toolbar/grid.rs
+  - apps/client/src/bevy_shell/ui/toolbar/manager.rs
+  - apps/client/src/bevy_shell/ui/toolbar/manager_tests.rs
+  - apps/client/src/bevy_shell/window_drag.rs
+  - apps/client/src/bevy_shell/window_drag/tests.rs
+  - apps/client/src/device_login.rs
   - apps/client/src/device_login/attempt.rs
   - apps/client/src/device_login/tests.rs
+  - apps/client/src/device_login/vault_secret_service.rs
+  - apps/client/src/features/0014-container-tree/protocol.rs
+  - apps/client/src/features/local-reference-preferences/settings_actions.rs
+  - apps/client/src/native_entry.rs
+  - apps/client/src/native_entry/admitted.rs
+  - apps/client/src/native_entry/authorize.rs
+  - apps/client/src/native_entry/tests.rs
+  - apps/client/src/native_entry/topology.rs
+  - apps/client/src/reentry.rs
+  - crates/client-ui/src/features/0014-container-tree/state.rs
   - docs/agents/tasks/archive/CRV-5.md
 ```
 
@@ -36,20 +55,35 @@ owned_paths:
   choosers appear without a second sign-in. A file saved before this change has no World, so the
   topology chooser appears once, as before.
 
+Round 2 (review findings and small client P2 findings):
+
+- A reopened container or corpse opens the Containers widget; a failed quick entry shows the chooser;
+  a typed World wins over the saved one. The layout is written only when the widget was closed.
+- Sign-out, web link, World names, outfit choice, toolbar manager scroll and boss slots findings.
+- A failed remembered login goes to the browser; an unreadable vault keeps the stored item;
+  remembering is offered only when removal can be proven; the last entry is saved without a device
+  attempt.
+- A headless entry takes the only Channel of its World, a Channel switch keeps its character, and
+  reconnect honours "optimise connection".
+
 ## Open gaps
 
-- P3 backlog: a reveal marks the dock layout changed even when Containers is already open, so each
-  opened container or corpse costs one layout write.
 - No test covers a saved closed Containers flag staying closed across a login.
+- No test covers the reconnect route. The unreadable-vault test is not red on Linux (the change is
+  in the non-Linux branch).
+- Skipped: crash log redaction per line (needs a design decision; per line is weaker for multiline
+  records); second pending crash report (a test pins the refusal, delivery reads one fixed name,
+  Windows-only caller); `config.rs` findings (one not real, one taste); confirm-logout off with a
+  stalled logout (`controls.rs` belongs to CRV-3).
 
 ## Validation
 
 - Red run (tests only, `32dbbdd38e`): 5 of the new cases failed, the option-off case passed.
 - Focused run (`696dece260`): 549 passed, 1 failed (`close_flushes_unsettled_dock`: the new code
-  marked the dock layout changed every frame); repaired (`37d892708e`), `hud_panes` cases rerun: 32 passed, 0 failed.
-- `cargo fmt --all --check`: pass
-- Full crate tests, Clippy and the architecture check: not run here; the lead runs them on the
-  merged branches.
+  marked the dock layout changed every frame); repaired (`37d892708e`), `hud_panes` cases rerun: 32
+  passed, 0 failed.
+- Round 2: nothing after `37d892708e` has been built or run; only `cargo fmt --all --check` and
+  `git diff --check` pass. CI runs it on the merged package.
 
 ## Review and merge
 

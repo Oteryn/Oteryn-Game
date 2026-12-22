@@ -312,12 +312,8 @@ impl DeviceLogin {
                     }
                 },
                 Ok(None) => {}
-                Err(_) => {
-                    #[cfg(target_os = "linux")]
-                    return Err(storage_error());
-                    #[cfg(not(target_os = "linux"))]
-                    self.vault.clear().map_err(|_| storage_error())?;
-                }
+                // An unclear read error keeps the stored item.
+                Err(_) => return Err(storage_error()),
             }
         }
         Ok(())

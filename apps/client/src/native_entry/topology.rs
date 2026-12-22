@@ -100,7 +100,19 @@ pub(super) async fn choose(
         return Err(GameplayEntryError::DirectoryEmpty);
     }
     let Some(present) = &config.select_topology else {
-        if config.world_ref.is_empty() || config.channel_ref.is_empty() {
+        // A World with one Channel needs no OTERYN_CHANNEL.
+        let channel_id = if config.channel_ref.is_empty() {
+            worlds
+                .iter()
+                .find(|world| world.id == config.world_ref)
+                .and_then(|world| match world.channels.as_slice() {
+                    [only] => Some(only.id.clone()),
+                    _ => None,
+                })
+        } else {
+            Some(config.channel_ref.clone())
+        };
+        let Some(channel_id) = channel_id.filter(|_| !config.world_ref.is_empty()) else {
             for world in worlds {
                 for channel in world.channels {
                     eprintln!(
@@ -113,10 +125,10 @@ pub(super) async fn choose(
                 }
             }
             return Err(GameplayEntryError::TopologySelectionRequired);
-        }
+        };
         let selection = TopologySelection {
             world_id: config.world_ref.clone(),
-            channel_id: config.channel_ref.clone(),
+            channel_id,
         };
         return resolve(directory, &selection)
             .map(|_| selection)

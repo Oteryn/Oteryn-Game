@@ -5,12 +5,16 @@ use std::sync::Mutex;
 struct MemoryVault {
     bytes: Mutex<Option<Vec<u8>>>,
     fail: std::sync::atomic::AtomicBool,
+    unreadable: std::sync::atomic::AtomicBool,
 }
 impl vault::Vault for MemoryVault {
     fn available(&self) -> bool {
         true
     }
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
+        if self.unreadable.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("vault unreadable".into());
+        }
         Ok(self.bytes.lock().map_err(|_| "vault")?.clone())
     }
     fn write(&self, b: &[u8]) -> Result<(), String> {
@@ -840,4 +844,81 @@ async fn cancel_blocked_rotation() -> TestResult {
             .any(|request| request.contains(family.expose()))
     );
     restored.finish().await
+}
+
+/// A remembered login that the Platform fails opens the browser and keeps no more of the item.
+#[cfg(not(windows))]
+#[test]
+fn a_failed_remembered_login_falls_back_to_the_browser() -> TestResult {
+    on_large_stack(move || {
+        use crate::native_entry::test_support::{Stack, authorize_selection};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let stack = Stack::start_two_channels()?;
+        let mut config = stack.config();
+        tokio::runtime::Runtime::new()?.block_on(async {
+            // The roster read fails, and so does the revocation that follows it.
+            let server = Server::start(vec![(500, Vec::new()), (500, Vec::new())]).await?;
+            let root = tempfile::tempdir()?;
+            let vault = Arc::new(MemoryVault::default());
+            vault::Vault::write(vault.as_ref(), &enrollment_response()?)
+                .map_err(std::io::Error::other)?;
+            config.device_sessions = Arc::new(manager(vault, root.path().into()));
+            config.session_options = Some(options());
+            config.preference_path = None;
+            let opened = Arc::new(AtomicUsize::new(0));
+            let shown = opened.clone();
+            config.open_browser = Arc::new(move |_| {
+                shown.fetch_add(1, Ordering::SeqCst);
+                false
+            });
+            assert!(authorize_selection(&server.client, &config).await.is_err());
+            assert_eq!(opened.load(Ordering::SeqCst), 1);
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })?;
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
+fn an_unreadable_vault_keeps_the_stored_session() -> TestResult {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let root = tempfile::tempdir()?;
+        let vault = Arc::new(MemoryVault::default());
+        vault::Vault::write(vault.as_ref(), &enrollment_response()?)
+            .map_err(std::io::Error::other)?;
+        vault
+            .unreadable
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let server = Server::start(vec![]).await?;
+        let login = manager(vault.clone(), root.path().into());
+        drop(
+            login
+                .begin(&server.client, options(), CancellationToken::new())
+                .await?,
+        );
+        assert!(vault.bytes.lock().map_err(|_| "vault")?.is_some());
+        server.finish().await
+    })
+}
+
+#[test]
+fn the_last_entry_is_remembered_without_a_device_attempt() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let login = manager(Arc::new(MemoryVault::default()), root.path().into());
+    let pair = crate::character_selection::TopologySelection {
+        world_id: "world".into(),
+        channel_id: "channel".into(),
+    };
+    login.remember_entry("character", &pair);
+    let saved = login.saved_topology(MiscellaneousPreferences {
+        quick_login: true,
+        ..options()
+    });
+    assert_eq!(
+        saved.map(|saved| (saved.world_id, saved.channel_id)),
+        Some((pair.world_id, pair.channel_id))
+    );
+    Ok(())
 }
