@@ -1855,11 +1855,9 @@ pub(super) fn flag_busy(busy: HolderBusy) {
     park_command(busy);
 }
 
-#[track_caller]
-fn report_checkout_failure(error: &crate::durability::DurabilityError) {
+fn durability_error_token(error: &crate::durability::DurabilityError) -> &'static str {
     use crate::durability::DurabilityError;
-    let caller = std::panic::Location::caller();
-    let token = match error {
+    match error {
         DurabilityError::AdmissionGameSessionLedgerExhausted => {
             "ADMISSION_GAMESESSION_LEDGER_EXHAUSTED"
         }
@@ -1877,7 +1875,13 @@ fn report_checkout_failure(error: &crate::durability::DurabilityError) {
         DurabilityError::CommitOutcomeUnknown => "commit_outcome_unknown",
         DurabilityError::RootTaskFailed => "root_task_failed",
         DurabilityError::InvalidStoredState => "invalid_stored_state",
-    };
+    }
+}
+
+#[track_caller]
+fn report_checkout_failure(error: &crate::durability::DurabilityError) {
+    let caller = std::panic::Location::caller();
+    let token = durability_error_token(error);
     operator_event(&format!(
         "event=holder_checkout_failed site={caller} error={token}"
     ));

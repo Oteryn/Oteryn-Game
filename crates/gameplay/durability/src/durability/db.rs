@@ -2523,7 +2523,7 @@ impl DurabilityRoot {
         }
     }
 
-    fn pass_deadline(&self) -> Duration {
+    pub(super) fn pass_deadline(&self) -> Duration {
         Duration::from_millis(self.pass_deadline_millis.load(Ordering::Acquire))
     }
 

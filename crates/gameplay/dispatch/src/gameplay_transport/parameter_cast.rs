@@ -5,7 +5,8 @@
     reason = "spell import candidate; awaits its production owner caller"
 )]
 use super::native_combat_cast::{
-    NativeCastDispatch, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit,
+    CastCaller, NativeCastDispatch, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit,
+    is_cast_contention, still_owns_cast,
 };
 use super::{
     ChannelSpellStates, PlayerBatchPreflight, SpellCastOutcome, check_owner_batch,
@@ -926,6 +927,9 @@ enum ParameterCastPass<'a> {
     Foreground {
         connection: &'a mut Option<crate::foundation::ConnectionGeneration>,
         fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
+        /// Set when contention refused the cast before it started, so that the Find Fiend
+        /// retry still spends its own budget first.
+        contended: &'a mut bool,
     },
     Retained(&'a mut SpellLanePermit),
 }
@@ -1090,6 +1094,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .try_with(std::sync::Arc::clone)
             .ok();
         loop {
+            let mut contended = false;
             let dispatch = self
                 .cast_parameters_inner(
                     actor,
@@ -1100,13 +1105,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     ParameterCastPass::Foreground {
                         connection: &mut connection,
                         fiend_origin,
+                        contended: &mut contended,
                     },
                 )
                 .await;
             let Some(retry) = &retry else {
                 return dispatch;
             };
-            if !matches!(dispatch.cast, NativeCastDispatch::Pending) {
+            if !contended && !matches!(dispatch.cast, NativeCastDispatch::Pending) {
                 return dispatch;
             }
             #[cfg(test)]
@@ -1174,40 +1180,86 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if self.rooms().gate_parameter_cast(key).is_none() {
             return rejected();
         }
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
+        let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
+            return rejected();
+        };
+        let mut retained_contention = false;
+        let (caller, expected, contended, lane, fiend_origin) = match cast_pass {
+            ParameterCastPass::Foreground {
+                connection,
+                fiend_origin,
+                contended,
+            } => (
+                CastCaller::Foreground,
+                Some(connection),
+                contended,
+                None,
+                fiend_origin,
+            ),
+            ParameterCastPass::Retained(permit) => (
+                CastCaller::Reconcile,
+                None,
+                &mut retained_contention,
+                Some(permit),
+                None,
+            ),
+        };
+        let (current, _) = match FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
             .await
-        else {
-            return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+        {
+            Ok(current) => current,
+            Err(error) => {
+                let error = error.into();
+                *contended = is_cast_contention(&error);
+                return ParameterCastDispatch::bare(
+                    self.settle_unreached_cast(
+                        caller,
+                        "parameter_session",
+                        &error,
+                        actor,
+                        command,
+                        content,
+                    )
+                    .await,
+                );
+            }
         };
         if current.session_state() != GameSessionState::Active {
             return rejected();
         }
         let connection = current.current_connection_generation();
-        let (lane, fiend_origin) = match cast_pass {
-            ParameterCastPass::Foreground {
-                connection: expected,
-                fiend_origin,
-            } => {
-                if expected.is_some_and(|generation| generation != connection) {
-                    return rejected();
-                }
-                *expected = Some(connection);
-                (None, fiend_origin)
+        if let Some(expected) = expected {
+            if expected.is_some_and(|generation| generation != connection) {
+                return rejected();
             }
-            ParameterCastPass::Retained(permit) => (Some(permit), None),
-        };
+            *expected = Some(connection);
+        }
         let Ok(character) =
             crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
         else {
             return rejected();
         };
-        let Ok(record) = self
+        let record = match self
             .root
             .read_current_character(self.character, character)
             .await
-        else {
-            return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+        {
+            Ok(record) => record,
+            Err(error) => {
+                *contended = is_cast_contention(&error);
+                return ParameterCastDispatch::bare(
+                    self.settle_unreached_cast(
+                        caller,
+                        "parameter_character",
+                        &error,
+                        actor,
+                        command,
+                        content,
+                    )
+                    .await,
+                );
+            }
         };
         let fence = CurrentCharacterGameplayFence {
             character_id: character,
@@ -1218,18 +1270,29 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             scope_ownership_generation: current.current_scope_generation(),
             expected_character_revision: record.revision,
         };
-        let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
-            return rejected();
-        };
         // Lock order (§1.2): the lane before any Channel guard.
         let mut acquired;
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.optional_spell_lane_permit().await else {
-                    return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+                acquired = match self.spell_lane_permit().await {
+                    Ok(permit) => permit,
+                    Err(error) => {
+                        let error = error.into();
+                        *contended = is_cast_contention(&error);
+                        return ParameterCastDispatch::bare(
+                            self.settle_unreached_cast(
+                                caller,
+                                "parameter_lane",
+                                &error,
+                                actor,
+                                command,
+                                content,
+                            )
+                            .await,
+                        );
+                    }
                 };
-                acquired = permit;
                 &mut acquired
             }
         };
@@ -1300,12 +1363,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             Some(marker) => {
                 if marker.intent != *intent || marker.command != command {
-                    return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+                    return ParameterCastDispatch::bare(
+                        caller.keep_pending("parameter_marker", "other_original"),
+                    );
                 }
                 match marker.attempt.take() {
                     Some(attempt) => Some(attempt),
                     // The lane is held and holds nothing, so no pass or parked record owns it.
-                    None => return ParameterCastDispatch::bare(NativeCastDispatch::Pending),
+                    None => {
+                        return ParameterCastDispatch::bare(
+                            caller.keep_pending("parameter_marker", "original_absent"),
+                        );
+                    }
                 }
             }
             None => {
@@ -1336,28 +1405,43 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 session,
             ),
         );
-        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+        let checkout = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                None
+                Err(true)
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                None
+                Err(is_cast_contention(&error.into()))
             }
-        }) else {
-            let (leftover, parked) = writer.finish();
-            super::PendingSpellMarker::settle(
-                &mut states.pending_parameters,
-                actor,
-                session,
-                command,
-                intent,
-                leftover,
-                parked,
-            );
-            return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+        };
+        let pass = match checkout {
+            Ok(pass) => pass,
+            Err(busy) => {
+                let (leftover, parked) = writer.finish();
+                let unstarted = leftover.is_none() && !parked;
+                super::PendingSpellMarker::settle(
+                    &mut states.pending_parameters,
+                    actor,
+                    session,
+                    command,
+                    intent,
+                    leftover,
+                    parked,
+                );
+                if caller == CastCaller::Foreground
+                    && busy
+                    && unstarted
+                    && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
+                {
+                    *contended = true;
+                    return rejected();
+                }
+                return ParameterCastDispatch::bare(
+                    caller.keep_pending("parameter_checkout", "original_unsettled"),
+                );
+            }
         };
         let marker_intent = intent.clone();
         // The descriptor is outside the bounded callback before any committing
@@ -1674,7 +1758,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         );
         match result {
             Ok(result) => result,
-            Err(_) => ParameterCastDispatch::bare(NativeCastDispatch::Pending),
+            Err(error) => ParameterCastDispatch::bare(caller.keep_pending(
+                "parameter_pass",
+                crate::gameplay_transport::durability_error_token(&error),
+            )),
         }
     }
 }
