@@ -201,6 +201,14 @@ impl Talk {
         self.row(npc).is_some_and(|row| row.roles.contains(&role))
     }
 
+    #[cfg(test)]
+    pub(super) fn dark_trails_npcs(&self) -> impl Iterator<Item = &str> {
+        self.rows
+            .iter()
+            .filter(|row| row.dark_trails.is_some())
+            .map(|row| row.npc.as_str())
+    }
+
     /// The NPCs with `role`, in document and row order.
     pub(super) fn with_role(&self, role: Role) -> impl Iterator<Item = &str> {
         self.rows
