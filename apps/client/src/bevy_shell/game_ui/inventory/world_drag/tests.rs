@@ -3,7 +3,9 @@ use crate::{
     combat_input::PlayCommand,
     play::{PlayView, play_channel},
 };
-use oteryn_input_actions::{PointerCoordinate, PointerDelta, PointerMotion, PointerPosition};
+use oteryn_input_actions::{
+    Modifiers, PointerCoordinate, PointerDelta, PointerMotion, PointerPosition,
+};
 use oteryn_session::{
     ActorPosition, CharacterInventory, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity,
 };
@@ -494,7 +496,7 @@ fn drag_carried(
     (HostOwner, tokio::sync::mpsc::UnboundedReceiver<PlayCommand>),
     Box<dyn std::error::Error>,
 > {
-    let (mut owner, mut ui, mut gesture, viewport, point, rx) = fixture(false, false)?;
+    let (mut owner, mut ui, mut gesture, viewport, point, rx) = fixture(true, false)?;
     let item = super::super::tests::entry(8, 9)?;
     let source = Slot {
         generation: owner.generation(),
@@ -564,7 +566,7 @@ fn a_native_release_on_the_dragged_items_own_slot_sends_nothing() -> TestResult 
 #[test]
 fn ctrl_or_shift_held_before_the_press_still_drags_to_a_world_token() -> TestResult {
     use oteryn_input_actions::Modifier;
-    for modifier in [Modifier::Control, Modifier::Shift] {
+    for (modifier, count) in [(Modifier::Control, None), (Modifier::Shift, Some(1))] {
         let (owner, mut rx) = drag_carried(
             false,
             modified(ButtonState::Pressed, modifier),
@@ -578,6 +580,7 @@ fn ctrl_or_shift_held_before_the_press_still_drags_to_a_world_token() -> TestRes
             .fixture_item_move(&rx.try_recv()?)
             .ok_or("move missing")?;
         assert_eq!(request.source, 8.try_into()?, "{modifier:?}");
+        assert_eq!(request.count, count, "{modifier:?}");
     }
     Ok(())
 }

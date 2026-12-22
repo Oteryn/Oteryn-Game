@@ -285,11 +285,19 @@ fn a_push_during_a_click_walk_ends_the_walk() -> Result<(), Box<dyn std::error::
         &[
             pointer(x as i32 + 1, y as i32 + 1)?,
             button(ButtonState::Pressed),
-            pointer(x as i32 + 33, y as i32 + 1)?,
+            pointer(x as i32 + 49, y as i32 + 1)?,
             button(ButtonState::Released),
         ],
     )?;
-    while commands.try_recv().is_ok() {}
+    let mut pushed = false;
+    while let Ok(command) = commands.try_recv() {
+        pushed |= matches!(
+            command,
+            crate::combat_input::PlayCommand::ServerMechanic(command)
+                if (command.capability, command.command_type) == (82, 98)
+        );
+    }
+    assert!(pushed, "the drag must push the creature");
     assert_eq!(link.target_walk_state().goal, None, "the push ends the walk");
     crate::play::mailbox::lock(&link.mailbox).target_walk.last_progress =
         std::time::Instant::now().checked_sub(oteryn_client_ui::target_move::WALK_STALL);

@@ -975,7 +975,9 @@ fn a_clicked_slot_does_not_keep_focus_so_space_and_enter_cast_nothing_more() -> 
         pointer::{Location, PointerButton, PointerId},
     };
     let (mut app, mut commands) = fixture()?;
+    app.init_resource::<bevy::input_focus::InputFocusVisible>();
     app.add_plugins((
+        bevy::ui_widgets::ButtonPlugin,
         bevy::input::InputPlugin,
         bevy::input_focus::InputDispatchPlugin,
         bevy::input_focus::pointer_focus::PointerFocusPlugin,

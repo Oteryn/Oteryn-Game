@@ -4,7 +4,7 @@ use super::*;
 use crate::play::GroundItem;
 mod picking;
 use bevy::{diagnostic::FrameCount, ecs::system::SystemParam};
-use oteryn_input_actions::{ButtonState, Modifiers, MouseButton, NormalizedInputEvent};
+use oteryn_input_actions::{ButtonState, MouseButton, NormalizedInputEvent};
 use oteryn_renderer::TileCoord;
 pub(super) use picking::DropCapture;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -55,6 +55,7 @@ pub(super) fn select(
         select_slot(*slot, &owner, &mut ui);
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub(super) fn click(
     event: On<PointerClick>,
     guard: ModalGuard,
