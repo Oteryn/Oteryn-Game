@@ -637,7 +637,9 @@ async fn persist_publication(
 /// An observation that cannot become a guard, for example one replayed after its
 /// five seconds, leaves the guard behind. The observation itself must still be
 /// kept, because it may be a revocation. Composition requires the two to agree,
-/// so logins with that key are refused until a newer observation is published.
+/// so logins with that key are refused until the guard is published: the login's own
+/// publication tries the same observation again with the node clock, so a Platform
+/// clock slightly ahead heals without a newer observation.
 pub(super) async fn publish_accepted_trust(
     tx: &mut Transaction<'_, Postgres>,
     root: DurabilityRoot,
