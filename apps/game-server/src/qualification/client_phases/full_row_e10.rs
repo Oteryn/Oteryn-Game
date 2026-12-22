@@ -181,7 +181,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or_else(|| format!("no-affordable-offer-balance-{}", page.total_coins))?;
 
     row.at("purchase");
-    let accepted_request = request(0xe1, offer, &page.catalog_revision, offer.price);
+    // Purchase ids are unique per run: a rerun on one database must not replay an old order.
+    let run = *original_session.as_bytes();
+    let accepted_request = request(run, 0xe1, offer, &page.catalog_revision, offer.price);
     let accepted = purchase(&mut client, &accepted_request).await?;
     if accepted.code != wire::StorePurchaseCode::Accepted
         || accepted.order_id.is_none()
@@ -204,7 +206,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let stale_price = offer.price.checked_add(1).ok_or("offer-price-overflow")?;
     let stale = purchase(
         &mut client,
-        &request(0xe2, offer, &page.catalog_revision, stale_price),
+        &request(run, 0xe2, offer, &page.catalog_revision, stale_price),
     )
     .await?;
     if stale.code != wire::StorePurchaseCode::StaleQuote
@@ -245,12 +247,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 }
 
 fn request(
+    run: [u8; 16],
     seed: u8,
     offer: &wire::StoreOffer,
     revision: &str,
     price: u64,
 ) -> wire::StorePurchaseRequest {
-    let mut id = [seed; 16];
+    let mut id = run;
+    id[15] ^= seed;
     id[6] = 0x70 | (seed & 0x0f);
     id[8] = 0x80 | (seed & 0x3f);
     wire::StorePurchaseRequest {
