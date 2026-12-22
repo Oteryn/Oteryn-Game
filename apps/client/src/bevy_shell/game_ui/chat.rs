@@ -307,23 +307,36 @@ fn keyboard(
     }
 }
 
+type MirrorPanes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Node,
+        &'static ComputedNode,
+        &'static mut ScrollPosition,
+    ),
+    (With<MirrorPane>, Without<HistoryScroll>),
+>;
+
 /// Shows the mirrored tab's live transcript, or hides the pane when nothing is mirrored.
 /// The mirror takes the right third of the console and the original transcript keeps the
 /// rest, so neither covers the other and each scrolls within its own width.
 fn mirror(
     owner: NonSend<HostOwner>,
     scale: Option<Res<ModuleScale>>,
-    mut panes: Query<
-        (&mut Node, &ComputedNode, &mut ScrollPosition),
-        (With<MirrorPane>, Without<HistoryScroll>),
-    >,
+    mut panes: MirrorPanes<'_, '_>,
     mut histories: Query<&mut Node, (With<HistoryScroll>, Without<MirrorPane>)>,
     mut texts: Query<&mut Text, With<MirrorText>>,
+    mut shown: Local<Option<(ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>>,
 ) {
-    let value = owner
-        .play
-        .as_ref()
-        .and_then(|play| oteryn_client_ui::chat::mirror_text(&play.link.chat_panel()));
+    let panel = owner.play.as_ref().map(|play| play.link.chat_panel());
+    let value = panel.as_ref().and_then(oteryn_client_ui::chat::mirror_text);
+    let target = panel.and_then(|panel| {
+        let console = panel.console;
+        console.mirror.map(|tab| (tab, console.mirror_channel))
+    });
+    let retargeted = *shown != target;
+    *shown = target;
     let display = if value.is_some() {
         Display::Flex
     } else {
@@ -355,13 +368,17 @@ fn mirror(
         }
     }
     let value = value.unwrap_or_default();
+    let mut changed = retargeted;
     for mut text in &mut texts {
         if text.0 != value {
             text.0.clone_from(&value);
-            for (_, node, mut position) in &mut panes {
-                if at_end(node, &position) {
-                    position.y = 1_000_000.;
-                }
+            changed = true;
+        }
+    }
+    if changed {
+        for (_, node, mut position) in &mut panes {
+            if retargeted || at_end(node, &position) {
+                position.y = 1_000_000.;
             }
         }
     }

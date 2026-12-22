@@ -24,6 +24,7 @@ owned_paths:
   - apps/client/src/features/0134-party-skull/**
   - apps/client/src/features/0259-chat-public-channels/**
   - crates/client-ui/src/features/0043-vip/**
+  - crates/client-ui/src/features/0007-chat/**
   - crates/client-ui/src/features/0042-party/**
   - docs/agents/tasks/archive/CRV-4.md
 ```
@@ -46,6 +47,12 @@ owned_paths:
 
 ## Open gaps
 
+- A new chat line still rebuilds the transcript and drops the selection (size M, excluded from
+  this round).
+- An invalid team finder level still makes Search do nothing silently (`team_finder.rs`, owned
+  by CRV-7).
+- A PvP request made during an icon poll is not sent; the window's next poll asks again.
+
 - The closed-dock party poll in `play/tick.rs` still replaces the dock feedback; opening the dock
   refreshes it anyway.
 - The party icon poll still shares `pending` with the PvP query, so it can briefly block Refresh;
@@ -66,3 +73,6 @@ Round 2:
   console closed, so those failures do not all prove the defect.
 - The typing and Refresh-during-poll cases passed there and were strengthened afterwards.
 - No build or test ran on the fixes; only `cargo fmt --check`. CI verifies them.
+
+Round 3 (delta review): no build or test ran. Only `cargo fmt --check` passed; the new and changed
+cases were never run red or green.
