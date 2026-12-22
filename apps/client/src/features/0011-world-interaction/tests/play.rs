@@ -477,6 +477,9 @@ fn control_click_cases(cases: &[(bool, bool, bool)]) -> Result<(), Box<dyn std::
         assert!(
             matches!(rx.try_recv()?,crate::combat_input::PlayCommand::WorldContext(cmd) if cmd.action==Action::Use && matches!(cmd.target,Target::Object(_)))
         );
+        // `false` would send the click on to the plain left click, which walks away.
+        assert!(world.direct_click(at, &link, scheme));
+        assert!(rx.try_recv().is_err());
     }
     for &(entity_item, multi_use, map_present) in cases {
         let mut view = view()?;

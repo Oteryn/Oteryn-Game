@@ -94,3 +94,45 @@ fn background_import_keeps_the_old_map_when_the_new_cache_cannot_be_written()
     assert_eq!(std::fs::read(&active)?, previous);
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn background_import_keeps_ground_seen_while_it_ran() -> Result<(), Box<dyn std::error::Error>> {
+    bevy_tasks::IoTaskPool::get_or_init(|| {
+        bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+    });
+    let root = tempfile::tempdir()?;
+    let mut map = Minimap::default();
+    map.root = Some(root.path().into());
+    map.bind_world("11111111-1111-4111-8111-111111111111");
+    map.observe(&joined_window(100, 200));
+    map.cells.insert((7, 300, 300), 30);
+    let source = root.path().join("source.json");
+    map.export_to(&source)?;
+    // Forgotten before the import starts, so only the file still has it.
+    map.cells.remove(&(7, 300, 300));
+    map.cells.insert((7, 310, 310), 40);
+    map.enable_background_save();
+    assert!(map.start_background_import(&source)?);
+    map.cells.insert((7, 101, 200), 180);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(result) = map.poll_background_import() {
+            result?;
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err("import did not finish".into());
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(map.cells.get(&(7, 300, 300)), Some(&30));
+    assert_eq!(map.cells.get(&(7, 101, 200)), Some(&180));
+    assert_eq!(
+        map.cells.get(&(7, 310, 310)),
+        None,
+        "the import replaces the map it started from"
+    );
+    assert!(map.cells_dirty, "the new ground is not in the imported file");
+    Ok(())
+}

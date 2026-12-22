@@ -64,10 +64,7 @@ impl AudioOutput {
             .output_devices()
             .map_err(|e| e.to_string())?
             .collect();
-        let names = devices
-            .iter()
-            .map(|device| device.name().map_err(|e| e.to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let names = super::device::device_names(devices.iter().map(|device| device.name()));
         let callback = Self::device_error_callback(report);
         let open = |device| {
             OutputStreamBuilder::from_device(device).and_then(|builder| {

@@ -29,13 +29,17 @@ impl Scene {
         let map = shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let palette = self.world.atlas().uv_rect(PALETTE_CELL)?;
+        // UVs are fractions of the atlas that is drawn: names, outfits and icons enlarge it.
+        let atlas = self
+            .lit_atlas
+            .as_ref()
+            .or(self.presentation_atlas.as_deref())
+            .unwrap_or_else(|| self.world.atlas());
+        let palette = atlas.uv_rect(PALETTE_CELL)?;
         let color_uv = |index: u8| {
-            let px = self.world.atlas().cell_px();
-            let u = palette[0]
-                + ((u32::from(index) % px) as f32 + 0.5) / self.world.atlas().width() as f32;
-            let v = palette[1]
-                + ((u32::from(index) / px) as f32 + 0.5) / self.world.atlas().height() as f32;
+            let px = atlas.cell_px();
+            let u = palette[0] + ((u32::from(index) % px) as f32 + 0.5) / atlas.width() as f32;
+            let v = palette[1] + ((u32::from(index) / px) as f32 + 0.5) / atlas.height() as f32;
             [u, v, u, v]
         };
         let remembered: std::collections::BTreeMap<_, _> = self
@@ -47,8 +51,7 @@ impl Scene {
         for y in 0..ROWS as i32 {
             for x in 0..COLUMNS as i32 {
                 let cell = TileCoord::new(x, y);
-                self.sprites
-                    .push(&view, self.world.atlas(), cell, BLACK_CELL)?;
+                self.sprites.push(&view, atlas, cell, BLACK_CELL)?;
                 let Some((tx, ty, floor)) = map.position(x, y) else {
                     continue;
                 };
@@ -77,7 +80,7 @@ impl Scene {
                     memory_pixel(
                         &mut self.sprites,
                         &view,
-                        self.world.atlas(),
+                        atlas,
                         cell,
                         if speed == 0 { [2, 2, 2] } else { [2, 4, 2] },
                     )?;
@@ -87,13 +90,7 @@ impl Scene {
                         && (0..map.zoom).contains(&mark.x.saturating_sub(tx))
                         && (0..map.zoom).contains(&mark.y.saturating_sub(ty))
                 }) {
-                    memory_pixel(
-                        &mut self.sprites,
-                        &view,
-                        self.world.atlas(),
-                        cell,
-                        [5, 4, 0],
-                    )?;
+                    memory_pixel(&mut self.sprites, &view, atlas, cell, [5, 4, 0])?;
                 }
                 if floor == self.minimap_floor
                     && map.zoom == 1
@@ -102,8 +99,7 @@ impl Scene {
                         .iter()
                         .any(|entity| entity.tile == tile && entity.entity.is_some())
                 {
-                    self.sprites
-                        .push(&view, self.world.atlas(), cell, MARKER_CELL)?;
+                    self.sprites.push(&view, atlas, cell, MARKER_CELL)?;
                 }
                 if map.quest_markers.iter().any(|m| {
                     // Capability 451 owns the icon when both delivery paths contain it.
@@ -151,9 +147,14 @@ impl Scene {
             );
             if view.contains(cell) {
                 let marker = TileView::new(TileCoord::new(0, 0), 12, COLUMNS, ROWS)?;
+                let atlas = self
+                    .lit_atlas
+                    .as_ref()
+                    .or(self.presentation_atlas.as_deref())
+                    .unwrap_or_else(|| self.world.atlas());
                 self.sprites.push_offset(
                     &marker,
-                    self.world.atlas(),
+                    atlas,
                     TileCoord::new(0, 0),
                     TARGET_CELL,
                     [cell.x * TILE_PX as i32 - 4, cell.y * TILE_PX as i32 - 4],

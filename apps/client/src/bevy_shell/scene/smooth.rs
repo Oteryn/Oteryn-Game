@@ -35,6 +35,12 @@ impl Cache {
                 ..default()
             })
         });
+        // Bevy binds the texture when it prepares the material, not when the atlas image
+        // changes. An atlas of a new size is a new GPU texture, so the material is prepared
+        // again on every lit frame, like the meshes, and after the image (see `install`).
+        if let Some(mut material) = materials.get_mut(&*material) {
+            material.texture = Some(image.clone());
+        }
         for (index, vertices) in batches.into_iter().enumerate() {
             let mesh = vertices.mesh();
             if let Some((entity, handle)) = self.batches.get(index) {
@@ -60,6 +66,23 @@ impl Cache {
     }
 }
 
+/// Bevy prepares the image and the material that binds it in no fixed order, so a grown atlas
+/// could show its old texture for one frame. The empty system puts the image first.
+pub(in crate::bevy_shell) fn install(app: &mut App) {
+    use bevy::render::{
+        Render, RenderApp, erased_render_asset::prepare_erased_assets,
+        render_asset::prepare_assets, texture::GpuImage,
+    };
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.add_systems(
+            Render,
+            (|| {})
+                .after(prepare_assets::<GpuImage>)
+                .before(prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>),
+        );
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Vertices {
     positions: Vec<[f32; 3]>,
@@ -68,6 +91,8 @@ pub(super) struct Vertices {
     indices: Vec<u32>,
 }
 impl Vertices {
+    /// `light_scroll` is the scroll of the world coordinates that the lights use, also for a
+    /// quad which itself does not scroll. `None` leaves the quad unlit.
     pub fn push(
         &mut self,
         lighting: &SceneLighting,
@@ -75,6 +100,7 @@ impl Vertices {
         index: usize,
         layer: QuadLayer,
         projection: (&Sprite, Transform, QuadViewport),
+        light_scroll: Option<Vec2>,
     ) {
         let (sprite, transform, viewport) = projection;
         let origin = Vec2::from(quad.position) + viewport.scroll;
@@ -90,7 +116,8 @@ impl Vertices {
         for row in 0..=rows {
             for column in 0..=columns {
                 let fraction = Vec2::new(column as f32 / columns as f32, row as f32 / rows as f32);
-                let screen = start + size * fraction - viewport.scroll;
+                let drawn = start + size * fraction;
+                let unscrolled = drawn - viewport.scroll;
                 let local = (fraction - Vec2::splat(0.5)) * size / viewport.scale;
                 self.positions.push(
                     transform
@@ -99,10 +126,13 @@ impl Vertices {
                 );
                 self.uv.push(
                     (uv_start
-                        + uv_size * (screen - Vec2::from(quad.position)) / Vec2::from(quad.size))
+                        + uv_size * (unscrolled - Vec2::from(quad.position))
+                            / Vec2::from(quad.size))
                     .to_array(),
                 );
-                let mut tint = lighting.quad_tint_at(quad, index, layer, screen.to_array());
+                let mut tint = light_scroll.map_or([1.; 4], |scroll| {
+                    lighting.quad_tint_at(quad, index, layer, (drawn - scroll).to_array())
+                });
                 tint[3] = sprite.color.alpha();
                 self.colors.push(tint);
             }
@@ -175,6 +205,7 @@ mod tests {
             0,
             QuadLayer::Overlay,
             (&sprite, transform, viewport),
+            Some(viewport.scroll),
         );
         assert_eq!(vertices.positions.len(), 16);
         assert_eq!(vertices.uv.first(), Some(&[0., 0.25]));
@@ -238,6 +269,7 @@ mod tests {
             0,
             QuadLayer::Overlay,
             (&sprite, transform, viewport),
+            Some(viewport.scroll),
         );
         assert_eq!(vertices.positions.len(), 4 * 5);
         assert_eq!(vertices.indices.len(), 3 * 4 * 6);
@@ -366,6 +398,198 @@ mod reachability_tests {
             app.world().get::<Visibility>(entity),
             Some(&Visibility::Hidden)
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod atlas_growth_tests {
+    use super::*;
+    use crate::play::{PlayView, Pushed, play_channel};
+    use bevy::{asset::AssetPlugin, ecs::message::Messages};
+    use oteryn_renderer::TileCoord;
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityDisplayName, EntityKind, EntityRef, StepDirection,
+        VisibleAppearance, WorldSpatialEntity,
+    };
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    /// A new name appends glyph cells, so the drawn atlas becomes wider.
+    fn push(app: &mut App, name: &str, light: Option<(u8, u8)>) -> TestResult {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        host.play
+            .as_mut()
+            .ok_or("play")?
+            .view
+            .apply_pushed(&Pushed {
+                world_clock: Some(oteryn_session::world_clock::WorldClock {
+                    tibian_minute: 720,
+                    light_level: 255,
+                    light_color: 215,
+                }),
+                appearances: Some(vec![VisibleAppearance {
+                    entity: WorldSpatialEntity {
+                        motion: None,
+                        display_name: Some(EntityDisplayName::new(name).map_err(|_| "name")?),
+                        kind: EntityKind::Player,
+                        entity: EntityRef {
+                            identity: [1; 16],
+                            generation: 1,
+                        },
+                        position: ActorPosition {
+                            x: 0,
+                            y: 0,
+                            floor: 7,
+                        },
+                        detail: EntityDetail::Actor {
+                            direction: StepDirection::South,
+                            appearance_ref: 1,
+                            health_percent: 100,
+                        },
+                    },
+                    look: None,
+                    light,
+                    forge_stacks: None,
+                }]),
+                ..default()
+            })?;
+        Ok(())
+    }
+
+    fn fixture() -> TestResult<App> {
+        let mut host = HostOwner::new(None)?;
+        let (link, _, _) = play_channel();
+        host.play = Some(super::super::super::owner::ActivePlay {
+            view: PlayView::new(TileCoord::new(0, 0), 7, &[])?,
+            link,
+        });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ColorMaterial>()
+            .insert_non_send(host)
+            .init_resource::<SceneCache>()
+            .insert_resource(WorldViewport {
+                origin: UVec2::ZERO,
+                size: UVec2::new(640, 480),
+            })
+            .add_systems(Update, project);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        Ok(app)
+    }
+
+    /// Runs one frame. Bevy rebuilds a 2D material's texture binding only on this event.
+    fn frame_rebuilds_material(app: &mut App) -> bool {
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<AssetEvent<ColorMaterial>>>()
+            .drain()
+            .any(|event| matches!(event, AssetEvent::Modified { .. }))
+    }
+
+    fn image_width(app: &App) -> TestResult<u32> {
+        let cache = app.world().resource::<SceneCache>();
+        let images = app.world().resource::<Assets<Image>>();
+        let handle = cache.atlas_image().ok_or("atlas image")?;
+        Ok(images.get(handle).ok_or("image")?.width())
+    }
+
+    #[test]
+    fn a_grown_atlas_rebinds_the_lit_material_on_this_and_the_next_frame() -> TestResult {
+        let mut app = fixture()?;
+        push(&mut app, "A", Some((8, 215)))?;
+        app.update();
+        app.update();
+        let width = image_width(&app)?;
+        push(&mut app, "ABCDEF", Some((8, 215)))?;
+        assert!(frame_rebuilds_material(&mut app));
+        assert!(image_width(&app)? > width);
+        // The atlas can also grow in a frame without light, so every lit frame binds again.
+        assert!(frame_rebuilds_material(&mut app));
+        Ok(())
+    }
+
+    #[test]
+    fn an_atlas_grown_in_daylight_is_rebound_when_the_light_returns() -> TestResult {
+        let mut app = fixture()?;
+        push(&mut app, "A", Some((8, 215)))?;
+        app.update();
+        app.update();
+        let width = image_width(&app)?;
+        push(&mut app, "ABCDEF", None)?;
+        frame_rebuilds_material(&mut app);
+        frame_rebuilds_material(&mut app);
+        assert!(image_width(&app)? > width);
+        push(&mut app, "ABCDEF", Some((8, 215)))?;
+        assert!(frame_rebuilds_material(&mut app));
+        let cache = &app.world().resource::<SceneCache>();
+        let material = cache.smooth.material.as_ref().ok_or("material")?;
+        let materials = app.world().resource::<Assets<ColorMaterial>>();
+        assert_eq!(
+            materials.get(material).and_then(|m| m.texture.as_ref()),
+            cache.atlas_image()
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod preparation_order_tests {
+    use super::*;
+    use bevy::{
+        ecs::schedule::{Schedule, ScheduleLabel, Schedules},
+        render::{
+            Render, RenderApp, erased_render_asset::prepare_erased_assets,
+            render_asset::prepare_assets, texture::GpuImage,
+        },
+    };
+    use std::any::TypeId;
+
+    /// Whether the render schedule prepares images before materials. The material system is
+    /// added first, so without an ordering it also runs first.
+    fn image_first(ordered: bool) -> Result<bool, Box<dyn std::error::Error>> {
+        fn type_of<M>(system: impl IntoSystem<(), (), M>) -> TypeId {
+            IntoSystem::into_system(system).system_type()
+        }
+        let mut render = SubApp::new();
+        render.update_schedule = Some(Render.intern());
+        render.add_schedule(Schedule::new(Render));
+        render.add_systems(
+            Render,
+            prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>,
+        );
+        render.add_systems(Render, prepare_assets::<GpuImage>);
+        let mut app = App::new();
+        app.insert_sub_app(RenderApp, render);
+        if ordered {
+            install(&mut app);
+        }
+        let world = app.sub_app_mut(RenderApp).world_mut();
+        let mut schedule = world
+            .resource_mut::<Schedules>()
+            .remove(Render)
+            .ok_or("render schedule")?;
+        schedule.initialize(world)?;
+        let order: Vec<_> = schedule
+            .systems()?
+            .map(|(_, system)| system.system_type())
+            .collect();
+        let at = |wanted| order.iter().position(|system| *system == wanted);
+        let image = at(type_of(prepare_assets::<GpuImage>)).ok_or("image system")?;
+        let material = at(type_of(
+            prepare_erased_assets::<MeshMaterial2d<ColorMaterial>>,
+        ))
+        .ok_or("material system")?;
+        Ok(image < material)
+    }
+
+    #[test]
+    fn a_grown_atlas_image_is_prepared_before_its_material()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert!(!image_first(false)?, "Bevy still leaves the order open");
+        assert!(image_first(true)?);
         Ok(())
     }
 }
