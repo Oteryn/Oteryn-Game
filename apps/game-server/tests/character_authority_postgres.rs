@@ -691,8 +691,8 @@ async fn bootstrap_audit_flow(database: &Database) -> TestResult {
 
         let hold = || match root.checkout_semantic_pass().checkout_outcome() {
             CheckoutOutcome::Acquired(pass) => Ok(pass),
-            CheckoutOutcome::Busy(_) => Err("fixture holder was already busy"),
-            CheckoutOutcome::Failed(_) => Err("fixture holder checkout failed"),
+            CheckoutOutcome::Busy(_) => Err("fixture holder was already busy".to_owned()),
+            CheckoutOutcome::Failed(error) => Err(format!("fixture holder checkout: {error:?}")),
         };
         let mut store = AccountCharactersStore {
             root: &root,
