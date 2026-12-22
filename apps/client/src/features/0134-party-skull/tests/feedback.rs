@@ -17,7 +17,9 @@ fn the_icon_poll_keeps_the_pvp_feedback_of_an_open_window() -> Result<(), Box<dy
     };
     assert_eq!(link.party_skull_panel().feedback, "PvP status updated");
     let reply = GatedCommandResult {
+        command_id: 1,
         status: CommandStatus::Accepted,
+        server_sequence: 1,
         payload: wire::encode_party_icons(&[]).map_err(|error| format!("{error:?}"))?,
     };
     apply_to_mailbox(&mut lock(&link.mailbox), &query, &reply);
