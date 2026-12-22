@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      HARNESS_PARENT: 4ca8695f0ccc8eb6f4186ef6e628189c5b024ce8
-      HARNESS_PARENT_TREE: dc54572f400f95d72ff1b81115c4271a3abc3667
+      HARNESS_PARENT: b10bb8eea6c6111ac1478b6da5b0a7adc6f8b0c3
+      HARNESS_PARENT_TREE: c0a107ee8e53827fe22aafdac1d09fe87d96fcdf
       EXACT_PRODUCT: 9ce39aea39ccc47cfe2701de9dc522067192cb15
       EXACT_PRODUCT_TREE: f9bfe4bc5d208da75713be9193043a5367fab2c0
       PRODUCT_PARENT: ebbe752d8962af1dcb718f97dcd4de468099eaec
@@ -111,8 +111,19 @@ jobs:
               try:
                   with Path(sys.argv[11]).open("rb") as log:
                       log.seek(max(0, log.seek(0, 2) - 131072))
+                      compiler = log.read(131072)
                       report["rust_error_codes"] = sorted(set(code.decode("ascii") for code in
-                          re.findall(rb"^error\[(E[0-9]{4})\]:", log.read(131072), re.M)))[:16]
+                          re.findall(rb"^error\[(E[0-9]{4})\]:", compiler, re.M)))[:16]
+                      spans = re.findall(
+                          rb"^error\[(E[0-9]{4})\]:[^\r\n]*\r?\n[ \t]*--> "
+                          rb"(crates/gameplay/[A-Za-z0-9_/.-]{1,180}\.rs):([0-9]{1,5}):([0-9]{1,4})",
+                          compiler, re.M)
+                      report["rust_error_sites"] = [
+                          {"code": code.decode("ascii"), "path": path.decode("ascii"),
+                           "line": int(line), "column": int(col)}
+                          for code, path, line, col in sorted(set(spans))
+                          if b".." not in path
+                      ][:12]
               except OSError:
                   pass
           Path(sys.argv[10]).write_text(json.dumps(report, indent=2) + "\n")
@@ -183,7 +194,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: oteryn-reconnect-state-postgres-regression-redacted
+          name: oteryn-reconnect-state-postgres-regression-sites-redacted
           path: ${{ runner.temp }}/training-pg-redacted/regression.json
           if-no-files-found: warn
           retention-days: 7
