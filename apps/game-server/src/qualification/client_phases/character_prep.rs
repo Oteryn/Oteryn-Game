@@ -439,7 +439,7 @@ pub(super) async fn indexed_with_dedicated_character(
     clients: &SeamClients<'_>,
     account_env: &str,
     run: impl AsyncFnOnce(&SeamClients<'_>, &mut PositionFixture),
-) -> TestResult {
+) {
     let slots = match dedicated_character(clients, account_env).await {
         Ok(identity) => identity.replace_slot(clients, 1),
         Err(error) => Err(error),
@@ -448,7 +448,7 @@ pub(super) async fn indexed_with_dedicated_character(
         Ok(slots) => slots,
         Err(error) => {
             verdict::indexed(row, async { Err(error) }).await;
-            return Ok(());
+            return;
         }
     };
     let scoped = SeamClients {
@@ -466,7 +466,6 @@ pub(super) async fn indexed_with_dedicated_character(
         release_row_characters(&scoped).await
     })
     .await;
-    Ok(())
 }
 
 pub(super) fn spawn_start(

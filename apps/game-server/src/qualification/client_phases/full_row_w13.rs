@@ -234,14 +234,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Err(unobservable_combat_deltas.into())
 }
 
-pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
     character_prep::indexed_with_dedicated_character(
         row,
         clients,
         "NODE_BOOT_W13_ACCOUNT",
         async |clients, _fixture| report(clients).await,
     )
-    .await
+    .await;
 }
 
 async fn report(clients: &SeamClients<'_>) {

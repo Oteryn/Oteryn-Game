@@ -48,14 +48,14 @@ const LEVERS: &[TilePos] = &[
     },
 ];
 
-pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
     character_prep::indexed_with_dedicated_character(
         row,
         clients,
         "NODE_BOOT_W02_ACCOUNT",
         async |clients, fixture| report(clients, fixture).await,
     )
-    .await
+    .await;
 }
 
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
