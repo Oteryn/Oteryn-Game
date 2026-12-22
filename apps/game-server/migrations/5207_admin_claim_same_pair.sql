@@ -35,10 +35,10 @@ BEGIN
        AND operation.state = 'occupied_evidence_only' AND delivery.state = 'occupied_evidence_only'
        AND public.admin_identity_claim_evidenced(operation.provenance,NEW.operation_id,NEW.request_id,NEW.binding)
        AND public.admin_identity_claim_evidenced(delivery.provenance,NEW.operation_id,NEW.request_id,NEW.binding)
-       AND CASE WHEN NEW.request_id <> NEW.operation_id
+       AND (CASE WHEN NEW.request_id <> NEW.operation_id
                 THEN delivery.role = 'delivery' AND delivery.logical_id = NEW.operation_id
                 ELSE NOT EXISTS (SELECT FROM public.admin_identity_registry d
-                                  WHERE d.logical_id = NEW.operation_id) END
+                                  WHERE d.logical_id = NEW.operation_id) END)
     THEN
         RETURN NEW;
     ELSIF operation.role IS DISTINCT FROM 'logical' OR operation.state IS DISTINCT FROM 'reserved'
