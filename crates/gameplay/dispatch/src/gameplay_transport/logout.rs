@@ -57,6 +57,21 @@ pub(super) fn with_logout_command<F: std::future::Future>(
     LOGOUT_COMMAND.scope((session_gen, command_id), future)
 }
 
+/// A logout retries its own checkouts, so a holder refusal it recovered from does not count
+/// against the command: parking a finished logout would run it again on an ended session and
+/// drop its result. Only a logout that still answers `Busy` hands the refusal on.
+pub(super) async fn settled_logout_reply(
+    logout: impl std::future::Future<Output = LogoutReply>,
+) -> LogoutReply {
+    let (reply, refused) = Box::pin(super::observe_parking(logout)).await;
+    if reply == LogoutReply::Result(LogoutResult::Busy)
+        && let Some(busy) = refused
+    {
+        super::park_command(busy);
+    }
+    reply
+}
+
 /// What the connection does after one logout command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogoutReply {
