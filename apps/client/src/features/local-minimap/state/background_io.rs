@@ -142,7 +142,7 @@ impl Minimap {
             completed.map(|(saved, before)| {
                 // Ground seen while the import ran is newer than the file.
                 let mut seen = std::mem::take(&mut self.cells);
-                seen.retain(|position, color| before.get(position) != Some(color));
+                seen.retain(|position, color| before.get(position) != Some(&*color));
                 self.install_import(saved);
                 for (position, color) in seen {
                     if self.cells.len() < MAX_CELLS || self.cells.contains_key(&position) {
