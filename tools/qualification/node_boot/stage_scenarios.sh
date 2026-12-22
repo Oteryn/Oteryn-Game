@@ -251,7 +251,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
     [[ "$account" != "$W02_ACCOUNT" && "$account" != "$W03_ACCOUNT" && "$account" != "$W13_ACCOUNT" && "$account" != "$W21_ACCOUNT" && "$account" != "$C17D_ACCOUNT" && "$account" != "$C17D_CLIENT_ACCOUNT" ]] || requested_vocation=Knight
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" && "$account" != "$W15D_ACCOUNT" ]] || requested_vocation=Monk
-    [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" && "$account" != "$E2EF5_CASTER_ACCOUNT" && "$account" != "$C20A_ACCOUNT" && "$account" != "$C20B_ACCOUNT" && "$account" != "$C13_OWNER_ACCOUNT" && "$account" != "$C20A_CLIENT_ACCOUNT" && "$account" != "$C17A_CLIENT_ACCOUNT" && "$account" != "$C17B_CLIENT_ACCOUNT" && "$account" != "$S13_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" && "$account" != "$E2EF5_CASTER_ACCOUNT" && "$account" != "$C20A_ACCOUNT" && "$account" != "$C20B_ACCOUNT" && "$account" != "$C13_OWNER_ACCOUNT" && "$account" != "$C20A_CLIENT_ACCOUNT" && "$account" != "$C17A_CLIENT_ACCOUNT" && "$account" != "$C17B_CLIENT_ACCOUNT" && "$account" != "$S13_CLIENT_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -397,7 +397,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_C17A_CLIENT_ACCOUNT=$C17A_CLIENT_ACCOUNT"
       "NODE_BOOT_C17B_CLIENT_ACCOUNT=$C17B_CLIENT_ACCOUNT"
       "NODE_BOOT_C17D_CLIENT_ACCOUNT=$C17D_CLIENT_ACCOUNT"
-      "NODE_BOOT_S13_CASTER_ACCOUNT=$S13_CASTER_ACCOUNT"
+      "NODE_BOOT_S13_CLIENT_CASTER_ACCOUNT=$S13_CLIENT_CASTER_ACCOUNT"
       "NODE_BOOT_S05_BIDDER_ACCOUNT=$S05_BIDDER_ACCOUNT"
       "NODE_BOOT_N04_REPORTER_ACCOUNT=$N04_REPORTER_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"

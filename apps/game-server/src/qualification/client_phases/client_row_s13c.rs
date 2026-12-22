@@ -150,7 +150,7 @@ async fn cast_through_cooldown(
 async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     // Party spells need level 32.
     let (accounts, characters) =
-        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_S13_CASTER_ACCOUNT")])
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_S13_CLIENT_CASTER_ACCOUNT")])
             .await?;
     let clients = &SeamClients {
         accounts: &accounts,
