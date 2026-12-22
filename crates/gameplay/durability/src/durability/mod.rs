@@ -85,6 +85,7 @@ pub mod raid_runner;
 pub mod raid_schedule;
 pub mod sanction_record;
 pub mod server_save_sweep;
+pub mod session_end;
 pub mod staff;
 pub mod stag_beaks;
 mod store_hunting_xp;
