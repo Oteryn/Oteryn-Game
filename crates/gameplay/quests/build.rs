@@ -18,6 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "npc-callbacks",
             "personal-events",
             "world-callbacks",
+            "world-contributions",
         ],
     )?;
     build_authored_bindings::generate(&root, &out)?;

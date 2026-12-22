@@ -222,6 +222,7 @@ pub fn load_embedded_quest_state(
     super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
     super::authored_bindings::personal_events::verify(&lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::world_contributions::verify(&lowered.catalogue).map_err(QuestLoadError::Json)?;
     Ok(lowered)
 }
 
@@ -242,6 +243,7 @@ fn admit_native_bindings(
     bindings: Option<&super::authored_bindings::Bindings>,
 ) -> Result<LoweredQuestState, QuestLoadError> {
     super::authored_bindings::personal_events::check().map_err(QuestLoadError::Json)?;
+    super::world_contributions::check().map_err(QuestLoadError::Json)?;
     lowered.catalogue.native_recipe_evidence = Some(std::sync::Arc::new(
         super::authored_bindings::embedded::RecipeEvidence::embedded()
             .map_err(QuestLoadError::Json)?,

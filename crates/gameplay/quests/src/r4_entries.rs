@@ -25,6 +25,7 @@ entries!(R4_NATIVE_REWARD_CALLBACKS, "native_reward_callbacks");
 entries!(R4_NPC_CALLBACKS, "npc_callbacks");
 entries!(R4_PERSONAL_EVENTS, "personal_events");
 entries!(R4_WORLD_CALLBACKS, "world_callbacks");
+entries!(R4_WORLD_CONTRIBUTIONS, "world_contributions");
 
 // Each index row holds the byte lengths of one filename and its JSON document.
 const fn unpack<const N: usize>(
@@ -162,6 +163,7 @@ fn embedded_entries_equal_their_directories() -> Result<(), String> {
         ("npc-callbacks", R4_NPC_CALLBACKS),
         ("personal-events", R4_PERSONAL_EVENTS),
         ("world-callbacks", R4_WORLD_CALLBACKS),
+        ("world-contributions", R4_WORLD_CONTRIBUTIONS),
     ] {
         let embedded: Vec<_> = embedded
             .iter()

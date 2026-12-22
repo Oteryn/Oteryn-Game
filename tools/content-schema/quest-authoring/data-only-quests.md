@@ -64,6 +64,8 @@ still need Rust:
 5. `content/quests/personal-events/` holds the personal policy of a shared world event: absent
    donor mission, World event only or counter, the counter helper, and the NPC callbacks that
    stay offered. An invalid row fails the boot; a Quest without a row has no policy.
+6. `content/quests/world-contributions/` holds the callbacks that take one Item and credit one
+   of the two known World counters. A new counter needs Rust in `durability`.
 
 Hand lists of existing Quests keep their order: it is a precedence.
 
