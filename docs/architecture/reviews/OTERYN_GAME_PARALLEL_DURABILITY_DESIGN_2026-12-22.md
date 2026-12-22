@@ -941,10 +941,23 @@ most 32 KiB. Every valid login fits in that. The handshakes stay at 64 at once, 
 queue. Larger frames, cast viewers and World login probes keep the place, because they have no queue of their
 own. The test `two_hundred_logins_wait_for_no_handshake_unit` holds 200 logins in the admission at once.
 
+**Silent peers.** 64 peers that connect and send nothing used to hold all places until the entry deadline,
+20 s in the node configuration. A peer now has 5 s with a place for the handshake and its entry frame
+(`listener.handshake_deadline_ms`, 5000 when absent). The entry deadline still covers the wait for the place.
+The test `silent_peers_keep_a_login_out_for_the_handshake_deadline_only` holds all 64 places that way.
+
+**Forged grants.** A login checks the signature, bindings and times of its grant in memory before its first
+database read, while the node has a trust answer about the key that is younger than 2 s. Under load that is
+almost always so. Without such an answer the database read stays first, for a reason: the key comes from
+Platform, and the key id in a grant is not authenticated. Asking Platform first would let anyone spend
+evidence slots and Platform calls with random key ids, without a known character. The full check after the
+evidence is unchanged, so the early one can refuse a login but never admit one.
+
 What stays open:
 
 - A login still waits while 64 handshakes run. That is processor time, about as long as the handshakes take.
-- 64 peers that open a connection and send nothing can hold all places until their entry deadline (20 s in
-  the node configuration). This was so before. A shorter deadline for the handshake alone would limit it.
+- Silent peers that keep coming back can still take places, for 5 s each. Only a limit per address in front
+  of the node stops that.
+- Logins with an unknown key id read the database before their grant is checked, at most 256 at once.
 - The slots and the queue together hold 232 logins. With more than 232 in the evidence step at once, the rest
   are refused for the moment and retry inside their admission.
