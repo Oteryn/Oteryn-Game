@@ -45,7 +45,8 @@ struct Trust<'a> {
 }
 
 fn trust_observation(trust: Trust<'_>) -> TestResult<SourceObservation> {
-    let decision = format!("trust-{}", trust.revision);
+    // The Platform names a decision after its revision, and the wire decoder requires it.
+    let decision = trust.revision.to_string();
     let body = serde_json::json!({
         "version": 1, "operation": "ReadFreshSigningTrustV1", "result": "observed",
         "source_authority": SOURCE, "source_revision": trust.revision.to_string(),
@@ -81,7 +82,7 @@ fn account_answer(
     now: i64,
     allowed: bool,
 ) -> TestResult<SourceObservation> {
-    let decision = format!("account-{revision}");
+    let decision = revision.to_string();
     let body = serde_json::json!({
         "version": 1, "operation": "ReadAccountSecurityV1", "result": "observed",
         "source_authority": SOURCE, "source_revision": revision.to_string(),
@@ -480,6 +481,8 @@ where
 fn login_commits_with_newer_trust_that_says_the_same_and_keeps_its_exact_retry() -> TestResult {
     run("trust_renewed", async |login: &Login| {
         let now = clock(&login.h.pool).await?;
+        // The newest of the two by number, not by text.
+        login.accept(login.trusted(OLD_KEY, 9, now)).await?;
         login.accept(login.trusted(OLD_KEY, 10, now)).await?;
         assert_eq!(login.guard(OLD_KEY).await?, Some((10, true)));
         let prepared = login.prepare(OLD_KEY, 1).await?;
@@ -488,14 +491,14 @@ fn login_commits_with_newer_trust_that_says_the_same_and_keeps_its_exact_retry()
         login.accept(login.trusted(OLD_KEY, 11, now)).await?;
         assert_eq!(login.guard(OLD_KEY).await?, Some((11, true)));
         // An older observation that arrives late changes nothing.
-        login.accept(login.trusted(OLD_KEY, 9, now)).await?;
+        login.accept(login.trusted(OLD_KEY, 8, now)).await?;
         assert_eq!(login.guard(OLD_KEY).await?, Some((11, true)));
 
         let outcome = login.commit(&prepared).await?;
         let FreshAdmissionDurableOutcomeV1::Committed(first) = outcome else {
             return Err(format!("newer trust refused the login: {outcome:?}").into());
         };
-        let renewed = vec![("11".to_owned(), "trust-11".to_owned())];
+        let renewed = vec![("11".to_owned(), "11".to_owned())];
         assert_eq!(login.renewed_rows().await?, renewed);
 
         login.accept(login.trusted(OLD_KEY, 12, now)).await?;
