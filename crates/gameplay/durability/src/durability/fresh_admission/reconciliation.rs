@@ -145,7 +145,7 @@ impl FreshAdmissionStore {
 
     async fn read_reconciled_session_from_state(
         &self,
-        tx: &mut sqlx::Transaction<'_, Postgres>,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         receipt: FreshAdmissionCommitReceiptV1,
         current_id: GameSessionId,
         state: Option<serde_json::Value>,
