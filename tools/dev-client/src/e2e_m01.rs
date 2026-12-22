@@ -82,6 +82,7 @@ fn replays_live_m01_receipts() -> Result<(), Box<dyn std::error::Error>> {
         progress(
             &mut state,
             delta.actor_position,
+            None,
             std::time::Duration::from_millis(400),
             std::time::Instant::now(),
         );

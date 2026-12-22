@@ -57,13 +57,18 @@ impl Outbox {
             matches!(&reply, GuildReply::Intent { result: Some(result), .. } if result.code == 1);
         let own = matches!(command, GuildCommand::Query(guild::GuildQuery::Own));
         let mut replies = vec![reply];
-        if refresh {
-            if matches!(command, GuildCommand::Intent(guild::GuildIntent::Join { .. } | guild::GuildIntent::Leave { .. })) {
-                lock(&self.0).connection.notices.confirm(
-                    crate::play::mailbox::logout::ExchangeSlot::Guild,
-                    tr!("Guild action accepted"),
-                );
-            }
+        if refresh
+            && matches!(
+                command,
+                GuildCommand::Intent(
+                    guild::GuildIntent::Join { .. } | guild::GuildIntent::Leave { .. }
+                )
+            )
+        {
+            lock(&self.0).connection.notices.confirm(
+                crate::play::mailbox::logout::ExchangeSlot::Guild,
+                tr!("Guild action accepted"),
+            );
         }
         let read = if refresh || own {
             read_membership(session, refresh, &mut replies).await
