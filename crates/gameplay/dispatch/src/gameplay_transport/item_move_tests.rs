@@ -1681,7 +1681,7 @@ fn ended(end: ConnectionEnd) -> Result<SessionContinuity, Box<dyn Error>> {
 #[test]
 fn capabilities_4_and_6_open_a_corpse_and_loot_it_by_command_9() -> TestResult {
     run(async {
-        assert_eq!(item_move_selected().as_slice(), [4, 6]);
+        assert_eq!(item_move_selected().to_vec(), [4, 6]);
         assert!(item_move_selected().command_selected(COMMAND_TYPE_ITEM_MOVE_INTENT));
         let carried = ItemViewContinuity {
             open_corpse: Some(corpse(7)),
@@ -1853,7 +1853,7 @@ const EQUIP_OFFERED: &[OfferedCapability] = &[
 fn capability_12_equips_a_backpack_entry_by_command_9() -> TestResult {
     run(async {
         let selected = SelectedCapabilities::select(EQUIP_OFFERED, &[4, 6, 12]).expect("select");
-        assert_eq!(selected.as_slice(), [4, 6, 12]);
+        assert_eq!(selected.to_vec(), [4, 6, 12]);
         let shown = inventory(&[1, 2]);
         let after = worn(&[1], &[(EquipmentSlot::Armor, 2)]);
         let mut mirror = wearing(shown.clone());
@@ -1990,7 +1990,7 @@ fn capabilities_12_and_14_nest_drop_and_refuse_by_command_9() -> TestResult {
             },
         ];
         let selected = SelectedCapabilities::select(TREE_OFFERED, &[4, 6, 12, 14]).expect("select");
-        assert_eq!(selected.as_slice(), [4, 6, 12, 14]);
+        assert_eq!(selected.to_vec(), [4, 6, 12, 14]);
         for (answer, after, outcome) in [
             (
                 LoopMoveResult::Committed,
@@ -2101,7 +2101,7 @@ fn capability_66_details_an_overweight_move_and_its_absence_keeps_the_bytes() ->
             (&[4, 6, 12, 14, 66][..], &[0x78, 0x04][..]),
         ] {
             let selected = SelectedCapabilities::select(OFFERED, requested).expect("select");
-            assert_eq!(selected.as_slice(), requested);
+            assert_eq!(selected.to_vec(), requested);
             let shown = inventory(&[1, 2]);
             let mut mirror = wearing(shown.clone());
             mirror.views_snapshot().map_err(fault)?;

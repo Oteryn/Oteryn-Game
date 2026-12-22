@@ -180,7 +180,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
                 recovery_material: token.as_bytes(),
                 transport: AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?,
                 last_applied_server_sequence: last_applied,
-                supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+                supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
             })
             .await
             .map_err(debug)?;
@@ -522,7 +522,7 @@ async fn fresh_appearance(
                     .map_err(debug)?,
                 admission_material: token.as_bytes(),
                 client_build_id: "s06-earned-appearance",
-                supported_capabilities: selected.as_slice(),
+                supported_capabilities: &selected.to_vec(),
                 deadline: std::time::Duration::from_secs(10),
             },
         )
@@ -556,7 +556,7 @@ async fn joined_appearances(
             current_server_sequence: admitted.continuity.server_sequence,
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
-            selected_capabilities: selected.as_slice(),
+            selected_capabilities: &selected.to_vec(),
         })
         .map_err(debug)?;
         write_frame(&mut server, &accepted).await.map_err(debug)?;
@@ -574,7 +574,7 @@ async fn joined_appearances(
                     .map_err(debug)?,
                 admission_material: b"committed appearance fixture",
                 client_build_id: "s06-earned-appearance",
-                supported_capabilities: selected.as_slice(),
+                supported_capabilities: &selected.to_vec(),
                 deadline: std::time::Duration::from_secs(10),
             },
         )

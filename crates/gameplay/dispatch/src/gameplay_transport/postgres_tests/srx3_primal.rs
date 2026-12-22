@@ -528,7 +528,7 @@ fn write_native_capture(
         serde_json::json!({
             "game_session_id":encode(s.game_session_id.as_bytes()),"world_id":encode(s.world_id.as_bytes()),"channel_id":encode(s.channel_id.as_bytes()),
             "connection_generation":s.continuity.connection_generation,"current_server_sequence":s.continuity.server_sequence,"next_command_id":s.continuity.next_command_id,
-            "schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,"selected_capabilities":s.continuity.selected_capabilities.as_slice(),
+            "schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,"selected_capabilities":&s.continuity.selected_capabilities.to_vec(),
         })
     };
     let item_index = native.item_index().ok_or("actual capture Item index")?;
@@ -564,7 +564,7 @@ fn write_native_capture(
             };
             let (snapshot, _) = oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_snapshot_with_fields(
                 domain.payload,
-                EntityFields::selected(before_return.continuity.selected_capabilities.as_slice()),
+                EntityFields::selected(&before_return.continuity.selected_capabilities.to_vec()),
             ).map_err(debug)?;
             for entity in snapshot.entities {
                 if entity.kind == EntityKind::Corpse
@@ -599,7 +599,7 @@ fn write_native_capture(
         "character_id":encode(source.item_fence.ok_or("actual capture Character identity")?.character_id.as_bytes()),
         "transport_epochs":{"entry":"one continuous source178-to-Instance stream","updates":"separate cold private observation stream","return":"separate continuous private179-to-origin stream"},
         "source_admission":session_metadata(source),"update_admission":session_metadata(update_admission),"before_return_admission":session_metadata(before_return),"returned_admission":session_metadata(returned_session),
-        "capabilities":source.continuity.selected_capabilities.as_slice(),
+        "capabilities":&source.continuity.selected_capabilities.to_vec(),
         "initial_frames":entry[..boundary].iter().map(|b|encode(b)).collect::<Vec<_>>(),
         "entry_command":{"kind":wire::COMMAND_TYPE_BOSS_LEVER,"payload":encode(&wire::encode_boss_key("oteryn:creature.the_primal_menace").map_err(debug)?)},
         "entry_frames":entry[boundary..].iter().map(|b|encode(b)).collect::<Vec<_>>(),

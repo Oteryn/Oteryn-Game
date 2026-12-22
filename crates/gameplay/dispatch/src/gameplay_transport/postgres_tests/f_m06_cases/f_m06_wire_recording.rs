@@ -83,7 +83,7 @@ pub(super) async fn with_wire_trace(
             current_server_sequence: admitted.continuity.server_sequence,
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
-            selected_capabilities: selected.as_slice(),
+            selected_capabilities: &selected.to_vec(),
         })?;
         write_frame(&mut server, &accepted).await?;
         let mut recorder = RecordedPeer {

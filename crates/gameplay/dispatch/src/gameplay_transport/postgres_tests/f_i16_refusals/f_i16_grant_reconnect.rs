@@ -56,7 +56,7 @@ pub(super) async fn grant_survives_reconnect_once(
             recovery_material: recovery.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
             last_applied_server_sequence: cursor,
-            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
         })
         .await
         .map_err(debug)?;

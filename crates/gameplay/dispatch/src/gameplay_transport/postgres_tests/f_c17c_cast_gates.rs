@@ -627,7 +627,7 @@ async fn lost_commit_reply(
         session,
         &token,
         81,
-        lost.continuity.selected_capabilities.as_slice(),
+        &lost.continuity.selected_capabilities.to_vec(),
     )
     .await?;
     assert_eq!(

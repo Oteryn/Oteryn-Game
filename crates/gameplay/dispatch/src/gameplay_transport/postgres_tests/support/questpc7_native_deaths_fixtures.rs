@@ -303,7 +303,7 @@ async fn publish_creature_death_with_settlement(
 pub(super) async fn reward(owner:&mut ComposedFreshAdmission<'_, '_, '_>,a:&mut AdmittedSession,h:&Harness)->TestResult {
  use crate::gameplay_transport::connection::FreshAdmissionAuthority;
  use oteryn_protocol_oteryn::world_object::{decode_use_result,UseDisposition};
- let mut selected=a.continuity.selected_capabilities.as_slice().to_vec(); selected.extend([3,4,6,11,15,18,25]);selected.sort_unstable();selected.dedup();
+ let mut selected=a.continuity.selected_capabilities.to_vec(); selected.extend([3,4,6,11,15,18,25]);selected.sort_unstable();selected.dedup();
  let offered=crate::gameplay_transport::appearance_change::offer::offered(owner.offered_capabilities(),owner.appearance_available());
  a.continuity.selected_capabilities=crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered,&selected).ok_or("capabilities")?;
  // Four physical output entries need four free main-backpack slots.

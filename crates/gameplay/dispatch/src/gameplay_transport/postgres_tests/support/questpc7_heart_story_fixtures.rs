@@ -385,7 +385,7 @@ pub(super) async fn exercise(
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, a).await?;
     let rows = callbacks()?;
     let entry = callback(&rows, "entry")?;
-    let mut selected = a.continuity.selected_capabilities.as_slice().to_vec();
+    let mut selected = a.continuity.selected_capabilities.to_vec();
     selected.extend([3, 4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1]);
     selected.sort_unstable();
     selected.dedup();

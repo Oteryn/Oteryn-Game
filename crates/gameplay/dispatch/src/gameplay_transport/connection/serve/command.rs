@@ -357,7 +357,7 @@ pub(super) async fn terminal_use_on_read_failure(
     if command.command_type != COMMAND_TYPE_USE_INTENT {
         return false;
     }
-    let Ok(intent) = decode_use_intent_target(selected.as_slice(), command.payload) else {
+    let Ok(intent) = decode_use_intent_target(&selected.to_vec(), command.payload) else {
         return false;
     };
     let definition = match intent.target {
@@ -623,7 +623,7 @@ where
                     use_with_map_item: None,
                     use_with_position: None,
                 }) = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                    session.admitted.continuity.selected_capabilities.as_slice(),
+                    &session.admitted.continuity.selected_capabilities.to_vec(),
                     command.payload,
                 )
             {
@@ -1148,7 +1148,7 @@ where
 
     let activity_at = admission.activity_at;
     let gameplay_activity =
-        super::super::gameplay_idle::meaningful(command, session.selected_capabilities.as_slice());
+        super::super::gameplay_idle::meaningful(command, &session.selected_capabilities.to_vec());
     // Unknown command types and malformed payloads have no effect. The result payload
     // belongs to the command type, so an unregistered type gets none. USE_INTENT (command
     // type 2, USE-WIRE-V1 #162 5868482467) is dispatched under the same FND-02 CommandId
@@ -1246,7 +1246,7 @@ where
     if input_permit.is_some()
         && ((command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
             && decode_step_intent_selected(
-                session.selected_capabilities.as_slice(),
+                &session.selected_capabilities.to_vec(),
                 command.payload,
             )
             .is_ok())
@@ -1660,7 +1660,7 @@ where
     }
     if matches!(&dispatch,Dispatch::Use(result) if result.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::StaleState)
         && session.world_map.is_some()
-        && decode_use_intent_target(session.selected_capabilities.as_slice(), command.payload)
+        && decode_use_intent_target(&session.selected_capabilities.to_vec(), command.payload)
             .is_ok_and(|intent| intent.use_with_map_item.is_some())
     {
         let frame = crate::gameplay_transport::session_ingress::encode_map_resync(
@@ -1706,7 +1706,7 @@ where
         && session
             .selected_capabilities
             .command_selected(command.command_type)
-        && is_read_request(command, session.selected_capabilities.as_slice())
+        && is_read_request(command, &session.selected_capabilities.to_vec())
     {
         dispatch = Dispatch::Reply(
             crate::foundation::CommandStatus::Rejected,
@@ -2333,7 +2333,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
             if let crate::durability::DurabilityError::HolderBusy(busy) = error
                 && (command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
                     || decode_step_intent_selected(
-                        admitted.continuity.selected_capabilities.as_slice(),
+                        &admitted.continuity.selected_capabilities.to_vec(),
                         command.payload,
                     )
                     .is_ok())

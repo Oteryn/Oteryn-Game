@@ -816,7 +816,7 @@ mod tests {
         let authenticated = requirements
             .authenticate_support(&supported)
             .map_err(|error| format!("{error:?}"))?;
-        assert_eq!(authenticated.selected().as_slice(), supported);
+        assert_eq!(authenticated.selected().to_vec(), supported);
         Ok(())
     }
 

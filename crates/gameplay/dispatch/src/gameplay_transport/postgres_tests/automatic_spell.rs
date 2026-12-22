@@ -104,7 +104,7 @@ fn scenario(client: bool) -> TestResult {
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
                         .ok_or("spell catalog capability")?;
-                assert_eq!(admitted.continuity.selected_capabilities.as_slice(), capabilities);
+                assert_eq!(admitted.continuity.selected_capabilities.to_vec(), capabilities);
                 let index = (1..=deps.spells.source_len())
                     .filter_map(|index| std::num::NonZeroU32::new(u32::try_from(index).ok()?))
                     .find(|index| deps.spells.indexed(*index).is_some_and(|row| row.key == spell.key))

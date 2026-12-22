@@ -510,7 +510,6 @@ pub(super) async fn exercise_books(
     let mut selected = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     selected.extend([3, 6, 11, 15]);
     selected.sort_unstable();

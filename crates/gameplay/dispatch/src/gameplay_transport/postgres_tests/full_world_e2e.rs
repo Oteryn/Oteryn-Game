@@ -65,7 +65,7 @@ fn c18a_named_spawn_projects_exact_rat_alongside_unbound_creature_postgres() -> 
                             continue;
                         }
                         let (delta, _, _) = decode_world_spatial_entities_delta_with_sidecar(
-                            frame.payload, EntityFields::selected(selected.as_slice()),
+                            frame.payload, EntityFields::selected(&selected.to_vec()),
                         ).map_err(debug)?;
                         if let Some(entry) = delta.enter.iter().find(|entry| entry.entity == target) {
                             assert_eq!(entry.kind, EntityKind::Creature);

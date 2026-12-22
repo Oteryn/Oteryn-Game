@@ -245,7 +245,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[2; 16])
                         .map_err(debug)?,
                     last_applied_server_sequence: admitted.continuity.server_sequence,
-                    supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+                    supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
                 }),
             )
             .await

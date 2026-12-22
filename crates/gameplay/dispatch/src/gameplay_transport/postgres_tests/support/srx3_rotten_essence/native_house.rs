@@ -26,11 +26,7 @@ pub(in crate::gameplay_transport) async fn assert_native_house_use(
         assert_eq!(state.lease.generation(), fence.character_lease_generation);
         state.position
     };
-    let mut supported = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut supported = admitted.continuity.selected_capabilities.to_vec();
     supported.push(23);
     supported.sort_unstable();
     supported.dedup();
@@ -164,7 +160,7 @@ pub(in crate::gameplay_transport) async fn assert_native_house_use(
                 "channel_id":hex(initial.channel_id.as_bytes()),"connection_generation":initial.continuity.connection_generation,
                 "current_server_sequence":initial.continuity.server_sequence,"next_command_id":initial.continuity.next_command_id,
                 "schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,
-                "selected_capabilities":initial.continuity.selected_capabilities.as_slice()},
+                "selected_capabilities":&initial.continuity.selected_capabilities.to_vec()},
             "initial_frames":frames[..boundary].iter().map(|raw|hex(raw)).collect::<Vec<_>>(),
             "command":{"kind":oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,"payload":hex(&payload)},
             "subsequent_frames":frames[boundary..].iter().map(|raw|hex(raw)).collect::<Vec<_>>(),

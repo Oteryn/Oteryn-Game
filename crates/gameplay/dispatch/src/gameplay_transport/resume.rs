@@ -1097,7 +1097,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| Rejected)?;
         if capabilities
             .selected()
-            .as_slice()
+            .to_vec()
             .iter()
             .any(|id| !lost.continuity.selected_capabilities.contains(*id))
         {

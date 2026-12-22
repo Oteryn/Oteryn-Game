@@ -276,7 +276,7 @@ fn lost_reply() -> TestResult {
                 transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[88; 16])
                     .map_err(debug)?,
                 last_applied_server_sequence: before_hide,
-                supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+                supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
             })
             .await
             .map_err(debug)?;

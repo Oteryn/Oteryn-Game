@@ -88,7 +88,7 @@ async fn join<T>(
             current_server_sequence: continuity.server_sequence,
             next_command_id: continuity.next_command_id,
             schema_revision: 1,
-            selected_capabilities: continuity.selected_capabilities.as_slice(),
+            selected_capabilities: &continuity.selected_capabilities.to_vec(),
         })
         .map_err(debug)?;
         write_frame(&mut server, &acceptance).await?;
@@ -124,7 +124,7 @@ async fn join<T>(
                 .map_err(debug)?,
                 admission_material: if selected_only { b"client-e2e" } else { b"client e2e fixture" },
                 client_build_id: "client-e2e",
-                supported_capabilities: if selected_only { continuity.selected_capabilities.as_slice() } else { CLIENT_SUPPORTED_CAPABILITIES },
+                supported_capabilities: if selected_only { &continuity.selected_capabilities.to_vec() } else { CLIENT_SUPPORTED_CAPABILITIES },
                 deadline: Duration::from_secs(10),
             },
         )

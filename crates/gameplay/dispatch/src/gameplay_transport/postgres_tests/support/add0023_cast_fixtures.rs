@@ -249,7 +249,7 @@ pub(super) fn scenario(
                 SelectedCapabilities::select(&offered, &requested)
                     .ok_or("cast and presentation capabilities")?;
             assert_eq!(
-                admitted.continuity.selected_capabilities.as_slice(),
+                admitted.continuity.selected_capabilities.to_vec(),
                 requested
             );
             admitted.first_entry = FirstEntryOutcome::Positioned;

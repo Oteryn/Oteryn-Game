@@ -168,7 +168,8 @@ const _: () = {
 };
 
 /// Capability IDs a selection can hold. IDs are registry numbers, so one bit per ID keeps a
-/// selection at 128 bytes however many capabilities are selected.
+/// selection at 128 bytes however many capabilities are selected. When an offered ID reaches the
+/// check below, go to 2048 (256 bytes).
 const SELECTABLE_IDS: usize = 1024;
 const _: () = {
     let mut index = 0;
@@ -197,11 +198,26 @@ impl SelectedCapabilities {
         bits: [0; SELECTABLE_IDS / 64],
     };
 
-    fn ids(&self) -> impl Iterator<Item = u32> + '_ {
-        (0..SELECTABLE_IDS as u32).filter(|id| self.contains(*id))
+    /// The selected IDs, strictly ascending.
+    pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        (0u32..).zip(&self.bits).flat_map(|(word, bits)| {
+            let mut left = *bits;
+            std::iter::from_fn(move || {
+                let bit = (left != 0).then(|| left.trailing_zeros())?;
+                left &= left - 1;
+                Some(word * 64 + bit)
+            })
+        })
     }
 
-    /// The selection as the `selected_capabilities` wire field: strictly ascending.
+    /// Whether a received or stored `selection` is this one: the same IDs, ascending and once
+    /// each. An ID no selection can hold makes it a different one.
+    pub fn is_exactly(&self, selection: &[u32]) -> bool {
+        self.ids().eq(selection.iter().copied())
+    }
+
+    /// The selection as the `selected_capabilities` wire field: strictly ascending. Use
+    /// [`Self::ids`] or [`Self::is_exactly`] where no slice is needed.
     pub fn to_vec(&self) -> Vec<u32> {
         self.ids().collect()
     }
@@ -228,7 +244,7 @@ impl SelectedCapabilities {
     /// `requires` are all selected, as a closure (a capability whose requirement drops out drops
     /// out too). Unknown and unoffered supported IDs are ignored. `None` when the result would
     /// not fit the bound, which a test rules out for the production set, or holds an offered ID
-    /// no selection can keep, which the compiler rules out for the bundle set.
+    /// no selection can hold, which the compiler rules out for the bundle set.
     pub fn select(offered: &[OfferedCapability], supported: &[u32]) -> Option<Self> {
         let mut candidates: Vec<OfferedCapability> = offered
             .iter()

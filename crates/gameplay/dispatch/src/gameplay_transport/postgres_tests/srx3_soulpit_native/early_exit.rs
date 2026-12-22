@@ -288,7 +288,7 @@ fn epoch(
         "world_id":hex(admission.world_id.as_bytes()),"channel_id":hex(admission.channel_id.as_bytes()),
         "connection_generation":admission.continuity.connection_generation,"current_server_sequence":admission.continuity.server_sequence,
         "next_command_id":admission.continuity.next_command_id,"schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,
-        "selected_capabilities":admission.continuity.selected_capabilities.as_slice()},
+        "selected_capabilities":&admission.continuity.selected_capabilities.to_vec()},
         "initial_frames":frames[..boundary].iter().map(|raw|hex(raw)).collect::<Vec<_>>(),
         "command":{"kind":oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,"payload":hex(payload)},
         "subsequent_frames":frames[boundary..].iter().map(|raw|hex(raw)).collect::<Vec<_>>()}),

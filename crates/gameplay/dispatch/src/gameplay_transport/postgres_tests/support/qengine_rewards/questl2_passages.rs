@@ -31,7 +31,7 @@ pub(in super::super) async fn white_raven(
 ) -> TestResult {
     use super::questl2_journeys::{quantity, use_at, use_at_ordinal};
     use oteryn_protocol_oteryn::world_object::UseDisposition;
-    let mut selected = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.to_vec();
     selected.extend([3, 4, 6, 11, 15, 18, 25]);
     selected.sort_unstable(); selected.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(

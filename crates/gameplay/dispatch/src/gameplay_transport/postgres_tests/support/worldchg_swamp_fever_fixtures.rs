@@ -42,11 +42,7 @@ pub(super) async fn exercise(
     let [ottokar] =
         super::classic_quests_fixtures::install(owner, admitted, [donation.npc.as_str()]).await?;
     // Ottokar's session setup follows the afflicted voucher story.
-    let mut selected = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.to_vec();
     selected.extend([3, 6]);
     selected.sort_unstable();
     selected.dedup();

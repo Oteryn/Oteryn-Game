@@ -884,7 +884,7 @@ async fn assert_reconnect(
     if !lose_reply {
         let command = resumed.continuity.next_command_id;
         assert_eq!(
-            resumed.continuity.selected_capabilities.as_slice(),
+            resumed.continuity.selected_capabilities.to_vec(),
             &capabilities
         );
         let (status, stats) = Box::pin(exchange(

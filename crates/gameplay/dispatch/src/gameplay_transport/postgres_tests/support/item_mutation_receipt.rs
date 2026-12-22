@@ -206,7 +206,7 @@ async fn resume_replay_command_with_pending_state(
             last_applied_server_sequence,
             schema_revision: 1,
             client_build_id: "item-mutation-receipt",
-            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
         })
         .map_err(debug)
     };

@@ -127,7 +127,6 @@ pub(super) async fn exercise(
     let mut selected = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     selected.extend([3, 6, 25, CAPABILITY_PRESENTATION_V1]);
     selected.sort_unstable();

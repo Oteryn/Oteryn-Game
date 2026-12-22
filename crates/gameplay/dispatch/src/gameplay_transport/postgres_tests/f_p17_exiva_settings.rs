@@ -596,7 +596,7 @@ fn f_p17_reconnect_replays_the_unread_edit_acknowledgement_once() -> TestResult 
             last_applied_server_sequence: last_applied,
             schema_revision: 1,
             client_build_id: "f-p17",
-            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
         })
         .map_err(debug)?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);

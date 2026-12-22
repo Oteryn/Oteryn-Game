@@ -459,7 +459,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
         Case::ContainerAccess(..) | Case::ContainerMove(..) | Case::ResidentProficiencyReceipt
     ) {
         assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
+            admitted.continuity.selected_capabilities.to_vec(),
             capabilities
         );
     }
@@ -744,7 +744,6 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             let mut selected = admitted
                 .continuity
                 .selected_capabilities
-                .as_slice()
                 .to_vec();
             selected.push(wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1);
             rotating.continuity.selected_capabilities =

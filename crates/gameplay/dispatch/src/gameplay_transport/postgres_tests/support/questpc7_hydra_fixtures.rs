@@ -38,7 +38,7 @@ pub(super) async fn exercise(owner:&mut ComposedFreshAdmission<'_, '_, '_>,a:&mu
  let actor=a.runtime_actor.ok_or("actor")?;
  let f=owner.current_quest_fence(a.game_session_id).await.map_err(|()|"fence")?.ok_or("fence")?;
  owner.runtime.lock().await.bind_attacker_lease(actor,a.game_session_id,crate::foundation::CharacterLease::new(crate::foundation::CharacterId::decode(f.character_id.as_bytes()).map_err(debug)?,f.character_lease_generation).map_err(debug)?).map_err(debug)?;
- let mut selected=a.continuity.selected_capabilities.as_slice().to_vec();selected.extend([3,4,6,11,15,18,25]);selected.sort_unstable();selected.dedup();
+ let mut selected=a.continuity.selected_capabilities.to_vec();selected.extend([3,4,6,11,15,18,25]);selected.sort_unstable();selected.dedup();
  let offered=crate::gameplay_transport::appearance_change::offer::offered(owner.offered_capabilities(),owner.appearance_available());
  a.continuity.selected_capabilities=crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered,&selected).ok_or("capabilities")?;
  assert_eq!(value(owner,a,TRACK).await?,-1,"no subject progress fixtures");

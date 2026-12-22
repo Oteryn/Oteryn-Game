@@ -112,7 +112,7 @@ fn f_w05c_reconnect_after_rashid_rollover_closes_the_prior_conversation() -> Tes
             session,
             &token,
             10,
-            prior.continuity.selected_capabilities.as_slice(),
+            &prior.continuity.selected_capabilities.to_vec(),
         )
         .await?;
         assert_eq!(resumed.game_session_id, session);

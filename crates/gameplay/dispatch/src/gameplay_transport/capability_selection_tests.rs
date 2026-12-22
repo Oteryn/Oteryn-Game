@@ -16,10 +16,7 @@ fn selection_is_the_offered_supported_intersection_and_ignores_unknown_ids() {
         1, // BESTIARY_CHARMS_V1
         8, // ACHIEVEMENT_NOTICES_V1
     ];
-    assert_eq!(
-        selected.map(|s| s.as_slice().to_vec()),
-        Some(expected.to_vec())
-    );
+    assert_eq!(selected.map(|s| s.to_vec()), Some(expected.to_vec()));
     let none = SelectedCapabilities::select(
         INJECTED,
         &[
@@ -40,7 +37,6 @@ fn selection_keeps_a_capability_only_with_all_its_requires() {
     let select = |supported: &[u32]| {
         SelectedCapabilities::select(INJECTED, supported)
             .expect("bounded")
-            .as_slice()
             .to_vec()
     };
     // 7 requires 8; 10 requires 1; 6 requires 99, which is never offered.
@@ -114,7 +110,6 @@ fn selection_keeps_a_capability_only_with_all_its_requires() {
     let chain = |supported: &[u32]| {
         SelectedCapabilities::select(CHAIN, supported)
             .expect("bounded")
-            .as_slice()
             .to_vec()
     };
     assert_eq!(
@@ -177,7 +172,7 @@ fn resume_keeps_exactly_the_original_selection() {
         1, // BESTIARY_CHARMS_V1
         8, // ACHIEVEMENT_NOTICES_V1
     ];
-    assert_eq!(original.as_slice(), expected);
+    assert_eq!(original.to_vec(), expected);
     // A supported set that lacks a selected capability cannot keep it.
     assert!(!original.resumable_with(&[1]));
     assert!(!original.resumable_with(&[]));
@@ -406,7 +401,6 @@ fn item_use_wire_capability_15_is_registered_not_offered_and_requires_4()
     let select = |supported: &[u32]| {
         SelectedCapabilities::select(ITEM_USE_OFFERED, supported)
             .expect("bounded")
-            .as_slice()
             .to_vec()
     };
     assert_eq!(select(&[15]), Vec::<u32>::new());
@@ -443,7 +437,7 @@ fn item_use_wire_a_resume_that_drops_15_falls_back_to_fresh_admission() {
         4,  // ITEM_VIEW_MOVE_V1
         15, // ITEM_USE_V1
     ];
-    assert_eq!(original.as_slice(), expected);
+    assert_eq!(original.to_vec(), expected);
     assert!(original.resumable_with(&[
         4,  // ITEM_VIEW_MOVE_V1
         15, // ITEM_USE_V1
@@ -458,7 +452,7 @@ fn item_use_wire_a_resume_that_drops_15_falls_back_to_fresh_admission() {
         4,  // ITEM_VIEW_MOVE_V1
         15, // ITEM_USE_V1
     ]));
-    assert_eq!(without.as_slice(), [4]);
+    assert_eq!(without.to_vec(), [4]);
 }
 
 #[test]
@@ -481,7 +475,6 @@ fn map_wire_capability_18_is_registered_not_offered_and_requires_4_and_6()
     let select = |supported: &[u32]| {
         SelectedCapabilities::select(WORLD_MAP_OFFERED, supported)
             .expect("bounded")
-            .as_slice()
             .to_vec()
     };
     // CAP-NEG-1: 18 without 4 or without 6 is never selected.

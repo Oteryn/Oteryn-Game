@@ -21,11 +21,7 @@ pub(super) async fn exercise(
     harness: &Harness,
     target: Position,
 ) -> TestResult {
-    let mut selected = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.to_vec();
     selected.extend([3, 4, 6, 11, 15, 18]);
     selected.sort_unstable();
     selected.dedup();

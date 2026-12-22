@@ -707,7 +707,7 @@ fn resume_frame(lost: AdmittedSession, token: &str, last_sequence: u64) -> TestR
         last_applied_server_sequence: last_sequence,
         schema_revision: 1,
         client_build_id: "e2e-shop",
-        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
     })
     .map_err(debug)
 }
@@ -855,7 +855,7 @@ async fn fresh_login_backpack(
         .map_err(debug)?,
         admission_material: token.as_bytes(),
         client_build_id: "e2e-shop",
-        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
     })
     .map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);

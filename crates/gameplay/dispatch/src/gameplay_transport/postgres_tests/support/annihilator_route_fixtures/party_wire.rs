@@ -117,7 +117,7 @@ pub(super) async fn lever_moves_party_over_wire(
                 } else {
                     decode_world_spatial_entities_delta_with_fields(
                         delta.payload,
-                        EntityFields::selected(selected.as_slice()),
+                        EntityFields::selected(&selected.to_vec()),
                     )
                     .map_err(debug)?
                     .0

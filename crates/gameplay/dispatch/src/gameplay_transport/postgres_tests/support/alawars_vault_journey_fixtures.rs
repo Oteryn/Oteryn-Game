@@ -583,7 +583,7 @@ pub(super) async fn exercise(
         SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
             .ok_or("journey capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
     let fence = owner

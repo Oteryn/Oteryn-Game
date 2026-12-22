@@ -82,7 +82,7 @@ async fn read_unchanged(
         status,
         oteryn_protocol_oteryn::CommandStatus::Accepted,
         "expected resource snapshot {expected:?}; selected {:?}",
-        admitted.continuity.selected_capabilities.as_slice()
+        &admitted.continuity.selected_capabilities.to_vec()
     );
     assert_eq!(
         resource_wire::decode_reply(&bytes).map_err(debug)?,
@@ -367,7 +367,7 @@ pub(super) async fn check_unselected(
     admitted: &mut AdmittedSession,
 ) -> TestResult {
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         &[wire::CAPABILITY_WHEEL_ALLOCATION_V1]
     );
     reject_unchanged(h, owner, admitted, &[]).await

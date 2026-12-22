@@ -435,7 +435,7 @@ async fn spill_across_resume(
         lost.game_session_id,
         &RecoverySource::token(81)?,
         81,
-        lost.continuity.selected_capabilities.as_slice(),
+        &lost.continuity.selected_capabilities.to_vec(),
     )
     .await?;
     assert_eq!(
@@ -504,7 +504,7 @@ async fn serve_spill(
         }
         let actual = if lose_reply_for.is_some() {
             let mut intent = decode_use_intent_target(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 payload,
             )
             .map_err(debug)?;

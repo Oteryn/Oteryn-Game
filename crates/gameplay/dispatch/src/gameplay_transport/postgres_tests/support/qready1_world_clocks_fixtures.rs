@@ -636,7 +636,6 @@ pub(super) async fn bewitched_exercise(
     let mut capabilities = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
     capabilities.sort_unstable();

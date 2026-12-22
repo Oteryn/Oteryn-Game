@@ -844,7 +844,7 @@ async fn replay_refusal(
         current_server_sequence: continuity.server_sequence,
         next_command_id: command_id,
         schema_revision: 1,
-        selected_capabilities: continuity.selected_capabilities.as_slice(),
+        selected_capabilities: &continuity.selected_capabilities.to_vec(),
     })?;
     let character = admitted
         .item_fence

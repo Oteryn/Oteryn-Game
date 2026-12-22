@@ -229,7 +229,7 @@ pub(super) async fn exercise(
             .map_err(debug)?
             .is_some()
     );
-    let mut selected = a.continuity.selected_capabilities.as_slice().to_vec();
+    let mut selected = a.continuity.selected_capabilities.to_vec();
     selected.extend([3, 4, 6, 11, 13, 15, 16, 17, 18]);
     selected.sort_unstable();
     selected.dedup();

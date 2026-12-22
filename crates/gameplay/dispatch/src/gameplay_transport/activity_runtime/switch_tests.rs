@@ -134,7 +134,7 @@ pub(super) fn native_switch_with_pin() -> Result<
         scope_generation: 1,
         connection_generation: 1,
         lease_generation: 3,
-        selection: selected.as_slice().to_vec(),
+        selection: selected.to_vec(),
     })
     .map_err(debug)?;
     Ok((

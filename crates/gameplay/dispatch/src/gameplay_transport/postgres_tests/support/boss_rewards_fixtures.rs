@@ -292,7 +292,7 @@ fn scenario(case: Case) -> TestResult {
             SelectedCapabilities::select(owner.offered_capabilities(), &supported)
                 .ok_or("boss rewards offered capability closure")?;
         assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
+            admitted.continuity.selected_capabilities.to_vec(),
             supported.as_slice(),
             "the physical reward fixture must negotiate every required capability"
         );

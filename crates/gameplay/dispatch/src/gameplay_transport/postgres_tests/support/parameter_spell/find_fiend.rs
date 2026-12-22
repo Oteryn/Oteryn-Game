@@ -111,7 +111,7 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(offered, capabilities).ok_or("Find Fiend capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
     let spell = (1..=owner.spells.source_len())

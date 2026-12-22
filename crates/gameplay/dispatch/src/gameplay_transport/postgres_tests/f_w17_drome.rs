@@ -322,7 +322,7 @@ fn scenario(reconnect: bool) -> TestResult {
                 session,
                 &token,
                 92,
-                previous.continuity.selected_capabilities.as_slice(),
+                &previous.continuity.selected_capabilities.to_vec(),
             )
             .await?;
             assert_eq!(

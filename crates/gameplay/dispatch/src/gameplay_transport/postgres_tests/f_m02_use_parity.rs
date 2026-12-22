@@ -735,7 +735,7 @@ async fn lost_move_reply(
         lost.game_session_id,
         &token,
         81,
-        lost.continuity.selected_capabilities.as_slice(),
+        &lost.continuity.selected_capabilities.to_vec(),
     )
     .await?;
     let generation = resumed.continuity.connection_generation;
@@ -979,7 +979,7 @@ async fn superseded_use(
                 admitted.game_session_id,
                 &RecoverySource::token(82)?,
                 82,
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
             )
             .await?;
             assert_eq!(successor.runtime_actor, admitted.runtime_actor);

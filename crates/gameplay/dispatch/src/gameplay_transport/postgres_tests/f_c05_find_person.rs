@@ -807,7 +807,7 @@ async fn reconnect(
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?,
             last_applied_server_sequence: admitted.continuity.server_sequence,
-            supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
         })
         .await
         .map_err(debug)?;

@@ -40,7 +40,7 @@ pub(super) async fn exercise(
         SelectedCapabilities::select(&offered, capabilities)
             .ok_or("condition status capability")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
 

@@ -394,7 +394,6 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         let mut support = admitted
             .continuity
             .selected_capabilities
-            .as_slice()
             .to_vec();
         support.push(oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1);
         let mut fresh_support = admitted;

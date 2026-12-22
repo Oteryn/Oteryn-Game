@@ -271,7 +271,7 @@ async fn enter(
     ];
     let selected = SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
         .ok_or("journey capabilities")?;
-    assert_eq!(selected.as_slice(), capabilities);
+    assert_eq!(selected.to_vec(), capabilities);
     let mut admitted = AdmittedSession {
         game_session_id: session,
         world_id: owner.world_id,

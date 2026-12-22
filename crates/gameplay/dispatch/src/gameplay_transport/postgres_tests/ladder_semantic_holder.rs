@@ -219,7 +219,7 @@ async fn assert_landing_before_result(
                 let delta = wire::decode_state_delta(envelope.payload()).map_err(debug)?;
                 if delta.domain_id == wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
                     let position = match decode_world_spatial_delta_view(
-                        admitted.continuity.selected_capabilities.as_slice(),
+                        &admitted.continuity.selected_capabilities.to_vec(),
                         delta.delta_type,
                         delta.payload,
                     )

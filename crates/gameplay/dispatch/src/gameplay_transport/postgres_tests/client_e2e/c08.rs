@@ -37,7 +37,7 @@ pub(super) async fn exercise(
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
             .ok_or("food and condition status capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         supported
     );
     support::play_selected(owner, admitted, async |mut client| {

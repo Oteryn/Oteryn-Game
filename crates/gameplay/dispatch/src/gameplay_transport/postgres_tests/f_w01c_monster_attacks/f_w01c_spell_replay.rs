@@ -124,7 +124,7 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
                 .await
                 .ok_or("monster attack observation capabilities")?;
         assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
+            admitted.continuity.selected_capabilities.to_vec(),
             capabilities
         );
         let field = if matches!(attack, ReplayAttack::FireField) {
@@ -406,7 +406,7 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
         let (_, _, (frames, initial, hit, observed)) =
             tokio::try_join!(serving, driving, recording)?;
 
-        let selected = admitted.continuity.selected_capabilities.as_slice();
+        let selected = &admitted.continuity.selected_capabilities.to_vec();
         let accepted = encode_server_accepted(&ServerAcceptedValue {
             game_session_id: session,
             world_id: admitted.world_id,

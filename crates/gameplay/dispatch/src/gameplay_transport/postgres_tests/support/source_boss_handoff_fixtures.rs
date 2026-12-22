@@ -112,7 +112,7 @@ pub(super) async fn with_client_peer_policy<T>(
             current_server_sequence: admitted.continuity.server_sequence,
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
-            selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            selected_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
         })
         .map_err(debug)?;
         write_frame(&mut server, &accepted).await?;
@@ -253,7 +253,7 @@ pub(super) async fn recover_paid_wire_use(
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[93; 16]).map_err(debug)?,
             last_applied_server_sequence: after.continuity.server_sequence,
-            supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
         })
         .await
         .map_err(debug)?;

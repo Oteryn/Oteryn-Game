@@ -718,10 +718,10 @@ mod connection {
 
     #[test]
     fn capability_4_is_selected_only_with_6() {
-        assert_eq!(item_view_selected().as_slice(), [4, 6]);
+        assert_eq!(item_view_selected().to_vec(), [4, 6]);
         let alone =
             SelectedCapabilities::select(OFFERED, &[CAPABILITY_ITEM_VIEW_MOVE_V1]).expect("select");
-        assert!(alone.as_slice().is_empty());
+        assert!(alone.to_vec().is_empty());
     }
 
     /// The Channel owner as the item view sees it: the backpack, one observation per item
@@ -1186,7 +1186,7 @@ mod connection {
         let (snapshot_type, spatial) = if item_domains.is_some() {
             let own = own_actor(HERE);
             encode_visibility_snapshot(
-                item_view_selected().as_slice(),
+                &item_view_selected().to_vec(),
                 &WorldSpatialEntitiesSnapshot {
                     content_generation: observation(HERE).content_generation,
                     actor_position: HERE,
@@ -1400,7 +1400,7 @@ mod connection {
                 )?,
                 {
                     let (delta_type, payload) = encode_visibility_delta(
-                        item_view_selected().as_slice(),
+                        &item_view_selected().to_vec(),
                         &WorldSpatialEntitiesDelta {
                             content_generation: observation(HERE).content_generation,
                             actor_position: at(9, 10, 7),

@@ -430,7 +430,7 @@ async fn check_resume(
         last_applied_server_sequence,
         schema_revision: 1,
         client_build_id: "e02-wire",
-        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
     })
     .map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);

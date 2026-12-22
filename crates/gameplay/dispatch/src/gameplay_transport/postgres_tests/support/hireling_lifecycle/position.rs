@@ -562,7 +562,7 @@ pub(super) async fn resume(owner: &ComposedFreshAdmission<'_, '_, '_>, prior: Ad
     scalar(&mut body, 4, 1);
     scalar(&mut body, 5, 1);
     scalar(&mut body, 6, 1);
-    for capability in prior.continuity.selected_capabilities.as_slice() {
+    for capability in &prior.continuity.selected_capabilities.to_vec() {
         scalar(&mut body, 7, u64::from(*capability));
     }
     bytes(&mut body, 8, b"hireling-house-position");
@@ -596,7 +596,7 @@ pub(super) async fn fresh(owner: &ComposedFreshAdmission<'_, '_, '_>, prior: Adm
             character_id: crate::foundation::CharacterId::decode(character.as_bytes()).map_err(debug)?,
             admission_material: token.as_bytes(),
             client_build_id: "hireling-house-position",
-            supported_capabilities: prior.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &prior.continuity.selected_capabilities.to_vec(),
         }).map_err(debug)?;
     // A new identifier is supplied at the real connection-ID boundary. Only the
     // authenticated native fresh COMMIT can create that session or its lease.

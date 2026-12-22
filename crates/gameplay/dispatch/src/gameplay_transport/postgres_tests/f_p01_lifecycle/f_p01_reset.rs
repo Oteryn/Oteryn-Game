@@ -287,7 +287,7 @@ fn scenario() -> TestResult {
             lost.game_session_id,
             &token,
             81,
-            lost.continuity.selected_capabilities.as_slice(),
+            &lost.continuity.selected_capabilities.to_vec(),
         )
         .await?;
         assert_eq!(

@@ -25,11 +25,7 @@ pub(super) async fn exercise(
         owner.offered_capabilities(),
         owner.appearance_available(),
     );
-    let mut selected = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.to_vec();
     selected.extend([4, 6, 11, 15, 18]);
     selected.sort_unstable();
     selected.dedup();

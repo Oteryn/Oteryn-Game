@@ -226,7 +226,7 @@ pub(super) async fn expired_boots_refusals(
 
     // The second connection's commands need their own timed-item rate window.
     owner.clock_origin -= std::time::Duration::from_secs(1);
-    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    let mut supported = admitted.continuity.selected_capabilities.to_vec();
     supported.push(CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1);
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(

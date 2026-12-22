@@ -183,7 +183,7 @@ pub(super) async fn exercise_selected(
     enable_native_views(owner, admitted)?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     use crate::gameplay_transport::{capabilities::SelectedCapabilities, connection::FreshAdmissionAuthority};
-    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    let mut capabilities = admitted.continuity.selected_capabilities.to_vec();
     capabilities.extend([
         oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
         wire::CAPABILITY_BOSS_DIFFICULTY_V1,

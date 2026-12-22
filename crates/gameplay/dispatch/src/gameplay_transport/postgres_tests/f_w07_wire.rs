@@ -533,7 +533,7 @@ fn record_epoch(
             "current_server_sequence": admitted.continuity.server_sequence,
             "next_command_id": admitted.continuity.next_command_id,
             "schema_revision": crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,
-            "selected_capabilities": admitted.continuity.selected_capabilities.as_slice(),
+            "selected_capabilities": &admitted.continuity.selected_capabilities.to_vec(),
         },
         "command": use_payload.map(|payload| serde_json::json!({
             "kind": COMMAND_TYPE_USE_INTENT,

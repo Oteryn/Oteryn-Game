@@ -101,7 +101,6 @@ pub(super) async fn exercise(
         let mut supported = admitted
             .continuity
             .selected_capabilities
-            .as_slice()
             .to_vec();
         supported.extend([4, 6, 11, 15, 18]);
         admitted.continuity.selected_capabilities =
@@ -775,7 +774,6 @@ async fn wardrobe(
     let mut selected = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     selected.extend([3, 6, 25]);
     selected.sort_unstable();

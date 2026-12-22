@@ -171,7 +171,6 @@ fn select(
     let mut selected = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     selected.retain(|id| *id != codec::CAPABILITY_DIAGONAL_MOVEMENT_V1);
     selected.push(13);

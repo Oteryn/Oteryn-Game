@@ -631,7 +631,7 @@ async fn attach(
     let selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &supported)
             .ok_or("market/depot/logout capability selection")?;
-    assert_eq!(selected_capabilities.as_slice(), supported.as_slice());
+    assert_eq!(selected_capabilities.to_vec(), supported.as_slice());
     let mut admitted = AdmittedSession {
         game_session_id: session,
         first_entry: FirstEntryOutcome::Positioned,

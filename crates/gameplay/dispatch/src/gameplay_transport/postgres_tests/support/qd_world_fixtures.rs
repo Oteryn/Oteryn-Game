@@ -347,7 +347,6 @@ pub(super) fn select_talk_capabilities(
     let mut selected = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     selected.extend(wanted);
     selected.sort_unstable();

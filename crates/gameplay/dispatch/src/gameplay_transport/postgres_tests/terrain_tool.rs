@@ -637,7 +637,7 @@ fn scenario_with_voice(
                 .execute(&mut *lock)
                 .await?;
             let retry_intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 &payload,
             )
             .map_err(debug)?;
@@ -1106,10 +1106,10 @@ async fn recover_dead_archer(
                         recovery_material: b"",
                         transport: AuthenticatedTransportRefV1::decode(&[90; 16]).map_err(debug)?,
                         last_applied_server_sequence: resumed.continuity.server_sequence,
-                        supported_capabilities: admitted
+                        supported_capabilities: &admitted
                             .continuity
                             .selected_capabilities
-                            .as_slice(),
+                            .to_vec(),
                     })
                     .await,
                 Err(AdmissionRefusal::Rejected)
@@ -1127,7 +1127,7 @@ async fn recover_dead_archer(
             recovery_material: token.as_bytes(),
             transport: AuthenticatedTransportRefV1::decode(&[generation; 16]).map_err(debug)?,
             last_applied_server_sequence: resumed.continuity.server_sequence,
-            supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
         });
         resumed = if generation == 2 {
             // The reconnect is already durable at the quest admission fence read.

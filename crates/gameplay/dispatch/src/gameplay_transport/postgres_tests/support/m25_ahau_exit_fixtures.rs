@@ -514,7 +514,7 @@ fn export(
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
     };
-    let metadata = |s: crate::gameplay_transport::connection::AdmittedSession| serde_json::json!({"game_session_id":hex(s.game_session_id.as_bytes()),"world_id":hex(s.world_id.as_bytes()),"channel_id":hex(s.channel_id.as_bytes()),"connection_generation":s.continuity.connection_generation,"current_server_sequence":s.continuity.server_sequence,"next_command_id":s.continuity.next_command_id,"schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,"selected_capabilities":s.continuity.selected_capabilities.as_slice()});
+    let metadata = |s: crate::gameplay_transport::connection::AdmittedSession| serde_json::json!({"game_session_id":hex(s.game_session_id.as_bytes()),"world_id":hex(s.world_id.as_bytes()),"channel_id":hex(s.channel_id.as_bytes()),"connection_generation":s.continuity.connection_generation,"current_server_sequence":s.continuity.server_sequence,"next_command_id":s.continuity.next_command_id,"schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,"selected_capabilities":&s.continuity.selected_capabilities.to_vec()});
     let boundary = |frames: &[Vec<u8>]| -> TestResult<usize> {
         for (i, frame) in frames.iter().enumerate() {
             if decode_wire_envelope(frame).map_err(debug)?.message_type()
@@ -549,7 +549,7 @@ fn export(
                     assert_eq!(domain.snapshot_type, SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2);
                     let (snapshot, _) = decode_world_spatial_entities_snapshot_with_fields(
                         domain.payload,
-                        EntityFields::selected(source.continuity.selected_capabilities.as_slice()),
+                        EntityFields::selected(&source.continuity.selected_capabilities.to_vec()),
                     )
                     .map_err(debug)?;
                     let at = snapshot.actor_position;

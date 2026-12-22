@@ -615,7 +615,7 @@ async fn replace_transport_generation(
         previous.game_session_id,
         &token,
         nonce,
-        previous.continuity.selected_capabilities.as_slice(),
+        &previous.continuity.selected_capabilities.to_vec(),
     )
     .await?;
     assert_eq!(resumed.game_session_id, previous.game_session_id);

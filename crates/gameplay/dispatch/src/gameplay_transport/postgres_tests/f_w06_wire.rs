@@ -638,7 +638,7 @@ async fn open_reward(
                 .find(|domain| domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY)
             {
                 let fields =
-                    EntityFields::selected(admitted.continuity.selected_capabilities.as_slice());
+                    EntityFields::selected(&admitted.continuity.selected_capabilities.to_vec());
                 let (snapshot, _) =
                     decode_world_spatial_entities_snapshot_with_fields(domain.payload, fields)
                         .map_err(debug)?;

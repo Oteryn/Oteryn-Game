@@ -813,7 +813,7 @@ async fn scenario(
     assert_eq!(
         owner
             .required_capabilities
-            .authenticate_resume_support(source_selection.as_slice(), source_selection,)
+            .authenticate_resume_support(&source_selection.to_vec(), source_selection,)
             .map_err(debug)?
             .selected(),
         source_selection,
@@ -845,7 +845,7 @@ async fn scenario(
         assert_eq!(
             owner
                 .required_capabilities
-                .authenticate_resume_support(source_selection.as_slice(), source_selection)
+                .authenticate_resume_support(&source_selection.to_vec(), source_selection)
                 .map_err(debug)?
                 .selected(),
             source_selection,

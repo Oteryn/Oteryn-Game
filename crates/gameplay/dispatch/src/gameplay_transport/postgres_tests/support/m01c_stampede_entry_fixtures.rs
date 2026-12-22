@@ -91,7 +91,6 @@ pub(super) async fn exercise(
     let mut pending = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     pending.extend([
         oteryn_protocol_oteryn::world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,

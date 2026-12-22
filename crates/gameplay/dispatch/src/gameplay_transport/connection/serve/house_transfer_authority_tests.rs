@@ -2461,7 +2461,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
             .collect::<Vec<_>>(),
     )
     .ok_or("all offered capabilities")?;
-    let (mut admitted, _) = command_fixture(selected.as_slice())?;
+    let (mut admitted, _) = command_fixture(&selected.to_vec())?;
     admitted.continuity.selected_capabilities = selected;
     let mut ids = std::collections::BTreeSet::new();
     for entry in std::fs::read_dir(registry)? {

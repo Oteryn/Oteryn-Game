@@ -293,7 +293,7 @@ async fn resume_interleaved(
         transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[2; 16])
             .map_err(debug)?,
         last_applied_server_sequence: admitted.continuity.server_sequence,
-        supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
     };
     let receipt_pending = crate::foundation::CommandRef::new(
         admitted.game_session_id, crate::foundation::CommandId::new(original).map_err(debug)?,

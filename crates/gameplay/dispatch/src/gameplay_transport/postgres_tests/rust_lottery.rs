@@ -637,7 +637,7 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool, roll: Option<R
                         item_fence: Some(fence),
                     },
                     oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                        end.continuity.selected_capabilities.as_slice(),
+                        &end.continuity.selected_capabilities.to_vec(),
                         &actual,
                     )
                     .map_err(debug)?,

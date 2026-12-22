@@ -1227,7 +1227,7 @@ async fn recover_revoked_move(
         last_applied_server_sequence,
         schema_revision: 1,
         client_build_id: "house-move-receipt",
-        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
     })
     .map_err(debug)?;
     let (mut server, _client) = tokio::io::duplex(1 << 20);

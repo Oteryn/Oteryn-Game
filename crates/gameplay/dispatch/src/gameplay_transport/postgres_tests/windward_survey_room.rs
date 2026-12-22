@@ -462,7 +462,7 @@ async fn inspect_with_client(
         SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
             .ok_or("Windward movement and system chat capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
     super::client_e2e_runtime::play_selected(owner, admitted, async |mut peer| {

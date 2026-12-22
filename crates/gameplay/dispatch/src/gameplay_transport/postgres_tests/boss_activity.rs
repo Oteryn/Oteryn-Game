@@ -858,7 +858,7 @@ fn scenario(case: Case) -> TestResult {
             let busy_legacy = results(&output)?;
             assert_eq!(busy_legacy.len(), 1, "{end}");
             assert_eq!(busy_legacy[0].2, missing[0].2);
-            let mut supported = legacy.as_slice().to_vec();
+            let mut supported = legacy.to_vec();
             supported.extend([66, 744]);
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported,
@@ -889,7 +889,7 @@ fn scenario(case: Case) -> TestResult {
                 .ok_or("fully offered boss selection")?;
             // Keep the original wide-selection threshold and require every offered ID.
             assert!(supported.len() >= 225);
-            assert_eq!(selected.as_slice(), supported.as_slice());
+            assert_eq!(selected.to_vec(), supported.as_slice());
             admitted.continuity.selected_capabilities = selected;
 
             assert!(owner.remember_activity_connection(admitted));
@@ -908,7 +908,7 @@ fn scenario(case: Case) -> TestResult {
             .bind(handoff.as_slice())
             .fetch_one(&h.pool)
             .await?;
-            assert!(persisted.iter().copied().eq(selected.as_slice().iter().copied().map(i64::from)));
+            assert!(persisted.iter().copied().eq(selected.to_vec().iter().copied().map(i64::from)));
             eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED boss_entry selected={}", persisted.len());
             drop(owner);
             drop(authority);
@@ -1113,7 +1113,7 @@ fn scenario(case: Case) -> TestResult {
         );
         assert_eq!(
             barrier.selection.as_slice(),
-            old.continuity.selected_capabilities.as_slice()
+            &old.continuity.selected_capabilities.to_vec()
         );
         assert_ne!(
             admitted

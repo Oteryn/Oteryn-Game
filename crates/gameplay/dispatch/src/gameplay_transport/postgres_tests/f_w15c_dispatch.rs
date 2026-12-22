@@ -276,7 +276,7 @@ fn scenario(level: u32, case: Case) -> TestResult {
                 &[3],
             )
             .ok_or("NPC and journal capabilities")?;
-        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &[3]);
+        assert_eq!(admitted.continuity.selected_capabilities.to_vec(), &[3]);
         if !matches!(case, Case::Refusals) {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), admitted.game_session_id);
@@ -897,7 +897,7 @@ async fn reconnect(
         last_applied_server_sequence,
         schema_revision: 1,
         client_build_id: "f-w15c",
-        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+        supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
     })
     .map_err(debug)?;
     let transport = Transport(AuthenticatedTransportRefV1::decode(&[nonce; 16]).map_err(debug)?);

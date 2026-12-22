@@ -45,7 +45,7 @@ fn client_e2e_add0286_visible_player_and_rat_names_are_capability_gated() -> Tes
                 SelectedCapabilities::select(owner.offered_capabilities(), requested)
                     .ok_or("entity capabilities")?;
             assert_eq!(
-                admitted.continuity.selected_capabilities.as_slice(),
+                admitted.continuity.selected_capabilities.to_vec(),
                 requested
             );
             let named = requested.contains(&286);

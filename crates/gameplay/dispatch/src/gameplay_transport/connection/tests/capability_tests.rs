@@ -91,7 +91,7 @@ fn prey_unoffered_command_is_refused_by_real_dispatch() -> Result<(), Box<dyn Er
         ] {
             let selected =
                 SelectedCapabilities::select(offered, &[CAPABILITY_PREY_V1]).ok_or("selection")?;
-            assert!(!selected.as_slice().contains(&CAPABILITY_PREY_V1));
+            assert!(!selected.to_vec().contains(&CAPABILITY_PREY_V1));
             assert!(!selected.command_selected(COMMAND_TYPE_PREY));
             let authority = UseAuthority {
                 uses: RefCell::new(Vec::new()),
@@ -158,7 +158,7 @@ fn depot_search_without_negotiated_capability_is_refused_by_real_dispatch()
             (BUNDLE_WORLD_OFFERED_CAPABILITIES, &[153][..]),
         ] {
             let selected = SelectedCapabilities::select(offered, supported).ok_or("selection")?;
-            assert!(!selected.as_slice().contains(&CAPABILITY_DEPOT_SEARCH_V1));
+            assert!(!selected.to_vec().contains(&CAPABILITY_DEPOT_SEARCH_V1));
             assert!(!selected.command_selected(COMMAND_TYPE_DEPOT_SEARCH));
             let authority = UseAuthority {
                 uses: RefCell::new(Vec::new()),
@@ -311,23 +311,23 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
                 .ok_or("the shipped client's selection exceeded capacity")?;
         assert!(shipped.contains(CAPABILITY_HOUSE_PODIUM_V1));
         let boot_subset =
-            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, selected.as_slice())
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &selected.to_vec())
                 .ok_or("boot selection exceeded capacity")?;
         // Fresh admission composes live optional producers outside the boot offer.
         assert!(
             selected
-                .as_slice()
+                .to_vec()
                 .iter()
                 .any(|capability| !boot_subset.contains(*capability)),
             "the fully composed selection has no producer outside the boot offer"
         );
         assert_eq!(
-            retained_fresh_capability_selection(&FullBundle, selected.as_slice()).await,
+            retained_fresh_capability_selection(&FullBundle, &selected.to_vec()).await,
             Some(selected),
         );
         let without_live_producers = Authority::new(Err(AdmissionRefusal::Rejected));
         assert_eq!(
-            retained_fresh_capability_selection(&without_live_producers, selected.as_slice()).await,
+            retained_fresh_capability_selection(&without_live_producers, &selected.to_vec()).await,
             None,
         );
         assert!(
@@ -340,13 +340,13 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
         assert!(selected.contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1));
         eprintln!(
             "fully composed bundle selected {} of {SELECTED_CAPACITY} capabilities",
-            selected.as_slice().len()
+            selected.to_vec().len()
         );
         // A selection over the bound refuses every login, so the bound is raised while new
         // capabilities still fit.
         const HEADROOM: usize = 16;
         for (name, selection) in [("registry", selected), ("shipped client", shipped)] {
-            let count = selection.as_slice().len();
+            let count = selection.to_vec().len();
             assert!(
                 count + HEADROOM <= SELECTED_CAPACITY,
                 "the {name} selects {count} of {SELECTED_CAPACITY} capabilities; raise \

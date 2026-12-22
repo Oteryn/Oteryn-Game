@@ -47,7 +47,7 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &wanted)
             .ok_or("NPC service offer")?;
-    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), wanted);
+    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), wanted);
     super::super::source_boss_handoff_fixtures::with_client_peer(owner, admitted, async |mut peer| {
         let mut panel = DialoguePanel {
             selected: peer.is_selected(CAPABILITY_NPC_SERVICE_V1),

@@ -1300,7 +1300,7 @@ async fn exercise_reconnect(
         session,
         &token,
         92,
-        retired.continuity.selected_capabilities.as_slice(),
+        &retired.continuity.selected_capabilities.to_vec(),
     )
     .await?;
     assert_eq!(

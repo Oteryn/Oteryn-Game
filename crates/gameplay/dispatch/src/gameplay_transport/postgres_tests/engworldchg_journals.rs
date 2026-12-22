@@ -820,11 +820,7 @@ async fn hive_journey(
         }],
     )
     .await?;
-    let mut supported = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut supported = admitted.continuity.selected_capabilities.to_vec();
     supported.push(CAPABILITY_NPC_SERVICE_V1);
     supported.sort_unstable();
     supported.dedup();

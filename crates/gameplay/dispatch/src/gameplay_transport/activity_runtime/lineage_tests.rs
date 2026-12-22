@@ -103,7 +103,7 @@ fn subsequent_switch(
         scope_generation: 1,
         connection_generation: 1,
         lease_generation: old.character_lease_generation + 1,
-        selection: source.continuity.selected_capabilities.as_slice().to_vec(),
+        selection: source.continuity.selected_capabilities.to_vec(),
     })
     .map_err(debug)?;
     Ok(ActivityConnectionSwitch {

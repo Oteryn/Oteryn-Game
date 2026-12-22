@@ -1820,11 +1820,7 @@ pub(super) async fn exercise(
                 .await?;
         (npc, None)
     };
-    let mut selected = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.to_vec();
     selected.extend([3, 6, 25]);
     selected.sort_unstable();
     selected.dedup();
@@ -2686,11 +2682,7 @@ async fn legacy_decaying(
             .map_err(debug)?,
         )
         .map_err(debug)?;
-    let mut selected = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.to_vec();
     selected.extend([3, 6, 25]);
     selected.sort_unstable();
     selected.dedup();
@@ -2792,10 +2784,7 @@ async fn forbidden_fruit(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &required)
             .ok_or("carried item view and USE capabilities")?;
-    assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
-        required
-    );
+    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), required);
     let mut ordinal = 99300;
     for _ in 0..2 {
         mint(owner, admitted, FRUIT, 1, &mut ordinal).await?;

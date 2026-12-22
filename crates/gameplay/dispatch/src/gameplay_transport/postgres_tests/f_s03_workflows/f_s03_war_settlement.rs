@@ -121,7 +121,7 @@ fn scenario(timeout_tie: bool) -> TestResult {
         leader.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &caps)
                 .ok_or("war capabilities")?;
-        assert_eq!(leader.continuity.selected_capabilities.as_slice(), caps);
+        assert_eq!(leader.continuity.selected_capabilities.to_vec(), caps);
         let actor = {
             let mut runtime = owner.runtime.lock().await;
             let reservation = runtime

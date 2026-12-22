@@ -69,7 +69,7 @@ pub(super) async fn exercise(
             &[3],
         )
         .ok_or("native NPC capability")?;
-    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &[3]);
+    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), &[3]);
     let premium = owner.premium_coordinator.take();
     let mut command = 1;
     raise_level(owner, admitted, 249, 201).await?;

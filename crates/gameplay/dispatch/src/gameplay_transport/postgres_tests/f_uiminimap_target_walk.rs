@@ -471,7 +471,7 @@ async fn resume_and_fence(
             .await,
         ControlLossResult::Recorded
     );
-    let supported = ended.continuity.selected_capabilities.as_slice();
+    let supported = &ended.continuity.selected_capabilities.to_vec();
     let token = RecoverySource::token(81)?;
     let resumed = resume_same_session(owner, ended.game_session_id, &token, 81, supported).await?;
     assert_eq!(resumed.runtime_actor, ended.runtime_actor);

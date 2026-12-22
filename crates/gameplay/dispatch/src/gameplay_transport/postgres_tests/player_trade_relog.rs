@@ -419,7 +419,7 @@ fn connection<'a>(
             current_server_sequence: admitted.continuity.server_sequence,
             next_command_id: admitted.continuity.next_command_id,
             schema_revision: 1,
-            selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            selected_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
         })
         .map_err(debug)?;
         write_frame(&mut server, &accepted).await?;

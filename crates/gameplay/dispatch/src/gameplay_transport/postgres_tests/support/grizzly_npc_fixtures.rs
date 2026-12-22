@@ -437,7 +437,7 @@ pub(super) fn scenario(case: u8) -> TestResult {
             )
             .ok_or("NPC and journal capabilities")?;
         assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
+            admitted.continuity.selected_capabilities.to_vec(),
             capabilities
         );
         if case == 5 {

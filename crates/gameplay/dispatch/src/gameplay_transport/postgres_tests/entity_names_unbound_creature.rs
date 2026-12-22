@@ -118,7 +118,7 @@ fn scenario(native: bool) -> TestResult {
                 .ok_or("named selection")?;
         let selected = admitted.continuity.selected_capabilities;
         assert_eq!(
-            selected.as_slice(),
+            selected.to_vec(),
             if native { &[6, 286][..] } else { &[6][..] }
         );
         let (_, output) =
@@ -135,7 +135,7 @@ fn scenario(native: bool) -> TestResult {
                     if domain.domain_id == 1 {
                         let (snapshot, _) = decode_world_spatial_entities_snapshot_with_fields(
                             domain.payload,
-                            EntityFields::selected(selected.as_slice()),
+                            EntityFields::selected(&selected.to_vec()),
                         )
                         .map_err(debug)?;
                         entities.extend(snapshot.entities);

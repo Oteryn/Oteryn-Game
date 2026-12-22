@@ -205,12 +205,7 @@ impl FreshAdmissionAuthority for ReturnOwner {
             connection_generation: 1,
             lease_generation: 2,
             requires_ack: true,
-            selection: self
-                .destination
-                .continuity
-                .selected_capabilities
-                .as_slice()
-                .to_vec(),
+            selection: self.destination.continuity.selected_capabilities.to_vec(),
         })
         .map_err(|_| ())?;
         Ok(Some(

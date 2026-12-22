@@ -775,7 +775,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                         next.game_session_id,
                         &RecoverySource::token(92)?,
                         92,
-                        next.continuity.selected_capabilities.as_slice(),
+                        &next.continuity.selected_capabilities.to_vec(),
                     )
                     .await?;
                     assert_eq!(

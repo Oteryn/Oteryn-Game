@@ -755,11 +755,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     source: member_fence,
                     destination_game_session_id: SecureIdentifiers.game_session_id().ok_or(())?,
                     destination_transport: Some(SecureIdentifiers.transport_ref().ok_or(())?),
-                    selected_capabilities: member
-                        .continuity
-                        .selected_capabilities
-                        .as_slice()
-                        .to_vec(),
+                    selected_capabilities: member.continuity.selected_capabilities.to_vec(),
                     source_position: source.record,
                     source_position_write_sequence: source.write_sequence,
                     destination_cell: LastPositionCell {

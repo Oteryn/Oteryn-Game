@@ -42,7 +42,7 @@ pub(super) async fn exercise(
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, capabilities)
             .ok_or("cube client capabilities")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
     let definition = |key| index.definition_ref("Item", key, index.revision(key)?);

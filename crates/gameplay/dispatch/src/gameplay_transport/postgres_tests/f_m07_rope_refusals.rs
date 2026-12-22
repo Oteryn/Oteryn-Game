@@ -959,7 +959,7 @@ async fn replay_client(
         current_server_sequence: admitted.continuity.server_sequence,
         next_command_id: admitted.continuity.next_command_id,
         schema_revision: 1,
-        selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+        selected_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
     })
     .map_err(debug)?;
     let payload = encode_item_use_intent(intent).map_err(debug)?;

@@ -817,7 +817,7 @@ async fn exchange(
         }
         let actual = if current_source.is_some() {
             let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 payload,
             )
             .map_err(debug)?;
@@ -975,7 +975,7 @@ async fn replay_record(
     bytes: &[u8],
 ) -> TestResult {
     let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         bytes,
     )
     .map_err(debug)?;

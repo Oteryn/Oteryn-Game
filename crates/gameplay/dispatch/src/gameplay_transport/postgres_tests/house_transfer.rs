@@ -1729,7 +1729,7 @@ async fn wide_house_support(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestR
     supported.sort_unstable();
     supported.dedup();
     let selected = fresh_capability_selection(owner, &supported).await.ok_or("House offers")?;
-    let mut supported = selected.as_slice().to_vec();
+    let mut supported = selected.to_vec();
     for index in (0..supported.len()).rev() {
         if supported.len() <= 225 {
             break;
@@ -1738,7 +1738,7 @@ async fn wide_house_support(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestR
         if id == wire::CAPABILITY_HOUSE_TRANSFER_V1
             || owner.required_capabilities.authenticate_support(&supported).is_err()
             || fresh_capability_selection(owner, &supported).await
-                .is_none_or(|selection| selection.as_slice() != supported)
+                .is_none_or(|selection| selection.to_vec() != supported)
         {
             supported.insert(index, id);
         }
@@ -2208,7 +2208,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
                         inside.game_session_id,
                         &token,
                         10,
-                        inside.continuity.selected_capabilities.as_slice(),
+                        &inside.continuity.selected_capabilities.to_vec(),
                     )
                 )
             )
@@ -2300,7 +2300,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             &deps,
             &owner,
             &seal,
-            inside.continuity.selected_capabilities.as_slice(),
+            &inside.continuity.selected_capabilities.to_vec(),
         ))
         .await;
     }
@@ -2320,7 +2320,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         owner.store = Some(super::store_fixtures::platform(source.world_id.as_bytes()));
         wide_house_support(&owner).await?
     } else {
-        inside.continuity.selected_capabilities.as_slice().to_vec()
+        inside.continuity.selected_capabilities.to_vec()
     };
     let frame = oteryn_protocol_oteryn::encode_client_bootstrap(
         &oteryn_protocol_oteryn::ClientBootstrapValue {
@@ -2338,7 +2338,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             &mut server, &frame, &owner, &Candidate(source_session),
             tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
         )).await.map_err(|end| format!("saved House restore with 225 capabilities: {end:?}"))?;
-        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), supported);
+        assert_eq!(admitted.continuity.selected_capabilities.to_vec(), supported);
         let receipt = h.root.house_transfer_recovery(admitted.game_session_id)
             .await?.ok_or("saved House receipt")?;
         assert!(receipt.admission_restore);
@@ -2680,7 +2680,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
                 recovered.game_session_id,
                 &token,
                 10,
-                recovered.continuity.selected_capabilities.as_slice(),
+                &recovered.continuity.selected_capabilities.to_vec(),
             ),
         ));
         wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;

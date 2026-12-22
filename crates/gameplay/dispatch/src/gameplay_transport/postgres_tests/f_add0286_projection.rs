@@ -398,7 +398,7 @@ async fn assert_reconnect(
         admitted.game_session_id,
         &token,
         83,
-        selected.as_slice(),
+        &selected.to_vec(),
     )
     .await?;
     assert_eq!(resumed.runtime_actor, Some(deps.actor));
@@ -418,7 +418,7 @@ async fn assert_reconnect(
                 if domain.domain_id == 1 {
                     let (snapshot, _) = decode_world_spatial_entities_snapshot_with_fields(
                         domain.payload,
-                        EntityFields::selected(selected.as_slice()),
+                        EntityFields::selected(&selected.to_vec()),
                     )
                     .map_err(debug)?;
                     entities.extend(snapshot.entities);

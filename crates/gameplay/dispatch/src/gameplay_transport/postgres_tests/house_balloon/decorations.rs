@@ -269,7 +269,7 @@ async fn harp(
 ) -> TestResult {
     use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
     let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-        admitted.continuity.selected_capabilities.as_slice(), body,
+        &admitted.continuity.selected_capabilities.to_vec(), body,
     ).map_err(debug)?;
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
@@ -307,7 +307,7 @@ async fn birdcage(
     use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
     use super::scenario::{custody, item, receipts};
     let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         body,
     )
     .map_err(debug)?;
@@ -484,7 +484,7 @@ async fn assert_carpet_replay(
         .execute(&mut *maintenance)
         .await?;
     let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         wire,
     )
     .map_err(debug)?;

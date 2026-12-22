@@ -700,7 +700,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 recovery_material: token.as_bytes(),
                 transport: AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?,
                 last_applied_server_sequence: initial.continuity.server_sequence,
-                supported_capabilities: ended.continuity.selected_capabilities.as_slice(),
+                supported_capabilities: &ended.continuity.selected_capabilities.to_vec(),
             })
             .await
             .map_err(debug)?;

@@ -484,7 +484,7 @@ fn run_scenario(
         };
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), selected).ok_or("selection")?;
-        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), selected);
+        assert_eq!(admitted.continuity.selected_capabilities.to_vec(), selected);
         if rottin {
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;

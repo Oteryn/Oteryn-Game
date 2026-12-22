@@ -407,7 +407,7 @@ async fn combined_fault(
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         owner.offered_capabilities(), &[4, 6, 11, 15, 18],
     ).ok_or("catalyst capabilities")?;
-    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), &[4, 6, 11, 15, 18]);
+    assert_eq!(admitted.continuity.selected_capabilities.to_vec(), &[4, 6, 11, 15, 18]);
     let ingress = &owner.states.command_ingress;
     ingress.admit(admitted.game_session_id);
     let catalyst = lookup(CATALYST).ok_or("catalyst index")?;

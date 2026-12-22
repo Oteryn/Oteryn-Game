@@ -759,7 +759,7 @@ async fn exchange_with_wire_evidence(
     use std::fmt::Write as _;
 
     let continuity = admitted.continuity;
-    let selected = continuity.selected_capabilities.as_slice();
+    let selected = &continuity.selected_capabilities.to_vec();
     let command_id = continuity.next_command_id;
     let command = encode_client_command(
         continuity.connection_generation,
@@ -999,7 +999,7 @@ async fn lose_ack_and_resume(
         session,
         &RecoverySource::token(67)?,
         68,
-        lost.continuity.selected_capabilities.as_slice(),
+        &lost.continuity.selected_capabilities.to_vec(),
     )
     .await?;
     assert_eq!(admitted.runtime_actor, lost.runtime_actor);

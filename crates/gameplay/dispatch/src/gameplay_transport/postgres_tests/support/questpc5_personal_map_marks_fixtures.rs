@@ -87,7 +87,6 @@ pub(super) async fn exercise(
     let mut selected = admitted
         .continuity
         .selected_capabilities
-        .as_slice()
         .to_vec();
     selected.retain(|id| *id != CAPABILITY_PERSONAL_MAP_MARKS_V1);
     let offered = owner.offered_capabilities();

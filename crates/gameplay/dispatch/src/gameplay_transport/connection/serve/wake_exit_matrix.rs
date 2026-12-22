@@ -1028,7 +1028,7 @@ async fn matrix_case(
             };
             use_intent = encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
             assert_eq!(
-                decode_use_intent_target(selected.as_slice(), &use_intent)
+                decode_use_intent_target(&selected.to_vec(), &use_intent)
                     .map_err(|error| format!("{error:?}"))?,
                 intent
             );

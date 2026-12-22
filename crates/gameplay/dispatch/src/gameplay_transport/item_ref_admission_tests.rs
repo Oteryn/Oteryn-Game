@@ -67,7 +67,7 @@ fn capability_4_is_offered_only_by_a_generation_with_a_non_empty_item_key_set() 
     assert_eq!(
         SelectedCapabilities::select(offered_capabilities_when(true, with.active()), &[4, 6])
             .unwrap()
-            .as_slice(),
+            .to_vec(),
         [CAPABILITY_ITEM_VIEW_MOVE_V1, 6]
     );
     for keys in [
@@ -80,7 +80,7 @@ fn capability_4_is_offered_only_by_a_generation_with_a_non_empty_item_key_set() 
         assert_eq!(
             SelectedCapabilities::select(offered, &[4, 6])
                 .unwrap()
-                .as_slice(),
+                .to_vec(),
             [6]
         );
     }

@@ -151,7 +151,7 @@ async fn speech(harness: &super::Harness) -> TestResult {
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &capabilities)
             .ok_or("S18 capability selection")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
     admitted.continuity.house_input_pending = Some(false);

@@ -173,7 +173,7 @@ fn party_leader_shield_republishes_while_visibility_is_busy() -> Result<(), Box<
                 let mut admitted = positioned()?;
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(PRODUCTION_OFFERED_CAPABILITIES, &ids)
-                        .filter(|selected| selected.as_slice() == ids)
+                        .filter(|selected| selected.to_vec() == ids)
                         .ok_or("party shield capabilities")?;
                 let fields = EntityFields::selected(&ids);
                 let (mut server, mut client) = tokio::io::duplex(256 * 1024);
@@ -249,7 +249,7 @@ fn leadership_shield_write_times_out_within_visibility_budget() -> Result<(), Bo
                 let mut admitted = positioned()?;
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(PRODUCTION_OFFERED_CAPABILITIES, &ids)
-                        .filter(|selected| selected.as_slice() == ids)
+                        .filter(|selected| selected.to_vec() == ids)
                         .ok_or("party shield capabilities")?;
                 // The peer stops reading after the join. Only the next frame's
                 // length prefix fits, so a retry on this stream would corrupt it.

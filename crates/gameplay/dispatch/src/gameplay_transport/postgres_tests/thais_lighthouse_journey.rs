@@ -255,7 +255,7 @@ async fn journey(h: &Harness) -> TestResult {
         SelectedCapabilities::select(owner.offered_capabilities(), CAPABILITIES)
             .ok_or("capabilities")?;
     assert_eq!(
-        player.continuity.selected_capabilities.as_slice(),
+        player.continuity.selected_capabilities.to_vec(),
         CAPABILITIES
     );
     owner.admit_progression_session(&mut player).await;

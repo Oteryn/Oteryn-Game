@@ -576,7 +576,7 @@ fn scenario(
             exchange(&owner, admitted, command_id, &payload, reference(bag_key)).await?
         };
         oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-            next.continuity.selected_capabilities.as_slice(),
+            &next.continuity.selected_capabilities.to_vec(),
             &payload,
         )
         .map_err(debug)?;
@@ -674,7 +674,7 @@ fn scenario(
         if nested {
             assert_eq!(recorded_intent, payload, "nested receipt binds the original USE");
             let replay = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                next.continuity.selected_capabilities.as_slice(),
+                &next.continuity.selected_capabilities.to_vec(),
                 &payload,
             ).map_err(debug)?;
             let replayed = restarted.use_reward_bag_intent(deps.actor, command(fence), &replay, None, None)

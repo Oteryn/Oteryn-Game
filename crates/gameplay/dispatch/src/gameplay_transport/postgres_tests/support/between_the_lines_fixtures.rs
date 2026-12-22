@@ -17,11 +17,7 @@ pub(super) async fn phillip(
     harness: &Harness,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
-    let mut selected = admitted
-        .continuity
-        .selected_capabilities
-        .as_slice()
-        .to_vec();
+    let mut selected = admitted.continuity.selected_capabilities.to_vec();
     selected.extend([3, 4, 6, 11, 15, 18, 25]);
     selected.sort_unstable();
     selected.dedup();

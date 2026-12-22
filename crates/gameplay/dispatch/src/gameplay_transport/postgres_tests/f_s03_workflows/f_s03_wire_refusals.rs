@@ -194,7 +194,7 @@ fn scenario() -> TestResult {
                 SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
                     .ok_or(label)?;
             assert_eq!(
-                session.continuity.selected_capabilities.as_slice(),
+                session.continuity.selected_capabilities.to_vec(),
                 capabilities,
                 "{label}"
             );

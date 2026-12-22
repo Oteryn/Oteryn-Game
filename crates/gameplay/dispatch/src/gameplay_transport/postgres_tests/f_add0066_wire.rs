@@ -305,7 +305,7 @@ fn admit_selection(
         SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
             .ok_or("selection")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
     Ok(())
@@ -431,7 +431,7 @@ async fn lost_refusal(
         ended.game_session_id,
         &RecoverySource::token(7)?,
         10,
-        ended.continuity.selected_capabilities.as_slice(),
+        &ended.continuity.selected_capabilities.to_vec(),
     )
     .await?;
     assert_eq!(resumed.continuity.connection_generation, generation + 1);
@@ -637,7 +637,7 @@ async fn native_feedback(
     use oteryn_protocol_oteryn::world_map::MapOrigin;
     use oteryn_session::{Admission, Session, read_frame, write_frame};
 
-    let caps = admitted.continuity.selected_capabilities.as_slice();
+    let caps = &admitted.continuity.selected_capabilities.to_vec();
     let character = admitted.item_fence.ok_or("item fence")?.character_id;
     let (mut server, peer) = tokio::io::duplex(1 << 20);
     let dispatch = async {

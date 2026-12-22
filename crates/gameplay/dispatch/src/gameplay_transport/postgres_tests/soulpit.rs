@@ -388,7 +388,7 @@ fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
         let mut changed = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-            initial.continuity.selected_capabilities.as_slice(),
+            &initial.continuity.selected_capabilities.to_vec(),
             &first_payload,
         )
         .map_err(debug)?;
@@ -819,7 +819,7 @@ async fn exchange(
         }
         let actual = if current_items.is_some() {
             let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 payload,
             )
             .map_err(debug)?;

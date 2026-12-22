@@ -121,7 +121,7 @@ fn client_e2e_add0287_catalog_updates_from_durable_grant_and_shows_level_refusal
             SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
                 .ok_or("spell capabilities")?;
         assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
+            admitted.continuity.selected_capabilities.to_vec(),
             capabilities
         );
         let key = "candidate:spell/light_healing";

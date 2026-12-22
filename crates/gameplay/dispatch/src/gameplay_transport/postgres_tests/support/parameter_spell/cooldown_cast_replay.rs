@@ -24,7 +24,7 @@ pub(super) async fn check(
         SelectedCapabilities::select(&offered, requested)
             .ok_or("spell, chat and presentation capability selection")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         requested
     );
     let index = |words| -> TestResult<NonZeroU32> {

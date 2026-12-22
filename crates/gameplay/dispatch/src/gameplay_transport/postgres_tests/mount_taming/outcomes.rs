@@ -452,7 +452,7 @@ pub(super) async fn recover_taming(
         )
         .ok_or("creature taming recovery capabilities")?;
     assert_eq!(
-        retained.continuity.selected_capabilities.as_slice(),
+        retained.continuity.selected_capabilities.to_vec(),
         &[4, 6, 15, 18]
     );
     let fence = crate::gameplay_transport::item_fence_of(current).ok_or("admitted item fence")?;

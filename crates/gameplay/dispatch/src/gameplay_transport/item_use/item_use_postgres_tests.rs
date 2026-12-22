@@ -1471,7 +1471,7 @@ async fn verify_consumable_receipt_key(
         Some(CommandReceipt::Stale)
     ));
     let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         payload,
     )
     .map_err(debug)?;

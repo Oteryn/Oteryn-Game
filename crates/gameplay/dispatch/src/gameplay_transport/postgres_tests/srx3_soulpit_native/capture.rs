@@ -111,7 +111,7 @@ impl NativeCapture {
             serde_json::json!({
                 "game_session_id":encode(s.game_session_id.as_bytes()),"world_id":encode(s.world_id.as_bytes()),"channel_id":encode(s.channel_id.as_bytes()),
                 "connection_generation":s.continuity.connection_generation,"current_server_sequence":s.continuity.server_sequence,"next_command_id":s.continuity.next_command_id,
-                "schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,"selected_capabilities":s.continuity.selected_capabilities.as_slice(),
+                "schema_revision":crate::gameplay_transport::connection::SERVER_SCHEMA_REVISION,"selected_capabilities":&s.continuity.selected_capabilities.to_vec(),
             })
         };
         let last = self.stages.last().ok_or("actual native wave stages")?;
@@ -126,7 +126,7 @@ impl NativeCapture {
             "schema":"OTERYN_NATIVE_SCOPE_REPLAY/v1","activity":"soulpit","character_id":encode(character.as_bytes()),
             "transport_epochs":{"entry":"one continuous source USE-to-Instance stream","updates":"each wave is a separate cold Instance observation stream","return":"one continuous Instance autonomous completion-to-Channel stream"},
             "source_admission":metadata(self.source),"update_admission":metadata(last.admission),"before_return_admission":metadata(before_return),"returned_admission":metadata(returned),
-            "capabilities":self.source.continuity.selected_capabilities.as_slice(),
+            "capabilities":&self.source.continuity.selected_capabilities.to_vec(),
             "initial_frames":self.entry_frames[..boundary].iter().map(|raw|encode(raw)).collect::<Vec<_>>(),
             "entry_command":{"kind":oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,"payload":encode(&self.entry_command)},
             "entry_frames":self.entry_frames[boundary..].iter().map(|raw|encode(raw)).collect::<Vec<_>>(),

@@ -420,7 +420,7 @@ fn retained_paced_session(capabilities: &[u32]) -> Result<AdmittedSession, Box<d
     )
     .ok_or("bounded Bundle selection")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         capabilities
     );
     Ok(admitted)

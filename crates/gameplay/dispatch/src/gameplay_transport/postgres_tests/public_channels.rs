@@ -256,7 +256,7 @@ async fn scenario(h: &Harness) -> TestResult {
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             supported)
             .ok_or("public channel selection")?;
-        assert_eq!(a.continuity.selected_capabilities.as_slice(),supported,
+        assert_eq!(a.continuity.selected_capabilities.to_vec(),supported,
             "public channel fixture must select the complete bundle capability closure");
         owner.chat_admit(a.runtime_actor.ok_or("actor")?,a.game_session_id).await;
         owner.public_chat_admit(*a,ChatRoomSet::default()).await;

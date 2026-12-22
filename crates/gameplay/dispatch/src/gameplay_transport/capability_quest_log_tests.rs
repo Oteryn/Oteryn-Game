@@ -17,20 +17,20 @@ fn the_production_set_selects_only_offered_capabilities_whatever_the_client_supp
     assert_eq!(
         SelectedCapabilities::select(PRODUCTION_OFFERED_CAPABILITIES, &everything)
             .as_ref()
-            .map(SelectedCapabilities::as_slice),
+            .map(SelectedCapabilities::to_vec),
         Some(&production_expected[..])
     );
     // MAP-ITEM-REF-1: the not-yet-offered Item view set adds 4, which requires 6.
     assert_eq!(
         SelectedCapabilities::select(ITEM_VIEW_OFFERED_CAPABILITIES, &everything)
             .as_ref()
-            .map(SelectedCapabilities::as_slice),
+            .map(SelectedCapabilities::to_vec),
         Some(&item_view_expected[..])
     );
     assert_eq!(
         SelectedCapabilities::select(ITEM_VIEW_OFFERED_CAPABILITIES, &[4, 13])
             .as_ref()
-            .map(SelectedCapabilities::as_slice),
+            .map(SelectedCapabilities::to_vec),
         Some(&[13][..])
     );
     Ok(())
@@ -46,7 +46,7 @@ fn bundle_world_quest_log_offer_has_no_prerequisites_and_gates_both_directions()
         .ok_or("quest log offer")?;
     assert!(quest_log.requires.is_empty());
     let selected = SelectedCapabilities::select(offers, &[16]).ok_or("selection")?;
-    assert_eq!(selected.as_slice(), &[16]);
+    assert_eq!(selected.to_vec(), &[16]);
     assert!(selected.command_selected(22));
     assert!(selected.domain_selected(16));
     let unselected = SelectedCapabilities::select(offers, &[]).ok_or("selection")?;

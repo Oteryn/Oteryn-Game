@@ -235,7 +235,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offer, selected).ok_or("cooldown selection")?;
     assert_eq!(
-        admitted.continuity.selected_capabilities.as_slice(),
+        admitted.continuity.selected_capabilities.to_vec(),
         selected
     );
     let index = |words| -> TestResult<NonZeroU32> {
@@ -527,7 +527,7 @@ async fn lose_cast_ack_and_replay(
             transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[93; 16])
                 .map_err(debug)?,
             last_applied_server_sequence: last_applied,
-            supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &admitted.continuity.selected_capabilities.to_vec(),
         })
         .await
         .map_err(debug)?;

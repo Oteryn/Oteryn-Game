@@ -122,7 +122,7 @@ fn w01c_successor_observes_committed_melee_damage_once_when_the_update_was_lost(
             session,
             &token,
             93,
-            prior.continuity.selected_capabilities.as_slice(),
+            &prior.continuity.selected_capabilities.to_vec(),
         )
         .await?;
         assert_eq!(
@@ -312,7 +312,7 @@ async fn replay_successor_snapshot(
     use std::time::Duration;
 
     let fence = admitted.item_fence.ok_or("successor Character fence")?;
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let (client, mut peer) = tokio::io::duplex(64 << 10);
     let send = async {
         let bootstrap = oteryn_session::read_frame(&mut peer).await?;

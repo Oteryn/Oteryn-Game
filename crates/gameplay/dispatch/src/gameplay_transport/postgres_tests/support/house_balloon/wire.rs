@@ -149,7 +149,7 @@ pub(in super::super) async fn exchange(
         }
         let actual = if current.is_some() {
             let mut intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 payload,
             )
             .map_err(debug)?;
