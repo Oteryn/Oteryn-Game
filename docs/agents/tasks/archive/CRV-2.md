@@ -37,11 +37,23 @@ owned_paths:
 
 ## Open gaps
 
-- None known.
+- `apps/client/src/features/0195-weapon-proficiency/tests/options_forget.rs`: tests fail in parallel
+  runs on the base commit too (4 of 4 runs); two of them use the same character names in one global
+  receipt store. Not changed here.
 
 ## Validation
 
-VALIDATION
+- New tests before the fixes: 7 failed, 2 guards passed; after them: 9 passed.
+- `cargo test --locked -p oteryn-client-ui --quiet`: pass
+- `cargo test --locked -p oteryn-client --features bevy-shell --lib --quiet`: 4397 passed, 1 failed
+  (the base failure named above), 2 ignored
+- `cargo clippy --locked -p oteryn-client -p oteryn-client-ui --all-targets --quiet -- -D warnings`: pass
+- `cargo clippy --locked -p oteryn-client --features bevy-shell --all-targets --quiet -- -D warnings`: pass
+- `cargo run --locked -p oteryn-architecture-check -- workspace .`: pass
+- `cargo fmt --all --check`: pass
+- `python3 tools/agents/validate_governance.py`: pass
+- `python3 -m unittest discover -s tools/agents/tests`: 303 passed
+- PostgreSQL cases: not run; no SQL or server code changed.
 
 ## Review and merge
 
