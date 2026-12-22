@@ -237,7 +237,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(intent) = wire::decode_guild_intent(payload) else {
             return GuildReply::Rejected;
         };
-        if wire::encode_guild_intent(&intent).is_err() {
+        if wire::encode_guild_intent(&intent).is_err()
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .contains(intent.required_capability())
+        {
             return GuildReply::Rejected;
         }
         let guild = match &intent {
@@ -247,26 +252,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | GuildIntent::Leave { guild }
             | GuildIntent::Kick { guild, .. }
             | GuildIntent::SetRank { guild, .. }
-            | GuildIntent::RevokeInvite { guild, .. } => *guild,
+            | GuildIntent::RevokeInvite { guild, .. }
+            | GuildIntent::RevokeInviteByName { guild, .. } => *guild,
         };
         let Ok(guild_id) = GuildId::from_bytes(guild) else {
             return GuildReply::Rejected;
         };
         let operation = match &intent {
             GuildIntent::Found { .. } => GuildCommand::Found,
-            GuildIntent::Invite { name, .. } => {
+            GuildIntent::Invite { name, .. } | GuildIntent::RevokeInviteByName { name, .. } => {
+                let revoke = matches!(intent, GuildIntent::RevokeInviteByName { .. });
                 let Ok(name) = GuildName::parse(name) else {
                     return GuildReply::Rejected;
                 };
-                match self
+                let target = match self
                     .root
                     .resolve_guild_invitee(self.character, self.holder, fence, command, name)
                     .await
                 {
-                    Ok(Some(character)) => GuildCommand::Invite(character),
-                    // Unknown/other-World names get the same native NOT_ALLOWED as inviting self.
-                    Ok(None) => GuildCommand::Invite(fence.character_id),
+                    // Unknown/other-World names get the native refusal for naming oneself:
+                    // NOT_ALLOWED for an invitation, NOT_INVITED for a revocation.
+                    Ok(target) => target.unwrap_or(fence.character_id),
                     Err(error) => return failure(error),
+                };
+                if revoke {
+                    GuildCommand::Revoke(target)
+                } else {
+                    GuildCommand::Invite(target)
                 }
             }
             GuildIntent::Join { .. } => GuildCommand::Accept,

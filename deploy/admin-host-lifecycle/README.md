@@ -267,7 +267,8 @@ configuration as `oteryn-game`. The supervisor therefore refuses a release or a
 target nodespec unless both group and others can read every file, open every
 directory and run the binary, such as modes 0644 and 0755. Launch and certificate
 directories can stay closed (0700, files 0600), because the unit copies them as
-root. The switch rechecks the complete
+root. `authorization.json` must be closed: the supervisor refuses a launch whose
+file has any group or other permission. The switch rechecks the complete
 stage under the active-pointer lock. It atomically replaces
 `activation/current` with a relative link to the verified directory and
 syncs the containing directory. The host journal records the prior and new
@@ -375,7 +376,8 @@ Keep durable node state, such as the fence, audit and epoch fence paths, below
 the node root, owned by `oteryn-game` with mode 0600. The first boot of an empty
 S2 store also needs `launch.s2_authorization_file` there.
 
-A release for this unit contains these entries, all listed in `SHA256SUMS`.
+A release for this unit contains `SHA256SUMS`, which does not list itself, and these
+entries, which it lists.
 
 | Entry | Source |
 | --- | --- |

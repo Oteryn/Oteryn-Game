@@ -5,7 +5,8 @@ SHA-256 of every file below this directory except `LOCK.md`, sorted by path.
 Regenerate from this directory as the last edit: retain this header and replace the table rows with ``find . -type f ! -path './LOCK.md' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | while read -r hash path; do printf '| `%s` | `%s` |\n' "${path#./}" "$hash"; done``.
 
 | Path | SHA-256 |
-| `README.md` | `a10612f188a4dc50b56488bd8a973e359928a86a136b34c2e4fb0b64199b803c` |
+|---|---|
+| `README.md` | `5aa9d95d9f0ab9e41a68fae5a41a9166dee58c7d7034d879f6bb255c3d6365e1` |
 | `adm-g10.md` | `508b91bf0c3aef022de98af171e7d2c6c83a43666beb30adf19509fe46fa1a30` |
 | `adm-g11.md` | `d792f172bb4e424af7dc26477cdcc28c9262138de8440beef9e5de5fabc64f4b` |
 | `adm-g12.md` | `3bf6a8e1f3849de46146bdc5cc4e41da74cbae230dac9965612568b5fd66b323` |
@@ -151,7 +152,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/delivery-dispositions/contract.schema.json` | `a8b385e63cbbaa69d6ce592bf46be9a256d46d3dcff840feaf07bd98f197c434` |
 | `fixtures/delivery-dispositions/control.json` | `d75b975505b600f091d204bb6bc87bfd8e1bbdf98c13eeb6946b1454e04ecd62` |
 | `fixtures/delivery-dispositions/http.json` | `620a84bd1065a260988655e5b8a0c6de39e8b6cfbf3e9f8c1882044755d9d5cb` |
-| `fixtures/delivery-dispositions/node-admin.reply.schema.json` | `28b30b6baa77e0b2256a69f25362dfd12473e82a3b0491e948f2d2d3a9aceef4` |
+| `fixtures/delivery-dispositions/node-admin.reply.schema.json` | `0e0ab9912a62fd637e91680d4f2ccc36786c29b4d11e91583286d9e80d631aab` |
 | `fixtures/delivery-dispositions/node-reply.json` | `f3c41b93a6b5a1626b4db0ee281b21b7a0ea10a8f115c56eadfa4cf7c64a12cb` |
 | `fixtures/delivery-dispositions/policies.json` | `7374b7fc1b7d12b1fe17aca5a7f84c2ad0ccb720439be7b1287492adf9ffd725` |
 | `fixtures/delivery-dispositions/recovery.json` | `24b9aa1e01ca79d69f7e5a8599f59ee9d203ba151314872666a3e188447f31b6` |
@@ -298,7 +299,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-3/preview.request.json` | `fe9df3859963d364510e1dd4cf5919ad67c4b83e1d03a0e09efdc1adcf00ff02` |
 | `fixtures/gpo-3/preview.result.json` | `46daaf036d7fb7b6d209a6d14547667f1a261d3d4ec974796b86a5704e984d63` |
 | `fixtures/gpo-3/refusals.result.json` | `a3fa4072beaa451abca0ccfaa2f0664541064cce8e1e798175dcb72e1317adda` |
-| `fixtures/gpo-4/consumer-results.json` | `897ff888f8022d53e340da8e5d89a36bf0c152b1602ea37f9ad1d81a95622857` |
+| `fixtures/gpo-4/consumer-results.json` | `d011664347984b91c295cb77041429690d63cb2890aef14aef135e847247c0ff` |
 | `fixtures/gpo-4/empty.json` | `5c9cdba24fb49b84c0e8d097a0205271a8bb1139a3711332905986cb0e083043` |
 | `fixtures/gpo-4/page.json` | `fe9836ef386b45d256b8e3b8fe8b4898228582a4c01c37de35282cc1e0ee0faa` |
 | `fixtures/gpo-4/request.json` | `cd14344a38836083032e4c7f05758fe546110788716b3e5538b91f0e671776b6` |
@@ -395,7 +396,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `gpo-14-b.md` | `cdb38e2734eea840f23401914abd0640974871deb8c55f707ac5f4e15dbc9acb` |
 | `gpo-2.md` | `4e65ffda6ac79c2a02a278f0e4788886116734a8c020f6d89acb191587d09d76` |
 | `gpo-3.md` | `8f565254135bf402f1b4642691e59442beea007a374856c9cf05a2fcc08457c9` |
-| `gpo-4.md` | `89e9ec7801991e37a0ba780921d9dc157ffcdb90d04111c7f3100b4643797bc9` |
+| `gpo-4.md` | `a96fafd4e4ac8ee7db53617732789750eef80490d5f81d54a4f54995c94b2d5a` |
 | `gpo-5.md` | `dedad3ca41a370d23329fd026d761588390313e4e88c8b098f317f7cdae1bdac` |
 | `gpo-6.md` | `1c436eb9859222a90b34ba79c3e95829918cbc41e8de310c0f52c4285df510e0` |
 | `gpo-7.md` | `b9cec8b22a53eb942e29ddcb74df5311cc90802249d3eee413890efea8586f0b` |

@@ -10,7 +10,7 @@ use crate::domain::{character_name::CharacterName, guild::GuildId};
 use crate::foundation::GameSessionState;
 
 mod guests;
-pub use guests::GuildGuestEdit;
+pub use guests::{GuildGuestEdit, GuildGuestTarget};
 
 enum RoomOwner {
     Guild {

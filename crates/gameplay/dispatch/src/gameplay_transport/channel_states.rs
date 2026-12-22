@@ -23,6 +23,8 @@ pub struct ChannelSessionStates {
     /// Leaf cursor map: scheduler positions only, never durable authority.
     pub(super) background_cursors:
         std::sync::Mutex<std::collections::BTreeMap<&'static str, usize>>,
+    /// When each `step_blocked` cause last logged.
+    pub(super) blocked_step_log: super::paced_movement::BlockedStepLog,
     /// Shared activity owner installed by the boss instance composition root.
     pub boss_activity_handoff: super::BossActivityHandoffSlot,
     /// Pending achievement work from a prior process was drained for this owner.

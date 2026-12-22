@@ -27,6 +27,10 @@ fn guild_codec_intents_queries_results_roundtrip() -> Result<(), GuildWireError>
             expected_revision: u64::MAX,
         },
         GuildIntent::RevokeInvite { guild, character },
+        GuildIntent::RevokeInviteByName {
+            guild,
+            name: "Guild Two".into(),
+        },
     ] {
         let b = encode_guild_intent(&intent)?;
         assert_eq!(decode_guild_intent(&b)?, intent);

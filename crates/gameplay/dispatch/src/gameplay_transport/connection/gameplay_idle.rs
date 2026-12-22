@@ -106,7 +106,8 @@ pub(super) fn meaningful(
         .is_ok(),
         13 if chat::guild_guest::is_extension(command.payload) => {
             selected.contains(&chat::guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1)
-                && chat::guild_guest::decode_intent(command.payload).is_ok()
+                && chat::guild_guest::decode_intent(command.payload)
+                    .is_ok_and(|intent| selected.contains(&intent.required_capability()))
         }
         13 => chat::decode_chat_intent(command.payload).is_ok_and(|intent| {
             !matches!(
@@ -180,7 +181,8 @@ pub(super) fn meaningful(
         oteryn_protocol_oteryn::daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM => {
             oteryn_protocol_oteryn::daily_reward::DailyRewardClaim::decode(command.payload).is_ok()
         }
-        40 => oteryn_protocol_oteryn::guild::decode_guild_intent(command.payload).is_ok(),
+        40 => oteryn_protocol_oteryn::guild::decode_guild_intent(command.payload)
+            .is_ok_and(|intent| selected.contains(&intent.required_capability())),
         45 => oteryn_protocol_oteryn::party::decode_party_intent(command.payload).is_ok_and(
             |intent| {
                 !matches!(

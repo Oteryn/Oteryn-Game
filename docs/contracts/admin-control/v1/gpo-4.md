@@ -16,7 +16,9 @@ The request has exactly `schema` (literal `oteryn.security_revocation_stream_req
 | `cause` | Integer 1 credential, 2 account status or recovery, 3 effective account sanction, 4 staff kick. |
 | `effective_at_ms` | Positive signed 64-bit Unix milliseconds at Platform publication. |
 
-The v1 page follows the Platform producer's canonical JSON and 256 KiB body limit. Empty pages carry null `next_cursor` and preserve the current checkpoint. Nonempty pages must advance it. Game polls again after every committed nonempty page, since the byte budget can shorten a page. A committed empty page is catch-up evidence at the time of the read.
+The v1 page follows the Platform producer's canonical JSON and 256 KiB body limit. Empty pages carry null `next_cursor` and preserve the current checkpoint. Platform assigns positions from a transactional counter, so a page of `k` records read after `v1:A` ends at `v1:(A+k)`, and from null at `v1:k`. Game refuses any other end, keeps its cursor and reports `position_gap`. Game polls again after every committed nonempty page, since the byte budget can shorten a page. A committed empty page is catch-up evidence at the time of the read.
+
+A restored Platform backup can rewind the counter. Before the first page after a start, a wait between polls or a failed poll, Game reads one record from the position before its cursor. The page it then commits is the last thing it read from Platform. The retained journal must return the record at the cursor, and Game must hold its exact receipt. Otherwise Game commits nothing, reports `counter_rewound` and keeps retrying with backoff. The held read lets the reconnect freshness bound expire. Recovery needs a consistent Platform journal; Game never moves its cursor back.
 
 Platform v1 transport refusals have empty response bodies. HTTP 400 means malformed request and 401 means missing or wrong peer identity. Both require correction before the request can succeed. HTTP 429 and 503 allow retry with backoff. Game honors the existing `Retry-After` handling for those statuses. A TLS, I/O, timeout, invalid content type or oversized response is a failed pull. The poller backs off on failures and reads its durable checkpoint again before its next request.
 
@@ -53,7 +55,16 @@ The log carries neither player IDs nor claim payloads. This lag measures observe
 | `idempotency_conflict` | Different immutable intent under an existing revocation ID. | Conflicting intent cannot succeed. Cursor held. |
 | `issued_unknown` | Commit could have happened and the response was lost. | Reconcile by reading the durable cursor and receipts before resuming from the checkpoint. |
 
-These refusal outcomes are logged as `result` on `security_revocation_stream_failed`. Cursor supersession is a no-effect concurrency outcome. Reconnect uses its native refusal after a captured revocation or an expired read bound. No result member is added to the Platform v1 body.
+These refusal outcomes are logged as `result` on `security_revocation_stream_failed`.
+
+Two outcomes need an operator and are logged at error level on `security_revocation_stream_halted`, with the cursor position `after`:
+
+| `result` | Meaning | Action |
+| --- | --- | --- |
+| `position_gap` | The page ended at `received` instead of `expected`. | Cursor held. Find the missing or repeated Platform records. |
+| `counter_rewound` | Platform does not return the committed record at `after`. | Cursor held. Platform was restored from an older backup, or its journal was truncated. Reconcile the Platform journal. |
+
+Cursor supersession is a no-effect concurrency outcome. Reconnect uses its native refusal after a captured revocation or an expired read bound. No result member is added to the Platform v1 body.
 
 ## Platform fixture hand-off
 

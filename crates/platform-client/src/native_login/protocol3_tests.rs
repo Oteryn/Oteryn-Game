@@ -195,3 +195,84 @@ fn protocol3_channel_refusal_returns_platform_labels_without_retrying() -> TestR
     assert_eq!(ticket.requests_sent.load(Ordering::Relaxed), 1);
     Ok(())
 }
+
+/// `OTERYN_GAME_GAMEPLAY_TLS_PKI_V2.md` §6.3: the build gate answers a recovery with the same
+/// update and maintenance refusals as a login.
+#[test]
+fn protocol3_recovery_carries_the_build_gate_refusals() -> TestResult {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let protocol3 =
+        |body: String| body.replace(r#""protocol_version":2"#, r#""protocol_version":3"#);
+    let update = protocol3(update_refusal(UPDATE_POINTER));
+    let maintenance = protocol3(error_body(
+        "NATIVE_LOGIN_MAINTENANCE",
+        "TEMPORARILY_UNAVAILABLE",
+        None,
+    ));
+    let server = spawn_server(
+        &runtime,
+        vec![(409, "", update), (503, "Retry-After: 2\r\n", maintenance)],
+    )?;
+    let client = client_for(&server)?.with_release(Some(test_release()?));
+    let previous: Value = serde_json::from_str(&fixture("login-request")?)?;
+    let login_attempt = AttemptRef(text(&previous, "attempt_ref")?.to_owned());
+    let login = fixture_login(&previous, &login_attempt)?;
+    let handle = super::super::protocol3::login_success(
+        fixture("login-success")?.as_bytes(),
+        &login,
+        &client.gateway,
+        Instant::now(),
+    )?
+    .recovery
+    .ok_or("fixture handle")?;
+    let key = SessionKey::from_fixture_seed(&[7; 32]);
+    let recover = || -> Result<_, Box<dyn std::error::Error>> {
+        let recovery = client.prepare_recovery(&handle, attempt(), login.client_build, &key)?;
+        Ok(runtime.block_on(client.gateway_recover(&recovery, CancellationToken::new())))
+    };
+    let refused = recover()?.err();
+    assert!(
+        matches!(&refused, Some(NativeLoginError::UpdateRequired(update))
+            if update.manual_download_url == "https://oteryn.com/download"),
+        "{refused:?}"
+    );
+    let started = Instant::now();
+    let refused = recover()?.err();
+    assert!(
+        matches!(refused, Some(NativeLoginError::Maintenance { retry_at })
+            if retry_at >= started + Duration::from_secs(2)),
+        "{refused:?}"
+    );
+    // Neither refusal is retried inside one recovery attempt.
+    assert_eq!(server.requests.lock().map_err(|_| "poisoned")?.len(), 2);
+    Ok(())
+}
+
+/// Platform builds `channels` from the candidates the selection ran over, so the selected
+/// channel is always one of them.
+#[test]
+fn protocol3_login_refuses_a_channel_outside_its_candidates() -> TestResult {
+    let request: Value = serde_json::from_str(&fixture("login-request")?)?;
+    let attempt_ref = AttemptRef(text(&request, "attempt_ref")?.to_owned());
+    let login = fixture_login(&request, &attempt_ref)?;
+    let mut reply: Value = serde_json::from_str(&fixture("login-success")?)?;
+    let gateway = Url::parse("https://gateway.example.test/")?;
+    let parse = |reply: &Value| {
+        super::super::protocol3::login_success(
+            reply.to_string().as_bytes(),
+            &login,
+            &gateway,
+            Instant::now(),
+        )
+        .map(|login| login.admission.channel_id)
+    };
+    assert_eq!(parse(&reply)?, text(&reply, "channel_id")?);
+    reply["channels"]
+        .as_array_mut()
+        .ok_or("fixture channels")?
+        .remove(0);
+    assert_eq!(parse(&reply), Err(PlatformClientError::InvalidPayload));
+    Ok(())
+}

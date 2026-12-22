@@ -284,7 +284,7 @@ pub fn emit(process: &str, line: &oteryn_error_codes::Line<'_>) {
     record_error(line);
     if oteryn_error_codes::filter().allows(line.level, line.module, line.code.is_some()) {
         let at = oteryn_error_codes::unix_ms();
-        eprintln!("{}", line.render(process, at));
+        oteryn_error_codes::write_line(process, line, at);
         super::log_file::write(process, line, at);
     }
 }
@@ -3867,7 +3867,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             .as_ref()
             .is_some_and(|bundle| bundle.production),
     );
-    let npc_boot = boot_report::complete(Step::NpcBinding, npc_boot)?;
+    let npc_boot = boot_report::complete_detailed(Step::NpcBinding, npc_boot)?;
     let signalled = CancellationToken::new();
     let watcher = {
         let signalled = signalled.clone();

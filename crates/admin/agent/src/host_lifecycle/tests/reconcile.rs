@@ -212,7 +212,7 @@ async fn an_interrupted_clear_keeps_the_gate_closed() -> Result<(), WireError> {
     });
     result(run.await)?;
     drop(state);
-    fs::write(&path, admitted.ok_or("not admitted")??)?;
+    files::write(&path, admitted.ok_or("not admitted")??)?;
 
     let mut state = bench.open()?;
     assert_eq!(state.open_reconciliations().len(), 1);

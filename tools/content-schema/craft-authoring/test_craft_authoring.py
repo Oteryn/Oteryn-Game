@@ -16,8 +16,8 @@ class CraftAuthoringTests(unittest.TestCase):
         self.assertEqual(craft.content_command(check=True), 0)
         # The Sacred Antler Talisman consecration and the Thornfire prepared bucket
         # each add one recipe to the previous 130; the Roshamuul mortar, mixture
-        # and reverse mixture add three more.
-        self.assertEqual(len(first[craft.CATALOGUE]["records"]), 135)
+        # and reverse mixture add three more, and the cookie tray fill one.
+        self.assertEqual(len(first[craft.CATALOGUE]["records"]), 136)
 
     def test_m22_talisman_captures_whole_target_and_only_one_used_unit(self):
         row = next(r['recipe'] for r in craft.build()

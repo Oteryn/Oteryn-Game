@@ -33,9 +33,9 @@ fn stage(
     files: &[(&str, &str)],
 ) -> Result<(), WireError> {
     let path = root.path(kind).join(digest);
-    fs::create_dir_all(&path)?;
+    files::create_dir_all(&path)?;
     for (name, text) in files {
-        fs::write(path.join(name), text)?;
+        files::write(path.join(name), text)?;
         fs::set_permissions(path.join(name), fs::Permissions::from_mode(0o600))?;
     }
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
@@ -165,7 +165,7 @@ async fn apply_nodespec_refuses_anything_outside_the_installed_policy() -> Resul
                 target = nodespec(&root, &format!("\"listener.max_connections\" = 1\n{SPEC}"))?;
             }
             "unstaged" => target = "5".repeat(64),
-            "damaged" => fs::write(&file, MOVED)?,
+            "damaged" => files::write(&file, MOVED)?,
             "not toml" => target = nodespec(&root, "[listener")?,
             "oversized" => {
                 target = nodespec(&root, &format!("{RESIZED}#{}\n", "x".repeat(64 * 1024)))?;
@@ -176,7 +176,7 @@ async fn apply_nodespec_refuses_anything_outside_the_installed_policy() -> Resul
                 symlink(&real, root.path("nodespecs").join(&target))?;
             }
             "linked file" => {
-                fs::write(root.path("outside"), RESIZED)?;
+                files::write(root.path("outside"), RESIZED)?;
                 fs::remove_file(&file)?;
                 symlink(root.path("outside"), &file)?;
             }
@@ -389,7 +389,7 @@ async fn install_cert_refuses_unusable_material() -> Result<(), WireError> {
         match case {
             "unstaged" => arguments["certificate_digest"] = json!("5".repeat(64)),
             "other spki" => arguments["spki_digest"] = json!("5".repeat(64)),
-            "damaged" => fs::write(staged.join("chain.pem"), Chain::issue(false)?.chain)?,
+            "damaged" => files::write(staged.join("chain.pem"), Chain::issue(false)?.chain)?,
             "readable key" => {
                 fs::set_permissions(staged.join("key.pem"), fs::Permissions::from_mode(0o644))?;
             }

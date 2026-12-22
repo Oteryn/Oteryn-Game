@@ -71,8 +71,22 @@ message ChatIntentV1 {
     ChatPrivateChannelSayV1 private_channel_say = 12;        // requires capability 80
     ChatChannelListRequestV1 channel_list = 13;              // requires capability 80
     ChatPartySendV1 party = 14; // requires capability 240 (requires 7 + 42)
+    ChatGuildGuestV1 guild_guest = 15; // requires capability 656
   }
 }
+
+// Guild chat guests. A Character id is a 16-byte UUIDv7. A name is a Character name of
+// 1..29 bytes that Game resolves in the actor's World; an unknown name is NOT_ALLOWED.
+message ChatGuildGuestV1 {
+  oneof action {
+    bytes invite = 1;
+    bytes exclude = 2;
+    ChatGuildGuestSendV1 send = 3;
+    string invite_by_name = 4;  // requires capability 801
+    string exclude_by_name = 5; // requires capability 801
+  }
+}
+message ChatGuildGuestSendV1 { bytes guild = 1; string text = 2; }
 
 enum ChatDisposition {
   CHAT_DISPOSITION_UNSPECIFIED = 0;

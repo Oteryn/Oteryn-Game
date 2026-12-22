@@ -53,7 +53,9 @@ async fn exercise(h: &Harness) -> TestResult {
             let (batch, next) = if after.as_deref() == Some("v1:2") {
                 (Vec::new(), None)
             } else {
-                (items.borrow().clone(), Some("v1:2".into()))
+                let batch = items.borrow().clone();
+                let next = (!batch.is_empty()).then(|| format!("v1:{}", batch.len()));
+                (batch, next)
             };
             maintain_ready(&h.root).await?;
             match h
