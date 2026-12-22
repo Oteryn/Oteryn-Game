@@ -122,11 +122,11 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             // q115 train 2: the native single-mission journal (log/loader.rs) shows War Plans.
             vec!["War Plans"]
         } else if key == "oteryn:quest.between_the_lines_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows Inkwing.
+            // q115 train 2: the entry journal (r4_between_the_lines.json) shows Inkwing.
             vec!["Inkwing"]
         } else if key == "oteryn:quest.feral_trappers_quest" {
-            // q115 train 2: the native single-mission journal (log/loader.rs) shows the
-            // Crocodile Hunt.
+            // q115 train 2: the entry journal (r4_feral_trappers.json) shows the Crocodile
+            // Hunt.
             vec!["Crocodile Hunt"]
         } else if key == "oteryn:quest.within_the_tides_quest" {
             // q115 train 2: the native journal (log/loader.rs within_the_tides_journal)

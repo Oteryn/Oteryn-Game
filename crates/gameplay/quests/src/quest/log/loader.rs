@@ -20,9 +20,6 @@ use super::{
 const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
 const APE_CITY_STAGE: &str = "oteryn:quest-progress/chosen/ape-city/stage";
 
-const FORMAL_DRESS: &str = "oteryn:quest.formal_dress_outfits_quest";
-const FORMAL_DRESS_PROGRAMME: &str = "oteryn:quest-progress/questpc7/formal/programme";
-
 const QUESTS: &str = include_str!(
     "../../../../../../tools/content-schema/quest-authoring/samples/questlog/quests.json"
 );
@@ -90,46 +87,6 @@ pub fn load_embedded_quest_log(lowered: &LoweredQuestState) -> Result<LoadedQues
     parse(QUESTS, TEXTS, crate::r4_entries::R4_JOURNALS, lowered)
 }
 
-fn formal_dress_journal(title: String) -> QuestLogQuest {
-    use super::JournalText;
-
-    // The source script has no journal. The admitted exhibition programme
-    // starts when the king accepts the commission and ends at his final report.
-    QuestLogQuest {
-        key: FORMAL_DRESS.into(),
-        title,
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((FORMAL_DRESS_PROGRAMME.into(), 0)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "The Anniversary Exhibition".into(),
-            track: FORMAL_DRESS_PROGRAMME.into(),
-            start_value: 0,
-            end_value: 5,
-            journal: QuestJournal::PerStage(
-                [
-                    (0, "Visit the anniversary exhibition."),
-                    (1, "Use the display to claim your Formal Dress."),
-                    (2, "Ask the king for a Brass Button."),
-                    (
-                        3,
-                        "Attach the Brass Button, then ask the king for a Decorative Plume.",
-                    ),
-                    (
-                        4,
-                        "Attach the Decorative Plume, then report back to the king.",
-                    ),
-                    (5, "You completed the exhibition and earned Sharp Dressed."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    }
-}
-
 fn parse(
     quests: &str,
     texts: &str,
@@ -158,10 +115,6 @@ fn parse(
             && lowered.catalogue().definition_hash(&key).is_some()
         {
             entries.push(super::super::crystal_warlord::journal());
-            continue;
-        }
-        if key == FORMAL_DRESS && lowered.catalogue().track(FORMAL_DRESS_PROGRAMME).is_some() {
-            entries.push(formal_dress_journal(quest.display_name));
             continue;
         }
         if key == "oteryn:quest.nightmare_isles_mini_world_change"
@@ -347,10 +300,6 @@ fn parse(
         expeditions::append_bewitched_ingredients(lowered.catalogue(), &mut journal);
         entries.push(journal);
     }
-    if let Some(journal) = blind_the_enemy_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
     let costume_journal = super::super::hive_access::costume_journal();
     if lowered
         .catalogue()
@@ -392,65 +341,7 @@ fn parse(
     {
         entries.push(super::super::fire_feathered_native::journal());
     }
-    append_classic_journals(lowered, &mut entries);
     entries.sort_by(|a, b| a.key.cmp(&b.key));
-    for (quest, title, start, mission, track, first, stages) in [
-        (
-            "oteryn:quest.between_the_lines_quest",
-            "Between the Lines Quest",
-            "oteryn:quest-progress/quest/between_the_lines/phase",
-            "Inkwing",
-            "oteryn:quest-progress/quest/between_the_lines/inkwing",
-            0,
-            [
-                "Follow the ink traces outside Carlin and defeat Inkwing.",
-                "You defeated Inkwing.",
-            ],
-        ),
-        (
-            "oteryn:quest.feral_trappers_quest",
-            "Feral Trappers Quest",
-            "oteryn:quest-progress/m01c-feral-trappers-route",
-            "Crocodile Hunt",
-            "oteryn:quest-progress/m01c-feral-trappers-route",
-            1,
-            [
-                "Defeat 25 crocodiles for the hunting programme.",
-                "You completed the crocodile hunt.",
-            ],
-        ),
-    ] {
-        if lowered.catalogue().track(start).is_none() || lowered.catalogue().track(track).is_none()
-        {
-            continue;
-        }
-        let journal = QuestLogQuest {
-            key: quest.into(),
-            title: title.into(),
-            kind: QuestLogKind::Storyline,
-            shown_in_quest_log: true,
-            start: Some((start.into(), 1)),
-            hide_when_completed: false,
-            missions: vec![QuestLogMission {
-                name: mission.into(),
-                track: track.into(),
-                start_value: first,
-                end_value: first + 1,
-                journal: QuestJournal::PerStage(
-                    [
-                        (first, super::JournalText::Text(stages[0].into())),
-                        (first + 1, super::JournalText::Text(stages[1].into())),
-                    ]
-                    .into(),
-                ),
-            }],
-        };
-        entries.retain(|entry| entry.key != quest);
-        entries.insert(
-            entries.partition_point(|entry| entry.key.as_str() < quest),
-            journal,
-        );
-    }
     let carried = super::super::carried_demand::journal();
     entries.retain(|entry| entry.key != carried.key);
     entries.push(carried);
@@ -1505,147 +1396,6 @@ fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {
             end_value: 4,
             journal: QuestJournal::PerStage(
                 (1..=4).zip(source.stages.map(JournalText::Text)).collect(),
-            ),
-        }],
-    })
-}
-
-fn append_classic_journals(lowered: &LoweredQuestState, entries: &mut Vec<QuestLogQuest>) {
-    for (key, title, start, missions) in [
-        (
-            "oteryn:quest.berserker_treasure_quest",
-            "Berserker Treasure Quest",
-            "oteryn:quest-progress/chosen-source/berserker_treasure_quest/s1",
-            &[(
-                "Orc Berserkers",
-                "oteryn:quest-progress/berserker-treasure/kills",
-                0,
-                6,
-                "Defeat six Orc Berserkers on the treasure floor and search the chest.",
-                "You defeated six Orc Berserkers. Search the treasure chest.",
-            )][..],
-        ),
-        (
-            "oteryn:quest.black_knight_quest",
-            "Black Knight Quest",
-            "oteryn:quest-progress/m01c-black-knight-route",
-            &[
-                (
-                    "Black Knight Villa",
-                    "oteryn:quest-progress/m01c-black-knight-route",
-                    1,
-                    2,
-                    "Use Key 5010 to open the door to the Black Knight Villa.",
-                    "You opened the Villa. Find the Black Knight below it.",
-                ),
-                (
-                    "Black Knight",
-                    "oteryn:quest-progress/black-knight/kills",
-                    0,
-                    1,
-                    "Defeat the Black Knight in his chamber.",
-                    "You defeated the Black Knight. Claim the Crown Armor and Crown Shield.",
-                ),
-            ][..],
-        ),
-        (
-            "oteryn:quest.hidden_threats_quest",
-            "Hidden Threats Quest",
-            "oteryn:quest-progress/questpc7/hidden/programme",
-            &[(
-                "Concealed Corym Chamber",
-                "oteryn:quest-progress/questpc7/hidden/kills",
-                0,
-                5,
-                "Defeat five Coryms in the concealed chamber.",
-                "You defeated five Coryms. Search the cache for valuables.",
-            )][..],
-        ),
-    ] {
-        if lowered.catalogue().track(start).is_none()
-            || missions
-                .iter()
-                .any(|(_, track, _, _, _, _)| lowered.catalogue().track(track).is_none())
-        {
-            continue;
-        }
-        let missions = missions
-            .iter()
-            .map(|&(name, track, start_value, end_value, active, done)| {
-                let mut stages = (start_value..end_value)
-                    .map(|value| (value, JournalText::Text(active.into())))
-                    .collect::<std::collections::BTreeMap<_, _>>();
-                stages.insert(end_value, JournalText::Text(done.into()));
-                QuestLogMission {
-                    name: name.into(),
-                    track: track.into(),
-                    start_value,
-                    end_value,
-                    journal: QuestJournal::PerStage(stages),
-                }
-            })
-            .collect::<Vec<_>>();
-        if let Some(entry) = entries.iter_mut().find(|entry| entry.key == key) {
-            if entry.start.is_none() {
-                entry.start = Some((start.into(), 1));
-                entry.shown_in_quest_log = true;
-            }
-            for mission in missions {
-                if !entry
-                    .missions
-                    .iter()
-                    .any(|existing| existing.track == mission.track)
-                {
-                    entry.missions.push(mission);
-                }
-            }
-            continue;
-        }
-        entries.push(QuestLogQuest {
-            key: key.into(),
-            title: title.into(),
-            kind: QuestLogKind::Storyline,
-            shown_in_quest_log: true,
-            start: Some((start.into(), 1)),
-            hide_when_completed: false,
-            missions,
-        });
-    }
-}
-
-fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::JournalText;
-    let key = "oteryn:quest.to_blind_the_enemy_quest";
-    let mission = "oteryn:quest-progress/to-blind-the-enemy/mission";
-    lowered.catalogue().track(mission)?;
-    Some(QuestLogQuest {
-        key: key.into(),
-        title: "To Blind the Enemy Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((mission.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "To Blind the Enemy".into(),
-            track: mission.into(),
-            start_value: 1,
-            end_value: 4,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Take Eroth's mirror to the top of Elvenbane's central tower.",
-                    ),
-                    (2, "Use the mirror on the scrying ball."),
-                    (
-                        3,
-                        "Recover the four tower treasures and report back to Eroth.",
-                    ),
-                    (4, "You blinded the enemy and received Eroth's reward."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
             ),
         }],
     })
