@@ -677,7 +677,7 @@ mod gift_of_life_tests {
             outbox.wheel_result(&response(STATUS, CommandStatus::Accepted, payload(3, 0)));
             let label = &link.spell_slot_tooltips()[0];
             assert!(
-                !label.contains("Inactive") && !label.contains("Ready"),
+                !label.contains("Inactive") && label.contains("Ready") == (end == "logout refusal"),
                 "{end}: {label}"
             );
             let (fresh, mut fresh_commands, fresh_outbox) = play_channel();

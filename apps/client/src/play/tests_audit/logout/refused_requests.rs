@@ -2,17 +2,15 @@
 use super::*;
 use crate::combat_input::PlayCommand;
 use crate::play::Outbox;
-use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
-/// Where the request is when the server refuses the logout.
-#[derive(Clone, Copy, Debug)]
-enum Window {
-    Queued,
-    EnqueuedWhilePending,
-    InFlight,
-}
+#[path = "refused_requests/confirmed_data.rs"]
+mod confirmed_data;
+#[path = "refused_requests/driver.rs"]
+pub(in crate::play) mod driver;
+#[path = "refused_requests/routes.rs"]
+mod routes;
+use driver::{Fixture, WINDOWS, Window, with_driver};
 
 struct Row {
     name: &'static str,
@@ -21,78 +19,16 @@ struct Row {
     issue: fn(&PlayLink, &Outbox, u32),
 }
 
-struct Fixture {
-    link: PlayLink,
-    outbox: Outbox,
-    receiver: Arc<Mutex<UnboundedReceiver<PlayCommand>>>,
-}
-
-impl Fixture {
-    fn new() -> Self {
-        let (link, commands, outbox) = play_channel();
-        let receiver = Arc::new(Mutex::new(commands));
-        outbox.scope_receiver(&receiver);
-        Self {
-            link,
-            outbox,
-            receiver,
-        }
-    }
-
-    fn next(&self) -> Result<PlayCommand, TryRecvError> {
-        self.outbox.scope_command(&self.receiver)
-    }
-
-    /// The worker reaches the logout and its peer refuses it.
-    fn refuse(&self) -> Result<(), String> {
-        match self.next() {
-            Ok(PlayCommand::Logout) => {
-                self.outbox.logout_refused(Some(LogoutResult::InFight {
-                    retry_after_ms: 3000,
-                }));
-                Ok(())
-            }
-            other => Err(format!("expected the logout command, got {other:?}")),
-        }
-    }
-
-    fn refuse_around(
-        &self,
-        window: Window,
-        issue: impl FnOnce(&Self),
-    ) -> Result<Option<PlayCommand>, String> {
-        let mut sent = None;
-        match window {
-            Window::Queued => {
-                issue(self);
-                self.link.request_logout();
-            }
-            Window::EnqueuedWhilePending => {
-                self.link.request_logout();
-                issue(self);
-            }
-            Window::InFlight => {
-                issue(self);
-                sent = Some(
-                    self.next()
-                        .map_err(|e| format!("request not sent: {e:?}"))?,
-                );
-                self.link.request_logout();
-            }
-        }
-        self.refuse()?;
-        Ok(sent)
-    }
-}
-
-const WINDOWS: [Window; 3] = [
-    Window::Queued,
-    Window::EnqueuedWhilePending,
-    Window::InFlight,
-];
-
 fn later(attempt: u32) -> Instant {
     Instant::now() + Duration::from_secs(2) * attempt
+}
+
+/// The statistics read numbers its replies, so a repeated read has a newer number.
+fn same_request(command: &PlayCommand, expected: &PlayCommand) -> bool {
+    match (command, expected) {
+        (PlayCommand::HudStamina(_), PlayCommand::HudStamina(_)) => true,
+        _ => command == expected,
+    }
 }
 
 fn check(row: &Row, window: Window) -> Result<(), String> {
@@ -108,7 +44,7 @@ fn check(row: &Row, window: Window) -> Result<(), String> {
     fixture.refuse_around(window, |f| (row.issue)(&f.link, &f.outbox, 0))?;
     (row.issue)(&fixture.link, &fixture.outbox, 1);
     match fixture.next() {
-        Ok(command) if command == expected => Ok(()),
+        Ok(command) if same_request(&command, &expected) => Ok(()),
         Ok(command) => Err(format!("sent {command:?}, expected {expected:?}")),
         Err(error) => Err(format!("cannot be requested again: {error:?}")),
     }
@@ -363,12 +299,8 @@ fn bevy_rows() -> Vec<Row> {
     ]
 }
 
-#[test]
-fn every_dropped_request_can_be_made_again_after_a_refused_logout() {
+fn check_rows(rows: Vec<Row>) -> Result<(), String> {
     let mut failures = Vec::new();
-    let rows = rows();
-    #[cfg(bevy_shell)]
-    let rows = rows.into_iter().chain(bevy_rows());
     for row in rows {
         for window in WINDOWS {
             if let Err(error) = check(&row, window) {
@@ -376,281 +308,310 @@ fn every_dropped_request_can_be_made_again_after_a_refused_logout() {
             }
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("\n{}", failures.join("\n")))
+    }
+}
+
+#[test]
+fn every_dropped_request_can_be_made_again_after_a_refused_logout() -> Result<(), String> {
+    with_driver(|| {
+        let rows = rows();
+        #[cfg(bevy_shell)]
+        let rows = rows.into_iter().chain(bevy_rows()).collect();
+        check_rows(rows)
+    })
 }
 
 /// Reads are sent again after the refusal; a dropped mutation is not, and must leave the list usable.
 #[test]
 fn a_dropped_house_transfer_leaves_the_house_list_usable() -> Result<(), String> {
-    use oteryn_client_runtime::house::house_sale as wire;
-    let now = 1_800_000_000_000;
-    let fixture = Fixture::new();
-    lock(&fixture.link.mailbox)
-        .properties
-        .house
-        .initialize(true);
-    let query = |context: &str| {
-        fixture.link.house_ownership_open();
-        let marker = fixture.next().map_err(|e| format!("{context}: {e:?}"))?;
-        fixture
-            .outbox
-            .fixture_feature_command(marker)
-            .ok_or(format!("{context}: no exchange"))
-    };
-    let first = query("house list")?;
-    let reply = wire::HouseSaleReply {
-        now_unix_ms: now,
-        has_more: false,
-        rows: vec![wire::HouseSaleRow {
-            house: "oteryn:content.house.admiral_s_avenue_1".into(),
-            name: "Harbour Home".into(),
-            revision: 7,
-            owner: "Elara Vale".into(),
-            recipient: String::new(),
-            transfer_state: 0,
-            due_at_unix_ms: 0,
-            price: 0,
-            rent: 50,
-            allowed: (1 << 1) | (1 << 3),
-            move_out_state: 0,
-        }],
-    };
-    fixture.outbox.properties_result(
-        &first,
-        &oteryn_client_runtime::raw_feature::GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
-            status: CommandStatus::Accepted,
-            payload: wire::encode_reply(&reply).map_err(|e| format!("{e:?}"))?,
-        },
-    );
-    let review = fixture.link.house_ownership_review(
-        3,
-        [
-            "Mira Vale".into(),
-            oteryn_client_ui::house::format_ownership_date(now + 172_800_000),
-            "200".into(),
-        ],
-    )?;
-    fixture.refuse_around(Window::Queued, |f| {
-        f.link.house_ownership_confirm(review, true);
-        assert!(
-            f.link.house_ownership_panel().model.pending(),
-            "transfer not issued"
+    with_driver(|| {
+        use oteryn_client_runtime::house::house_sale as wire;
+        let now = 1_800_000_000_000;
+        let fixture = Fixture::new();
+        lock(&fixture.link.mailbox)
+            .properties
+            .house
+            .initialize(true);
+        let query = |context: &str| {
+            fixture.link.house_ownership_open();
+            let marker = fixture.next().map_err(|e| format!("{context}: {e:?}"))?;
+            fixture
+                .outbox
+                .fixture_feature_command(marker)
+                .ok_or(format!("{context}: no exchange"))
+        };
+        let first = query("house list")?;
+        let reply = wire::HouseSaleReply {
+            now_unix_ms: now,
+            has_more: false,
+            rows: vec![wire::HouseSaleRow {
+                house: "oteryn:content.house.admiral_s_avenue_1".into(),
+                name: "Harbour Home".into(),
+                revision: 7,
+                owner: "Elara Vale".into(),
+                recipient: String::new(),
+                transfer_state: 0,
+                due_at_unix_ms: 0,
+                price: 0,
+                rent: 50,
+                allowed: (1 << 1) | (1 << 3),
+                move_out_state: 0,
+            }],
+        };
+        fixture.outbox.properties_result(
+            &first,
+            &oteryn_client_runtime::raw_feature::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: wire::encode_reply(&reply).map_err(|e| format!("{e:?}"))?,
+            },
         );
-    })?;
-    assert!(
-        fixture.link.house_ownership_panel().model.available(),
-        "a refused logout took the house list away"
-    );
-    assert_eq!(query("house list after the refusal")?, first);
-    Ok(())
+        let review = fixture.link.house_ownership_review(
+            3,
+            [
+                "Mira Vale".into(),
+                oteryn_client_ui::house::format_ownership_date(now + 172_800_000),
+                "200".into(),
+            ],
+        )?;
+        fixture.refuse_around(Window::Queued, |f| {
+            f.link.house_ownership_confirm(review, true);
+            assert!(
+                f.link.house_ownership_panel().model.pending(),
+                "transfer not issued"
+            );
+        })?;
+        assert!(
+            fixture.link.house_ownership_panel().model.available(),
+            "a refused logout took the house list away"
+        );
+        assert_eq!(query("house list after the refusal")?, first);
+        Ok(())
+    })
 }
 
 #[test]
 fn a_dropped_coin_order_keeps_its_operation_for_the_retry() -> Result<(), String> {
-    let fields = || ["25".to_owned(), "100".to_owned(), String::new()];
-    let mut failures = Vec::new();
-    for window in WINDOWS {
-        let fixture = Fixture::new();
-        fixture.outbox.market_initialize(true);
-        let _ = fixture.link.coin_market_control(2, fields());
-        let sent = fixture.refuse_around(window, |f| {
-            assert!(f.link.coin_market_control(6, fields()), "order not issued");
-        })?;
-        let confirmed = lock(&fixture.link.mailbox).market.coins.confirmed.clone();
-        if confirmed.is_none() {
-            failures.push(format!(
-                "{window:?}: the order that may have committed was forgotten"
-            ));
-            continue;
+    with_driver(|| {
+        let fields = || ["25".to_owned(), "100".to_owned(), String::new()];
+        let mut failures = Vec::new();
+        for window in WINDOWS {
+            let fixture = Fixture::new();
+            fixture.outbox.market_initialize(true);
+            let _ = fixture.link.coin_market_control(2, fields());
+            let sent = fixture.refuse_around(window, |f| {
+                assert!(f.link.coin_market_control(6, fields()), "order not issued");
+            })?;
+            let confirmed = lock(&fixture.link.mailbox).market.coins.confirmed.clone();
+            if confirmed.is_none() {
+                failures.push(format!(
+                    "{window:?}: the order that may have committed was forgotten"
+                ));
+                continue;
+            }
+            if !fixture.link.coin_market_control(7, fields()) {
+                failures.push(format!("{window:?}: the order cannot be retried"));
+                continue;
+            }
+            let retried = fixture.next().map_err(|e| format!("retry: {e:?}"))?;
+            if sent.is_some_and(|sent| sent != retried) {
+                failures.push(format!("{window:?}: the retry is a different order"));
+            }
         }
-        if !fixture.link.coin_market_control(7, fields()) {
-            failures.push(format!("{window:?}: the order cannot be retried"));
-            continue;
-        }
-        let retried = fixture.next().map_err(|e| format!("retry: {e:?}"))?;
-        if sent.is_some_and(|sent| sent != retried) {
-            failures.push(format!("{window:?}: the retry is a different order"));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-    Ok(())
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    })
 }
 
 #[test]
 fn a_dropped_permission_change_does_not_claim_the_next_inspection() -> Result<(), String> {
-    use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
-    let mut failures = Vec::new();
-    for window in WINDOWS {
-        let fixture = Fixture::new();
-        lock(&fixture.link.mailbox).discovery.inspection.selected = true;
-        fixture.refuse_around(window, |f| {
-            let mut mailbox = lock(&f.link.mailbox);
-            let mut panel = std::mem::take(&mut mailbox.discovery.inspection);
-            let allow = !panel.allow_inspection;
-            drop(mailbox);
-            f.link.sync_inspection_permission(&mut panel, allow);
-            assert_eq!(panel.permission_pending, Some(allow));
-            lock(&f.link.mailbox).discovery.inspection = panel;
-        })?;
-        if !fixture
-            .link
-            .inspect(oteryn_client_ui::inspection::Request::Item(
-                oteryn_session::ItemHandle::MIN,
-            ))
-        {
-            failures.push(format!("{window:?}: nothing can be inspected"));
-            continue;
+    with_driver(|| {
+        use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
+        let mut failures = Vec::new();
+        for window in WINDOWS {
+            let fixture = Fixture::new();
+            lock(&fixture.link.mailbox).discovery.inspection.selected = true;
+            fixture.refuse_around(window, |f| {
+                let mut mailbox = lock(&f.link.mailbox);
+                let mut panel = std::mem::take(&mut mailbox.discovery.inspection);
+                let allow = !panel.allow_inspection;
+                drop(mailbox);
+                f.link.sync_inspection_permission(&mut panel, allow);
+                assert_eq!(panel.permission_pending, Some(allow));
+                lock(&f.link.mailbox).discovery.inspection = panel;
+            })?;
+            if !fixture
+                .link
+                .inspect(oteryn_client_ui::inspection::Request::Item(
+                    oteryn_session::ItemHandle::MIN,
+                ))
+            {
+                failures.push(format!("{window:?}: nothing can be inspected"));
+                continue;
+            }
+            fixture.outbox.discovery_result(
+                132,
+                &ServerMechanicResponse {
+                    command_id: 9,
+                    server_sequence: 9,
+                    status: CommandStatus::Rejected,
+                    payload: Vec::new(),
+                },
+            );
+            let feedback = lock(&fixture.link.mailbox)
+                .discovery
+                .inspection
+                .feedback
+                .clone();
+            if feedback == tr!("Permission denied") {
+                failures.push(format!(
+                    "{window:?}: the inspection was read as a permission reply"
+                ));
+            }
         }
-        fixture.outbox.discovery_result(
-            132,
-            &ServerMechanicResponse {
-                command_id: 9,
-                server_sequence: 9,
-                status: CommandStatus::Rejected,
-                payload: Vec::new(),
-            },
-        );
-        let feedback = lock(&fixture.link.mailbox)
-            .discovery
-            .inspection
-            .feedback
-            .clone();
-        if feedback == tr!("Permission denied") {
-            failures.push(format!(
-                "{window:?}: the inspection was read as a permission reply"
-            ));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-    Ok(())
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    })
 }
 
 #[test]
 fn a_dropped_coin_history_does_not_claim_the_next_purchase_history() -> Result<(), String> {
-    use oteryn_client_runtime::cui3::store;
-    use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
-    let mut failures = Vec::new();
-    for window in WINDOWS {
-        let fixture = Fixture::new();
-        lock(&fixture.link.mailbox).store.selected = true;
-        fixture.refuse_around(window, |f| {
-            assert!(f.link.coin_history(false), "coin history not issued");
-        })?;
-        let payload = store::encode_history_request(&store::StoreHistoryRequest {
-            page_cursor: String::new(),
-        })
-        .map_err(|e| format!("{e:?}"))?;
-        fixture
-            .link
-            .store_request(store::COMMAND_TYPE_STORE_HISTORY_PAGE, payload);
-        fixture
-            .next()
-            .map_err(|e| format!("purchase history: {e:?}"))?;
-        fixture.outbox.store_result(&ServerMechanicResponse {
-            command_id: 9,
-            server_sequence: 9,
-            status: CommandStatus::Rejected,
-            payload: Vec::new(),
-        });
-        let feedback = lock(&fixture.link.mailbox).store.feedback.clone();
-        if feedback
-            .as_deref()
-            .is_none_or(|text| text.contains("coin history"))
-        {
-            failures.push(format!("{window:?}: {feedback:?}"));
+    with_driver(|| {
+        use oteryn_client_runtime::cui3::store;
+        use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
+        let mut failures = Vec::new();
+        for window in WINDOWS {
+            let fixture = Fixture::new();
+            lock(&fixture.link.mailbox).store.selected = true;
+            fixture.refuse_around(window, |f| {
+                assert!(f.link.coin_history(false), "coin history not issued");
+            })?;
+            let payload = store::encode_history_request(&store::StoreHistoryRequest {
+                page_cursor: String::new(),
+            })
+            .map_err(|e| format!("{e:?}"))?;
+            fixture
+                .link
+                .store_request(store::COMMAND_TYPE_STORE_HISTORY_PAGE, payload);
+            fixture
+                .next()
+                .map_err(|e| format!("purchase history: {e:?}"))?;
+            fixture.outbox.store_result(&ServerMechanicResponse {
+                command_id: 9,
+                server_sequence: 9,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            });
+            let feedback = lock(&fixture.link.mailbox).store.feedback.clone();
+            if feedback
+                .as_deref()
+                .is_none_or(|text| text.contains("coin history"))
+            {
+                failures.push(format!("{window:?}: {feedback:?}"));
+            }
         }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-    Ok(())
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    })
 }
 
 /// The map exchange owns the panel, so its general reset leaves the warning read alone.
 #[cfg(bevy_shell)]
 #[test]
 fn a_dropped_raid_warning_read_can_be_made_again() -> Result<(), String> {
-    use oteryn_client_ui::cyclopedia_map::Intent;
-    let mut failures = Vec::new();
-    for window in WINDOWS {
-        let fixture = Fixture::new();
-        {
-            let mut mailbox = lock(&fixture.link.mailbox);
-            let panel = &mut mailbox.properties.cyclopedia_map;
-            panel.selected = true;
-            panel.geometry.open = true;
-            panel.raid_warnings.selected = true;
+    with_driver(|| {
+        use oteryn_client_ui::cyclopedia_map::Intent;
+        let mut failures = Vec::new();
+        for window in WINDOWS {
+            let fixture = Fixture::new();
+            {
+                let mut mailbox = lock(&fixture.link.mailbox);
+                let panel = &mut mailbox.properties.cyclopedia_map;
+                panel.selected = true;
+                panel.geometry.open = true;
+                panel.raid_warnings.selected = true;
+            }
+            fixture.refuse_around(window, |f| {
+                f.link.cyclopedia_raid_warnings_refresh(true);
+                f.link.cyclopedia_map_request(Intent::Query);
+            })?;
+            if lock(&fixture.link.mailbox)
+                .properties
+                .cyclopedia_map
+                .raid_warnings
+                .pending
+            {
+                failures.push(format!("{window:?}: still waiting for the dropped read"));
+            }
         }
-        fixture.refuse_around(window, |f| {
-            f.link.cyclopedia_raid_warnings_refresh(true);
-            f.link.cyclopedia_map_request(Intent::Query);
-        })?;
-        if lock(&fixture.link.mailbox)
-            .properties
-            .cyclopedia_map
-            .raid_warnings
-            .pending
-        {
-            failures.push(format!("{window:?}: still waiting for the dropped read"));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-    Ok(())
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    })
 }
 
 /// The worker answers the line it took itself; a line it never took needs an answer here.
 #[cfg(bevy_shell)]
 #[test]
 fn a_dropped_chat_line_is_returned_to_the_editor() -> Result<(), String> {
-    use crate::combat_input::ChatCompletion;
-    let mut failures = Vec::new();
-    for window in [Window::Queued, Window::EnqueuedWhilePending] {
-        let fixture = Fixture::new();
-        lock(&fixture.link.mailbox).chat.selected = true;
-        let guest = ChatCompletion::default();
-        let mut line = None;
-        fixture.refuse_around(window, |f| {
-            line = f
-                .link
-                .submit_chat_composer(oteryn_client_ui::chat::Mode::Say, "hello", 0);
-            let _ = f.link.commands.send(PlayCommand::ChatGuildGuest {
-                guild: [7; 16],
-                text: "hello".into(),
-                completion: Some(guest.clone()),
-            });
-        })?;
-        let line = line.ok_or("chat line not issued")?.completion;
-        for (name, completion) in [("main", line), ("guest guild", guest)] {
-            if completion.accepted() != Some(false) {
-                failures.push(format!("{name} {window:?}: the editor still waits"));
+    with_driver(|| {
+        use crate::combat_input::ChatCompletion;
+        let mut failures = Vec::new();
+        for window in WINDOWS {
+            let fixture = Fixture::new();
+            lock(&fixture.link.mailbox).chat.selected = true;
+            let guest = ChatCompletion::default();
+            let mut line = None;
+            fixture.refuse_around(window, |f| {
+                line = f
+                    .link
+                    .submit_chat_composer(oteryn_client_ui::chat::Mode::Say, "hello", 0);
+                let _ = f.link.commands.send(PlayCommand::ChatGuildGuest {
+                    guild: [7; 16],
+                    text: "hello".into(),
+                    completion: Some(guest.clone()),
+                });
+            })?;
+            let line = line.ok_or("chat line not issued")?.completion;
+            for (name, completion) in [("main", line), ("guest guild", guest)] {
+                if completion.accepted() != Some(false) {
+                    failures.push(format!("{name} {window:?}: the editor still waits"));
+                }
             }
         }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-    Ok(())
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    })
 }
 
 /// Leaving an activity drops the source commands on two routes; both answer the editor.
 #[cfg(bevy_shell)]
 #[test]
-fn a_chat_line_dropped_at_an_activity_change_is_returned_to_the_editor() {
-    use crate::combat_input::ChatCompletion;
-    let line = ChatCompletion::default();
-    let command = |completion: &ChatCompletion| PlayCommand::ChatGuildGuest {
-        guild: [7; 16],
-        text: "hello".into(),
-        completion: Some(completion.clone()),
-    };
-    let fixture = Fixture::new();
-    let _ = fixture.link.commands.send(command(&line));
-    lock(&fixture.link.mailbox).activity_reset_commands = true;
-    let _ = fixture.next();
-    assert_eq!(line.accepted(), Some(false), "scope drain");
+fn a_chat_line_dropped_at_an_activity_change_is_returned_to_the_editor() -> Result<(), String> {
+    with_driver(|| {
+        use crate::combat_input::ChatCompletion;
+        let line = ChatCompletion::default();
+        let command = |completion: &ChatCompletion| PlayCommand::ChatGuildGuest {
+            guild: [7; 16],
+            text: "hello".into(),
+            completion: Some(completion.clone()),
+        };
+        let fixture = Fixture::new();
+        let _ = fixture.link.commands.send(command(&line));
+        lock(&fixture.link.mailbox).activity_reset_commands = true;
+        let _ = fixture.next();
+        assert_eq!(line.accepted(), Some(false), "scope drain");
 
-    let (link, mut commands, outbox) = play_channel();
-    let line = ChatCompletion::default();
-    let _ = link.commands.send(command(&line));
-    lock(&link.mailbox).activity_reset_commands = true;
-    let _ = outbox.death_command(&mut commands);
-    assert_eq!(line.accepted(), Some(false), "command drain");
+        let (link, mut commands, outbox) = play_channel();
+        let line = ChatCompletion::default();
+        let _ = link.commands.send(command(&line));
+        lock(&link.mailbox).activity_reset_commands = true;
+        let _ = outbox.death_command(&mut commands);
+        assert_eq!(line.accepted(), Some(false), "command drain");
+        Ok(())
+    })
 }

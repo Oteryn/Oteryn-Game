@@ -24,7 +24,9 @@ std::thread_local! {
 pub use super::stepper::{Stepper, SubmissionStamp};
 
 mod feature_result;
+pub(super) mod routes;
 mod scope_transition;
+use routes::{FeatureRoute, MechanicRoute};
 use scope_transition::{publish_scope_transition, reset_modal};
 
 #[cfg(bevy_shell)]
@@ -270,6 +272,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             continue;
         }
         let Some(command) = command else { continue };
+        let unanswered = command.clone();
+        let first_id = session.next_command_id();
         let ended = super::feature_0014_container_tree::protocol::dispatch! {
             command, session, outbox, held, publish;
             Ok(PlayCommand::RegisteredExchange { .. }) => continue,
@@ -321,25 +325,17 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
                     let detailed = session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
                         && session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
-                    match command.capability {
-                        502 if !mount_accepted => outbox.mount_result(&result, detailed),
-                        oteryn_client_runtime::pvp_expert::CAPABILITY_PVP_EXPERT_V1 => {
+                    match FeatureRoute::of(&command) {
+                        FeatureRoute::Mount if !mount_accepted => outbox.mount_result(&result, detailed),
+                        FeatureRoute::PvpExpert => {
                             outbox.pvp_expert_result(&command, &result, detailed);
                         },
-                        463 => outbox.bar_item_cooldowns_result(item_scope, &result),
-                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1
-                            if command.kind == oteryn_session::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY =>
-                                outbox.animus_result(&result),
-                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1 =>
-                            outbox.bestiary_animus_xp_result(&command, &result),
-                        oteryn_session::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1
-                            if command.kind == oteryn_session::daily_reward::details::COMMAND_TYPE_WITH_RESET =>
-                                outbox.daily_reward_details_result(&result),
-                        _ => {
+                        FeatureRoute::ItemCooldowns => outbox.bar_item_cooldowns_result(item_scope, &result),
+                        route => {
                             if let Some(reply) = cyclopedia_reply {
                                 outbox.cyclopedia_reply(reply, &result);
                             } else {
-                                feature_result::apply_feature_result(&outbox, &command, &result);
+                                feature_result::apply_feature_result(&outbox, route, &command, &result);
                             }
                         },
                     }
@@ -358,29 +354,27 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 if !outbox.retain_store_confirmation(&request) { continue; }
                 match session.server_mechanic(&request).await {
                 Ok(response) => {
-                    match request.capability {
-                        290 if request.command_type==505 => outbox.cast_chat_result(&response),
-                        290 => outbox.cast_control_result(&response),
-                        291 => outbox.cast_chat_result(&response),
-                        292 => outbox.cast_consent_result(&request, &response),
-                        63 if request.command_type==oteryn_client_runtime::coin_market::COMMAND => outbox.coin_market_result(&response),
-                        64 => outbox.target_move_result(&request, &response),
-                        82 => outbox.creature_push_result(&response),
-                        98 | 132 | 200 | 232 | 285 | 799 => outbox.discovery_result(request.capability, &response),
-                        17 if request.command_type == oteryn_session::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY => outbox.battle_metadata_result(&response),
-                        14 => outbox.browse_field_result(&response),
-                        152 => outbox.item_forge_result(&response),
-                        153 => outbox.depot_search_result(&response),
-                        154 | 479 => outbox.store_result(&response),
-                        15 if request.command_type == oteryn_client_runtime::world_interaction::world_object::COMMAND_TYPE_USE_INTENT =>
-                            outbox.store_lamp_result(&response),
-                        450 if request.command_type == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION => outbox.store_result(&response),
-                        179 => outbox.hotkey_equip_result(&response),
-                        230 => outbox.browse_field_result(&response),
-                        oteryn_client_runtime::cui3::store::browse::CAPABILITY_HOME_V1
-                        | oteryn_client_runtime::cui3::store::CAPABILITY_NAME_INPUT_V1 =>
-                            outbox.store_extension_result(request.command_type, &response),
-                        _ => {}
+                    match MechanicRoute::of(&request) {
+                        MechanicRoute::CastChat => outbox.cast_chat_result(&response),
+                        MechanicRoute::CastControl => outbox.cast_control_result(&response),
+                        MechanicRoute::CastConsent => outbox.cast_consent_result(&request, &response),
+                        MechanicRoute::CoinMarket => outbox.coin_market_result(&response),
+                        MechanicRoute::TargetMove => outbox.target_move_result(&request, &response),
+                        MechanicRoute::CreaturePush => outbox.creature_push_result(&response),
+                        MechanicRoute::QuickLoot
+                        | MechanicRoute::Inspection
+                        | MechanicRoute::TeamLeader
+                        | MechanicRoute::TeamFinder
+                        | MechanicRoute::PurchaseHistory => outbox.discovery_result(request.capability, &response),
+                        MechanicRoute::BattleMetadata => outbox.battle_metadata_result(&response),
+                        MechanicRoute::BrowseField => outbox.browse_field_result(&response),
+                        MechanicRoute::ItemForge => outbox.item_forge_result(&response),
+                        MechanicRoute::DepotSearch => outbox.depot_search_result(&response),
+                        MechanicRoute::Store => outbox.store_result(&response),
+                        MechanicRoute::StoreLamp => outbox.store_lamp_result(&response),
+                        MechanicRoute::HotkeyEquip => outbox.hotkey_equip_result(&response),
+                        MechanicRoute::StoreExtension => outbox.store_extension_result(request.command_type, &response),
+                        MechanicRoute::Unrouted => {}
                     }
                     publish(&mut session, &outbox, &mut held);
                     continue;
@@ -637,6 +631,12 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 Err(error) => error,
             },
         };
+        if let oteryn_session::SessionError::LogoutInterrupted { sent } = &ended
+            && let Ok(command) = unanswered
+        {
+            // A sequence may have been answered before the fence stopped its next write.
+            outbox.settle_interrupted(command, *sent || session.next_command_id() != first_id);
+        }
         if publish_scope_transition(&ended, &mut session, &outbox, &mut held, &mut modal) {
             continue;
         }

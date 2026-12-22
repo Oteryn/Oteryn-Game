@@ -118,6 +118,19 @@ pub(in crate::play) fn is_page_seek(command: &FeatureCommand) -> bool {
         && command.kind == COMMAND_TYPE_CONTAINER_VIEW_SEEK
 }
 
+/// A page read without an answer counts as refused, so a background read is made again.
+pub(in crate::play) fn seek_dropped(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    command: &FeatureCommand,
+) {
+    if let Some(seek) = ContainerSeek::decode(&command.payload)
+        && mailbox.containers.page_request_matches(seek)
+    {
+        let now = tokio::time::Instant::now().into_std();
+        mailbox.containers.apply_page_refusal(seek, now);
+    }
+}
+
 macro_rules! dispatch {
     ($command:expr, $session:ident, $outbox:ident, $held:ident, $publish:ident; $($arms:tt)*) => {
         super::feature_0004_item_view_move::protocol::dispatch! {

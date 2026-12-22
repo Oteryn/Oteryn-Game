@@ -35,6 +35,44 @@ fn gameplay_options_cancel_chase_before_manual_step() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn a_waiting_step_cancels_the_chase_once() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    use crate::play::play_channel;
+    use oteryn_session::{ActorCombatState, ChaseMode, FightModes};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.battle_publish(
+        Some(ActorCombatState {
+            target: None,
+            modes: FightModes {
+                chase: ChaseMode::Chase,
+                ..FightModes::DEFAULT
+            },
+            in_fight: false,
+        }),
+        Some(0),
+        &[],
+    );
+    let mut play = view()?;
+    let mut preferences = play.preferences().clone();
+    preferences.gameplay.cancel_chase_on_walk = true;
+    play.set_preferences(preferences)?;
+    assert!(link.try_ordered_step(crate::input::StepDir::North));
+    play.arrow(crate::input::StepDir::East);
+    for _ in 0..3 {
+        play.tick(&link).map_err(|_| "tick failed")?;
+    }
+    let mut cancels = 0;
+    while let Ok(command) = commands.try_recv() {
+        cancels += usize::from(matches!(
+            command,
+            PlayCommand::Combat(CombatCommand::Modes(_))
+        ));
+    }
+    assert_eq!(cancels, 1, "the step waited three ticks behind another one");
+    Ok(())
+}
+
+#[test]
 fn gameplay_mouse_loot_uses_negotiated_caller_and_saved_choices()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{PreferenceStore, SettingsState, mailbox::lock, play_channel};

@@ -218,7 +218,7 @@ impl Outbox {
         let result = match reply {
             Ok(result) => result,
             Err(error) => {
-                self.npc_shop_abort(command.request_id);
+                self.npc_shop_abort(command.request_id, &error);
                 return Err(error);
             }
         };
@@ -309,7 +309,7 @@ impl Outbox {
         let response = match reply {
             Ok(response) => response,
             Err(error) => {
-                self.npc_shop_abort(pending.request_id);
+                self.npc_shop_abort(pending.request_id, &error);
                 return Err(error);
             }
         };
@@ -391,7 +391,14 @@ impl Outbox {
         Ok(())
     }
 
-    fn npc_shop_abort(&self, request_id: u64) {
+    fn npc_shop_abort(&self, request_id: u64, error: &oteryn_session::SessionError) {
+        if matches!(
+            error,
+            oteryn_session::SessionError::LogoutInterrupted { .. }
+        ) {
+            // The session worker tells the player what became of this request.
+            return;
+        }
         let mut mailbox = lock(&self.0);
         if mailbox.npc_shop.request_id == Some(request_id) {
             mailbox.npc_shop.finish_request();

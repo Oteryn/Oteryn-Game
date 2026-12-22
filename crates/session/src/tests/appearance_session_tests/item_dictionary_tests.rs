@@ -3,7 +3,6 @@ use super::*;
 
 /// The installed client has no item dictionary, so an item look it cannot resolve stays a
 /// valid state; a supplied dictionary stays complete for its content generation.
-
 #[test]
 fn appearance_item_dictionary_validates_snapshot_and_delta_atomically() -> Result<(), BoxError> {
     block_on(async {

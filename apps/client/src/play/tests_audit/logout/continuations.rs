@@ -15,8 +15,9 @@ fn vip_list_retry_stops_at_logout() -> Result<(), WireError> {
     })
 }
 
+/// The server answered before it decided on the logout, and it refused the logout.
 #[test]
-fn late_prey_refresh_does_not_replace_the_panel() -> Result<(), WireError> {
+fn a_late_prey_refresh_fills_the_panel() -> Result<(), WireError> {
     wire_test(async {
         let (link, mut peer) = fixture(&[140]).await?;
         link.prey_request(oteryn_client_ui::prey::Intent::Refresh);
@@ -32,7 +33,11 @@ fn late_prey_refresh_does_not_replace_the_panel() -> Result<(), WireError> {
         })
         .map_err(|_| "Prey refresh")?;
         interrupt(&link, &mut peer, id, &reply).await?;
-        assert!(link.prey_panel().confirmed.is_none());
+        assert!(
+            link.prey_panel()
+                .confirmed
+                .is_some_and(|reply| reply.wildcard_balance == 5)
+        );
         assert!(link.prey_panel().pending.is_none());
         Ok(())
     })
