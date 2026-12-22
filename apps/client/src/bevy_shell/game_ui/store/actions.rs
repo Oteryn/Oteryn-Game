@@ -106,8 +106,6 @@ pub(super) fn perform(
         if !matches!(action.kind, Kind::History(_)) {
             link.store_leave_history();
         }
-    } else if matches!(action.kind, Kind::Buy | Kind::Confirm | Kind::RetryPurchase) {
-        state.notice_ended = false;
     }
     let success = match action.kind {
         Kind::CoinCheckout => link.open_coin_checkout(),
@@ -120,7 +118,9 @@ pub(super) fn perform(
             };
             if !owner.settings.preferences.confirm_store_purchase {
                 let [name, sex, identity, _, _] = &state.fields;
-                return link.store_confirm_purchase(&quote, name, sex, identity);
+                let sent = link.store_confirm_purchase(&quote, name, sex, identity);
+                state.notice_ended &= !sent;
+                return sent;
             }
             state.confirmation = Some(Confirmation {
                 quote,
@@ -176,6 +176,8 @@ pub(super) fn perform(
         }
         Kind::NameChange => {
             state.page = Page::NameChange;
+            // A gift recipient or hireling detail typed before is not part of this form.
+            state.fields[..3].fill(String::new());
             let browser = &panel.browser;
             if state.products.is_none()
                 && browser.search != oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
@@ -263,6 +265,10 @@ pub(super) fn perform(
         ),
         Kind::Close | Kind::Cancel => return false,
     };
+    if success && matches!(action.kind, Kind::Confirm | Kind::RetryPurchase) {
+        // Only a purchase that was sent has a new result to show.
+        state.notice_ended = false;
+    }
     state.dirty = true;
     success
 }

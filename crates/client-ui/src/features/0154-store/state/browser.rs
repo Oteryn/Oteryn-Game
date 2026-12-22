@@ -31,8 +31,11 @@ struct PendingBrowse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Choice {
     First,
-    /// Exactly this offer: when the reply lacks it, nothing is selected.
-    Offer(String),
+    /// Exactly this offer with its payment: when the reply lacks it, nothing is selected.
+    Offer {
+        key: String,
+        tokens: bool,
+    },
     Nothing,
 }
 
@@ -268,9 +271,13 @@ pub fn reload_page(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     let choice = if let Some(offer) = panel
         .catalogue
         .as_ref()
+        .filter(|_| shown.is_some())
         .and_then(|quote| quote.offers.get(panel.selected_offer))
     {
-        Choice::Offer(offer.offer_key.clone())
+        Choice::Offer {
+            key: offer.offer_key.clone(),
+            tokens: offer.currency == store::cosmetic_tokens::CURRENCY,
+        }
     } else if shown.is_some_and(|page| !page.products.is_empty()) {
         Choice::Nothing
     } else {
@@ -303,7 +310,10 @@ pub fn reload_page(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
 pub fn open_name_change(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     let command = browse(panel, "featured", store::CHARACTER_NAME_CHANGE_OFFER, 0, 0)?;
     if let Some(pending) = &mut panel.browser.pending {
-        pending.choice = Choice::Offer(store::CHARACTER_NAME_CHANGE_OFFER.into());
+        pending.choice = Choice::Offer {
+            key: store::CHARACTER_NAME_CHANGE_OFFER.into(),
+            tokens: false,
+        };
     }
     Some(command)
 }
@@ -393,11 +403,24 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
                 browser.cursors = pending.cursors;
                 browser.page_query = Some((pending.recent, pending.query));
                 choice = pending.choice;
+                let filter = (
+                    browser.recent,
+                    browser.category.as_str(),
+                    browser.search.as_str(),
+                    browser.sort,
+                );
+                if browser.page_filter() != filter {
+                    // The Store was closed during this lookup: offer nothing from it and read
+                    // the products that are meant to be shown.
+                    choice = Choice::Nothing;
+                    panel.balance_refresh = true;
+                }
             }
+            let tokens = matches!(&choice, Choice::Offer { tokens: true, .. });
             // An index past the page selects nothing.
             let index = match choice {
                 Choice::First => Some(0),
-                Choice::Offer(key) => page
+                Choice::Offer { key, .. } => page
                     .products
                     .iter()
                     .position(|product| product.offer.offer_key == key),
@@ -406,7 +429,14 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             .unwrap_or(usize::MAX);
             panel.browser.page = Some(page);
             panel.browser.selected = index;
-            select_product(panel, index);
+            if select_product(panel, index)
+                && tokens
+                && !super::protocol::choose_payment(panel, true)
+            {
+                // Tokens no longer pay for this offer: never fall back to coins unasked.
+                panel.catalogue = None;
+                panel.browser.selected = usize::MAX;
+            }
             panel.feedback = None;
         }
         Err(_) => panel.feedback = Some("Invalid Store browser reply".into()),
