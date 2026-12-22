@@ -1,8 +1,8 @@
 # Oteryn Game: parallel database work and simultaneous logins
 
 - Date: 2026-12-22
-- Status: **DESIGN, REVISION 2, FOR DELTA REVIEW**. Chapter 11 answers each point of the first
-  review. No code for 3.1a, 3.2 or chapter 5 starts before this document is reviewed and the owner has
+- Status: **DESIGN, REVISION 3, FOR DELTA REVIEW**. Chapter 11 answers each point of both
+  reviews. No code for 3.1a, 3.2 or chapter 5 starts before this document is reviewed and the owner has
   approved it.
 - Base read: `staging` at `a4f44a9a`.
 - Reopens: `WP3-V2-ROOT-OWNED-BOUNDED-PGPOOL-V1`
@@ -19,8 +19,8 @@ The design stops this today in four places, and all four have to change:
 
 1. **Before the database.** Two evidence slots per node, a trust record that every login rewrites, and
    256 connections per node (chapter 3).
-2. **Too many passes.** One login makes at least 63 passes and 620 statements on one shared
-   connection (chapter 2).
+2. **Too many passes.** The code shows at least 63 passes and 620 statements for one login on one
+   shared connection. A real login made 195 passes and was not in game yet (chapter 2).
 3. **One connection and one table lock.** All durable work of a node runs one pass at a time
    (chapters 4 and 5).
 4. **One task for all connections,** and a map refresh whose cost grows faster than the square of the
@@ -74,6 +74,25 @@ their harness as not qualifying; the last run admitted 0 of 10):
 | Holder busy in 10 s windows | 25 to 84% |
 | Refused checkouts in a 10 s window, last run | 403 to 1700 |
 
+**One real login, counted.** CI run 51058819352 (debug build, throwaway branch, reported by the nbtest
+lane) traced one login: **195 passes**. It was refused after 4,989 ms in the join phase `sessions`, so a
+complete login needs more. The most frequent call sites:
+
+| Call site (`durability/`) | Passes |
+|---|---:|
+| `character_authority.rs:379`, `:233`, `:320`, `:448` | 21, 14, 10, 5 |
+| `admission_journal.rs:82` | 15 |
+| `native_admission_source.rs:619`, `:508`, `:548`, `:602` | 8, 5, 4, 3 |
+| `character_equipment.rs:1721`, `:1673`, `:1771`, `:1610` | 6, 3, 2, 1 |
+| `character_promotion.rs:82` | 6 |
+| `character_death.rs:501`, `runtime_scope_assignment.rs:757` | 5, 5 |
+
+- The block that loads the character state runs **twice** in this one login.
+- The 195 are **not split** into first passes, repeats after stale evidence, and retries. The 63 above are
+  therefore a lower bound, and 195 is not yet the number of passes that are really needed.
+- The run was made before the fix of the health census. Its times include stalls of the single node
+  task, so only the counts are used here.
+
 Two conclusions. One login alone already misses the 3 second goal, so parallelism is not enough. And
 waits of up to 17.5 s occurred with the holder only 32% busy, so waiting tasks do not pick up a free
 holder in time.
@@ -92,7 +111,8 @@ the statement-time probe measures f, and stage 4 measures E.
 
 | Logins at once | S | t | W | Without flush and stops | With both |
 |---:|---:|---:|---:|---:|---:|
-| 200 | 620 (today) | 3 ms (today) | 30 | 207 | 267 |
+| 200 | 620 (today, **lower bound** from the code) | 3 ms (today) | 30 | 207 | 267 |
+| 200 | about 1,900 (today, extrapolated from 195 passes) | 3 ms (today) | 93 | 633 | 818 |
 | 200 | 120 | 1 ms | 10 | 14 | 20 |
 | 200 | 60 | 1 ms | 6 | 7 | 10 |
 | 200 | 60 | 0.5 ms | 6 | 4 | 6 |
@@ -100,9 +120,12 @@ the statement-time probe measures f, and stage 4 measures E.
 | 1000 | 60 | 1 ms | 6 | 34 | 50 |
 | 1000 | 60 | 0.5 ms | 6 | 17 | 30 |
 
-W = 30 for today is also an assumption. The target is therefore at most 60 statements and about 10
-passes per login, about 1 ms per statement, and **10 working connections, read and write together**, for
-the first target of 200.
+W = 30 for today is also an assumption. The second row takes the 195 measured passes and assumes the same
+number of statements and writing commits per pass as in the static count (620 / 63 and 30 / 63). It
+includes repeats and retries, so it shows what a login costs now and not what it must cost.
+
+The target is therefore at most 60 statements and about 10 passes per login, about 1 ms per statement,
+and **10 working connections, read and write together**, for the first target of 200.
 
 **What the 3 seconds must also hold.** The call to Platform uses no connection but does use the time:
 one call for the account, about 100 ms (assumption), plus the wait for a slot. With 32 slots, 200 calls
@@ -115,8 +138,8 @@ one login uses more; every pass reads server settings at its start; the flush at
 `game_runtime_scope_assignment_history_valid()` (migration 0003:416) scans the whole assignment history
 on every locked fence.
 
-These numbers meet the reopening criteria: criterion 1, because one connection would need 372 s of
-work for 200 logins against a 3 s goal, and criterion 2 if chapter 5 is accepted.
+These numbers meet the reopening criteria: criterion 1, because one connection would need at least 372 s
+of work for 200 logins against a 3 s goal, and criterion 2 if chapter 5 is accepted.
 
 ## 3. Queues before the database
 
@@ -147,8 +170,8 @@ of this holds: same source authority, same key id, same public key, still truste
 uncertainty, revision and time not lower. The login keeps the **earlier** deadline, that of the
 observation it was composed from.
 
-- A revocation still stops it at once: the row then says not trusted, or holds another key, and the
-  commit is refused in the same transaction as today.
+- A revocation still stops it at once: the newest observation of its key then says not trusted, or
+  carries another public key, and the commit is refused in the same transaction as today.
 - A rollback still stops it: revision and time may not go down.
 - The five-second age is not extended, because the older time counts.
 - Account, character and runtime rows stay under exact equality. They belong to this login, so other
@@ -186,6 +209,22 @@ transaction as the floor. The floor row stays the revision of the whole set: it 
 is the row that is locked. A key without an observation inside the five seconds is refused as today. The
 trust guard has the same limit of one row, so its content is compared by key in the same way.
 
+*The search has a bound.* The primary key of the history does not contain the key id, rows are never
+deleted, and the key id comes from the login. Without an index, a login with an old or unknown key would
+walk the whole history. So 1a brings an **index migration**: `(registration_id, source_authority,
+floor_subject, signing_key_id, source_revision DESC)`, only for rows with a key id, which leaves out the
+far more numerous account rows. The search is then one step for every key, known or not. Stopping at the
+first row older than five seconds was considered and not chosen: nothing enforces that the time never goes
+down while the revision goes up, and before 3.1b each login adds a row, so a burst would still make the
+walk long. Building the index blocks writes to the history once, at the start of the new version; how long
+is measured on a copy of real size before the packet is merged.
+
+*This weakens one case.* Today, as soon as an observation of another key moves the floor, a login with
+the old key is refused. With the search per key it can still commit for **up to five seconds after the
+last trusted observation of its own key**. If the owner of the key set replaced the key because the old one
+is lost, those seconds count. An observation that says the old key is not trusted ends it at once.
+Decision 5 names this.
+
 *What is stored.* The operation of the login stays byte for byte as composed. A retry and the
 reconciliation compare the stored one with the original (`fresh_admission/commit.rs:222`,
 `reconciliation.rs:126`, `foundation/fresh_admission_durability.rs:488`), so a current trust row inside
@@ -196,7 +235,8 @@ small table of its own, keyed by the replay key, written in the same transaction
 not see it, so the packet can still be reverted.
 
 This changes an authority check. It needs its own review and tests for: revoked, key replaced, rolled
-back, older than five seconds, unchanged, out of order, two keys at the same time, exact retry after the
+back, a long history with an unknown key (the test checks that the index is used), old key after a key
+change inside and after the five seconds, older than five seconds, unchanged, out of order, two keys at the same time, exact retry after the
 trust row moved, and a revocation between check and commit on two connections (5.3).
 
 **3.1b Share one trust read per node.** One task keeps the trust observation young, and logins use the
@@ -207,7 +247,13 @@ rule). Two hundred logins then cost one or two trust reads instead of 200.
   seen. With sharing it may be seen up to the refresh age later. This stays inside the five-second
   window the contract already accepts. As soon as one read sees the revocation, every login still
   waiting to commit is refused.
-- The one task is also the only writer of the trust floor and guard. Logins only read them, `FOR SHARE`.
+- On each node this task is the only writer of the fresh trust floor and guard. Logins only read them,
+  `FOR SHARE`. Between nodes the custody row decides who may write at all: `fence_custody`
+  (`native_admission_source.rs:299`) accepts evidence only from the one node that the registration names.
+  Two writers can therefore meet only around a change of custody, or if custody is one day shared. 3.2
+  covers both and does not rely on there being one writer.
+- A login whose key has no young observation asks the task for one read of that key. Equal demands share
+  the read. The number that may wait is the limit of the evidence queue (3.3).
 - The current decision forbids background refresh and shared waiters
   (`OTERYN_GAME_NATIVE_SOURCE_RESOURCE_ENVELOPE_DECISION_2026-09-06.md:93`), so 3.1b needs the owner.
 
@@ -245,7 +291,7 @@ apart:
 | Row | Compose and commit of a login | Writer |
 |---|---|---|
 | Registration | `FOR SHARE` | `FOR SHARE` to accept, `FOR UPDATE` only to change custody |
-| Trust floor, trust guard | `FOR SHARE` until commit | trust task, `FOR UPDATE` |
+| Trust floor, trust guard | `FOR SHARE` until commit | trust task, `FOR UPDATE`; both sides take the trust lock first, see below |
 | Account floor | `FOR SHARE`; `FOR UPDATE` at once in the pass that accepts it | the same |
 | Runtime guard | `FOR SHARE` | assignment owner, `FOR UPDATE` |
 | Account guard, character guard | `FOR SHARE` in a pass that only composes; `FOR UPDATE` in the commit | the same |
@@ -255,12 +301,39 @@ these two rows. A lock taken as shared and raised later can deadlock with a seco
 account. A pass that will write a row locks it `FOR UPDATE` from the start.
 
 A first row cannot be locked before it exists. The account and character locks of 5.3 cover their own
-rows. The first trust row has one writer, and a login without it is refused.
+rows. The first trust row is covered by the trust lock below, and a login without that row is refused.
 
-PostgreSQL may let new shared locks pass a writer that waits, so a stream of logins could hold up a
-revocation. The trust task therefore announces its write in memory first. New commits of this node wait
-for it, and those already running end within their pass deadline. A test proves that a revocation gets
-through under a continuous stream of logins.
+**The trust lock.** PostgreSQL may let new shared row locks pass a writer that waits, so a stream of
+logins could hold up a revocation. An announcement in memory would help on one node only. Instead there is
+one advisory lock per trust floor, held until the end of the transaction, and it holds between nodes:
+
+- Every pass of a login that locks the trust rows, compose or commit, takes it **shared** first.
+- The trust task takes it **exclusive** before it reads floor and guard. Its queue is fair: a shared
+  request that comes later waits behind the exclusive one. The revocation then waits only for the logins
+  that already hold it, and those end within their pass deadline.
+- Should two nodes write, they take turns on it. The second one then reads what the first one wrote; a lower revision writes
+  nothing (3.1a). This also covers the first row: the second node finds it. If the insert still reports a
+  unique violation, the task reads again once and does not treat it as an error.
+- An old binary does not know this lock. It writes the floor with the registration row `FOR UPDATE`, and
+  the shared registration row of the table above keeps it out. A long stream of new logins can delay such
+  an old writer, but only while both versions run.
+
+*Checked against 5.3.* It belongs to level 11, before the registration row, the floors and the guards. It
+fits there, because the trust task takes nothing from levels 4 to 10 except the node incarnation, which
+it and every login lock shared (level 8): it holds recovery admission, the relations and the incarnation
+in shared modes, then this lock, then its rows. A revocation of the node takes the incarnation exclusive
+and none of the trust rows, so it adds no cycle; the packet verifies this in the code. A login that waits here holds its account and
+character locks, and the trust task never asks for those, so there is no cycle. Nobody raises shared to
+exclusive. The lock is taken in its own statement and the rows are read in the next one. A login with an
+account guard or character guard locks those at levels 5 and 6, before the trust lock.
+
+The price: while the trust task waits, new commits wait with it, at most as long as the slowest login
+commit that is already running. With a refresh every 2 s and one key this happens once per 2 s.
+The burst test reports this wait on its own.
+
+Tests on two connections and, for the third, with two nodes: a revocation gets through under a continuous
+stream of logins from this node; the same with the stream from the other node; two first rows at the same
+moment.
 
 **The publication lane goes.** Each node has one lock around all publications, with a wait of at most
 1 s (`fresh_evidence.rs:42-43,203-230`). Two hundred accepts through one lane miss that limit. It exists
@@ -360,7 +433,7 @@ Start with 6 read connections. The number is configuration.
 | Account guard, account ban, account services | None, if the accounts differ | Lock per account |
 | Character root, guard, session, use ledger | None | Lock per character |
 | Items and equipment | None | Lock per character |
-| Signing trust floor and guard | **Yes**, shared rows | One writer (3.1b); logins lock them `FOR SHARE` (3.2) |
+| Signing trust floor and guard | **Yes**, shared rows | One writer per node (3.1b); trust lock, shared for logins and exclusive for the writer (3.2) |
 | Native source registration | **Yes**, one row `FOR UPDATE` | `FOR SHARE`, only together with locks on the floors and guards (3.2) |
 | Scope assignment, runtime guard, node incarnation | Only read; shared locks agree with each other | Keep `FOR SHARE` |
 | Recovery gate | Only shared by logins | Keep |
@@ -447,7 +520,7 @@ level, keys are sorted.
 8. Scopes: channel, house, ground (**always before items**)
 9. Groups: party, guild, market side
 10. Items, by id
-11. Shared single rows
+11. Shared single rows; for trust: the trust lock, then registration, floors, guards (3.2)
 12. Feed numbers and outboxes, last
 
 **Waiting for the gate.** A checkout never waits today. It answers "busy" at once, and the caller lets go
@@ -633,7 +706,7 @@ Each stage can be shipped alone. "Way back" says what taking it back needs.
 |---|---|---|---|
 | 0 | Pass ledger, pinned-count test and statement-time probe | no | remove |
 | 1 | Fewer passes in the login; background passes give way to logins | no | revert |
-| 1a | 3.1a with accept and publish in one transaction; one new table | review and approval of this document | revert; the table stays, unused |
+| 1a | 3.1a with accept and publish in one transaction; one new table and one index, in one migration | review and approval of this document | revert; table and index stay, unused |
 | 2 | Read pool; first entry and join on it; character queue (5.7) | yes: more connections, new memory budget | pool size 0 |
 | 3 | Account evidence in one pass, one trust task, row locks on floors and guards, new evidence limits, own limit for players online | yes: chapter 3.3 | old limits and revert; the slot table was kept |
 | 4 | Gate, lock order, waiting rules, still **one** write connection | yes: chapter 5 | revert |
@@ -700,12 +773,17 @@ of the view. Step 1 also helps a login burst, because every new player makes its
    target cannot be reached.
 3. One shared trust read per node, with the trade-off in 3.1b.
 4. Evidence accepted in one pass without the checkpoint slots (3.2). It builds on decision 3.
-5. Newer trust that says the same is accepted at commit (3.1a).
+5. Newer trust that says the same is accepted at commit (3.1a). This includes one weaker case: after a
+   key change, a login with the **old** key can still commit for up to five seconds after the last trusted
+   observation of that key. Today it is refused as soon as the new key is observed. An observation that
+   says the old key is not trusted still stops it at once.
 6. A read pool and several write connections in place of the single connection, with a new memory
    budget, and a rollback floor from stage 5 on (chapters 4 and 5).
 
 ## 10. Not known yet
 
+- How the 195 measured passes split into needed passes, repeats and retries, and how many a login that
+  gets into the game makes. The pass ledger of stage 0 answers this.
 - The statement count of the join snapshot, and the open leaves in chapter 2.
 - Why one statement takes 3 to 5 ms, and how long the flush at commit takes. The probe of stage 0 answers
   both when it runs in CI.
@@ -720,7 +798,9 @@ of the view. Step 1 also helps a login burst, because every new player makes its
 
 The last three are lists that a source scan can produce. They are the first work of stage 4.
 
-## 11. Answers to the first review
+## 11. Answers to the reviews
+
+### 11.1 First review
 
 The review of `ef2191a3` ended with "approve with changes". Each point was checked in the code first.
 
@@ -739,3 +819,14 @@ The review of `ef2191a3` ended with "approve with changes". Each point was check
 | M9 pooled reads decide writes | **Changed.** One snapshot per login **and** a check of the revisions afterwards; blocked keys also stop pooled reads | 4.2, 4.3 |
 | M10 publication lane and estimate | **Changed.** Lane keyed by account; flush, exclusive stops and Platform in the estimate; 10 working connections in both places | 2.1, 3.2, 5.9 |
 | Minor: `REPEATABLE READ` openers, lock then read, connection number, probe of the fence, retained create scan, T after the queue, Platform budget, listener limit | **Changed**, all | 10, 5.3, 5.6, 5.8, 5.7, 6, 3.3, 9 |
+
+### 11.2 Second review
+
+The review of `dca9eff0` ended with "approve with changes", text only.
+
+| Point | Answer | Where |
+|---|---|---|
+| D1 the search for a key has no bound | **Changed.** Index in the migration of 1a; the stop after five seconds is declined with its reason; test with a long history and an unknown key | 3.1a, 6 |
+| D2 a weaker case after a key change | **Changed.** Named in the text and in decision 5; the sentence that a row with another key still stops the login was wrong and is corrected | 3.1a, 9 |
+| D3 one writer and the announcement hold per node only | **Changed.** Advisory lock, shared for logins and exclusive for the trust task; it replaces the announcement; first row and old binaries covered; checked against 5.3. One addition: the custody row already lets only one node accept evidence, so two writers meet only around a change of custody | 3.1b, 3.2, 5.1, 5.3 |
+| D4 the measured login | **Changed.** 195 passes added, not split; the row for today is marked as a lower bound, and a second row is extrapolated from the measurement | 1, 2, 2.1, 10 |
