@@ -4,7 +4,8 @@
 //! it starts. A bare `tokio::spawn` is not followed, and neither is a task supervisor's.
 //! A nested [`observe_passes`] keeps its passes to itself; the outer one does not see them.
 //!
-//! Without an observer a pass costs one failed task-local lookup: no allocation, no lock.
+//! Without an observer a pass costs one failed task-local lookup, and each future spawned through
+//! the root is still wrapped in a task-local scope that holds `None`: no allocation, no lock.
 //! A record holds a source location, times and counts, never SQL text, ids or account data.
 use super::Site;
 use super::holder_metrics::Hold;
