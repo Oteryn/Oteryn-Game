@@ -40,7 +40,16 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     };
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&invalid)
         .map_err(|error| format!("C06 refusal encode: {error:?}"))?;
-    let _reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
+    if reply.status == CommandStatus::Accepted {
+        let (body, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+            .map_err(|error| format!("C06 refusal detail: {error:?}"))?;
+        let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(body)
+            .map_err(|error| format!("C06 use result: {error:?}"))?;
+        if disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+            return Err("C06 cross-floor rune use was committed".into());
+        }
+    }
     client.service_liveness(Duration::from_millis(20)).await?;
     if client.inventory() != Some(&before_inventory) || client.actor_vitals() != Some(&before_vitals)
     {
