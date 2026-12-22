@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+      "title": "Royal Bounacean Advisor Outfits Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Royal Bounacean Advisor",
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "start_value": 1,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Report your victory over Megasylvan Yselda to Kesar the Younger."
+            },
+            {
+              "value": 2,
+              "text": "Defeat Megasylvan Yselda again and keep all four Megasylvan Saplings alive."
+            },
+            {
+              "value": 3,
+              "text": "Tell John the Carpenter about Yselda at night to claim the first addon."
+            },
+            {
+              "value": 4,
+              "text": "Finish the Order of the Stag and ask Kesar about your role as advisor."
+            },
+            {
+              "value": 5,
+              "text": "You earned both addons for the Royal Bounacean Advisor outfit."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

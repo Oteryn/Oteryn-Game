@@ -37,6 +37,13 @@ impl OwnershipPanel {
     pub fn ended(&mut self) {
         *self = Self::default();
     }
+    /// The request was dropped unanswered: the list is read again, its capability stays.
+    pub fn request_dropped(&mut self) {
+        *self = Self {
+            selected: self.selected,
+            ..Self::default()
+        };
+    }
     pub fn data(&self) -> Option<&wire::HouseSaleReply> {
         self.data.as_ref()
     }

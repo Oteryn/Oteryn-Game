@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.illuminated_warrior_outfits_quest",
+      "title": "Illuminated Warrior Outfits Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/questpc7/illuminated/programme",
+        "at_least": 0
+      },
+      "missions": [
+        {
+          "name": "Wayland’s commission",
+          "track": "oteryn:quest-progress/questpc7/illuminated/programme",
+          "start_value": 0,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Bring Wayland 2,500 scraps of a radiant attire for the basic outfit."
+            },
+            {
+              "value": 1,
+              "text": "Bring Wayland 1,250 scraps for the insignia."
+            },
+            {
+              "value": 2,
+              "text": "Bring Wayland 1,250 scraps for the halo."
+            },
+            {
+              "value": 3,
+              "text": "Wayland completed the commission and awarded the halo."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

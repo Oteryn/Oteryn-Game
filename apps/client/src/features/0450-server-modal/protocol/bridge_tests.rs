@@ -357,3 +357,108 @@ fn force_disconnect_after_sleep_ack_keeps_training_confirmation()
             })
     })?.join().map_err(|_| "sleep disconnect scenario panicked")?
 }
+
+/// The server drops an expired dialog and refuses every answer to it, Cancel included. The
+/// player must not stay behind a window the server no longer has.
+#[test]
+fn a_refused_answer_asks_the_server_for_the_dialog_again()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::play::{PlayLink, play_channel, run_session, tests::tests_audit::wire_admission};
+    use oteryn_protocol_oteryn::{self as wire, server_modal as bed};
+    use oteryn_session::{CommandStatus, read_frame, write_frame};
+    use tokio::io::DuplexStream;
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    async fn request(peer: &mut DuplexStream, kind: u32) -> std::result::Result<u64, Error> {
+        // Well below the five seconds of the ordinary poll.
+        let frame = tokio::time::timeout(Duration::from_secs(1), read_frame(peer)).await??;
+        let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, kind);
+        Ok(command.command_id)
+    }
+    async fn reply(
+        peer: &mut DuplexStream,
+        id: u64,
+        status: CommandStatus,
+        payload: &[u8],
+    ) -> std::result::Result<(), Error> {
+        let frame = wire::encode_command_result(1, id + 34, id, status, payload)?;
+        Ok(write_frame(peer, &frame).await?)
+    }
+    async fn until(
+        link: &PlayLink,
+        ready: impl Fn(Option<&ServerModalPanel>) -> bool,
+    ) -> std::result::Result<Option<ServerModalPanel>, Error> {
+        Ok(tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                let panel = link.server_modal_panel();
+                if ready(panel.as_ref()) {
+                    break panel;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await?)
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()?
+                .block_on(async {
+                    let dialog = bed::Reply::Dialog(bed::Dialog {
+                        id: 1,
+                        title: "Choose a Skill".into(),
+                        message: "Please choose a skill for offline training:".into(),
+                        choices: vec![(1, "Fist Fighting and Shielding".into())],
+                        buttons: vec![(1, "Okay".into()), (2, "Cancel".into())],
+                        default_button: Some(1),
+                        cancel_button: Some(2),
+                        image: None,
+                    })
+                    .encode()
+                    .map_err(|e| format!("{e:?}"))?;
+                    let none = bed::Reply::None.encode().map_err(|e| format!("{e:?}"))?;
+                    let cancel = Answer {
+                        dialog_id: 1,
+                        button_id: 2,
+                        choice_id: None,
+                    };
+                    let (session, mut peer) = wire_admission(1, &[6, 450, 505], None).await?;
+                    let (link, incoming, outbox) = play_channel();
+                    link.use_shared_frontend();
+                    tokio::spawn(run_session(session?, incoming, outbox));
+                    let id = request(&mut peer, bed::COMMAND_TYPE_SERVER_MODAL_QUERY).await?;
+                    reply(&mut peer, id, CommandStatus::Accepted, &dialog).await?;
+                    let shown = until(&link, |panel| panel.is_some()).await?.ok_or("dialog")?;
+
+                    // The server still has the dialog: the player keeps it and can answer again.
+                    assert!(link.server_modal_submit(shown.revision, cancel, Entry::default()));
+                    let id = request(&mut peer, bed::COMMAND_TYPE_SERVER_MODAL_ANSWER).await?;
+                    reply(&mut peer, id, CommandStatus::Rejected, &[]).await?;
+                    let id = request(&mut peer, bed::COMMAND_TYPE_SERVER_MODAL_QUERY).await?;
+                    reply(&mut peer, id, CommandStatus::Accepted, &dialog).await?;
+                    let kept = until(&link, |panel| {
+                        panel.is_some_and(|panel| panel.panel.pending.is_none())
+                    })
+                    .await?
+                    .ok_or("kept dialog")?;
+                    assert!(kept.panel.feedback.is_some(), "the refusal is not shown");
+
+                    // The dialog expired: the same Cancel frees the player.
+                    assert!(link.server_modal_submit(kept.revision, cancel, Entry::default()));
+                    let id = request(&mut peer, bed::COMMAND_TYPE_SERVER_MODAL_ANSWER).await?;
+                    reply(&mut peer, id, CommandStatus::Rejected, &[]).await?;
+                    let id = request(&mut peer, bed::COMMAND_TYPE_SERVER_MODAL_QUERY).await?;
+                    reply(&mut peer, id, CommandStatus::Accepted, &none).await?;
+                    until(&link, |panel| panel.is_none()).await?;
+                    assert!(!link.server_modal_active());
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "refused answer test panicked")?
+}

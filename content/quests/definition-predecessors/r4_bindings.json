@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "binding": "extends_npc_programs"
+    },
+    {
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "binding": "extends_npc_programs"
+    },
+    {
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "binding": "extends_npc_programs"
+    },
+    {
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "binding": "extends_npc_programs"
+    },
+    {
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "binding": "extends_npc_programs"
+    },
+    {
+      "quest": "oteryn:quest.the_ape_city_quest",
+      "binding": "keeps_npc_defaults"
+    },
+    {
+      "quest": "oteryn:quest.the_paradox_tower_quest",
+      "binding": "keeps_npc_defaults"
+    },
+    {
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "binding": "extends_definition"
+    },
+    {
+      "quest": "oteryn:quest.berserk_potion_quest",
+      "binding": "extends_definition_without_defaults"
+    },
+    {
+      "quest": "oteryn:quest.frost_dragon_quest",
+      "binding": "extends_definition_without_defaults"
+    },
+    {
+      "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+      "binding": {
+        "extends_stage": "s1"
+      }
+    }
+  ]
+}

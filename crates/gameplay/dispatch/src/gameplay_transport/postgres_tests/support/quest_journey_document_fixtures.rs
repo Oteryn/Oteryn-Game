@@ -10,9 +10,15 @@ use super::TestResult;
 use super::fixture::{debug, id};
 use crate::content::ContentActivationController;
 use crate::content::world_reward_claims::REWARD_CLAIM_SHARDS;
+use crate::map::overlay::TilePos;
+use crate::map::view::placement_of;
 use oteryn_gameplay_quests::quest::QuestStateCatalogue;
-use oteryn_gameplay_quests::quest::authored_bindings::compiled_quest_documents;
-use oteryn_gameplay_quests::quest::reward_callbacks::{self, RewardCallback};
+use oteryn_gameplay_quests::quest::authored_bindings::{
+    Trigger as BoundTrigger, compiled_quest_documents,
+};
+use oteryn_gameplay_quests::quest::death_objectives;
+use oteryn_gameplay_quests::quest::native_kills;
+use oteryn_gameplay_quests::quest::reward_callbacks::{self, ItemReward, RewardCallback};
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Callback, Position, Storage, Trigger};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -28,10 +34,22 @@ pub(super) const DIRECTORY: &str = "tools/content-schema/quest-authoring/journey
 pub(super) const SLICES: u32 = 32;
 /// Documents of one slice share its nextest timeout.
 const SLICE_LIMIT: usize = 4;
-/// Version 1 has no level step, and the fixture Character starts at level 1.
+/// Source features of a reward-only quest that move the player or give the reward. Any other
+/// one names a part of the quest that comes before its claims.
+const CLAIM_FEATURES: [&str; 5] = [
+    "reward_claim",
+    "teleport",
+    "trigger_step",
+    "trigger_use",
+    "world_object",
+];
+/// Words before the last ones of a talk. With the greeting these are the four intents that the
+/// server takes in one second.
+const OPENING_LIMIT: usize = 2;
+/// The level of the fixture Character when the document states none.
 const FIXTURE_LEVEL: u64 = 1;
-const KINDS: [&str; 8] = [
-    "step", "walk", "use", "key", "claim", "talk", "seed", "travel",
+const KINDS: [&str; 10] = [
+    "step", "walk", "use", "take", "key", "claim", "talk", "kill", "seed", "travel",
 ];
 
 pub(super) type Tracks = BTreeMap<String, i64>;
@@ -41,12 +59,20 @@ pub(super) struct Document {
     pub(super) quest: String,
     /// `coverage: journey`; false is a `slice`, which proves a part of the quest.
     pub(super) journey: bool,
+    /// The level that the Character reaches before the start.
+    pub(super) level: Option<u32>,
+    /// From the quest, not from the document: a premium quest has a premium Character.
+    pub(super) premium: bool,
     pub(super) start: Position,
     sites: Vec<(u16, u16)>,
     npcs: BTreeMap<String, Position>,
+    /// Items from outside the quest that the Character has before the start.
+    pub(super) carries: Vec<Gift>,
     pub(super) steps: Vec<Step>,
     pub(super) completes: bool,
     pub(super) tracks: Tracks,
+    /// The line that answers the last talk once more, for an NPC that does not refuse it.
+    pub(super) again: Option<String>,
 }
 
 pub(super) struct Step {
@@ -57,20 +83,35 @@ pub(super) struct Step {
     pub(super) tracks: Option<Tracks>,
     pub(super) completed: Option<bool>,
     pub(super) gives: Vec<Gift>,
+    /// Items that leave the backpack.
+    pub(super) takes: Vec<Gift>,
+}
+
+/// Words that open the topic of the next ones, and the line that answers them.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Opening {
+    pub(super) say: String,
+    pub(super) reply: String,
 }
 
 pub(super) enum Action {
     Step(StepDirection, StepDisposition),
     Walk(Position, u16),
     Use(Position, u8, UseDisposition),
+    /// Move the map item of `gives` from this cell to the backpack.
+    Take(Position),
     Key(Position, u16),
     Claim(Position, u8),
     Talk {
         npc: String,
+        after: Vec<Opening>,
         text: String,
         expected: NpcIntentDisposition,
         reply: String,
     },
+    /// Defeat this creature so many times beside the player.
+    Kill(String, u16),
     Seed(Tracks),
     Travel(Position),
 }
@@ -95,12 +136,15 @@ struct File {
     quest: String,
     coverage: Coverage,
     scope: String,
+    level: Option<u32>,
     /// Content floors: ground is -7 and one below is -8.
     start: Position,
     #[serde(default)]
     sites: Vec<(u16, u16)>,
     #[serde(default)]
     npcs: BTreeMap<String, Position>,
+    #[serde(default)]
+    carries: Vec<Gift>,
     steps: Vec<Value>,
     end: End,
 }
@@ -117,6 +161,7 @@ enum Coverage {
 struct End {
     completes: bool,
     tracks: Tracks,
+    again: Option<String>,
 }
 
 #[derive(Default, Deserialize, PartialEq)]
@@ -126,9 +171,12 @@ struct Fields {
     walk: Option<Position>,
     #[serde(rename = "use")]
     used: Option<Position>,
+    take: Option<Position>,
     key: Option<Position>,
     claim: Option<Position>,
     talk: Option<String>,
+    kill: Option<String>,
+    count: Option<u16>,
     seed: Option<Tracks>,
     travel: Option<Position>,
     expect: Option<String>,
@@ -136,11 +184,13 @@ struct Fields {
     ordinal: Option<u8>,
     number: Option<u16>,
     npc: Option<String>,
+    after: Option<Vec<Opening>>,
     reply: Option<String>,
     at: Option<Position>,
     tracks: Option<Tracks>,
     completed: Option<bool>,
     gives: Vec<Gift>,
+    takes: Vec<Gift>,
 }
 
 fn refused<T>(rule: u8, reason: impl std::fmt::Display) -> TestResult<T> {
@@ -191,6 +241,11 @@ fn action(fields: &mut Fields) -> Option<Action> {
         };
         Action::Talk {
             npc: fields.npc.take()?,
+            after: match fields.after.take() {
+                Some(after) if (1..=OPENING_LIMIT).contains(&after.len()) => after,
+                Some(_) => return None,
+                None => Vec::new(),
+            },
             text,
             expected,
             reply: fields.reply.take()?,
@@ -199,10 +254,14 @@ fn action(fields: &mut Fields) -> Option<Action> {
         return None;
     } else if let Some(cell) = fields.walk.take() {
         Action::Walk(cell, fields.reach.take()?)
+    } else if let Some(cell) = fields.take.take() {
+        Action::Take(cell)
     } else if let Some(cell) = fields.key.take() {
         Action::Key(cell, fields.number.take()?)
     } else if let Some(cell) = fields.claim.take() {
         Action::Claim(cell, fields.ordinal.take()?)
+    } else if let Some(creature) = fields.kill.take() {
+        Action::Kill(creature, fields.count.take().filter(|count| *count > 0)?)
     } else if let Some(tracks) = fields.seed.take() {
         Action::Seed(tracks)
     } else {
@@ -233,11 +292,13 @@ fn step(value: &Value) -> TestResult<Step> {
         tracks: fields.tracks.take(),
         completed: fields.completed.take(),
         gives: std::mem::take(&mut fields.gives),
+        takes: std::mem::take(&mut fields.takes),
     };
     if fields != Fields::default() {
         return refused(1, format!("{value} mixes the fields of several kinds"));
     }
     sort(&mut step.gives);
+    sort(&mut step.takes);
     Ok(step)
 }
 
@@ -250,9 +311,12 @@ pub(super) fn parse(name: &str, value: &Value) -> TestResult<Document> {
         name: name.to_owned(),
         quest: file.quest,
         journey: file.coverage == Coverage::Journey,
+        level: file.level,
+        premium: false,
         start: file.start,
         sites: file.sites,
         npcs: file.npcs,
+        carries: file.carries,
         steps: file
             .steps
             .iter()
@@ -260,6 +324,7 @@ pub(super) fn parse(name: &str, value: &Value) -> TestResult<Document> {
             .collect::<TestResult<Vec<_>>>()?,
         completes: file.end.completes,
         tracks: file.end.tracks,
+        again: file.end.again,
     };
     if let Some(cell) = document
         .cells()
@@ -274,6 +339,9 @@ pub(super) fn parse(name: &str, value: &Value) -> TestResult<Document> {
             1,
             "end states the tracks and the completion of the last step",
         ),
+        Some(last) if document.again.is_some() && !matches!(last.action, Action::Talk { .. }) => {
+            refused(1, "only a last talk is answered again")
+        }
         Some(_) => Ok(document),
     }
 }
@@ -319,8 +387,9 @@ fn validated(names: &[String]) -> TestResult<(Facts, Vec<Document>)> {
     let mut found = Vec::new();
     let mut refusals = Vec::new();
     for name in names {
-        let document = read(name).and_then(|document| {
+        let document = read(name).and_then(|mut document| {
             validate(&document, &facts, &items)?;
+            document.premium = facts.premium(&document.quest);
             Ok(document)
         });
         match document {
@@ -358,7 +427,7 @@ pub(super) fn slice_of(name: &str) -> u32 {
     hash % SLICES
 }
 
-fn toward(from: Position, direction: StepDirection) -> Option<Position> {
+pub(super) fn toward(from: Position, direction: StepDirection) -> Option<Position> {
     let (x, y) = match direction {
         StepDirection::North => (0, -1),
         StepDirection::East => (1, 0),
@@ -400,10 +469,11 @@ impl Document {
             let target = match step.action {
                 Action::Walk(cell, _)
                 | Action::Use(cell, ..)
+                | Action::Take(cell)
                 | Action::Key(cell, _)
                 | Action::Claim(cell, _)
                 | Action::Travel(cell) => Some(cell),
-                Action::Step(..) | Action::Talk { .. } | Action::Seed(_) => None,
+                Action::Step(..) | Action::Talk { .. } | Action::Kill(..) | Action::Seed(_) => None,
             };
             step.at.into_iter().chain(target)
         });
@@ -453,8 +523,22 @@ fn published_cell(cell: &Value, floor: &str) -> TestResult<Position> {
     })
 }
 
+/// Every item that a reward callback of a quest hands out.
+fn reward_items(reward: &ItemReward) -> impl Iterator<Item = &str> {
+    std::iter::once(reward.item.as_str()).chain(
+        reward
+            .contents
+            .iter()
+            .chain(&reward.backpack_outputs)
+            .chain(&reward.additional)
+            .map(|item| item.item.as_str()),
+    )
+}
+
 struct Definition {
     claims: Vec<String>,
+    /// The source has only the way to the claims and the claims.
+    claim_only: bool,
     min_level: u64,
     premium: bool,
 }
@@ -474,11 +558,22 @@ fn definitions() -> TestResult<BTreeMap<String, Definition>> {
                 .flatten()
                 .filter_map(|claim| claim["key"].as_str().map(str::to_owned))
                 .collect();
+            let claim_only = definition["kind"] == "reward_only"
+                && definition["reported_source_readiness"]["features"]
+                    .as_array()
+                    .is_some_and(|features| {
+                        features.iter().all(|feature| {
+                            feature
+                                .as_str()
+                                .is_some_and(|feature| CLAIM_FEATURES.contains(&feature))
+                        })
+                    });
             let requirements = &definition["requirements"];
             found.insert(
                 quest.to_owned(),
                 Definition {
                     claims,
+                    claim_only,
                     min_level: requirements["min_level"].as_u64().unwrap_or(0),
                     premium: requirements["premium"] == true,
                 },
@@ -488,10 +583,49 @@ fn definitions() -> TestResult<BTreeMap<String, Definition>> {
     Ok(found)
 }
 
-pub(super) fn premium(quest: &str) -> TestResult<bool> {
-    Ok(definitions()?
-        .get(quest)
-        .is_some_and(|definition| definition.premium))
+/// A counter of a quest that goes up with each defeated creature.
+struct Kill {
+    transition: String,
+    quest: String,
+    creature: String,
+    goal: i64,
+}
+
+fn kills(catalogue: &QuestStateCatalogue) -> TestResult<Vec<Kill>> {
+    let mut found = Vec::new();
+    for own in death_objectives::load()? {
+        found.push(Kill {
+            transition: own.key.clone(),
+            quest: own.quest.clone(),
+            creature: own.creature.clone(),
+            goal: i64::from(own.required),
+        });
+    }
+    for own in native_kills::COUNTERS {
+        found.push(Kill {
+            transition: own.transition.to_owned(),
+            quest: own.quest.to_owned(),
+            creature: own.creature.to_owned(),
+            goal: own.maximum,
+        });
+    }
+    for quest in catalogue
+        .authored_bindings()
+        .into_iter()
+        .flat_map(|own| &own.quests)
+    {
+        for stage in &quest.stages {
+            if let BoundTrigger::Kill { counter } = &stage.trigger {
+                found.push(Kill {
+                    transition: counter.key.clone(),
+                    quest: quest.quest.clone(),
+                    creature: counter.creature.clone(),
+                    goal: counter.maximum - counter.minimum,
+                });
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The composed quest content that the documents are compared with.
@@ -504,12 +638,16 @@ pub(super) struct Facts {
     alternatives: Vec<BTreeSet<String>>,
     /// Reward claim, source cell and, when the source has one, stack ordinal.
     claims: Vec<(String, Position, Option<u8>)>,
+    /// Reward claim and one item of its reward.
+    claim_items: Vec<(String, String)>,
+    kills: Vec<Kill>,
 }
 
 /// A callback that writes quest state, for the entry rules.
 pub(super) struct Writer<'a> {
     pub(super) key: &'a str,
     pub(super) storage: &'a [Storage],
+    pub(super) completes: bool,
 }
 
 pub(super) fn uses(callback: &Callback, cell: Position, ordinal: u8) -> bool {
@@ -524,7 +662,7 @@ pub(super) fn uses(callback: &Callback, cell: Position, ordinal: u8) -> bool {
                 && selector.ordinal.is_none_or(|own| own == u16::from(ordinal)))
 }
 
-fn enters(callback: &Callback, cell: Position) -> bool {
+pub(super) fn enters(callback: &Callback, cell: Position) -> bool {
     let selector = &callback.selector;
     callback.trigger == Trigger::StepIn
         && (selector
@@ -538,6 +676,7 @@ impl Facts {
     pub(super) fn load() -> TestResult<Self> {
         let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
         let mut claims = Vec::new();
+        let mut claim_items = Vec::new();
         for shard in REWARD_CLAIM_SHARDS {
             let shard: Value = serde_json::from_str(shard)?;
             for record in shard["records"].as_array().ok_or("claim records")? {
@@ -551,6 +690,15 @@ impl Facts {
                         None => None,
                     };
                     claims.push((key.to_owned(), cell, ordinal));
+                    let mut parts = vec![&placement["reward"]];
+                    while let Some(part) = parts.pop() {
+                        if part["family"] == "Item" {
+                            let item = part["key"].as_str().ok_or("claim item")?;
+                            claim_items.push((key.to_owned(), item.to_owned()));
+                        }
+                        parts.extend(part.as_array().into_iter().flatten());
+                        parts.extend(part.as_object().into_iter().flat_map(|own| own.values()));
+                    }
                 }
             }
         }
@@ -572,10 +720,12 @@ impl Facts {
         Ok(Self {
             world: world_callbacks::load_for(&catalogue)?,
             dialogue: reward_callbacks::load_for(&catalogue)?,
+            kills: kills(&catalogue)?,
             catalogue,
             definitions: definitions()?,
             alternatives,
             claims,
+            claim_items,
         })
     }
 
@@ -591,6 +741,195 @@ impl Facts {
                         .as_ref()
                         .is_some_and(|binding| binding.key == claim)
             })
+    }
+
+    /// Whether the quest or one of its callbacks requires Premium.
+    fn premium(&self, quest: &str) -> bool {
+        self.definitions
+            .get(quest)
+            .is_some_and(|definition| definition.premium)
+            || self.world.iter().any(|callback| {
+                callback.quest == quest
+                    && (callback.requires_premium
+                        || callback.premium_required
+                        || callback.admission.as_ref().is_some_and(|own| own.premium)
+                        || callback
+                            .requirements
+                            .as_ref()
+                            .is_some_and(|own| own.premium))
+            })
+            || self.dialogue.iter().any(|callback| {
+                callback.quest == quest
+                    && (callback.requires_premium
+                        || callback
+                            .requirements
+                            .as_ref()
+                            .is_some_and(|own| own.premium))
+            })
+    }
+
+    /// Whether something writes progress of `quest` before its rewards. A quest without such
+    /// an entry is only the way to its claims: its source says so, or a reward completes it.
+    /// Content that a step cannot run, such as a kill or a shovel, still counts: its track is
+    /// declared.
+    pub(super) fn has_entry(&self, quest: &str) -> bool {
+        let ends_at_reward = self.world.iter().any(|callback| {
+            callback.quest == quest && callback.completes && callback.item_reward().is_some()
+        });
+        !ends_at_reward
+            && self
+                .definitions
+                .get(quest)
+                .is_none_or(|definition| !definition.claim_only)
+            || self.dialogue.iter().any(|callback| callback.quest == quest)
+            || self.world.iter().any(|callback| {
+                callback.quest == quest
+                    && callback.has_state_writes()
+                    && callback.item_reward().is_none()
+            })
+            || self
+                .catalogue
+                .declared_tracks()
+                .any(|track| track.quest == quest && !self.marks_reward(quest, &track.key))
+    }
+
+    /// Whether only a reward of `quest` writes `track`.
+    fn marks_reward(&self, quest: &str, track: &str) -> bool {
+        track
+            .strip_prefix("oteryn:quest-progress/")
+            .and_then(|track| track.strip_suffix("/claimed"))
+            .is_some_and(|claim| {
+                let claim = format!("oteryn:reward-claim.{}", claim.replace('/', "."));
+                self.owns(quest, &claim)
+            })
+            || self.world.iter().any(|callback| {
+                callback.quest == quest
+                    && callback.item_reward().is_some()
+                    && callback.storage.iter().any(|state| state.track == track)
+            })
+    }
+
+    /// The items that a callback of `quest` asks the player for, each with the map object
+    /// that it must come from when the source names one.
+    fn demands(&self, quest: &str) -> Vec<(&str, Option<u64>)> {
+        let mut found = Vec::new();
+        for callback in self.world.iter().filter(|own| own.quest == quest) {
+            for asked in &callback.offerings {
+                found.push((asked.item.as_str(), None));
+            }
+            for asked in &callback.present {
+                found.push((asked.item.as_str(), None));
+            }
+            if let Some(tool) = &callback.item_on_target {
+                found.push((tool.item.as_str(), None));
+            }
+            if let Some(needs) = &callback.requirements {
+                for asked in &needs.owned_items {
+                    found.push((asked.item.as_str(), asked.map_source));
+                }
+            }
+        }
+        for callback in self.dialogue.iter().filter(|own| own.quest == quest) {
+            for asked in callback.take.iter().chain(&callback.present) {
+                found.push((asked.item.as_str(), None));
+            }
+            if let Some(needs) = &callback.requirements {
+                for asked in &needs.owned_items {
+                    found.push((asked.item.as_str(), asked.map_source));
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether `item` is part of a reward of `quest`.
+    fn rewards_with(&self, quest: &str, item: &str) -> bool {
+        let hands_out = |reward: &Option<ItemReward>| {
+            reward
+                .as_ref()
+                .is_some_and(|reward| reward_items(reward).any(|own| own == item))
+        };
+        self.claim_items
+            .iter()
+            .any(|(claim, own)| own == item && self.owns(quest, claim))
+            || self
+                .world
+                .iter()
+                .any(|callback| callback.quest == quest && hands_out(callback.item_reward()))
+            || self.dialogue.iter().any(|callback| {
+                callback.quest == quest
+                    && (hands_out(&callback.give)
+                        || callback
+                            .weighted_rewards
+                            .iter()
+                            .any(|own| reward_items(&own.reward).any(|own| own == item)))
+            })
+    }
+
+    /// Whether the callbacks of one step are everything that writes progress of `quest`, and
+    /// complete it.
+    fn is_whole(&self, quest: &str, writers: &[Writer<'_>]) -> bool {
+        let known = |key: &str| writers.iter().any(|writer| writer.key == key);
+        writers.iter().any(|writer| writer.completes)
+            && self
+                .world
+                .iter()
+                .filter(|callback| callback.quest == quest && callback.has_state_writes())
+                .all(|callback| known(&callback.key))
+            && self
+                .dialogue
+                .iter()
+                .filter(|callback| {
+                    callback.quest == quest
+                        && callback
+                            .storage
+                            .iter()
+                            .any(|state| !state.preserve && !state.read_only)
+                })
+                .all(|callback| known(&callback.key))
+            && self
+                .catalogue
+                .declared_tracks()
+                .filter(|track| track.quest == quest)
+                .all(|track| {
+                    writers
+                        .iter()
+                        .any(|writer| writer.storage.iter().any(|state| state.track == track.key))
+                })
+    }
+
+    /// Whether the last step completes the quest, by the callback that it runs.
+    fn completes_at(&self, document: &Document) -> bool {
+        let Some((last, before)) = document.steps.split_last() else {
+            return false;
+        };
+        // A later step can give the place back after one that leaves it unknown.
+        let mut from = Some(document.start);
+        for step in before {
+            from = step.leaves(from);
+        }
+        // The runner does the step again from the same place, so it must not move the player.
+        document.completes
+            && last.at.is_none()
+            && self
+                .entries(&document.quest, last, from)
+                .iter()
+                .any(|writer| writer.completes)
+    }
+
+    /// Whether the quest or one of its callbacks requires exactly `level`.
+    fn requires_level(&self, quest: &str, level: u32) -> bool {
+        self.definitions
+            .get(quest)
+            .is_some_and(|definition| definition.min_level == u64::from(level))
+            || self
+                .world
+                .iter()
+                .any(|callback| callback.quest == quest && callback.minimum_level == Some(level))
+            || self
+                .dialogue
+                .iter()
+                .any(|callback| callback.quest == quest && callback.minimum_level == Some(level))
     }
 
     /// The rewarding USE callback of `quest` at one object.
@@ -651,6 +990,7 @@ impl Facts {
                 .map(|callback| Writer {
                     key: &callback.key,
                     storage: &callback.storage,
+                    completes: callback.completes,
                 })
                 .collect()
         };
@@ -684,6 +1024,7 @@ impl Facts {
                 .map(|callback| Writer {
                     key: &callback.key,
                     storage: &callback.storage,
+                    completes: callback.completes,
                 })
                 .collect(),
             _ => Vec::new(),
@@ -708,10 +1049,20 @@ impl Facts {
                     && callback.npc == *npc
                     && callback.keywords.contains(text)
             }),
+            Action::Kill(creature, _) => self
+                .counted(quest, creature)
+                .any(|own| own.transition == transition),
             // The runner checks the claim itself.
             Action::Claim(..) => true,
-            Action::Key(..) | Action::Seed(_) | Action::Travel(_) => false,
+            Action::Take(_) | Action::Key(..) | Action::Seed(_) | Action::Travel(_) => false,
         }
+    }
+
+    /// The counters of `quest` that a defeated `creature` can raise.
+    fn counted<'a>(&'a self, quest: &'a str, creature: &'a str) -> impl Iterator<Item = &'a Kill> {
+        self.kills
+            .iter()
+            .filter(move |own| own.quest == quest && own.creature == creature)
     }
 
     /// The cells where the player must not simply appear.
@@ -824,14 +1175,16 @@ pub(super) fn validate(
         return refused(1, format!("no step talks to {npc}"));
     }
     facts.check_tracks(quest, &document.tracks)?;
+    check_items(&document.carries, items)?;
     for step in &document.steps {
         check_items(&step.gives, items)?;
+        check_items(&step.takes, items)?;
         if let Some(tracks) = &step.tracks {
             facts.check_tracks(quest, tracks)?;
         }
     }
-    // 2. The journey ends at its reward or report.
-    if !matches!(
+    // 2. The journey ends at its reward, its report or the callback that completes it.
+    let reports = matches!(
         document.steps.last().map(|step| &step.action),
         Some(
             Action::Claim(..)
@@ -840,10 +1193,12 @@ pub(super) fn validate(
                     ..
                 }
         )
-    ) {
+    );
+    if !reports && !facts.completes_at(document) {
         return refused(
             2,
-            "the last step must be a claim, or a talk that expects ok",
+            "the last step must be a claim, a talk that expects ok, or a step, walk or use \
+             whose callback completes the quest",
         );
     }
     // 7. Nothing of the quest itself is given for free.
@@ -865,12 +1220,29 @@ pub(super) fn validate(
             _ => {}
         }
     }
+    for gift in &document.carries {
+        let plain = Gift {
+            item: gift.item.clone(),
+            quantity: gift.quantity,
+            ..Gift::default()
+        };
+        // An item that must come from one map object is taken there.
+        let asked = facts
+            .demands(quest)
+            .into_iter()
+            .any(|(item, source)| item == gift.item && source.is_none());
+        if *gift != plain || !asked || facts.rewards_with(quest, &gift.item) {
+            let item = &gift.item;
+            return refused(7, format!("{item} cannot be carried before the start"));
+        }
+    }
     // 9 (one document), 8 and 3. Each claim is its own reward of this quest and states it.
     let mut objects = BTreeSet::new();
     let mut claimed = BTreeSet::<&str>::new();
     let mut earned = document.completes;
     for step in &document.steps {
-        earned |= !step.gives.is_empty();
+        // A taken map item is found, not earned.
+        earned |= !step.gives.is_empty() && !matches!(step.action, Action::Take(_));
         match &step.action {
             Action::Claim(cell, ordinal) => {
                 if !objects.insert((*cell, *ordinal)) {
@@ -884,6 +1256,33 @@ pub(super) fn validate(
                     return refused(3, format!("{} is no reward of {quest}", step.label));
                 }
                 claimed.extend(rewards);
+            }
+            Action::Take(cell) => {
+                let [gift] = step.gives.as_slice() else {
+                    return refused(8, format!("{} must give one item", step.label));
+                };
+                let cell = TilePos {
+                    x: cell.x,
+                    y: cell.y,
+                    floor: cell.floor,
+                };
+                let asked = facts.demands(quest).into_iter().any(|(item, source)| {
+                    item == gift.item
+                        && source.is_none_or(|source| {
+                            placement_of(source).is_some_and(|(origin, _)| origin == cell)
+                        })
+                });
+                if !asked {
+                    let item = &gift.item;
+                    return refused(3, format!("{quest} asks for no {item} of {}", step.label));
+                }
+            }
+            Action::Kill(creature, count) => {
+                let goal = facts.counted(quest, creature).map(|own| own.goal).max();
+                if goal.is_none_or(|goal| i64::from(*count) > goal) {
+                    let label = &step.label;
+                    return refused(3, format!("{quest} does not count {count} times {label}"));
+                }
             }
             Action::Talk {
                 npc,
@@ -921,12 +1320,16 @@ pub(super) fn validate(
                 return refused(4, format!("{claim} is not claimed"));
             }
         }
-        // 5. The entry of the quest runs before the last step.
+        // 5. The entry of the quest, when it has one, runs before the last step, unless that
+        // step is the whole quest.
         let mut at = Some(document.start);
-        let mut entered = false;
+        let mut entered = !facts.has_entry(quest);
         for step in &document.steps[..document.steps.len() - 1] {
             entered |= !facts.entries(quest, step, at).is_empty();
             at = step.leaves(at);
+        }
+        if let Some(last) = document.steps.last() {
+            entered |= facts.is_whole(quest, &facts.entries(quest, last, at));
         }
         if !entered {
             return refused(
@@ -935,9 +1338,15 @@ pub(super) fn validate(
             );
         }
     }
-    // 10. The fixture Character may start the quest.
-    if definition.is_some_and(|own| own.min_level > FIXTURE_LEVEL) {
-        return refused(10, format!("{quest} needs a higher level than the fixture"));
+    // 10. The Character may start the quest, and no level is higher than the quest asks.
+    let level = document.level.map_or(FIXTURE_LEVEL, u64::from);
+    if let Some(own) = definition.filter(|own| own.min_level > level) {
+        return refused(10, format!("{quest} needs level {}", own.min_level));
+    }
+    if let Some(level) = document.level
+        && (u64::from(level) <= FIXTURE_LEVEL || !facts.requires_level(quest, level))
+    {
+        return refused(10, format!("nothing of {quest} requires level {level}"));
     }
     Ok(())
 }

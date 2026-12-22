@@ -1,0 +1,216 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+      "title": "Shards of a Broken Moon",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Research in Marapur",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Speak to Sundara. Measure the tides for Tarisu and examine both plants for Dhira, then report to Saraki or Nilavarna."
+            },
+            {
+              "value": 2,
+              "text": "Tell Udu about the lunar fragment."
+            },
+            {
+              "value": 3,
+              "text": "Udu directed you to the Emerald Gardens to find Sharai."
+            }
+          ]
+        },
+        {
+          "name": "The Sunken Citadel",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 3,
+          "end_value": 7,
+          "stages": [
+            {
+              "value": 3,
+              "text": "Find the crater in the shallows of the Emerald Gardens."
+            },
+            {
+              "value": 4,
+              "text": "Tell Sharai about the crater."
+            },
+            {
+              "value": 5,
+              "text": "Use the stones painted with silver runes on the coast south of the crater."
+            },
+            {
+              "value": 6,
+              "text": "Explore the sunken citadel and find what fell from the sky."
+            },
+            {
+              "value": 7,
+              "text": "You found the moon shard in the sunken citadel."
+            }
+          ]
+        },
+        {
+          "name": "A Dangerous Alliance",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 7,
+          "end_value": 10,
+          "stages": [
+            {
+              "value": 7,
+              "text": "Try the stone door in the eastern passage of the citadel."
+            },
+            {
+              "value": 8,
+              "text": "Follow the voice to Javala."
+            },
+            {
+              "value": 9,
+              "text": "Use Javala's key to open the stone door and enter the lower halls."
+            },
+            {
+              "value": 10,
+              "text": "You used Javala's key to enter the lower halls."
+            }
+          ]
+        },
+        {
+          "name": "The Citadel Laboratory",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 10,
+          "end_value": 11,
+          "stages": [
+            {
+              "value": 10,
+              "text": "Read the crystal plinth, open the sealed door, and inspect both sizes of apparatus. Report your findings to Sharai."
+            },
+            {
+              "value": 11,
+              "text": "Sharai sent you to Niral in Oskayaat to learn how to seal the moonsilver."
+            }
+          ]
+        },
+        {
+          "name": "Defeat Rakesh Moonfang",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 11,
+          "end_value": 14,
+          "stages": [
+            {
+              "value": 11,
+              "text": "Speak to Niral in Oskayaat about the moonsilver."
+            },
+            {
+              "value": 12,
+              "text": "Enter the portal in the southern wing of the temple and defeat Rakesh Moonfang."
+            },
+            {
+              "value": 13,
+              "text": "Report Rakesh's defeat to Niral."
+            },
+            {
+              "value": 14,
+              "text": "Niral showed you how to seal the moonsilver. Bring a crystal flask of blue lava from the volcano for Niral to bless."
+            }
+          ]
+        },
+        {
+          "name": "Blue Lava",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 14,
+          "end_value": 16,
+          "stages": [
+            {
+              "value": 14,
+              "text": "Take an empty crystal flask from the wreck. Equip the Moon Mirror in your Extra slot before collecting blue lava at the Oskayaat volcano."
+            },
+            {
+              "value": 15,
+              "text": "Bring the flask of blue lava to Niral for consecration."
+            },
+            {
+              "value": 16,
+              "text": "Niral blessed the blue lava. Return to the Citadel and draw the four runes beside the large apparatus."
+            }
+          ]
+        },
+        {
+          "name": "Sabotage",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 16,
+          "end_value": 17,
+          "stages": [
+            {
+              "value": 16,
+              "text": "Use the blessed blue lava on the four plates one tile south of the large crystal apparatus."
+            },
+            {
+              "value": 17,
+              "text": "The runes sealed the moonsilver. Beyond the eastern portal, you can confront the princess."
+            }
+          ]
+        },
+        {
+          "name": "Defeat the Princess",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 17,
+          "end_value": 18,
+          "stages": [
+            {
+              "value": 17,
+              "text": "Enter the eastern chamber and defeat the Moonsnow Magnolia."
+            },
+            {
+              "value": 18,
+              "text": "The princess has fallen and the entrance has collapsed. Recover the lit torch and the icicle chisel."
+            }
+          ]
+        },
+        {
+          "name": "Escape",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 18,
+          "end_value": 20,
+          "stages": [
+            {
+              "value": 18,
+              "text": "Take the lit torch from the skeleton and an icicle to use as a chisel. Warm the north wall with the torch."
+            },
+            {
+              "value": 19,
+              "text": "Use the icicle chisel on the warmed wall."
+            },
+            {
+              "value": 20,
+              "text": "Follow the north corridor to the rope spot, then return to Nilavarna."
+            }
+          ]
+        },
+        {
+          "name": "A Danger Averted",
+          "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+          "start_value": 20,
+          "end_value": 21,
+          "stages": [
+            {
+              "value": 20,
+              "text": "Tell Nilavarna in Marapur that the moonsilver is sealed."
+            },
+            {
+              "value": 21,
+              "text": "Nilavarna awarded you a Skewered Fish and Amati’s Echo."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

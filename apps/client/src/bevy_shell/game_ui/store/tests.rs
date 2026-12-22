@@ -774,3 +774,67 @@ fn lane03_coin_purchase_refreshes_authoritative_balance() -> ResultTest {
     assert!(rx.try_recv().is_err());
     Ok(())
 }
+
+fn name_hireling(app: &mut App, name: &str) {
+    for (field, mut value) in app
+        .world_mut()
+        .query::<(&Field, &mut EditableText)>()
+        .iter_mut(app.world_mut())
+    {
+        if field.0 == 0 {
+            *value = EditableText::new(name);
+        }
+    }
+}
+fn click_caption(app: &mut App, caption: &str) -> ResultTest {
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
+        .ok_or_else(|| format!("missing {caption}"))?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn hireling_purchase_sends_the_chosen_sex() -> ResultTest {
+    for (choices, words, sex) in [
+        (vec!["Male"], "sex: Male", 1),
+        (vec!["Female"], "sex: Female", 2),
+        (vec!["Male", "Female"], "sex: Female", 2),
+    ] {
+        let (mut app, mut rx, _) = specialized_store(false, "store:hireling:25440", "featured")?;
+        assert!(!text(&mut app).contains("Sex (0 or 1)"));
+        name_hireling(&mut app, "Morgan");
+        for choice in &choices {
+            // The chosen button carries the selection marker, so only the other one is clicked.
+            click_caption(&mut app, choice)?;
+        }
+        click(&mut app, Kind::Buy)?;
+        assert!(text(&mut app).contains(words), "{}", text(&mut app));
+        click(&mut app, Kind::Confirm)?;
+        let sent = command(&mut rx)?;
+        let (purchase, hireling) = wire::decode_purchase_request_with_hireling(&sent.payload)
+            .map_err(|error| format!("{error:?}"))?;
+        let hireling = hireling.ok_or("hireling customization")?;
+        assert_eq!(purchase.offer_key, "store:hireling:25440");
+        assert_eq!(
+            (hireling.name.as_deref(), hireling.sex),
+            (Some("Morgan"), Some(sex))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn hireling_purchase_without_a_sex_sends_nothing() -> ResultTest {
+    let (mut app, mut rx, _) = specialized_store(false, "store:hireling:25440", "featured")?;
+    name_hireling(&mut app, "Morgan");
+    click(&mut app, Kind::Buy)?;
+    // Buying may stop at either step; no purchase command leaves the client.
+    let confirmed = click(&mut app, Kind::Confirm).is_ok();
+    assert!(rx.try_recv().is_err(), "confirmed: {confirmed}");
+    Ok(())
+}

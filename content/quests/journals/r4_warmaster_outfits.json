@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.warmaster_outfits_quest",
+      "title": "Warmaster Outfits Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "parent_quest": "oteryn:quest.the_new_frontier_quest",
+      "start": {
+        "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+        "at_least": 26
+      },
+      "missions": [
+        {
+          "name": "Warmaster Outfit",
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "start_value": 26,
+          "end_value": 29,
+          "done_from": 27,
+          "stages": [
+            {
+              "value": 26,
+              "text": "Open the wardrobe to claim the Warmaster outfit."
+            },
+            {
+              "value": 27,
+              "text": "You earned the Warmaster outfit."
+            },
+            {
+              "value": 28,
+              "text": "You earned the Warmaster outfit."
+            },
+            {
+              "value": 29,
+              "text": "You earned the Warmaster outfit."
+            }
+          ]
+        },
+        {
+          "name": "Nobori Addon",
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_1",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You gave Cael the serpent crest."
+        },
+        {
+          "name": "Kabuto Addon",
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_2",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You gave Cael the tribal crest."
+        }
+      ]
+    }
+  ]
+}

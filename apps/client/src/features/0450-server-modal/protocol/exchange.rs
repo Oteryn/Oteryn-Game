@@ -113,6 +113,7 @@ impl ExchangeProjection for ModalAttempt {
             state.revision = state.revision.saturating_add(1);
         }
         let logged_out = state.panel.logged_out;
+        state.query_now |= !accepted && !logged_out && matches!(self, Self::Answer { .. });
         let feedback = state.panel.feedback.filter(|_| state.panel.active.is_none());
         if let Some(feedback) = feedback {
             if accepted && matches!(self, Self::Answer { .. }) {

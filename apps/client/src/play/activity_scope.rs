@@ -20,14 +20,17 @@ type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
 pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        while receiver.try_recv().is_ok() {}
+        while let Ok(command) = receiver.try_recv() {
+            command.discard();
+        }
     }
 }
 
 fn discard_source_commands(receiver: &mut UnboundedReceiver<PlayCommand>) -> TryRecvError {
     loop {
-        if let Err(error) = receiver.try_recv() {
-            return error;
+        match receiver.try_recv() {
+            Ok(command) => command.discard(),
+            Err(error) => return error,
         }
     }
 }

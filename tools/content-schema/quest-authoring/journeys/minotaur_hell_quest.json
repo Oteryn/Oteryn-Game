@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.minotaur_hell_quest",
+  "coverage": "journey",
+  "scope": "Room entry and the three chests once.",
+  "start": [32132, 32066, -12],
+  "steps": [
+    {"step": "west", "at": [32131, 32066, -12], "tracks": {"oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1": 1, "oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1/visited/minohell1": 1}},
+    {"claim": [32130, 32066, -12], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3483", "quantity": 1}], "tracks": {"oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1": 1, "oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1/visited/minohell1": 1, "oteryn:quest-progress/kv/minohell1/claimed": 1}},
+    {"walk": [32127, 32065, -12], "reach": 1},
+    {"claim": [32127, 32065, -12], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3447", "quantity": 10}, {"item": "oteryn:item.tibia.i3448", "quantity": 4}]}], "tracks": {"oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1": 1, "oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1/visited/minohell1": 1, "oteryn:quest-progress/kv/minohell1/claimed": 1, "oteryn:quest-progress/kv/minohell2/claimed": 1}},
+    {"walk": [32124, 32064, -12], "reach": 1},
+    {"claim": [32124, 32064, -12], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3283", "quantity": 1}]}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1": 1, "oteryn:quest-progress/chosen-source/minotaur_hell_quest/s1/visited/minohell1": 1, "oteryn:quest-progress/kv/minohell1/claimed": 1, "oteryn:quest-progress/kv/minohell2/claimed": 1, "oteryn:quest-progress/kv/minohell3/claimed": 1}}
+}

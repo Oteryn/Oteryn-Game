@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.rathleton_quest",
+      "title": "Rathleton Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/rathleton/journal",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Rathleton Citizenship",
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "start_value": 0,
+          "end_value": 4,
+          "stages": [
+            {
+              "value": 0,
+              "pieces": [
+                {
+                  "text": "Unranked. Votes cast: "
+                },
+                {
+                  "track": "oteryn:quest-progress/rathleton/spent"
+                },
+                {
+                  "text": ". Cast 50 votes in total and ask Marvin for promotion to Commoner."
+                }
+              ]
+            },
+            {
+              "value": 1,
+              "pieces": [
+                {
+                  "text": "Commoner. Votes cast: "
+                },
+                {
+                  "track": "oteryn:quest-progress/rathleton/spent"
+                },
+                {
+                  "text": ". Cast 150 votes in total and ask Marvin for promotion to Inhabitant."
+                }
+              ]
+            },
+            {
+              "value": 2,
+              "pieces": [
+                {
+                  "text": "Inhabitant. Votes cast: "
+                },
+                {
+                  "track": "oteryn:quest-progress/rathleton/spent"
+                },
+                {
+                  "text": ". Cast 300 votes in total and ask Marvin for promotion to Citizen."
+                }
+              ]
+            },
+            {
+              "value": 3,
+              "pieces": [
+                {
+                  "text": "Citizen. Votes cast: "
+                },
+                {
+                  "track": "oteryn:quest-progress/rathleton/spent"
+                },
+                {
+                  "text": ". Cast 500 votes in total and ask Marvin for promotion to Squire."
+                }
+              ]
+            },
+            {
+              "value": 4,
+              "text": "You have earned the rank of Squire."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

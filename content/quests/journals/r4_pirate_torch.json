@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.a_pirate_s_death_to_me",
+      "title": "A Pirate's Death to Me",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The Torch voyage",
+          "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+          "start_value": 0,
+          "end_value": 6,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Ask Smaralda to join the crew and take her Scum Bag."
+            },
+            {
+              "value": 1,
+              "text": "Catch five Spectral Scum near the lighthouse and report to Smaralda."
+            },
+            {
+              "value": 2,
+              "text": "Use Smaralda's crystal ball to board the ship."
+            },
+            {
+              "value": 3,
+              "text": "Inspect the upper deck."
+            },
+            {
+              "value": 4,
+              "text": "Go below deck."
+            },
+            {
+              "value": 5,
+              "text": "Defeat the pirates and clear the rats with the Ghost Duster. Then report to Smaralda."
+            },
+            {
+              "value": 6,
+              "text": "Smaralda rewarded you for clearing the lower deck."
+            }
+          ]
+        },
+        {
+          "name": "Spectral Scum captured",
+          "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+          "start_value": 0,
+          "end_value": 5,
+          "pieces": [
+            {
+              "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures"
+            },
+            {
+              "text": "/5."
+            }
+          ]
+        },
+        {
+          "name": "Lower deck pirates defeated",
+          "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
+          "start_value": 0,
+          "end_value": 3,
+          "pieces": [
+            {
+              "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates"
+            },
+            {
+              "text": "/3."
+            }
+          ]
+        },
+        {
+          "name": "Ghost Rats dismissed",
+          "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+          "start_value": 0,
+          "end_value": 3,
+          "pieces": [
+            {
+              "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats"
+            },
+            {
+              "text": "/3."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

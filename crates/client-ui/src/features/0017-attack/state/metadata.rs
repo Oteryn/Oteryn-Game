@@ -63,6 +63,10 @@ impl PlayerMetadataState {
         self.selected = false;
         self.error = Some("Player details unavailable: session ended");
     }
+    /// The query was dropped unanswered; the players are asked for again.
+    pub fn request_dropped(&mut self) {
+        self.pending.clear();
+    }
     pub fn status(&self) -> &str {
         if !self.pending.is_empty() {
             "Loading player details…"

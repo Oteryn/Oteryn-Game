@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "title": "Chakoya Iceberg",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s1",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Reach the iceberg",
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s1",
+          "start_value": 0,
+          "end_value": 1,
+          "text": "Survey the entrance to the Chakoya Iceberg."
+        },
+        {
+          "name": "Defeat the raiders",
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+          "start_value": 0,
+          "end_value": 3,
+          "text": "Defeat the Chakoya raiders inside the iceberg."
+        },
+        {
+          "name": "Visit the igloo",
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s3",
+          "start_value": 0,
+          "end_value": 1,
+          "text": "Visit the northern igloo chamber after defeating the raiders."
+        },
+        {
+          "name": "Record the patrol",
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s4",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Record the patrol at the coast after returning from the chamber."
+            },
+            {
+              "value": 1,
+              "text": "You recorded the completed iceberg patrol."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -77,10 +77,20 @@ pub(super) fn render(
                 commands,
                 skin,
                 root,
-                &format!(
-                    "Name: {}; sex: {}; owned hireling: {}",
-                    quote.fields[0], quote.fields[1], quote.fields[2]
-                ),
+                &if hiring(&quote.quote) {
+                    oteryn_client_ui::lfmt!(
+                        "Name: {}; sex: {}; owned hireling: {}",
+                        quote.fields[0],
+                        hireling_sex(&quote.fields).unwrap_or_default(),
+                        quote.fields[2]
+                    )
+                } else {
+                    oteryn_client_ui::lfmt!(
+                        "Name: {}; owned hireling: {}",
+                        quote.fields[0],
+                        quote.fields[2]
+                    )
+                },
             );
         }
         let controls = row(commands, root);
