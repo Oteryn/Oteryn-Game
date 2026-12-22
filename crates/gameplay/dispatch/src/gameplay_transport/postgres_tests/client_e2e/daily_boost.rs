@@ -1,3 +1,5 @@
+// Wire tests: these cases send raw frames, not Session or a panel. The client path of this
+// feature is covered by w13 (client path).
 use super::super::fixture::{Harness, debug};
 use super::super::house_transfer_fixtures::RecoverySource;
 use super::TestResult;
@@ -19,12 +21,12 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 use tokio::sync::Notify;
 
 #[test]
-fn client_e2e_daily_boost() -> TestResult {
+fn wire_daily_boost() -> TestResult {
     support::scenario(Case::DailyBoost)
 }
 
 #[test]
-fn client_e2e_daily_boost_first_query_after_relog_with_busy_holder() -> TestResult {
+fn wire_daily_boost_first_query_after_relog_with_busy_holder() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -128,7 +130,7 @@ pub(super) async fn exercise_relog(
             .map_err(debug)?
         );
         client.shutdown().await?;
-        eprintln!("POSTGRES_CASE_COMPLETED client_e2e_daily_boost_first_query_after_relog_with_busy_holder");
+        eprintln!("POSTGRES_CASE_COMPLETED wire_daily_boost_first_query_after_relog_with_busy_holder");
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(Duration::from_secs(15), async {

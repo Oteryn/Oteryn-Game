@@ -1,3 +1,5 @@
+// Wire tests: these cases send raw frames, not Session or a panel. The client path of this
+// feature is covered by e10 (StorePanel over Session).
 use super::super::fixture::{Harness, debug};
 use super::TestResult;
 use super::support::{self, Case, exchange};
@@ -5,7 +7,7 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_protocol_oteryn::store as wire;
 
 #[test]
-fn client_e2e_store() -> TestResult {
+fn wire_store() -> TestResult {
     support::scenario(Case::Store)
 }
 
