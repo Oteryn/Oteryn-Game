@@ -80,6 +80,14 @@ pub async fn begin_spell_owner_transaction<'a>(
     super::db::begin_semantic_transaction(holder, deadline).await
 }
 
+/// Waits for the session's writers before a receipt is read as absent.
+pub async fn lock_session_writers(
+    tx: &mut Transaction<'_, Postgres>,
+    session: crate::foundation::GameSessionId,
+) -> std::result::Result<(), DurabilityError> {
+    super::db::lock_session_writers(tx, session).await
+}
+
 /// Field harm may expire a protective Item. Take the canonical type-2 fence
 /// before recovery, session, scope or Item locks, just as the timed Item owner.
 pub async fn begin_field_owner_transaction<'a>(

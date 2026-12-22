@@ -593,6 +593,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::db::lock_session_writers(&mut tx, session).await?;
                     match replay(&mut tx, session, command_id, binding).await {
                         Ok(value) => {
                             tx.commit(deadline).await?;

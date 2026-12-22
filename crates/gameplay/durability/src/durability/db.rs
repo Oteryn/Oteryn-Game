@@ -3746,6 +3746,26 @@ pub(super) async fn lock_admission_relations(
     Ok(())
 }
 
+/// Waits until every session-fenced writer of `session` has committed or rolled back, so that a
+/// receipt missing afterwards proves the command did not commit.
+///
+/// The recovery fence alone proves nothing: its writers share it. A writer holds either the
+/// admission relations or its session row `FOR SHARE` until it ends; this row lock conflicts with
+/// both. Take it after `assert_recovery_fence` and before reading the receipt.
+pub async fn lock_session_writers(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session: crate::foundation::GameSessionId,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "SELECT 1 FROM game_durability_reconnect_sessions \
+          WHERE game_session_id=encode($1,'hex')::uuid FOR NO KEY UPDATE",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 /// The same fence for an advisory read which can be retried on the next tick.
 pub(super) async fn try_lock_admission_relations(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
