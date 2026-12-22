@@ -395,6 +395,12 @@ async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     let mut removed = false;
     let mut last_position = target.position;
+    let health = |detail: EntityDetail| match detail {
+        EntityDetail::Actor { health_percent, .. }
+        | EntityDetail::ActorWithIcons { health_percent, .. } => Some(health_percent),
+        _ => None,
+    };
+    let mut lowest = health(target.detail).unwrap_or(u8::MAX);
     let corpse = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
@@ -406,6 +412,10 @@ async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
                     .find(|entry| entry.entity == target.entity)
                 {
                     last_position = updated.position;
+                    if let Some(now) = health(updated.detail).filter(|now| *now < lowest) {
+                        lowest = now;
+                        verdict::Harness::global().progress("hunter-hunt");
+                    }
                 }
                 removed |= delta.value.leave.contains(&target.entity);
             }
@@ -515,6 +525,9 @@ async fn tame_war_bear(
             if tokio::time::Instant::now() + wait >= deadline {
                 break;
             }
+            // Nothing is observable until the authored respawn timer runs out.
+            verdict::Harness::global()
+                .bounded_wait(tokio::time::Instant::now() + wait, "hunter-respawn");
             client.service_liveness(wait).await?;
             client.take_events();
         }
@@ -607,10 +620,12 @@ async fn tame_war_bear(
         )
         .await
         .map_err(|error| format!("step=taming-attempt need=one-use-qualification-draw observed={error}"))?;
-        assert_eq!(
-            armed, "armed",
-            "qualification control must arm the live taming draw",
-        );
+        if armed != "armed" {
+            return Err(format!(
+                "step=taming-attempt observed=control-{armed} need=armed-qualification-draw"
+            )
+            .into());
+        }
         let reply = client.session_mut().world_context_use(&payload).await?;
         let (disposition, _) = world_object::decode_use_result_with_gate(&reply.payload)
             .map_err(|error| format!("step=taming-attempt observed=reply-decode-{error:?}"))?;
