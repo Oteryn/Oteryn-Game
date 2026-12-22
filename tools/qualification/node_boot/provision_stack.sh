@@ -816,7 +816,7 @@ await_log() { # pattern seconds
 }
 
 assert_ready_activation() {
-  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 issued remaining
+  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 pid=$6 issued remaining
   local reason="content activation readback failed"
   while (( SECONDS < deadline )); do
     if grep -Fq 'BOOT_CONTENT_ACTIVATION_REFUSED' "$log"; then
@@ -826,6 +826,7 @@ assert_ready_activation() {
       fail "could not read the ready node log"
       return 1
     fi
+    node_running "$pid" "$log" || return 1
     remaining=$((deadline - SECONDS))
     (( remaining > 0 )) || break
     if issued="$(readback_seconds="$remaining" psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'

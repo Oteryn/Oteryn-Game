@@ -145,7 +145,7 @@ node_complete_assignment() {
   await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" \
     "$node_log" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" "$NODE_PID" || return 1
   if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
@@ -482,7 +482,7 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
   await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" "$NODE_PID" || return 1
   if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_REPLACEMENT_INSTANCE_ID" "$node" "$revision"; fi
   node_signal -TERM "$NODE_PID"
   node_stopped_cleanly "$NODE_PID" || return 1
@@ -515,6 +515,10 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
 # Platform, PKI, secrets, binaries, bundle and gameplay inputs are shared; the steps mirror
 # operator_setup, node_deployment_grants, node_complete_assignment and character_bootstrap.
 pvp_ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$PVP_BASE/ops/ops.toml" "$@"; }
+pvp_ops_within() { # seconds arguments: the same tool with a limit on one call
+  local limit=$1; shift
+  "${as_operator[@]}" timeout --kill-after=5s "${limit}s" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$PVP_BASE/ops/ops.toml" "$@"
+}
 pvp_fail() { echo "--- PvP node log"; tail -n 120 "$WORK/pvp-node.log" 2>/dev/null || true; fail "$@"; }
 pvp_await_log() { # pattern seconds
   for _ in $(seq 1 "$2"); do
@@ -590,7 +594,7 @@ SQL
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
   pvp_await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" || return 1
+  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" "$PVP_NODE_PID" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
@@ -618,16 +622,17 @@ SQL
 pvp_character_bootstrap() { # two level-qualifiable Characters from real Platform intents
   local index account operation name failed=0
   local vocations=(Knight Sorcerer)
+  node_running "$PVP_NODE_PID" "$WORK/pvp-node.log" || return 1
   for index in 0 1; do
     account="${PVP_ACCOUNT_IDS[$index]}"; operation="${PVP_INTENT_OPERATIONS[$index]}"; name="${PVP_INTENT_NAMES[$index]}"
-    if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+    if ! timeout --kill-after=5s 60s python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$PVP_WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "${vocations[$index]}"; then
       echo "platform intent issue failed for PvP operation $operation"
       failed=1
       continue
     fi
-    pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
-    pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
+    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || pvp_fail "PvP Character bootstrap"
   [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World Characters"

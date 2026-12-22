@@ -8,8 +8,11 @@ import re
 import stat
 import subprocess
 import sys
+import time
 
-from matrix import INLINE_REPLAYS, SCENARIO, accepted_skip
+from matrix import (
+    INLINE_REPLAYS, SCENARIO, TERMINAL, accepted_skip, group_rows, journey_groups,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 # A replay that hangs, build included, ends its own row and not the shard.
@@ -112,6 +115,22 @@ def validate_rows(selected, registered, verdicts, skips):
     if os.environ.get("NODE_BOOT_E2E_ONLY", "").strip() == "rows":
         for scenario in sorted((verdicts.keys() & registered) - selected):
             failed = batch_failure("unexpected-verdict", scenario)
+    return failed
+
+
+def validate_groups(log, selection):
+    """The journey groups of a World run: every row they declare, and no unexplained skip."""
+    selected = ",".join(name.strip() for name in selection.split(",") if name.strip())
+    item = {"entry": "node_boot", "world": True, "env": {"NODE_BOOT_E2E_ONLY": selected}}
+    reported = {
+        match[1] for match in SCENARIO.finditer(log.read_text(errors="replace"))
+        if match[2] in TERMINAL
+    }
+    failed = 0
+    for scenario in unaccepted_skips(log):
+        failed = batch_failure("unaccepted-skip", scenario)
+    for scenario in sorted(group_rows(item, journey_groups()) - reported):
+        failed = batch_failure("missing-group-row", scenario)
     return failed
 
 
@@ -287,14 +306,16 @@ def replay_cause(row, package, test, names, captures, server, log):
 
     try:
         command, directory = replay_command(package, test)
+        started = time.monotonic()
         # timeout(1) ends the whole process group, the test binary under cargo included.
         result = subprocess.run(
             ["timeout", "--kill-after=10s", f"{REPLAY_SECONDS}s", *command], cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}-{test}.replay.log").write_text(result.stdout)
-    cause = replay_output_cause(test, result)
+    # Not `stage-*.log`: failure_summary.py reads those as server output.
+    log.with_name(f"replay-{log.stem}-{row}-{test}.log").write_text(result.stdout)
+    cause = replay_output_cause(test, result, time.monotonic() - started)
     if cause:
         print_tail(result.stdout)
         return cause
@@ -303,9 +324,12 @@ def replay_cause(row, package, test, names, captures, server, log):
     return None
 
 
-def replay_output_cause(test, result):
-    if result.returncode in (124, 137):
+def replay_output_cause(test, result, seconds):
+    # 137 is timeout's own SIGKILL only after the limit; earlier, something else killed the replay.
+    if result.returncode == 124 or (result.returncode == 137 and seconds >= REPLAY_SECONDS):
         return "replay-timeout"
+    if result.returncode == 137:
+        return "replay-killed"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -372,5 +396,7 @@ def main(log, batch, validate=False):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args[0] == "--validate-groups":
+        sys.exit(validate_groups(Path(args[-1]), os.environ.get("NODE_BOOT_E2E_ONLY", "")))
     validate = args[0] == "--validate"
     sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))

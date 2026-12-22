@@ -427,15 +427,20 @@ stage() { # name prerequisite... -- function
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
+    local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
+    local stage_log="$WORK/stage-$name.log"
     if [[ -n "$capture_dir" ]]; then
-      local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
-      local stage_log="$WORK/stage-$name.log"
       local -x NODE_BOOT_LIBTEST="${NODE_BOOT_LIBTEST:-}"
       if ! python3 "$replay" --validate "$stage_log"; then
         STATUS[$name]="FAIL(row batch)"
       elif ! python3 "$replay" "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
+    fi
+    # The journey groups run with or without the indexed rows, so their rows are checked here.
+    if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
+      ! python3 "$replay" --validate-groups "$stage_log"; then
+      [[ ${STATUS[$name]} != PASS ]] || STATUS[$name]="FAIL(group rows)"
     fi
     if [[ ${STATUS[$name]} != PASS ]]; then save_failed_node_log; fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the signature is

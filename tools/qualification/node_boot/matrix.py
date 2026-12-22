@@ -54,8 +54,8 @@ ENTRIES = ("node_boot", "game_platform")
 ROW_BATCH = re.compile(r"^[0-9]{1,7}:[0-9]{1,7}$")
 SENSITIVE = re.compile(r"password|postgres(?:ql)?://|mysql://|secret|token|(?<!hot)key|grant", re.IGNORECASE)
 SCENARIO = re.compile(
-    r"SEAM_EVIDENCE e2e_all scenario=([A-Za-z0-9_.-]{1,64}) status=([A-Z0-9_-]{1,32}) "
-    r"seconds=([0-9]{1,7}(?:\.[0-9]{1,6})?)(?=\s|$)([^\n]*)"
+    r"^SEAM_EVIDENCE e2e_all scenario=([A-Za-z0-9_.-]{1,64}) status=([A-Z0-9_-]{1,32}) "
+    r"seconds=([0-9]{1,7}(?:\.[0-9]{1,6})?)(?=\s|$)([^\n]*)", re.MULTILINE
 )
 # client_replay.py reports one line per replay of a row, after the server's own verdict.
 REPLAY = re.compile(

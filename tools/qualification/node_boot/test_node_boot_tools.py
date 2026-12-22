@@ -65,14 +65,19 @@ for key, value in bindings.items():
 print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
 """
 
-    def check_ready(self, extra_log='', setup=None, first_read=''):
+    def check_ready(self, extra_log='', setup=None, first_read='', exit_code=None):
         start = '  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))'
         end = '  if [[ -n "$w19a" ]]; then'
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'node.log'
             log.write_text(extra_log + ready_log())
+            if exit_code is not None:
+                (Path(directory) / 'node-exits').mkdir()
+                (Path(directory) / 'node-exits' / '4242').write_text(str(exit_code))
             return bash(
-                function('soulpit_instance_enabled') + '\n' + function('fail') + '\n' + function('assert_ready_activation') + '\n' + '''
+                '\n'.join(function(name) for name in (
+                    'soulpit_instance_enabled', 'fail', 'node_exited', 'node_running', 'assert_ready_activation',
+                )) + '\n' + '''
                 set -Eeuo pipefail
                 await_log() { grep -Eq "$1" "$node_log"; }
                 psql_admin() {
@@ -101,7 +106,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                 ready_stage() {
                     local NODE_ACTIVATION_WAIT_SECONDS=2
                 ''' + section(start, end) + '}\nready_stage',
-                {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
+                {'node_log': str(log), 'WORK': directory, 'NODE_PID': '4242', 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
                  'GAME_SOURCE': str(HERE.parents[2]), 'WORLD_REGIONS': '', 'NODE_BOOT_WORLD': '0',
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
@@ -122,7 +127,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
             docker.write_text('#!/bin/bash\ntouch "$node_log.attempt"\nsleep 4\necho t\n')
             docker.chmod(0o755)
             script = '\n'.join(function(name) for name in (
-                'fail', 'psql_admin', 'assert_ready_activation', 'soulpit_instance_enabled',
+                'fail', 'node_exited', 'node_running', 'psql_admin', 'assert_ready_activation', 'soulpit_instance_enabled',
             ))
             stage = section('  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))', '  if [[ -n "$w19a" ]]; then')
             started = time.monotonic()
@@ -136,7 +141,8 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                 ready_stage() {
                     local NODE_ACTIVATION_WAIT_SECONDS=2
                 """ + stage + '}\nready_stage', {
-                    'node_log': str(log), 'GAME_SOURCE': str(HERE.parents[2]), 'WORLD_REGIONS': '',
+                    'node_log': str(log), 'WORK': directory, 'NODE_PID': '4242',
+                    'GAME_SOURCE': str(HERE.parents[2]), 'WORLD_REGIONS': '',
                     'NODE_BOOT_WORLD': '0', 'PATH': directory + os.pathsep + os.environ['PATH'],
                 })
             elapsed = time.monotonic() - started
@@ -144,6 +150,15 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
             self.assertLess(elapsed, 3, 'readback outlived the remaining second')
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn('content activation readback failed', result.stdout)
+
+    def test_ready_stops_at_once_when_the_node_has_exited(self):
+        ended = self.check_ready(
+            'oteryn-game-server ts=0 level=fatal module=node event=startup_failed \n',
+            first_read='missing', exit_code=101)
+        self.assertNotEqual(ended.returncode, 0, ended.stdout)
+        self.assertIn('the node exited with code 101', ended.stdout)
+        self.assertIn('event=startup_failed', ended.stdout)
+        self.assertNotIn('content activation', ended.stdout)
 
     def test_ready_refuses_terminal_content_activation_log(self):
         denied = self.check_ready('code=E2011 name=BOOT_CONTENT_ACTIVATION_REFUSED\n')
@@ -502,6 +517,41 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_pvp_bootstrap_stops_with_its_node_and_bounds_every_call(self):
+        script = '\n'.join(function(name) for name in (
+            'fail', 'node_exited', 'node_running', 'pvp_ops_within', 'pvp_character_bootstrap',
+        )) + '''
+set -Eeuo pipefail
+as_operator=(); NODE_GAMEPLAY_ENV=(); INTERPRETATION=(profile ruleset content starter)
+PVP_ACCOUNT_IDS=(a b); PVP_INTENT_OPERATIONS=(1 2); PVP_INTENT_NAMES=(A B)
+PVP_WORLD_ID=world; PVP_DATABASE=db; PVP_NODE_PID=4242
+pvp_fail() { fail "$@"; }
+evidence() { :; }
+psql_admin() { cat >/dev/null; echo unread; }
+timeout() { printf 'bounded=%s\n' "$2"; return 1; }
+python3() { echo unbounded; }
+env() { echo unbounded; }
+pvp_character_bootstrap
+'''
+        for exited, bounded in ((True, 0), (False, 2)):
+            with self.subTest(exited=exited), tempfile.TemporaryDirectory() as work:
+                Path(work, 'pvp-node.log').write_text('x level=fatal event=startup_failed\n')
+                exits = Path(work, 'node-exits')
+                exits.mkdir()
+                if exited:
+                    (exits / '4242').write_text('101')
+                result = bash(script, {'WORK': work, 'BASE': work, 'PVP_BASE': work,
+                                       'GAME_SOURCE': str(HERE.parents[2])})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(result.stdout.count('bounded=60s'), bounded, result.stdout)
+                self.assertNotIn('unbounded', result.stdout)
+                self.assertEqual('the node exited with code 101' in result.stdout, exited, result.stdout)
+
+    def test_pvp_control_socket_calls_carry_a_limit(self):
+        bootstrap = function('pvp_character_bootstrap')
+        self.assertEqual(bootstrap.count('pvp_ops_within 60 character bootstrap'), 2)
+        self.assertNotIn('pvp_ops character', bootstrap)
+
     def test_selection_without_a_pvp_row_omits_secondary_world_stages(self):
         needs = section('node_boot_needs_pvp_world() {', '# The NPC sweep')
         secondary = ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']
