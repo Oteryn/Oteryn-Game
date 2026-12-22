@@ -24,8 +24,6 @@ mod sell_prices;
 mod source_dialogue;
 #[cfg(test)]
 mod source_dialogue_tests;
-#[cfg(test)]
-mod talk_capture_tests;
 mod world_change_journals;
 
 use crate::content::{NpcServiceModel, ProjectV2ServiceOffer};

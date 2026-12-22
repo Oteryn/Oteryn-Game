@@ -26,9 +26,11 @@ owned_paths:
   - crates/gameplay/quests/
   - crates/gameplay/npc/
   - content/quests/
+  - content/npcs/talk/
   - content/dialogues/quests/
   - docs/agents/tasks/active/OTV2-20261221-quest-content-modules.md
   - docs/reference/quest-journey-coverage.md
+  - tools/content-migration/source_relocations.py
   - tools/content-schema/cosmetics-authoring/s06_population.py
   - tools/content-schema/quest-authoring/
   - tools/content-schema/world-authoring/banner_survey_room.py
@@ -121,10 +123,17 @@ an owned house takes over the registered vacant row, and a blessing is bought. O
 - `panpipe_journey`, `w15dq_monk_pilgrimage`, `srx3_symbol`, `srx3_spite_actual`: cause not
   established.
 
+### Tables moved from Rust to JSON in the same PR
+
+Published pins, kill counters and kill objectives (`content/quests/`) and ordinary NPC talk
+(`content/npcs/talk/`), each with a README. The dump of the whole talk book, 11.6 MB with
+`catalogue_revision`, is byte-identical between `fbd9129753` and `483b2cfcea`. Two ratchet
+tests refuse new Quest and NPC keys in production Rust.
+
 ## Invariants and checks
 
 - Durable: characters store `definition_hash` per Quest and
-  `published_quest_pins.rs` holds the published predecessors. Every definition hash
+  `content/quests/published-pins/` holds the published predecessors. Every definition hash
   must be identical before and after. A changed hash stops the task.
 - The composed callbacks, reward callbacks, tracks, journals and NPC greetings must
   be equal before and after the pilot move, order included where order is observed.
@@ -195,9 +204,8 @@ authorised.
 - Captured with `OTERYN_QUEST_CAPTURE` and committed: `quest_entry_pilot.txt` (`quests`)
   and `npc_entry_pilot.txt` (`npc`) on the base, and `embedded_tracks.txt` (`quests`,
   2,781 lines: the last total, 2,789, less the eight tracks that the entries name).
-- An entry-only Quest (World step-in, NPC accept and report with a new track, offer,
-  greeting, journal) was traced through every whole-registry assertion in `quests`, `npc`
-  and `dispatch`. Each takes its rows from the entry files or compares only named rows.
+- An entry-only Quest was traced through every whole-registry assertion in `quests`, `npc`
+  and `dispatch`: each takes its rows from the entry files or compares only named rows.
   `quest-journey-coverage.md` must be generated again for a new Quest.
 - `banner_survey_room.py`, its test and `quest-journey-coverage.md` follow the renamed
   files. The coverage test was already red on the base.
