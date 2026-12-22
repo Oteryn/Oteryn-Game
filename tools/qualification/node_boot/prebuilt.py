@@ -20,6 +20,10 @@ SERVER_BINS = ("oteryn-game-server", "oteryn-game-ops", "oteryn-game-migrate")
 LIBTEST = "node-boot-libtest"
 COMPILER = "oteryn-world-bundle-compiler"
 PORTAL = "oteryn-portal"
+# The World node polls its supervised loops from one task. Unoptimized, that work
+# stretches every PostgreSQL round trip until the two-second pass deadline ends
+# the long scheduler passes. Debug assertions and overflow checks stay on.
+WORLD_NODE_ENV = {"CARGO_PROFILE_DEV_OPT_LEVEL": "1"}
 SPAWN_PROOF = "node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend"
 MANIFEST = "manifest.json"
 BUNDLES = {
@@ -64,12 +68,12 @@ def plan(shards):
     return [variant for variant in BUNDLES if variant in needed]
 
 
-def cargo_executables(package, args, kind, names, *, test=False):
+def cargo_executables(package, args, kind, names, *, test=False, env=None):
     command, *options = args
     output = subprocess.check_output(
         [*CARGO, command, "--locked", "-p", package, *options,
          "--message-format=json-render-diagnostics"],
-        cwd=ROOT, text=True,
+        cwd=ROOT, text=True, env={**os.environ, **(env or {})},
     )
     paths = {}
     for line in output.splitlines():
@@ -129,15 +133,16 @@ def build(variant, output_dir, platform_source=None, *, server_seam_source=None)
         source = Path(manifest["platform_workspace"])
         paths = cargo_executables(PORTAL, ("build", "--manifest-path", str(source / "portal-rs/Cargo.toml"), "--bin", PORTAL), "bin", (PORTAL,))
     else:
+        env = WORLD_NODE_ENV if variant == "qualification-clock" else None
         features = ("--features", ",".join(FEATURES[variant])) if variant in FEATURES else ()
         paths = {} if variant == "server-seam" else cargo_executables(
-            "oteryn-game-server", ("build", "--bins", *features), "bin", SERVER_BINS,
+            "oteryn-game-server", ("build", "--bins", *features), "bin", SERVER_BINS, env=env,
         )
         if server_seam_source is not None:
             paths[LIBTEST] = canonical(server_seam_source / "server-seam" / LIBTEST)
         else:
             tests = cargo_executables(
-                "oteryn-game-server", ("test", "--lib", "--no-run", *features), "lib", ("oteryn_game_server",), test=True,
+                "oteryn-game-server", ("test", "--lib", "--no-run", *features), "lib", ("oteryn_game_server",), test=True, env=env,
             )
             paths[LIBTEST] = tests["oteryn_game_server"]
         listed = subprocess.check_output([paths[LIBTEST], "--list"], cwd=ROOT / "apps/game-server", text=True)
