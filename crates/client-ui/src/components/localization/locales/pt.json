@@ -1040,5 +1040,6 @@
  "Exclude chat guest": "Excluir do chat",
  "This guild action is unavailable in this session": "Esta ação de guilda não está disponível nesta sessão",
  "That character has no open invitation to your guild": "Esse personagem não tem convite pendente para a sua guilda",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Os convidados do chat da guilda não mudaram. Verifique seu posto, o nome e se o jogador está online."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Os convidados do chat da guilda não mudaram. Verifique seu posto, o nome e se o jogador está online.",
+ "Correct the connection settings to open Platform pages in the browser.": "Corrija as configurações de conexão para abrir páginas da Plataforma no navegador."
 }

@@ -219,7 +219,7 @@ pub(super) async fn authorize(
                         continue 'authorize;
                     }
                     Err(error) if browser_fallback(&error, &cancellation) => {
-                        authentication = Authentication::Browser { enroll: false };
+                        authentication = Authentication::Browser { enroll: true };
                         continue 'authorize;
                     }
                     Err(error) => return Err(login_rejected(error)),
@@ -339,7 +339,10 @@ pub(super) async fn authorize(
                                     character_id,
                                     train: training_requested,
                                 });
-                                authentication = Authentication::Browser { enroll: false };
+                                // Any other failure already dropped the stored family.
+                                let enroll = !matches!(error, NativeLoginError::TicketSpent)
+                                    && !device_roster_fallback(&error);
+                                authentication = Authentication::Browser { enroll };
                                 continue 'authorize;
                             }
                             Err(error) => return Err(login_rejected(error)),

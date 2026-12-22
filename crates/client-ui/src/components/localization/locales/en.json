@@ -1040,5 +1040,6 @@
  "Exclude chat guest": "Exclude chat guest",
  "This guild action is unavailable in this session": "This guild action is unavailable in this session",
  "That character has no open invitation to your guild": "That character has no open invitation to your guild",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "The guild chat guests did not change. Check your guild rank, the name and whether that player is online."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.",
+ "Correct the connection settings to open Platform pages in the browser.": "Correct the connection settings to open Platform pages in the browser."
 }

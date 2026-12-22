@@ -1040,5 +1040,6 @@
  "Exclude chat guest": "Uteslut chattgäst",
  "This guild action is unavailable in this session": "Den här gilleåtgärden är inte tillgänglig i den här sessionen",
  "That character has no open invitation to your guild": "Den karaktären har ingen öppen inbjudan till ditt gille",
- "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Gästerna i gillechatten ändrades inte. Kontrollera din rang, namnet och om spelaren är online."
+ "The guild chat guests did not change. Check your guild rank, the name and whether that player is online.": "Gästerna i gillechatten ändrades inte. Kontrollera din rang, namnet och om spelaren är online.",
+ "Correct the connection settings to open Platform pages in the browser.": "Rätta anslutningsinställningarna för att öppna plattformssidor i webbläsaren."
 }

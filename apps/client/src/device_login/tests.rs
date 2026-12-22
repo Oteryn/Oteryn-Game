@@ -6,6 +6,7 @@ struct MemoryVault {
     bytes: Mutex<Option<Vec<u8>>>,
     fail: std::sync::atomic::AtomicBool,
     unreadable: std::sync::atomic::AtomicBool,
+    invalid: std::sync::atomic::AtomicBool,
 }
 impl vault::Vault for MemoryVault {
     fn available(&self) -> bool {
@@ -14,6 +15,9 @@ impl vault::Vault for MemoryVault {
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
         if self.unreadable.load(std::sync::atomic::Ordering::Relaxed) {
             return Err("vault unreadable".into());
+        }
+        if self.invalid.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(vault::INVALID_BLOB.into());
         }
         Ok(self.bytes.lock().map_err(|_| "vault")?.clone())
     }
@@ -921,4 +925,26 @@ fn the_last_entry_is_remembered_without_a_device_attempt() -> TestResult {
         Some((pair.world_id, pair.channel_id))
     );
     Ok(())
+}
+
+#[test]
+fn an_impossible_vault_blob_is_cleared() -> TestResult {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let root = tempfile::tempdir()?;
+        let vault = Arc::new(MemoryVault::default());
+        vault::Vault::write(vault.as_ref(), b"oversized stand-in")
+            .map_err(std::io::Error::other)?;
+        vault
+            .invalid
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let server = Server::start(vec![]).await?;
+        let login = manager(vault.clone(), root.path().into());
+        drop(
+            login
+                .begin(&server.client, options(), CancellationToken::new())
+                .await?,
+        );
+        assert!(vault.bytes.lock().map_err(|_| "vault")?.is_none());
+        server.finish().await
+    })
 }

@@ -720,10 +720,10 @@ fn entered_channel(
                 let stack = stack()?;
                 let mut config = stack.config();
                 change(&mut config);
-                let expected = config
-                    .channel_switch
-                    .as_ref()
-                    .map(|(_, channel)| channel.clone());
+                let expected = config.channel_switch.as_ref().map_or_else(
+                    || stack.config().channel_ref,
+                    |(_, channel)| channel.clone(),
+                );
                 let client = crate::ClientBootstrap::new()?.with_native_login(config);
                 let mut entry = crate::reentry::Reentry::new(client);
                 assert!(entry.request());
@@ -740,9 +740,7 @@ fn entered_channel(
                     std::thread::yield_now();
                 };
                 let (_, _link, channel) = result?;
-                if let Some(expected) = expected {
-                    assert_eq!(channel, expected);
-                }
+                assert_eq!(channel, expected);
                 entry.shutdown();
                 stack.finish();
                 Ok(())
@@ -759,7 +757,7 @@ fn entered_channel(
 fn headless_entry_takes_the_only_channel_of_the_world() -> TestResult {
     entered_channel(
         |config| config.channel_ref = String::new(),
-        || Stack::start(Vec::new()),
+        || Stack::start_with_frames(Vec::new(), super::test_support::admitted_frames()),
     )
 }
 

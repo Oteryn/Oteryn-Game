@@ -44,6 +44,15 @@ owned_paths:
   - apps/client/src/reentry.rs
   - crates/client-ui/src/features/0014-container-tree/state.rs
   - docs/agents/tasks/archive/CRV-5.md
+  - apps/client/src/device_login/revocation_intent.rs
+  - apps/client/src/device_login/vault.rs
+  - apps/client/src/device_login/vault_windows.rs
+  - crates/client-ui/src/components/localization/locales/de.json
+  - crates/client-ui/src/components/localization/locales/en.json
+  - crates/client-ui/src/components/localization/locales/es.json
+  - crates/client-ui/src/components/localization/locales/pl.json
+  - crates/client-ui/src/components/localization/locales/pt.json
+  - crates/client-ui/src/components/localization/locales/sv.json
 ```
 
 ## Result
@@ -70,7 +79,7 @@ Round 2 (review findings and small client P2 findings):
 
 - No test covers a saved closed Containers flag staying closed across a login.
 - No test covers the reconnect route. The unreadable-vault test is not red on Linux (the change is
-  in the non-Linux branch).
+  in the non-Linux branch), and Cancel with an unreadable vault is non-Linux code with no test.
 - Skipped: crash log redaction per line (needs a design decision; per line is weaker for multiline
   records); second pending crash report (a test pins the refusal, delivery reads one fixed name,
   Windows-only caller); `config.rs` findings (one not real, one taste); confirm-logout off with a

@@ -317,10 +317,12 @@ impl DeviceAttempt {
         }
         self.state.key = None;
         self.state.remembered = false;
-        let stored = self
-            .vault
-            .read()
-            .map_err(|_| storage_error())?
+        let stored = match self.vault.read() {
+            Ok(bytes) => bytes,
+            Err(error) if error == vault::INVALID_BLOB => None,
+            Err(_) => return Err(storage_error()),
+        };
+        let stored = stored
             .filter(|bytes| bytes.len() <= 1024)
             .and_then(|bytes| serde_json::from_slice::<DeviceSession>(&bytes).ok());
         #[cfg(target_os = "linux")]

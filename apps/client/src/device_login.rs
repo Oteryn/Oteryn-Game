@@ -312,6 +312,9 @@ impl DeviceLogin {
                     }
                 },
                 Ok(None) => {}
+                Err(error) if error == vault::INVALID_BLOB => {
+                    self.vault.clear().map_err(|_| storage_error())?;
+                }
                 // An unclear read error keeps the stored item.
                 Err(_) => return Err(storage_error()),
             }
