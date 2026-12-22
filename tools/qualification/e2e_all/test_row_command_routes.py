@@ -11,7 +11,7 @@ PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 USE_COUNTS = {
     "client_row_i09": 2, "client_row_i11": 2, "client_row_i12": 1,
     "client_row_m06": 1, "client_row_m07": 1, "client_row_m08": 1,
-    "client_row_m09": 1, "client_row_w19a": 1,
+    "client_row_w19a": 1,
     "full_row_g08": 1, "full_row_g09": 1, "full_row_g36": 1,
     "full_row_i10": 1,
     "full_row_i11": 4,  # Millstone, mixing helper, baking, and oven refusal.
@@ -19,17 +19,25 @@ USE_COUNTS = {
     "full_row_m06": 1, "full_row_m08": 2, "full_row_m09": 1,
     "full_row_w07": 1, "full_row_w09": 1, "full_row_w19a": 1,
     "full_row_w19b": 1, "full_row_w19d": 1, "full_row_w19e": 1,
+    "q01_native_item_use": 3,  # M09.client drives its coin and fishing uses through this module.
 }
 
 
 class RowCommandRoutes(unittest.TestCase):
     def test_all_reviewed_use_calls_use_the_core_session_owner(self):
-        self.assertEqual(sum(USE_COUNTS.values()), 30)
+        self.assertEqual(sum(USE_COUNTS.values()), 32)
         for name, count in USE_COUNTS.items():
             with self.subTest(row=name):
                 source = (PHASES / f"{name}.rs").read_text()
                 self.assertEqual(source.count(".world_context_use("), count)
                 self.assertNotRegex(source, r"gated_command\(\s*(?:\w+::)*CAPABILITY_ITEM_USE_V1")
+
+    def test_m09_capture_uses_only_the_shared_native_item_use_journeys(self):
+        source = (PHASES / "client_row_m09.rs").read_text()
+        self.assertIn('#[path = "q01_native_item_use.rs"]', source)
+        self.assertIn("q01_native_item_use::coin_journey(row, clients, &index).await", source)
+        self.assertIn("q01_native_item_use::journey(row, clients, water,", source)
+        self.assertNotIn("CAPABILITY_ITEM_USE_V1", source)
 
     def test_both_bed_calls_use_capability_11(self):
         for name in ("client_row_s07", "full_row_s07"):

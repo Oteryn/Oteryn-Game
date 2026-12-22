@@ -1,5 +1,17 @@
 use super::*;
 
+async fn exact_handshake(address: SocketAddr, exact: &TlsConnector) -> TestResult {
+    let tcp = TcpStream::connect(address).await?;
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        exact.connect(ServerName::try_from("localhost")?, tcp),
+    )
+    .await
+    .map_err(|_| "exact TLS handshake did not complete")?
+    .map_err(|error| format!("exact TLS handshake refused: {error}"))?;
+    Ok(())
+}
+
 pub(super) async fn transport<'a>(
     clients: &SeamClients<'a>,
     exact: &TlsConnector,
@@ -16,14 +28,7 @@ pub(super) async fn transport<'a>(
     } = clients;
     // Positive control first: the exact profile completes TLS, so every
     // refusal below is the node's policy and never a broken trust setup.
-    let tcp = TcpStream::connect(address).await?;
-    tokio::time::timeout(
-        Duration::from_secs(30),
-        exact.connect(ServerName::try_from("localhost")?, tcp),
-    )
-    .await
-    .map_err(|_| "exact TLS handshake did not complete")?
-    .map_err(|error| format!("exact TLS handshake refused: {error}"))?;
+    exact_handshake(address, exact).await?;
     evidence("transport exact_profile_handshake=completed");
 
     evidence("stage=transport_negatives");
@@ -36,14 +41,14 @@ pub(super) async fn transport<'a>(
         &characters[0],
         &sign_grant(&grant.borrowed(), now_seconds()?),
     ));
-    for (label, profile, raw) in [
+    for (label, profile, expected) in [
         (
             "tls12_exact_alpn",
             ClientProfile {
                 tls12: true,
                 alpn: Some(b"oteryn-game/1"),
             },
-            valid_frame.clone(),
+            Reply::TlsRefused,
         ),
         (
             "wrong_alpn",
@@ -51,7 +56,7 @@ pub(super) async fn transport<'a>(
                 tls12: false,
                 alpn: Some(b"wrong"),
             },
-            valid_frame.clone(),
+            Reply::TlsRefused,
         ),
         (
             "missing_alpn",
@@ -59,18 +64,27 @@ pub(super) async fn transport<'a>(
                 tls12: false,
                 alpn: None,
             },
-            valid_frame.clone(),
+            // The client offers no protocol to refuse, so its own handshake completes and the
+            // node ends the connection before it reads a frame.
+            Reply::Closed,
         ),
     ] {
-        let reply = exchange(address, &connector(certificate, &profile)?, &raw).await?;
-        if !matches!(reply, Reply::TlsRefused | Reply::Closed) {
+        let reply = exchange_must_close(address, &connector(certificate, &profile)?, &valid_frame)
+            .await
+            .outcome?;
+        if reply != expected {
             return Err(format!("{label} reached the frame layer: {reply:?}").into());
         }
     }
     let mut plaintext = TcpStream::connect(address).await?;
     plaintext.write_all(&valid_frame).await?;
     let mut output = Vec::new();
-    let _ = tokio::time::timeout(Duration::from_secs(20), plaintext.read_to_end(&mut output)).await;
+    match tokio::time::timeout(Duration::from_secs(20), plaintext.read_to_end(&mut output)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) if peer_closed(&error) => {}
+        Ok(Err(error)) => return Err(error.into()),
+        Err(_) => return Err("the node kept a plaintext connection open".into()),
+    }
     // The TLS layer may answer with an alert record (content type 0x15);
     // nothing else, and never a Foundation frame, may come back.
     if output
@@ -79,6 +93,11 @@ pub(super) async fn transport<'a>(
     {
         return Err(format!("plaintext received a non-alert reply: {output:02x?}").into());
     }
+    // Every failed handshake above counts as a refusal, so prove that the node still serves the
+    // exact profile and did not simply stop answering.
+    exact_handshake(address, exact)
+        .await
+        .map_err(|error| format!("after the transport negatives: {error}"))?;
     if committed_admissions(url).await? != 0 {
         return Err("a transport negative committed an admission".into());
     }
@@ -133,18 +152,22 @@ pub(super) async fn admission_negatives(
         (
             "client_command_before_admission",
             framed(&envelope(7, 0, &[])),
-            None,
+            Some(FoundationProtocolError::MalformedEnvelope),
         ),
         ("oversized_frame", 1_048_577u32.to_be_bytes().to_vec(), None),
         ("truncated_frame", vec![0, 0, 0, 9, 1, 2], None),
     ] {
-        let reply = exchange(address, exact, &raw).await?;
-        if let Some(error) = error {
-            if reply != Reply::Frames(vec![encode_protocol_error(error, 0)?]) {
-                return Err(format!("{label}: {reply:?}").into());
-            }
-        } else if accepted_session(&reply).is_some() {
-            return Err(format!("{label} was admitted").into());
+        // No decodable frame arrives in the last two cases, so the node closes without a reply:
+        // at once for the oversized length, at its 20 s entry deadline for the missing bytes.
+        let expected = match error {
+            Some(error) => Reply::Frames(vec![encode_protocol_error(error, 0)?]),
+            None => Reply::Closed,
+        };
+        let reply = exchange_must_close_paced(address, exact, &[(0, raw)], Duration::from_secs(25))
+            .await
+            .outcome?;
+        if reply != expected {
+            return Err(format!("{label}: {reply:?}").into());
         }
     }
     if committed_admissions(url).await? != 0 {

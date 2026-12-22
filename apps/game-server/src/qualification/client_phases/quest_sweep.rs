@@ -1467,6 +1467,44 @@ impl Journey<'_, '_> {
     }
 }
 
+/// Put the released fixture at the authored start of `quest` and return its journal index.
+pub(super) async fn seed_started_quest(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+) -> TestResult<u32> {
+    let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+        .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let (journal, entry) = log
+        .active()
+        .quests()
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| entry.key == quest)
+        .ok_or("seeded quest has no journal")?;
+    let (track, value) = entry.start.clone().ok_or("seeded quest has no start")?;
+    wait_character_released(clients, index).await?;
+    let row = SeedRow {
+        quest: quest.to_owned(),
+        track,
+        value,
+    };
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let mut tx = db.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        write_track(&mut tx, clients.characters[index].as_slice(), &row).await?;
+        tx.commit().await?;
+        TestResult::Ok(())
+    };
+    within_fixture_database("started quest seed", write).await??;
+    Ok(u32::try_from(journal)?)
+}
+
 async fn write_track(tx: &mut sqlx::PgConnection, character: &[u8], row: &SeedRow) -> TestResult {
     let changed = sqlx::query(
         "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)

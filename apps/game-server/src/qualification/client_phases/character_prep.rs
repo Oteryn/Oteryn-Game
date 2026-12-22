@@ -148,19 +148,32 @@ pub(super) async fn place_released_character(
     purpose: &str,
 ) -> TestResult {
     wait_character_released(clients, index).await?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let updated = sqlx::query(
-        "UPDATE game_character_last_positions
+    write_released_position(clients, index, row, at, purpose).await
+}
+
+async fn write_released_position(
+    clients: &SeamClients<'_>,
+    index: usize,
+    row: &str,
+    at: TilePos,
+    purpose: &str,
+) -> TestResult {
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query(
+            "UPDATE game_character_last_positions
          SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
          WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
-    )
-    .bind(i32::from(at.x))
-    .bind(i32::from(at.y))
-    .bind(-i16::from(at.floor))
-    .bind(clients.characters[index].as_slice())
-    .bind(clients.world.as_slice())
-    .execute(&mut db)
-    .await?;
+        )
+        .bind(i32::from(at.x))
+        .bind(i32::from(at.y))
+        .bind(-i16::from(at.floor))
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .execute(&mut db)
+        .await
+    };
+    let updated = within_fixture_database(&format!("{row} position write"), write).await??;
     if updated.rows_affected() != 1 {
         return Err(
             format!("{row} fixture needs a saved position for the released character").into(),
@@ -270,12 +283,36 @@ impl PositionFixture {
     }
 
     async fn restore(&mut self, clients: &SeamClients<'_>) -> TestResult {
-        if let Some(at) = self.origin {
-            place_released_character(clients, self.index, self.row, at, "restore-start").await?;
-            self.origin = None;
-        }
-        Ok(())
+        let Some(at) = self.origin.take() else {
+            return Ok(());
+        };
+        pending_origins()
+            .entry(character_release_need(clients, self.index))
+            .or_insert((self.row, at));
+        wait_character_released(clients, self.index).await
     }
+}
+
+/// Origins of fixtures whose row could not put them back, because the character was still held.
+/// The next observed release restores them, so no later row starts from the relocated tile.
+fn pending_origins()
+-> std::sync::MutexGuard<'static, BTreeMap<verdict::Need, (&'static str, TilePos)>> {
+    static PENDING: std::sync::Mutex<BTreeMap<verdict::Need, (&'static str, TilePos)>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Runs after every observed release. The origin stays pending until its write succeeded.
+pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usize) -> TestResult {
+    let need = character_release_need(clients, index);
+    let Some((row, at)) = pending_origins().get(&need).copied() else {
+        return Ok(());
+    };
+    write_released_position(clients, index, row, at, "restore-start").await?;
+    pending_origins().remove(&need);
+    Ok(())
 }
 
 /// Reuse the saved-position fixture for journeys that need a distant production NPC.
@@ -312,28 +349,56 @@ pub(super) async fn from_npc_fixture<T>(
         run(client).await
     })
     .await;
-    fixture.restore(clients).await?;
-    outcome?
+    let restored = fixture.restore(clients).await;
+    journey_error_first(
+        row,
+        outcome.unwrap_or_else(|elapsed| Err(elapsed.into())),
+        restored,
+    )
 }
 
-/// Keep the restored position outside the watchdog's cancellation boundary.
+/// A failed restore fails the row, but never replaces the journey's own error.
+fn journey_error_first<T>(
+    row: &str,
+    outcome: TestResult<T>,
+    restored: TestResult,
+) -> TestResult<T> {
+    match (outcome, restored) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Ok(_), Err(error)) => Err(error),
+        (Err(error), Ok(())) => Err(error),
+        (Err(error), Err(restore)) => {
+            evidence(&format!(
+                "FIXTURE_PLACEMENT row={row} purpose=restore-start error={restore}"
+            ));
+            Err(error)
+        }
+    }
+}
+
+/// Keep the restored position outside the watchdog's cancellation boundary but
+/// inside the row, so a failed restore fails this row only.
 pub(super) async fn indexed_with_position_restore(
     row: &'static str,
     clients: &SeamClients<'_>,
     index: usize,
     run: impl AsyncFnOnce(&mut PositionFixture),
-) -> TestResult {
-    let mut fixture = PositionFixture {
+) {
+    let fixture = PositionFixture {
         row,
         index,
         origin: None,
     };
-    verdict::indexed(row, async {
-        run(&mut fixture).await;
-        release_row_characters(clients).await
-    })
+    verdict::indexed_with_cleanup(
+        row,
+        fixture,
+        async |fixture| {
+            run(fixture).await;
+            release_row_characters(clients).await
+        },
+        async |fixture| fixture.restore(clients).await,
+    )
     .await;
-    fixture.restore(clients).await
 }
 
 pub(super) fn spawn_start(
@@ -375,4 +440,28 @@ pub(super) fn item_id(key: &str) -> TestResult<u32> {
         .strip_prefix("oteryn:item.tibia.i")
         .ok_or("seeded item has no numeric Tibia id")?
         .parse()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_restore_fails_the_row_without_hiding_the_journey_error() {
+        let text = |result: TestResult| result.map_err(|error| error.to_string());
+        let first = |outcome, restored| text(journey_error_first("W23.full", outcome, restored));
+        assert_eq!(first(Ok(()), Ok(())), Ok(()));
+        assert_eq!(
+            first(Ok(()), Err("restore".into())),
+            Err("restore".to_owned())
+        );
+        assert_eq!(
+            first(Err("journey".into()), Ok(())),
+            Err("journey".to_owned())
+        );
+        assert_eq!(
+            first(Err("journey".into()), Err("restore".into())),
+            Err("journey".to_owned())
+        );
+    }
 }
