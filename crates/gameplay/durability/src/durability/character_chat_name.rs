@@ -33,10 +33,9 @@ impl DurabilityRoot {
     ) -> Result<Option<SessionChatSpeaker>, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
                 Box::pin(async move {
-                    let mut tx = begin_observation_transaction(holder, deadline).await?;
+                    let mut tx = begin_observation_transaction(connection, deadline).await?;
                     observe_recovery_fence(&mut tx, &recovery).await?;
                     let current =
                         current_gameplay_fence_in_transaction(&store, &mut tx, session, true).await;
@@ -132,10 +131,9 @@ impl DurabilityRoot {
     ) -> Result<Option<CharacterName>, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
                 Box::pin(async move {
-                    let mut tx = begin_observation_transaction(holder, deadline).await?;
+                    let mut tx = begin_observation_transaction(connection, deadline).await?;
                     observe_recovery_fence(&mut tx, &recovery).await?;
                     let current =
                         current_gameplay_fence_in_transaction(&store, &mut tx, session, true)

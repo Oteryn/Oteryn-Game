@@ -89,6 +89,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(candidate) = retry
             .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(projection_refusal)?;
+                if !handoffs
+                    .observe_transfer_lineage(admitted.game_session_id)
+                    .await
+                    .map_err(projection_refusal)?
+                {
+                    return Ok(None);
+                }
                 handoffs
                     .transfer_recovery(admitted.game_session_id)
                     .await

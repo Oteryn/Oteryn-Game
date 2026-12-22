@@ -134,9 +134,34 @@ impl DurabilityRoot {
             + Send
             + 'r,
     {
+        self.run_read(true, context, operation)
+    }
+
+    /// [`Self::run_pooled_read`], or the same read on the write holder when `pooled` is false:
+    /// for an operation that takes row locks or writes in some of its cases.
+    #[track_caller]
+    pub(in crate::durability) fn run_read<'r, T, C, F>(
+        &'r self,
+        pooled: bool,
+        context: &'r mut C,
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + 'r
+    where
+        T: Send + 'r,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'r,
+    {
         let caller = std::panic::Location::caller();
         async move {
-            let Some(pool) = self.read_pool()? else {
+            let pool = if pooled { self.read_pool()? } else { None };
+            let Some(pool) = pool else {
                 return self
                     .try_issue_semantic_pass_at(caller)?
                     .run_with_context(context, operation)

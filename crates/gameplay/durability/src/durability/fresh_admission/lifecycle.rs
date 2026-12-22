@@ -392,6 +392,28 @@ impl FreshAdmissionStore {
             .await
     }
 
+    /// The current canonical session as of one snapshot, for a projection. A write proves the
+    /// session again under its locks.
+    pub async fn observe_current_session(
+        &self,
+        session: GameSessionId,
+    ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
+        let store = self.clone();
+        self.guards
+            .backend
+            .run_read(move |connection, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::admission_journal::begin_pass_observation(connection, deadline)
+                            .await?;
+                    let current = store.current_session_in_transaction(&mut tx, session).await?;
+                    super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    Ok(current)
+                })
+            })
+            .await
+    }
+
     /// CHAR-POSITION-1 (`CHARPOS0-RL-01`): the current session of each of `sessions`, read as
     /// [`Self::current_session_at`] reads one, but all in one root pass, so a periodic
     /// last-position write pass reads a bounded number of passes whatever the number of its

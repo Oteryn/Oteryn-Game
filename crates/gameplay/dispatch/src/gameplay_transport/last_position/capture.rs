@@ -367,6 +367,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// first-entry owner step: a pending respawn (step 1), else the last position (steps 3 and
     /// 4). `Err` for a failed read (a storage or fence error): the actor is left unpositioned
     /// and the admission is not playable.
+    #[cfg(test)]
     pub(super) async fn read_admission_position(
         &self,
         fence: CurrentCharacterGameplayFence,

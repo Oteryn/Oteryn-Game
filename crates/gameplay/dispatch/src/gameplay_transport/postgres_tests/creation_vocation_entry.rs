@@ -239,6 +239,7 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                 );
                 if regression.is_none() {
                     check_login_reads(&h, &owner, active, session).await?;
+                    super::login_join_reads::check_join_reads(&h, &owner, session).await?;
                     check_entry_state(&h, &owner, active, session).await?;
                 }
                 if let Some(regression) = regression {
