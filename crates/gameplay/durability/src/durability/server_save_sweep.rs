@@ -551,7 +551,6 @@ impl DurabilityRoot {
                     if !pinned {
                         return Ok(());
                     }
-                    sqlx::query("SET LOCAL jit = off").execute(&mut *tx).await?;
                     sqlx::query("SET LOCAL plan_cache_mode = force_generic_plan")
                         .execute(&mut *tx)
                         .await?;
