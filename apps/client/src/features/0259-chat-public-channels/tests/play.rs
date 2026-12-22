@@ -191,3 +191,42 @@ fn refused_public_channel_open_shows_reason_in_chat_console() -> Result<(), Erro
     );
     Ok(())
 }
+
+#[test]
+fn a_late_result_keeps_the_notice_of_the_channel_that_closed() {
+    use oteryn_client_ui::chat::{ChannelEntry, Mode};
+
+    for disposition in [ChatDisposition::Ok, ChatDisposition::RoomNotOpen] {
+        let (link, _commands, outbox) = play_channel();
+        let mut rooms = ChatRoomSet::default();
+        rooms.insert(ChatRoom::Help);
+        outbox.chat_initialize(true);
+        outbox.chat_public_initialize(true, Some((rooms, Vec::new())));
+        link.chat_open_entry(&ChannelEntry::Room(ChatRoom::Help));
+        link.chat_text("first line".into());
+        link.chat_request(Mode::Say, "");
+        assert!(link.chat_panel().pending);
+        outbox.chat_public_state(ChatRoomSet::default(), Vec::new());
+        let intent = ChatIntent::Room {
+            room: ChatRoom::Help,
+            text: "first line".into(),
+        };
+        outbox.chat_public_result(
+            &intent,
+            &ChatOutcome {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                disposition,
+                wait_seconds: 0,
+                result_server_sequence: 1,
+            },
+        );
+        let chat = link.chat_panel();
+        assert!(!chat.pending);
+        assert_eq!(
+            chat.feedback.as_deref(),
+            Some("The channel closed. Unsent text was discarded."),
+            "{disposition:?}"
+        );
+    }
+}

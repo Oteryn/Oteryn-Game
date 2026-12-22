@@ -82,6 +82,10 @@ impl SentHistory {
             }
             self.lines.push_back(value);
         }
+        self.leave();
+    }
+    /// Stops browsing and forgets the draft kept meanwhile; the sent lines stay.
+    fn leave(&mut self) {
         self.cursor = None;
         self.draft.clear();
     }
@@ -405,6 +409,7 @@ fn project(
     if state.drafts != panel.console.drafts {
         state.drafts = panel.console.drafts;
         state.pending.take_if(|pending| pending.is_message());
+        state.history.leave();
         for (_, field, mut text) in &mut fields {
             if *field == Field::Message {
                 set_text(&mut text, "");

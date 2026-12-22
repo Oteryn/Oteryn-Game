@@ -55,6 +55,10 @@ impl Outbox {
             if code == Some(1) {
                 mailbox.chat.text.clear();
             }
+            // The answer may show that the Guild tab ended; its notice says more than the result.
+            if mailbox.chat.draft_discarded() {
+                return Ok(());
+            }
             mailbox.chat.feedback = match code {
                 Some(1) if read => None,
                 Some(13) if read => {

@@ -19,6 +19,12 @@ pub(crate) fn bevy_chat_fixture(
     outbox.chat_public_state(rooms, lines);
 }
 
+/// Moves the chat to another scope, such as a house or a boss instance.
+#[cfg(all(test, bevy_shell))]
+pub(crate) fn chat_handoff_fixture(link: &crate::play::PlayLink) {
+    lock(&link.mailbox).reset_scope_state();
+}
+
 #[cfg(all(test, bevy_shell))]
 pub(crate) fn edit_chat_fixture(
     link: &crate::play::PlayLink,

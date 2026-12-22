@@ -35,6 +35,8 @@ owned_paths:
 
 - 656 invite and exclude need a character id the server never sends for a non-member. A request by
   name needs a protocol and server change; the Server line was asked for it.
+- P3 backlog: when a guest joins that same guild but the server refuses the guild query that
+  follows, the guest tab closes and its draft is discarded with the notice.
 - P3 backlog: a character with more than 400 open guild chat invitations sees the first 400 as the
   whole list; no real character gets that many, so no further paging was added.
 

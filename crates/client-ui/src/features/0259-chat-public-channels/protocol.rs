@@ -38,6 +38,9 @@ pub fn request(panel: &mut ChatPanel, intent: Intent) -> Option<ChatIntent> {
 
 pub fn apply_result(panel: &mut ChatPanel, outcome: &ChatOutcome) {
     panel.pending = false;
+    if panel.draft_discarded() {
+        return;
+    }
     panel.feedback = match outcome.disposition {
         ChatDisposition::Ok => None,
         ChatDisposition::Muted | ChatDisposition::Exhausted => Some(lfmt!(

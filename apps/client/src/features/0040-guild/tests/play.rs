@@ -61,7 +61,7 @@ struct Peer {
 }
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
-        matches!(capability, 7 | 36 | 40 | 657)
+        matches!(capability, 7 | 36 | 40 | 657 | 763)
     }
     fn guild_chat_state(&self) -> oteryn_session::GuildRoomState {
         if self.login_member {
@@ -162,7 +162,7 @@ impl Stepper for Peer {
                 Ok(GuildReply::Intent {
                     status: CommandStatus::Accepted,
                     result: Some(guild::GuildIntentResult {
-                        code: 2, guild: edit.guild, revision: Some(edit.expected_revision),
+                        code: if self.member { 2 } else { 13 }, guild: edit.guild, revision: Some(edit.expected_revision),
                     }),
                 })
             }
@@ -324,6 +324,35 @@ fn recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_re
             .map(|member| member.name.as_str())
             .collect::<Vec<_>>(),
         ["Alice"]
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guild_message_answer_keeps_the_notice_of_the_channel_it_ended() -> Result<(), Error> {
+    let (link, _incoming, outbox) = play_channel();
+    let mut peer = Peer {
+        member: true,
+        login_member: true,
+        close_after_leave: false,
+    };
+    outbox.chat_initialize(true);
+    outbox.guild_chat_publish(&peer);
+    assert!(link.open_guild_chat());
+    peer.member = false;
+    let edit = guild::GuildTextIntent {
+        guild: id(),
+        expected_revision: 3,
+        edit: guild::GuildTextEdit::Message("News".into()),
+    };
+    outbox
+        .guild_run(&mut peer, &GuildCommand::SetMessage(edit))
+        .await?;
+    let chat = link.chat_panel();
+    assert!(!chat.pending && chat.console.channels.is_empty());
+    assert_eq!(
+        chat.feedback.as_deref(),
+        Some("The channel closed. Unsent text was discarded.")
     );
     Ok(())
 }

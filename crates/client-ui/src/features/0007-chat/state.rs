@@ -547,6 +547,22 @@ impl ChatPanel {
             self.feedback = Some(tr!("The channel closed. Unsent text was discarded.").into());
         }
     }
+    /// Whether that notice is still shown. Every request clears it, so a result that finds it
+    /// belongs to a line sent before the channel closed and leaves it alone.
+    #[must_use]
+    pub fn draft_discarded(&self) -> bool {
+        self.feedback.as_deref() == Some(tr!("The channel closed. Unsent text was discarded."))
+    }
+    /// A scope handoff starts a new console on Local Chat. The count goes on from the old one,
+    /// and a draft typed for its selected channel is lost with that channel.
+    pub fn follow_handoff(&mut self, old: &Self) {
+        self.console.drafts = old.console.drafts;
+        if let Some(channel) = &old.console.current {
+            self.console.current = Some(channel.clone());
+            self.console.end_channel(channel);
+            self.discard_ended_draft();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
