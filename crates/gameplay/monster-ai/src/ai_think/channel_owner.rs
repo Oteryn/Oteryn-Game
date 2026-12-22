@@ -62,6 +62,15 @@ impl CreatureAiTable {
             .retain(|_, entry| runtime.contains_live_creature(entry.state.actor()));
     }
 
+    /// Every admitted creature, in table order. A pass that needs only these does not have to
+    /// look each creature of the World up in the table, which digests the actor every time.
+    pub fn admitted_actors(&self) -> Vec<ExactActorRef> {
+        self.entries
+            .values()
+            .map(|entry| entry.state.actor())
+            .collect()
+    }
+
     /// The earliest pending think, `None` while every creature is idle (SPAWN-CEILINGS-1, Codex
     /// 4243189401). A think left due past the window's `CREATUREAI0-RL-05` budget keeps its due
     /// time, so after a pass this is at most that pass's time while a backlog remains. One pass

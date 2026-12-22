@@ -62,6 +62,25 @@ pub struct RaidSchedulerOutcome {
     pub retry_activity: bool,
 }
 
+/// A pass that lost its work to a time limit, wherever in the pass that limit was hit.
+fn ran_out_of_time(error: &DurabilityError) -> bool {
+    matches!(
+        error,
+        DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::CommitTransactionTimeout
+            | DurabilityError::CommitOutcomeUnknown
+            | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn a_pass_lost_at_commit_counts_as_out_of_time() {
+    assert!(ran_out_of_time(&DurabilityError::CommitOutcomeUnknown));
+    assert!(ran_out_of_time(&DurabilityError::RootPassDeadlineExceeded));
+    assert!(!ran_out_of_time(&DurabilityError::InvalidStoredState));
+}
+
 impl DurabilityRoot {
     pub async fn check_raid_schedules(
         &self,
@@ -411,8 +430,12 @@ impl DurabilityRoot {
             commit_semantic_transaction(tx, deadline).await?;
             Ok(RaidSchedulerOutcome { firings: fired, next_legacy_check_at_ms, retry_activity })
         })).await;
-        // PostgreSQL's own timeouts share the pass deadline and can report first.
-        if outcome.is_err() && started.elapsed() >= self.pass_deadline() {
+        // PostgreSQL's own timeouts share the pass deadline and can report first; a COMMIT
+        // gives up before the whole pass deadline has elapsed.
+        if outcome
+            .as_ref()
+            .is_err_and(|error| ran_out_of_time(error) || started.elapsed() >= self.pass_deadline())
+        {
             use oteryn_error_codes::{FieldValue, Level, Line, emit};
             let count = |value: u128| FieldValue::U64(u64::try_from(value).unwrap_or(u64::MAX));
             emit(

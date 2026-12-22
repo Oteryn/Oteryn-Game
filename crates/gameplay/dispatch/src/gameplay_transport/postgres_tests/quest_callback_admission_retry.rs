@@ -98,6 +98,8 @@ fn fresh_quest_callback_admission_retries_busy_grizzly_lookup_postgres() -> Test
 
 /// The `sessions` stage of a join reads the speaker through the same holder. A holder that is busy
 /// when the stage starts is waited for inside the join window, not turned into a disconnect.
+/// This was already so before the background passes stopped starving a join: it pins the wait that
+/// fix relies on and does not reproduce the starvation itself.
 #[test]
 fn join_sessions_stage_retries_a_busy_holder_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {

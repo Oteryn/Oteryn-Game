@@ -735,6 +735,57 @@ async fn check_familiar_regression(
                 if outcome.disposition == SpellCastDisposition::Cast),
             "{cast:?}"
         );
+        // A paid cast whose reply was lost is never refused: neither a held lane nor a failed
+        // read before the committed-record lookup may answer it.
+        let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+        let owed = lane
+            .past_deadline(owner.cast_native_familiar(
+                actor,
+                session,
+                1,
+                &intent,
+                &access,
+                CastCaller::Foreground,
+            ))
+            .await?;
+        assert!(matches!(owed, NativeCastDispatch::Pending), "{owed:?}");
+        lane.release().await?;
+        let crate::durability::CheckoutOutcome::Acquired(held) =
+            h.root.checkout_semantic_pass().checkout_outcome()
+        else {
+            return Err("could not hold the PostgreSQL pass".into());
+        };
+        let mut unread = Vec::new();
+        for command in [1, 2] {
+            unread.push(
+                crate::durability::with_holder_deadline(
+                    tokio::time::Instant::now() + std::time::Duration::from_millis(500),
+                    owner.cast_native_familiar(
+                        actor,
+                        session,
+                        command,
+                        &intent,
+                        &access,
+                        CastCaller::Foreground,
+                    ),
+                )
+                .await,
+            );
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert!(
+            matches!(&unread[..], [NativeCastDispatch::Pending, NativeCastDispatch::Outcome(fresh)]
+                if fresh.disposition == SpellCastDisposition::Rejected),
+            "{unread:?}"
+        );
+        let replay = owner
+            .cast_native_familiar(actor, session, 1, &intent, &access, CastCaller::Foreground)
+            .await;
+        assert!(
+            matches!(replay, NativeCastDispatch::Outcome(outcome)
+                if outcome.disposition == SpellCastDisposition::Cast),
+            "{replay:?}"
+        );
         return assert_swift_familiar_speed(owner, actor, session).await;
     }
     let before = h

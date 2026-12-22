@@ -399,15 +399,32 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         use super::super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
         let budget = AdmissionRetryBudget::for_command(self.root);
         loop {
-            match self.try_spell_lane_permit().await.checkout_outcome() {
+            // A first-run command has no holder deadline, so the budget also bounds the wait
+            // for a lane that another writer holds. A cancelled wait leaves the lane as it was.
+            let (attempt, flagged) =
+                super::super::observe_parking(crate::durability::with_holder_deadline(
+                    budget.deadline,
+                    self.try_spell_lane_permit(),
+                ))
+                .await;
+            let error = match attempt.checkout_outcome() {
+                // A holder refusal that a later attempt recovered from must not park, and so
+                // repeat, the command which now runs under this permit.
                 CheckoutOutcome::Acquired(permit) => return Ok(permit),
                 CheckoutOutcome::Busy(_)
                     if budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await => {}
-                CheckoutOutcome::Busy(busy) => return Err(DurabilityError::HolderBusy(busy)),
-                CheckoutOutcome::Failed(error) => return Err(error),
+                        .await =>
+                {
+                    continue;
+                }
+                CheckoutOutcome::Busy(busy) => DurabilityError::HolderBusy(busy),
+                CheckoutOutcome::Failed(error) => error,
+            };
+            if let Some(busy) = flagged {
+                super::super::flag_busy(busy);
             }
+            return Err(error);
         }
     }
 
@@ -662,7 +679,6 @@ fn log_unresolved_spell_commit(
     );
 }
 
-/// The outcome token a resolver logs when its attempt stays parked.
 /// Who runs a cast pass. Only a fresh foreground cast may be refused before it starts; the
 /// other callers resolve an original whose outcome is still owed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -731,6 +747,7 @@ pub(in crate::gameplay_transport) fn authority_error_token(
     }
 }
 
+/// The outcome token a resolver logs when its attempt stays parked.
 pub fn dispatch_outcome_token(dispatch: &NativeCastDispatch) -> &'static str {
     match dispatch {
         NativeCastDispatch::NotApplicable => "not_applicable",
@@ -2704,7 +2721,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     }
     /// A failed read can refuse a fresh cast, but an original cast may
     /// already have a retained attempt or a committed result to replay.
-    async fn refuse_unstarted_native_cast(
+    pub(in crate::gameplay_transport) async fn refuse_unstarted_native_cast(
         &self,
         exit: &'static str,
         actor: ExactActorRef,
@@ -2768,8 +2785,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
         }
-        let Some(mut permit) = self.optional_spell_lane_permit().await else {
-            return NativeCastDispatch::Pending;
+        let mut permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                return CastCaller::Rune
+                    .keep_pending("rune_lane", authority_error_token(&error.into()));
+            }
         };
         let mut rune = *rune;
         if rune.expected_state_revision == 0 {
@@ -3265,37 +3286,42 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             Some(attack) => attack,
             None => self.states.attack.lock().await,
         };
-        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+        let checkout = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                None
+                Err(true)
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                None
+                Err(is_cast_contention(&error.into()))
             }
-        }) else {
-            drop(attack);
-            drop(objects);
-            let (leftover, parked) = writer.finish();
-            let unstarted = leftover.is_none() && !parked;
-            super::PendingSpellMarker::settle(
-                &mut states.pending_native,
-                actor,
-                session,
-                command,
-                marker_intent,
-                leftover,
-                parked,
-            );
-            if caller == CastCaller::Foreground
-                && unstarted
-                && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
-            {
-                return rejected();
+        };
+        let pass = match checkout {
+            Ok(pass) => pass,
+            Err(contended) => {
+                drop(attack);
+                drop(objects);
+                let (leftover, parked) = writer.finish();
+                let unstarted = leftover.is_none() && !parked;
+                super::PendingSpellMarker::settle(
+                    &mut states.pending_native,
+                    actor,
+                    session,
+                    command,
+                    marker_intent,
+                    leftover,
+                    parked,
+                );
+                if caller == CastCaller::Foreground
+                    && contended
+                    && unstarted
+                    && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
+                {
+                    return rejected();
+                }
+                return caller.keep_pending("checkout", "original_unsettled");
             }
-            return caller.keep_pending("checkout", "original_unsettled");
         };
         let intent = *intent;
         // SPELL-TARGET-1: the held attack target (ATTACK-0 §4), read last in the lock order.
