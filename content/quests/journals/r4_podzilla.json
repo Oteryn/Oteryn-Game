@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.podzilla_quest",
+      "title": "Podzilla Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/podzilla/journey",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The Rise of Podzilla",
+          "track": "oteryn:quest-progress/podzilla/journey",
+          "start_value": 1,
+          "end_value": 15,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Speak to Captain Seahorse about Gunther at the Edron ship."
+            },
+            {
+              "value": 2,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 3,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 4,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 5,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 6,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 7,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 8,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 9,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 10,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 11,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 12,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 13,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 14,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            },
+            {
+              "value": 15,
+              "text": "Captain Seahorse arranged passage to Podzilla."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

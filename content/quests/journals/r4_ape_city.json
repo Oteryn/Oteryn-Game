@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.the_ape_city_quest",
+      "title": "The Ape City Quest",
+      "kind": "storyline",
+      "replaces_bound_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/chosen/ape-city/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Hairycles' Missions",
+          "track": "oteryn:quest-progress/chosen/ape-city/stage",
+          "start_value": 1,
+          "end_value": 15,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Find a banana for Hairycles."
+            },
+            {
+              "value": 2,
+              "text": "Bring the banana to Hairycles."
+            },
+            {
+              "value": 3,
+              "text": "Ask Hairycles for your next mission."
+            },
+            {
+              "value": 4,
+              "text": "Recover the old parchment for Hairycles."
+            },
+            {
+              "value": 5,
+              "text": "Bring the parchment to Hairycles."
+            },
+            {
+              "value": 6,
+              "text": "Decipher the signs for Hairycles."
+            },
+            {
+              "value": 7,
+              "text": "Recover a hair from the holy ape."
+            },
+            {
+              "value": 8,
+              "text": "Bring the holy ape hair to Hairycles."
+            },
+            {
+              "value": 9,
+              "text": "Ask Hairycles about the catacombs."
+            },
+            {
+              "value": 10,
+              "text": "Take the Snake Destroyer into Banuta."
+            },
+            {
+              "value": 11,
+              "text": "Use the Snake Destroyer on the amphorae and enter the deeper catacombs."
+            },
+            {
+              "value": 12,
+              "text": "Set the six levers and open the catacombs gate."
+            },
+            {
+              "value": 13,
+              "text": "Destroy the snake statue beyond the gate."
+            },
+            {
+              "value": 14,
+              "text": "Report back to Hairycles."
+            },
+            {
+              "value": 15,
+              "text": "You completed Hairycles' missions and earned the shaman outfit."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

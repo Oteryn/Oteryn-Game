@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.hidden_threats_quest",
+      "title": "Hidden Threats Quest",
+      "kind": "reward_only",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/questpc7/hidden/programme",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Concealed Corym Chamber",
+          "track": "oteryn:quest-progress/questpc7/hidden/kills",
+          "start_value": 0,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Defeat five Coryms in the concealed chamber."
+            },
+            {
+              "value": 1,
+              "text": "Defeat five Coryms in the concealed chamber."
+            },
+            {
+              "value": 2,
+              "text": "Defeat five Coryms in the concealed chamber."
+            },
+            {
+              "value": 3,
+              "text": "Defeat five Coryms in the concealed chamber."
+            },
+            {
+              "value": 4,
+              "text": "Defeat five Coryms in the concealed chamber."
+            },
+            {
+              "value": 5,
+              "text": "You defeated five Coryms. Search the cache for valuables."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

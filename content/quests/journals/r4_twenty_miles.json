@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+      "title": "Twenty Miles Beneath the Sea Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/qc/twenty_miles/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Mr Brandon's Request",
+          "track": "oteryn:quest-progress/qc/twenty_miles/stage",
+          "start_value": 1,
+          "end_value": 23,
+          "stages": [
+            {
+              "value": 1,
+              "text": "You accepted Mr Brandon's request to find his wedding ring."
+            },
+            {
+              "value": 2,
+              "text": "You accepted Mr Brandon's request to find his wedding ring."
+            },
+            {
+              "value": 3,
+              "text": "You accepted Mr Brandon's request to find his wedding ring."
+            },
+            {
+              "value": 4,
+              "text": "You accepted Mr Brandon's request to find his wedding ring."
+            },
+            {
+              "value": 5,
+              "text": "You accepted Mr Brandon's request to find his wedding ring."
+            },
+            {
+              "value": 6,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 7,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 8,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 9,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 10,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 11,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 12,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 13,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 14,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 15,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 16,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 17,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 18,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 19,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 20,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 21,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 22,
+              "text": "You returned Mr Brandon's wedding ring."
+            },
+            {
+              "value": 23,
+              "text": "You returned Mr Brandon's wedding ring."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

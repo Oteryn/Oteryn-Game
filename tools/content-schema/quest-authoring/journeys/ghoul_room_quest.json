@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.ghoul_room_quest",
+  "coverage": "journey",
+  "scope": "Key chest, the well down, the key door and both chests once.",
+  "start": [32508, 32178, -13],
+  "steps": [
+    {"walk": [32509, 32181, -13], "reach": 1},
+    {"claim": [32509, 32181, -13], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2969", "quantity": 1, "key": 3600}]},
+    {"walk": [32508, 32176, -13], "reach": 1},
+    {"use": [32508, 32176, -13], "ordinal": 1, "expect": "committed", "at": [32508, 32176, -14]},
+    {"walk": [32507, 32175, -14], "reach": 0, "tracks": {"oteryn:quest-progress/chosen-source/ghoul_room_quest/s1": 1, "oteryn:quest-progress/chosen-source/ghoul_room_quest/s1/visited/entry": 1}},
+    {"key": [32506, 32175, -14], "number": 3600},
+    {"walk": [32500, 32175, -14], "reach": 1},
+    {"claim": [32500, 32175, -14], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3083", "quantity": 1}], "tracks": {"oteryn:quest-progress/chosen-source/ghoul_room_quest/s1": 1, "oteryn:quest-progress/chosen-source/ghoul_room_quest/s1/visited/entry": 1, "oteryn:quest-progress/kv/ghoulroom1/claimed": 1}},
+    {"walk": [32500, 32177, -14], "reach": 1},
+    {"claim": [32500, 32177, -14], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i3093", "quantity": 1}]}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/chosen-source/ghoul_room_quest/s1": 1, "oteryn:quest-progress/chosen-source/ghoul_room_quest/s1/visited/entry": 1, "oteryn:quest-progress/kv/ghoulroom1/claimed": 1, "oteryn:quest-progress/kv/ghoulroom2/claimed": 1}}
+}
