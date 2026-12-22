@@ -578,11 +578,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         // Death settlement also holds the spell lane before its revision slot.
         let Some(permit) = self.optional_spell_lane_permit().await else {
-            return false;
+            return refuse_arrival("respawn_lane", "unavailable");
         };
         // NODEBOOT-1: the reads before the placement are retried on a busy holder.
         let Ok(Some(fence)) = self.current_quest_fence_within(budget, session).await else {
-            return false;
+            return refuse_arrival("respawn_fence", "unavailable");
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let Ok(expected_character_revision) = budget
@@ -593,7 +593,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
         else {
-            return false;
+            return refuse_arrival("respawn_revision", "unavailable");
         };
         let fence = crate::durability::character_progression::CurrentCharacterGameplayFence {
             expected_character_revision,
@@ -618,16 +618,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // placed for a respawn that is gone, keeps the admission not playable.
                 drop(slot);
                 return decided
-                    .is_some_and(|decided| self.track_restored(session, actor, decided, fence));
+                    .is_some_and(|decided| self.track_restored(session, actor, decided, fence))
+                    || refuse_arrival(
+                        "respawn_position",
+                        if decided.is_some() {
+                            "respawn_gone"
+                        } else {
+                            "undecided"
+                        },
+                    );
             }
-            Err(_) => return false,
+            Err(_) => return refuse_arrival("respawn_read", "unavailable"),
         };
         // A reconnect can arrive after the receipt committed but before its item operations.
         let Ok(death) = self
             .resume_player_death_items(&permit, fence, pending.occurrence)
             .await
         else {
-            return false;
+            return refuse_arrival("respawn_items", "unresolved");
         };
         let placed_at_entry = matches!(
             decided,
@@ -640,7 +648,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
         {
             operator_event("pending_respawn_placement_failed");
-            return false;
+            return refuse_arrival("respawn_placement", "refused");
         }
         // CHAR-POSITION-0 §3.3: the consumption upserts the placed cell as the last position, in
         // the same transaction, under the new lease's key.
@@ -648,26 +656,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // obligation stays for the next admission rather than be consumed without its cell.
         let Some(mut placed) = self.respawn_last_position(actor).await else {
             operator_event("pending_respawn_placed_cell_unavailable");
-            return false;
+            return refuse_arrival("respawn_placement", "cell_unavailable");
         };
         if let Some(vitals) = black_skull_vitals(&death) {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             let Some(state) = states.get_mut(&runtime, actor, session) else {
-                return false;
+                return refuse_arrival("respawn_actor", "not_current");
             };
             state.restore_saved_vitals(vitals.health(), vitals.mana());
             placed.record.vitals = Some(vitals);
         }
-        let consumed = self
-            .root
-            .consume_pending_respawn_placed(
-                self.character,
-                self.holder,
-                fence,
-                Some(pending.occurrence),
-                placed,
-            )
+        let consumed = budget
+            .retry_refused_pass(progression_pass_refused, async || {
+                self.root
+                    .consume_pending_respawn_placed(
+                        self.character,
+                        self.holder,
+                        fence,
+                        Some(pending.occurrence),
+                        placed,
+                    )
+                    .await
+            })
             .await;
         if matches!(&consumed, Ok(Some(consumed)) if consumed.occurrence == pending.occurrence) {
             self.track_respawned(session, actor, &placed, fence);
@@ -678,6 +689,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ));
         }
         admitted_respawn_consumed(pending.occurrence, consumed)
+            || refuse_arrival("respawn_consumption", "not_consumed")
     }
 
     /// DEATH-2b: place the admitted actor for its pending respawn, in one Channel owner turn: at
