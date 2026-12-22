@@ -8,4 +8,10 @@ pub use protocol::{apply_result, leader, member, query, refresh};
 pub use state::{Panel, TeamFilter};
 pub use view::{outdated_text, panel_text};
 #[cfg(test)]
+#[path = "tests/e2e_s14b.rs"]
+mod e2e_s14b;
+#[cfg(test)]
+#[path = "tests/e2e_s14c.rs"]
+mod e2e_s14c;
+#[cfg(test)]
 mod tests;
