@@ -133,7 +133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             atelier.as_ref(),
             vocation,
             level,
-            promoted,
+            true,
         )
         .ok_or(Unavailable)?;
         if wait_for_premium
