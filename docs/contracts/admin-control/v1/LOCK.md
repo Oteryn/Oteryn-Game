@@ -396,7 +396,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `gpo-14-b.md` | `cdb38e2734eea840f23401914abd0640974871deb8c55f707ac5f4e15dbc9acb` |
 | `gpo-2.md` | `4e65ffda6ac79c2a02a278f0e4788886116734a8c020f6d89acb191587d09d76` |
 | `gpo-3.md` | `8f565254135bf402f1b4642691e59442beea007a374856c9cf05a2fcc08457c9` |
-| `gpo-4.md` | `1c41636e03424a2f345bb162569417922231bc39d089a47e5ea271cc53c7ae67` |
+| `gpo-4.md` | `a96fafd4e4ac8ee7db53617732789750eef80490d5f81d54a4f54995c94b2d5a` |
 | `gpo-5.md` | `dedad3ca41a370d23329fd026d761588390313e4e88c8b098f317f7cdae1bdac` |
 | `gpo-6.md` | `1c436eb9859222a90b34ba79c3e95829918cbc41e8de310c0f52c4285df510e0` |
 | `gpo-7.md` | `b9cec8b22a53eb942e29ddcb74df5311cc90802249d3eee413890efea8586f0b` |

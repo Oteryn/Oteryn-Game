@@ -155,9 +155,9 @@ pub enum PageOutcome {
     Superseded,
 }
 
-const CURSOR_SQL: &str =
-    "SELECT stream_cursor FROM game_platform_stream_cursors WHERE stream=$1 FOR UPDATE";
-const ADVANCE_SQL: &str = "UPDATE game_platform_stream_cursors SET stream_cursor=COALESCE($2,stream_cursor),pages=pages+1,advanced_at=clock_timestamp() WHERE stream=$1";
+// `replay_from_start` (migration 5202) reads as no cursor until this release commits a page.
+const CURSOR_SQL: &str = "SELECT CASE WHEN replay_from_start THEN NULL ELSE stream_cursor END FROM game_platform_stream_cursors WHERE stream=$1 FOR UPDATE";
+const ADVANCE_SQL: &str = "UPDATE game_platform_stream_cursors SET stream_cursor=COALESCE($2,CASE WHEN replay_from_start THEN NULL ELSE stream_cursor END),replay_from_start=false,pages=pages+1,advanced_at=clock_timestamp() WHERE stream=$1";
 const SUBJECT_SQL: &str =
     "SELECT game_platform_stream_subject_known(encode($1,'hex')::uuid,encode($2,'hex')::uuid)";
 const SANCTION_SQL: &str = "SELECT game_account_sanction_project(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,$8,$9,$10)";
@@ -255,7 +255,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     let cursor: Option<String> = sqlx::query_scalar(
-                        "SELECT stream_cursor FROM game_platform_stream_cursors WHERE stream=$1",
+                        "SELECT CASE WHEN replay_from_start THEN NULL ELSE stream_cursor END FROM game_platform_stream_cursors WHERE stream=$1",
                     )
                     .bind(stream.key())
                     .fetch_one(&mut *tx)

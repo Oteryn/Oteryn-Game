@@ -114,7 +114,11 @@ fn platform_stream_pages_advance_their_cursor_once_and_project_idempotently() ->
         let before: Vec<(String, i64, bool, String)> = sqlx::query_as(SANCTION_ROWS).fetch_all(&h.pool).await?;
         sqlx::raw_sql("ALTER TABLE game_account_sanction_projections ADD CONSTRAINT game_account_sanction_projections_account_id_fkey FOREIGN KEY (account_id) REFERENCES game_character_account_guards(account_id) NOT VALID")
             .execute(&h.pool).await?;
+        sqlx::raw_sql("ALTER TABLE game_platform_stream_cursors DROP COLUMN replay_from_start").execute(&h.pool).await?;
         sqlx::raw_sql(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../apps/game-server/migrations/5202_unseen_account_sanctions.sql")))
+            .execute(&h.pool).await?;
+        // A node of the previous release that still polls moves the cursor, but not the pending replay.
+        sqlx::raw_sql("UPDATE game_platform_stream_cursors SET stream_cursor=COALESCE('s:9',stream_cursor),pages=pages+1,advanced_at=clock_timestamp() WHERE stream=1")
             .execute(&h.pool).await?;
         assert_eq!(root.platform_stream_cursor(PlatformStream::Sanctions).await.map_err(debug)?, None);
         assert_eq!(root.platform_stream_cursor(PlatformStream::Loyalty).await.map_err(debug)?, l2);

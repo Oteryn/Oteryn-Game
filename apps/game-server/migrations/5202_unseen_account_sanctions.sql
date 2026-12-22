@@ -6,4 +6,8 @@ ALTER TABLE game_account_sanction_projections
 
 -- The cursor has already passed the decisions that the earlier projection skipped. Read the
 -- sanction stream again from its start; projecting a stored revision again changes nothing.
-UPDATE game_platform_stream_cursors SET stream_cursor = NULL WHERE stream = 1;
+-- A node of the previous release may still poll after this migration, so the replay is a marker
+-- that only a node which keeps those decisions reads and clears.
+ALTER TABLE game_platform_stream_cursors
+    ADD COLUMN replay_from_start BOOLEAN NOT NULL DEFAULT false;
+UPDATE game_platform_stream_cursors SET replay_from_start = true WHERE stream = 1;
