@@ -72,7 +72,7 @@ pub(super) fn setup(
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands
         .entity(regions.vip)
@@ -416,7 +416,7 @@ pub(super) fn project(
                     .and_then(|snapshot| snapshot.next_entry)
                     .filter(|cursor| *cursor != 0);
                 control.command = Action::Next(cursor.unwrap_or(0));
-                commands.entity(entity).insert(if cursor.is_some() {
+                commands.entity(entity).try_insert(if cursor.is_some() {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
