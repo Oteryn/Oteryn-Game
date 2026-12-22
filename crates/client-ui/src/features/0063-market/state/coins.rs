@@ -353,6 +353,62 @@ mod tests {
         Ok(())
     }
 
+    fn answer(panel: &mut CoinPanel, value: serde_json::Value) -> Result<(), &'static str> {
+        let payload = wire::encode_reply(&value.to_string()).map_err(|_| "encode")?;
+        coin_result(
+            panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload,
+            },
+        );
+        Ok(())
+    }
+
+    fn confirm(panel: &mut CoinPanel, id: [u8; 16]) -> Result<(), &'static str> {
+        let fields: [String; 3] = ["25".into(), "100".into(), String::new()];
+        assert!(coin_control(panel, true, 2, fields.clone(), [0; 16]).is_none());
+        coin_control(panel, true, 6, fields, id).ok_or("confirmation")?;
+        Ok(())
+    }
+
+    fn operation() -> [u8; 16] {
+        let mut id = [1; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id
+    }
+
+    #[test]
+    fn an_unavailable_first_confirmation_allows_a_new_review() -> Result<(), &'static str> {
+        let mut p = CoinPanel::default();
+        confirm(&mut p, operation())?;
+        answer(&mut p, serde_json::json!({"result": "unavailable"}))?;
+        assert!(p.confirmed.is_none());
+        confirm(&mut p, operation())
+    }
+
+    #[test]
+    fn an_unavailable_retry_keeps_the_confirmation_until_inspect_finds_nothing()
+    -> Result<(), &'static str> {
+        let mut p = CoinPanel::default();
+        confirm(&mut p, operation())?;
+        p.pending = None;
+        let fields: [String; 3] = Default::default();
+        coin_control(&mut p, true, 7, fields.clone(), [0; 16]).ok_or("retry")?;
+        answer(&mut p, serde_json::json!({"result": "unavailable"}))?;
+        assert!(
+            p.confirmed.is_some(),
+            "the first send may have been recorded"
+        );
+        coin_control(&mut p, true, 12, fields, [0; 16]).ok_or("inspect")?;
+        answer(&mut p, serde_json::json!({"result": "not_found"}))?;
+        assert!(p.confirmed.is_none());
+        Ok(())
+    }
+
     #[test]
     fn market_review_shows_2026_10_placement_fee() {
         for (action, price, fee) in [(2, 25, 25), (3, 2_500_001, 2_500_000)] {

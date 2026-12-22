@@ -346,3 +346,43 @@ fn market_detail_queries_distinguish_metadata_refusal_and_statistics_throttle() 
     }
     Ok(())
 }
+
+fn market_reply(action: u8, code: u8) -> MarketResponse {
+    MarketResponse {
+        status: CommandStatus::Accepted,
+        reply: Some(market::MarketReply {
+            action,
+            code,
+            offer: [0; 16],
+            rows: vec![],
+        }),
+    }
+}
+
+#[test]
+fn a_refused_or_unsent_page_read_leaves_the_shown_page_number() -> Result<(), &'static str> {
+    let mut panel = MarketPanel {
+        selected: true,
+        view: MarketView::Own,
+        ..Default::default()
+    };
+    let next = request(&mut panel, Intent::NextPage).ok_or("next")?;
+    assert_eq!(next.0.page, 1);
+    apply_result(&mut panel, &market_reply(3, 15 + 1));
+    assert_eq!(panel.page, 0);
+    let next = request(&mut panel, Intent::NextPage).ok_or("next")?;
+    panel.cancel_send(&next);
+    assert_eq!(panel.page, 0);
+    request(&mut panel, Intent::NextPage).ok_or("next")?;
+    assert!(apply_result(&mut panel, &market_reply(3, 1)));
+    assert_eq!(panel.page, 1);
+    Ok(())
+}
+
+#[test]
+fn an_activity_reset_keeps_the_negotiated_forge_tier_filter() {
+    let mut panel = MarketPanel::default();
+    panel.details.presentation_selected = true;
+    panel.reset_activity_scope();
+    assert!(panel.details.presentation_selected);
+}

@@ -98,6 +98,9 @@ impl Outbox {
 
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
+    pub(crate) fn bevy_stash_container_stowed(&self, quantity: u32) {
+        lock(&self.0).stash.container_stowed = Some(quantity);
+    }
     pub(crate) fn bevy_stash_carried(&self, handle: oteryn_session::ItemHandle, backpack: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.stash.backpack = backpack.then_some(handle);

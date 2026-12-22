@@ -163,6 +163,28 @@ mod tests {
     }
 
     #[test]
+    fn an_active_trade_partner_wins_over_an_earlier_choice() {
+        let other = EntityRef {
+            identity: [5; 16],
+            generation: 1,
+        };
+        let mut panel = PlayerTradePanel {
+            selected: true,
+            partner: Some(other),
+            state: Some(player_trade::State {
+                partner: Some(partner()),
+                phase: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        panel.items.inventory.entries.push(item());
+        assert!(!select_partner(&mut panel, other));
+        assert!(select_item(&mut panel, 0));
+        assert_eq!(panel.offer, Some((partner(), 1)));
+    }
+
+    #[test]
     fn picker_merges_visible_sources_without_duplicate_handles() {
         let mut items = TradeItems::default();
         items.inventory.entries.push(item());
