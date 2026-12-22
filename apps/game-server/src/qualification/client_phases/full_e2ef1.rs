@@ -594,7 +594,16 @@ mod e2ef1 {
             objects,
             |o| o.kind == ObjectKind::Door(AuthoredClosedDoor::Plain),
             3,
-            |_, _| true,
+            // The server walk needs a way to the door: a stand behind a wall is no far-use case.
+            |stand, o| {
+                route_with_landings(
+                    stand,
+                    |at| distance(at, o.at) == 1,
+                    |at| distance(at, o.at) <= 3,
+                    |at, direction| destination(world, at, direction),
+                )
+                .is_some()
+            },
         )
         .await?;
         let before = tile(client.world_spatial().actor_position)?;
@@ -898,6 +907,10 @@ mod e2ef1 {
             with_peer_liveness(peer, town_actions::walk_town_actions(client, world, &back)).await
         }
         .await;
+        // `and` keeps only the first error, and a failed return leaves the logout in-fight.
+        if let Err(error) = &left {
+            evidence(&format!("E2EF1_GAP row=M04 case=return error={error}"));
+        }
         player.and(creature).and(left)
     }
     fn push_creature_return_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
@@ -926,14 +939,25 @@ mod e2ef1 {
         walk(peer, world, &path).await?;
         let original = tile(peer.world_spatial().actor_position)?;
         let reference = own(peer)?.entity;
-        until_with_peer(client, peer, |c| {
+        let seen = until_with_peer(client, peer, |c| {
             c.world_entities().is_some_and(|entities| {
                 entities
                     .get(&reference)
                     .is_some_and(|e| e.position == position(original, basis))
             })
         })
-        .await?;
+        .await;
+        if let Err(error) = seen {
+            return Err(format!(
+                "{error}: actor at {here:?} does not see peer at {original:?} after {} steps; seen={:?}",
+                path.len(),
+                client
+                    .world_entities()
+                    .and_then(|entities| entities.get(&reference))
+                    .map(|e| e.position)
+            )
+            .into());
+        }
         if push(client, reference, here).await? != 5 {
             return Err("occupied push destination did not refuse NotEnoughRoom".into());
         }
