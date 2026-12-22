@@ -11,7 +11,7 @@ use oteryn_session::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Window {
     /// The body's scroll offset, carried over a rebuild.
-    pub scroll: Vec2,
+    pub scroll: IVec2,
     pub handle: ItemHandle,
     pub minimized: bool,
     pub containers_first: bool,
@@ -53,7 +53,7 @@ impl Window {
             rows: view.capacity.div_ceil(4).min(5),
             name: None,
             name_requested: false,
-            scroll: Vec2::ZERO,
+            scroll: IVec2::ZERO,
         }
     }
 }
@@ -281,7 +281,7 @@ pub(super) fn body(
                 ..default()
             },
             ScrollArea,
-            ScrollPosition(window.scroll),
+            ScrollPosition(window.scroll.as_vec2()),
             Body(view.view_id, view.container_handle),
         ))
         .id();

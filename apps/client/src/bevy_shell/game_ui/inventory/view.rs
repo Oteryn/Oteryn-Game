@@ -172,7 +172,7 @@ pub(super) fn project(
                 .get_mut(&body.0)
                 .filter(|window| window.handle == body.1)
             {
-                window.scroll = scroll.0;
+                window.scroll = scroll.0.round().as_ivec2();
             }
         }
     }

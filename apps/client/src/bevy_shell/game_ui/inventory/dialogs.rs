@@ -30,7 +30,7 @@ pub(super) fn button(
 fn refocus_amount(
     event: On<bevy::picking::events::PointerRelease>,
     controls: Query<&Control>,
-    fields: Query<(Entity, &Field)>,
+    fields: Query<(Entity, &super::amount::Field)>,
     focus: Option<ResMut<bevy::input_focus::InputFocus>>,
 ) {
     let Ok(Control::Count(prompt, _) | Control::All(prompt)) = controls.get(event.entity) else {
