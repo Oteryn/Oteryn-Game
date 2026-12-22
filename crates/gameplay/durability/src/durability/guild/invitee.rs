@@ -1,6 +1,25 @@
 //! Resolve an untrusted name to native Character data, never to an authorization fact.
 use crate::durability::db::commit_semantic_read;
 use super::*;
+
+/// The living Character of the actor's World with this name.
+pub(in crate::durability) async fn character_by_name(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    name: &GuildName,
+) -> Result<Option<CharacterId>> {
+    let target: Option<String> = sqlx::query_scalar(
+        "SELECT character_id::text FROM game_character_roots WHERE world_id=encode($1,'hex')::uuid AND lifecycle=1 AND name_key=$2 LIMIT 1",
+    )
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .bind(name.comparison_key())
+    .fetch_optional(&mut **tx)
+    .await?;
+    target
+        .map(|target| CharacterId::from_bytes(uuid_text(&target)?).map_err(|_| invalid()))
+        .transpose()
+}
+
 impl DurabilityRoot {
     /// Reuse the original target on replay so a later rename/deletion cannot redirect an
     /// ambiguous command. The writer still checks the original wire digest and all authority.
@@ -34,13 +53,7 @@ impl DurabilityRoot {
                         .await?;
                         let target = match original {
                             Some(target) => Some(target),
-                            None => sqlx::query_scalar(
-                                "SELECT character_id::text FROM game_character_roots WHERE world_id=encode($1,'hex')::uuid AND lifecycle=1 AND name_key=$2 LIMIT 1",
-                            )
-                            .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                            .bind(name.comparison_key())
-                            .fetch_optional(&mut *tx)
-                            .await?,
+                            None => return character_by_name(&mut tx, &fence, &name).await,
                         };
                         target.map(|target| {
                             CharacterId::from_bytes(uuid_text(&target)?).map_err(|_| invalid())

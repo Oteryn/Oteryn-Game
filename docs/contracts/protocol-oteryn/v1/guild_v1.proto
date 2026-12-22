@@ -19,6 +19,7 @@ message GuildIntent {
     GuildTarget kick = 5;
     GuildSetRank set_rank = 6;
     GuildTarget revoke_invite = 7;
+    GuildInvite revoke_invite_by_name = 8; // requires capability 801
   }
 }
 // Native GuildResult.code()+1: OK=1, NOT_ALLOWED=2, ALREADY_IN_GUILD=3,

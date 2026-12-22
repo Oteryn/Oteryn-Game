@@ -14,7 +14,7 @@ use super::{
     },
 };
 use cap_fs_ext::DirExt;
-use cap_std::fs::{Dir, Metadata};
+use cap_std::fs::{Dir, Metadata, MetadataExt as _};
 use oteryn_admin_contracts::{HostHash, HostId};
 use oteryn_gameplay_node_files::operator_files::{
     LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES, hex_bytes,
@@ -151,7 +151,8 @@ impl NodeStore {
         match directory(&staging, target.as_str(), owner) {
             // The switch stages it.
             Err(StagedError::Missing) => {}
-            _ => drop(service_nodespec(&staging, &target, owner)?),
+            Err(error) => return Err(error),
+            Ok(_) => drop(service_nodespec(&staging, &target, owner)?),
         }
         Ok(target)
     }
@@ -226,7 +227,11 @@ fn launch(root: &Dir, binding: &str, owner: u32) -> Result<[u8; 32], StagedError
         return Err(StagedError::UnsafeLayout);
     }
     let staged = directory(&directory(root, LAUNCH.staging, owner)?, binding, owner)?;
-    let (bytes, _) = read(&staged, AUTHORIZATION, MAX_OPERATOR_FILE_BYTES, owner)?;
+    let (bytes, metadata) = read(&staged, AUTHORIZATION, MAX_OPERATOR_FILE_BYTES, owner)?;
+    // The file holds the launch secret.
+    if metadata.mode() & 0o077 != 0 {
+        return Err(StagedError::UnsafeLayout);
+    }
     let mismatch = |_| StagedError::DigestMismatch;
     let file = LaunchAuthorizationFile::decode(&bytes).map_err(mismatch)?;
     if file.launch_binding != binding {

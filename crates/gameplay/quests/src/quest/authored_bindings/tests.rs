@@ -473,14 +473,17 @@ fn dreamer_published_predecessor_defaults_to_unentered_and_keeps_puzzle_progress
     let entrance = active
         .track(ENTRANCE_TRACK)
         .ok_or("Dreamer entrance track")?;
-    assert_eq!(
-        defaults
-            .get(ENTRANCE_TRACK)
-            .copied()
-            .unwrap_or(entrance.initial),
-        0
-    );
+    // The predecessor's absent -1 is outside the new tracks. It must not come back as a
+    // default, so the entrance starts at the new route's zero.
+    assert_eq!((entrance.min, entrance.initial), (0, 0));
+    assert_eq!(defaults.get(ENTRANCE_TRACK), None);
     assert!(active.track(terminal).is_some());
-    assert!(!defaults.contains_key(terminal));
+    assert_eq!(defaults.get(terminal), None);
+    // No default can stand for another quest's track or a value the track refuses.
+    for (key, value) in defaults {
+        let track = active.track(key).ok_or("default without a track")?;
+        assert_eq!(track.quest, quest, "{key}");
+        assert!((track.min..=track.max).contains(value), "{key}");
+    }
     Ok(())
 }

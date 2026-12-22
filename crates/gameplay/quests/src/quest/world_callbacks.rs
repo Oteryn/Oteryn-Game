@@ -1564,7 +1564,8 @@ fn load_callback_documents(
     );
     callbacks.extend(parse(spike_mound::DOCUMENT)?);
     let shared_count = callbacks.len();
-    for (name, text) in entries {
+    let mut owners = Vec::new();
+    for &(name, text) in entries {
         let added = parse_entry(text).map_err(|error| format!("{name}: {error}"))?;
         if callbacks.len() + added.len() > MAX_EMBEDDED_CALLBACKS {
             return Err(format!("{name}: callback runtime registry bounds"));
@@ -1575,11 +1576,13 @@ fn load_callback_documents(
         {
             return Err(format!("{name}: callback outside runtime scope"));
         }
+        owners.extend(added.iter().map(|callback| (callback.key.clone(), name)));
         callbacks.extend(added);
     }
-    counterparts::apply(&mut callbacks, counterpart_entries)?;
+    let named = |error| crate::r4_entries::name_entries(error, &owners);
+    counterparts::apply(&mut callbacks, counterpart_entries).map_err(named)?;
     for (index, callback) in callbacks.iter().enumerate().skip(shared_count) {
-        validate_entry_ownership(callback, callbacks[..index].iter())?;
+        validate_entry_ownership(callback, callbacks[..index].iter()).map_err(named)?;
     }
     callbacks.sort_by(|left, right| left.key.cmp(&right.key));
     Ok(callbacks)
@@ -1594,19 +1597,30 @@ pub fn validate_callbacks(callbacks: &[Callback]) -> Result<(), String> {
 }
 
 fn validate_definition_targets(callbacks: &[Callback]) -> Result<(), String> {
-    let mut pairs = BTreeSet::new();
+    match shared_definition_target(callbacks) {
+        Some((left, right)) => Err(format!(
+            "{left} and {right}: duplicate definition-target callback tool"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The keys of two rows that accept one tool on one target definition.
+pub(super) fn shared_definition_target(callbacks: &[Callback]) -> Option<(&str, &str)> {
+    let mut owners = BTreeMap::new();
     for callback in callbacks {
         if let (Some(target), Some(tool)) = (
             &callback.selector.target_definition,
             &callback.item_on_target,
-        ) && std::iter::once(&tool.item)
-            .chain(&tool.alternatives)
-            .any(|source| !pairs.insert((target, source)))
-        {
-            return Err("duplicate definition-target callback tool".into());
+        ) {
+            for source in std::iter::once(&tool.item).chain(&tool.alternatives) {
+                if let Some(first) = owners.insert((target, source), callback.key.as_str()) {
+                    return Some((first, callback.key.as_str()));
+                }
+            }
         }
     }
-    Ok(())
+    None
 }
 
 fn validate_entry_ownership<'a>(
@@ -1614,32 +1628,7 @@ fn validate_entry_ownership<'a>(
     peers: impl Iterator<Item = &'a Callback>,
 ) -> Result<(), String> {
     for peer in peers {
-        let same_mount = callback
-            .effects
-            .mount_reward
-            .as_ref()
-            .is_some_and(|reward| {
-                peer.effects
-                    .mount_reward
-                    .as_ref()
-                    .is_some_and(|other| reward.mount == other.mount)
-            });
-        let same_outfit = callback
-            .effects
-            .outfit_reward
-            .as_ref()
-            .is_some_and(|reward| {
-                peer.effects
-                    .outfit_reward
-                    .as_ref()
-                    .is_some_and(|other| reward == other)
-            });
-        if callback.key == peer.key
-            || same_mount
-            || same_outfit
-            || (callback.trigger == peer.trigger
-                && selectors_share_event(&callback.selector, &peer.selector))
-        {
+        if shares_ownership(callback, peer) || shares_event(callback, peer) {
             return Err(format!(
                 "callback {} conflicts with {}",
                 callback.key, peer.key
@@ -1647,6 +1636,28 @@ fn validate_entry_ownership<'a>(
         }
     }
     Ok(())
+}
+
+/// Both rows claim one key, mount or outfit.
+pub(super) fn shares_ownership(left: &Callback, right: &Callback) -> bool {
+    let mounts = left
+        .effects
+        .mount_reward
+        .as_ref()
+        .zip(right.effects.mount_reward.as_ref());
+    let outfits = left
+        .effects
+        .outfit_reward
+        .as_ref()
+        .zip(right.effects.outfit_reward.as_ref());
+    left.key == right.key
+        || mounts.is_some_and(|(left, right)| left.mount == right.mount)
+        || outfits.is_some_and(|(left, right)| left == right)
+}
+
+/// Both rows can answer one World event.
+pub(super) fn shares_event(left: &Callback, right: &Callback) -> bool {
+    left.trigger == right.trigger && selectors_share_event(&left.selector, &right.selector)
 }
 
 fn selectors_share_event(left: &Selector, right: &Selector) -> bool {
@@ -1717,10 +1728,16 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 .as_ref()
                 .is_some_and(|target| startup_targets.insert((target.position, target.ordinal)))
         {
-            return Err("duplicate startup transform target".into());
+            return Err(format!(
+                "callback {}: duplicate startup transform target",
+                callback.key
+            ));
         }
         if !random_outcome::valid_pair(callback, callbacks) {
-            return Err("invalid random callback pair".into());
+            return Err(format!(
+                "callback {}: invalid random callback pair",
+                callback.key
+            ));
         }
         if let Some(fallback) = callback.vampire_coffin_fallback()
             && !callbacks.iter().any(|ordinary| {
@@ -1749,7 +1766,10 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                         })
             })
         {
-            return Err("weakened coffin requires its matching source selector".into());
+            return Err(format!(
+                "callback {}: weakened coffin requires its matching source selector",
+                callback.key
+            ));
         }
         if callback
             .item_on_target
@@ -1757,13 +1777,22 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
             .is_some_and(|item| item.selected_instance)
             && !callback.requires_world_admission
         {
-            return Err("selected callback source requires World admission".into());
+            return Err(format!(
+                "callback {}: selected callback source requires World admission",
+                callback.key
+            ));
         }
         if callback.item_reward.is_some() && callback.effects.item_reward.is_some() {
-            return Err("duplicate item reward participant".into());
+            return Err(format!(
+                "callback {}: duplicate item reward participant",
+                callback.key
+            ));
         }
         if !keys.insert(&callback.key) {
-            return Err("duplicate callback across registries".into());
+            return Err(format!(
+                "callback {}: duplicate callback across registries",
+                callback.key
+            ));
         }
         if callback.selector.target_definition.is_some() {
             continue;
@@ -1790,8 +1819,10 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         ))
         .map_err(|error| error.to_string())?;
         let peers = selectors.entry(selector).or_default();
-        if peers.len() >= MAX_EFFECTS
-            || peers.iter().any(|peer| {
+        let rival = if peers.len() >= MAX_EFFECTS {
+            peers.first()
+        } else {
+            peers.iter().find(|&peer| {
                 let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
                     || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
                 let separate_mounds = spike_mound::chances(peer)
@@ -1815,8 +1846,12 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !(selector_gates::disjoint(peer, callback)
                         && selector_partitions::disjoint(peer, callback))
             })
-        {
-            return Err("duplicate callback selector across registries".into());
+        };
+        if let Some(rival) = rival {
+            return Err(format!(
+                "callback {} and {}: duplicate callback selector across registries",
+                rival.key, callback.key
+            ));
         }
         peers.push(callback);
     }
@@ -3139,6 +3174,8 @@ mod qc_twenty_miles_tests;
 
 #[cfg(test)]
 mod scene_tests;
+#[cfg(test)]
+mod shared_event_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3184,6 +3221,18 @@ mod tests {
             .err()
             .ok_or("duplicate placement was admitted")?;
         assert!(error.contains("conflicts with"), "{error}");
+        assert!(error.starts_with("collision.json: "), "{error}");
+
+        // Two entries on one placement: the error names both files.
+        let mut second = added.clone();
+        second.key.push_str("-second");
+        let error = load_callback_documents(
+            &[("first.json", &valid), ("second.json", &wire(&second))],
+            &[],
+        )
+        .err()
+        .ok_or("duplicate selector was admitted")?;
+        assert!(error.starts_with("first.json, second.json: "), "{error}");
 
         let duplicate = wire(original);
         for bad in [
@@ -4025,11 +4074,12 @@ mod tests {
             .ok_or("triangle callback")?;
         let mut alias = original.clone();
         alias.key = "oteryn:quest-callback/triangle-selector-alias".into();
-        // Isolate the duplicate selector from the separate registry size bound.
-        assert_eq!(
-            validate_registry(&[original, alias]),
-            Err("duplicate callback selector across registries".into())
+        let expected = format!(
+            "callback {} and {}: duplicate callback selector across registries",
+            original.key, alias.key
         );
+        // Isolate the duplicate selector from the separate registry size bound.
+        assert_eq!(validate_registry(&[original, alias]), Err(expected));
         Ok(())
     }
 

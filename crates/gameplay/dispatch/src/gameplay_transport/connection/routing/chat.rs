@@ -46,6 +46,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         let Ok(intent) = guild_guest::decode_intent(command.payload) else {
             return Some(Dispatch::Unregistered);
         };
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(intent.required_capability())
+        {
+            return Some(Dispatch::Unregistered);
+        }
         return Some(
             match authority
                 .chat_guild_guest_intent(*admitted, intent)

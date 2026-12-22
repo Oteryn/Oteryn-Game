@@ -37,12 +37,12 @@ fn stage(root: &NodeRoot, build: &[u8], pins: &str) -> Result<String, WireError>
     );
     let package = hex(manifest.as_bytes());
     let release = root.path("releases").join(&package);
-    fs::create_dir_all(release.join("bin"))?;
-    fs::create_dir(release.join("nodespec"))?;
-    fs::write(release.join("nodespec/content.toml"), pins)?;
-    fs::write(release.join("SHA256SUMS"), manifest)?;
+    files::create_dir_all(release.join("bin"))?;
+    files::create_dir(release.join("nodespec"))?;
+    files::write(release.join("nodespec/content.toml"), pins)?;
+    files::write(release.join("SHA256SUMS"), manifest)?;
     let binary = release.join("bin/oteryn-game-server");
-    fs::write(&binary, build)?;
+    files::write(&binary, build)?;
     fs::set_permissions(binary, fs::Permissions::from_mode(0o755))?;
     Ok(package)
 }
@@ -86,13 +86,13 @@ impl Deployment {
 
     /// Build two carries `next`. The node runs the pins of content one.
     fn with_pins(next: &str) -> Result<Self, WireError> {
-        let root = NodeRoot::new(&["launch-1", "launch-2"])?;
+        let root = NodeRoot::new(&["launch-1", "launch-2", "launch-3"])?;
         let old = stage(&root, b"build one", &pins("one", 10))?;
         let new = stage(&root, b"build two", next)?;
         let text = spec(&pins("one", 10));
         let spec = hex(text.as_bytes());
-        fs::create_dir_all(root.path("nodespecs").join(&spec))?;
-        fs::write(root.path("nodespecs").join(&spec).join("node.toml"), text)?;
+        files::create_dir_all(root.path("nodespecs").join(&spec))?;
+        files::write(root.path("nodespecs").join(&spec).join("node.toml"), text)?;
         std::os::unix::fs::symlink(
             format!("../nodespecs/{spec}"),
             root.path("activation/nodespec"),
@@ -303,7 +303,7 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
                 deployment.host.store.as_mut().ok_or("no store")?.rules_abi = None;
             }
             "unstaged" => release["package_digest"] = json!("5".repeat(64)),
-            "damaged" => fs::write(
+            "damaged" => files::write(
                 deployment
                     .root
                     .path("releases")
@@ -327,8 +327,8 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
                     .root
                     .path("nodespecs")
                     .join(deployment.next_spec()?);
-                fs::create_dir(&staged)?;
-                fs::write(staged.join("node.toml"), "[listener]\n")?;
+                files::create_dir(&staged)?;
+                files::write(staged.join("node.toml"), "[listener]\n")?;
             }
             // Root can read it, the service account cannot.
             "closed configuration" | "closed configuration directory" => {
@@ -336,9 +336,9 @@ async fn deploy_refuses_failed_local_preconditions_while_the_node_runs() -> Resu
                     .root
                     .path("nodespecs")
                     .join(deployment.next_spec()?);
-                fs::create_dir(&staged)?;
+                files::create_dir(&staged)?;
                 let file = staged.join("node.toml");
-                fs::write(&file, deployment.next_text()?)?;
+                files::write(&file, deployment.next_text()?)?;
                 let (path, mode) = if case == "closed configuration" {
                     (file, 0o600)
                 } else {
@@ -458,7 +458,7 @@ async fn an_interruption_between_the_links_keeps_both_pairs() -> Result<(), Wire
         let arguments = arguments(bench, &deployment.new, "forward")?;
         let wire = deployment.wire(&state, arguments, false)?;
         if case == "failure" {
-            fs::write(deployment.root.path("activation/.fail-second-rename"), b"")?;
+            files::write(deployment.root.path("activation/.fail-second-rename"), b"")?;
         } else {
             // The journal of a supervisor that died after the exit, with the
             // first link moved as a crash between the renames leaves it.
@@ -639,7 +639,8 @@ async fn a_release_that_does_not_start_is_rolled_back_after_the_incident_is_clea
     let incident = last(&state)?.accepted.audit_id.clone();
     host.fail.set(None);
     host.unit.replace(UnitState::Failed);
-    host.next.replace(Some("launch-1".into()));
+    // The failed start used launch-2, and a launch is good for one start.
+    host.next.replace(Some("launch-3".into()));
 
     let rollback = undrained(bench, &deployment.old, "rollback")?;
     let wire = deployment.wire(&state, rollback.clone(), false)?;
@@ -680,6 +681,10 @@ async fn a_release_that_does_not_start_is_rolled_back_after_the_incident_is_clea
     assert_eq!(
         deployment.root.selected("current")?,
         Path::new("../releases").join(&deployment.old)
+    );
+    assert_eq!(
+        deployment.root.selected("launch")?,
+        Path::new("../launches/launch-3")
     );
     // The values return. The file is rewritten, so its digest differs.
     assert_eq!(

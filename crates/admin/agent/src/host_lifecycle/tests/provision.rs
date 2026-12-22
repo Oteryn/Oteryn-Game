@@ -16,8 +16,8 @@ impl Profile {
     fn new() -> Result<Self, WireError> {
         let root = NodeRoot(TestDirectory::new()?);
         let profiles = TestDirectory::new()?;
-        fs::create_dir(profiles.0.join("local-world"))?;
-        fs::write(profiles.0.join("local-world/node.toml"), SPEC)?;
+        files::create_dir(profiles.0.join("local-world"))?;
+        files::write(profiles.0.join("local-world/node.toml"), SPEC)?;
         Ok(Self {
             root,
             profiles,
@@ -158,8 +158,8 @@ async fn provisioning_never_selects_a_configuration_the_service_cannot_read()
     for closed in ["", "node.toml"] {
         let profile = Profile::new()?;
         let staged = profile.root.path("nodespecs").join(hex(SPEC.as_bytes()));
-        fs::create_dir_all(&staged)?;
-        fs::write(staged.join("node.toml"), SPEC)?;
+        files::create_dir_all(&staged)?;
+        files::write(staged.join("node.toml"), SPEC)?;
         let mode = if closed.is_empty() { 0o700 } else { 0o600 };
         fs::set_permissions(staged.join(closed), fs::Permissions::from_mode(mode))?;
         let bench = Bench::new()?;

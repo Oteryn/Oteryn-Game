@@ -8,6 +8,7 @@
 
 mod offline;
 
+use oteryn_game_server::character_bootstrap_intent::CharacterInterpretationV1;
 use oteryn_game_server::character_recovery_fence::CharacterRecoveryStore;
 use oteryn_game_server::content::{
     qualify_native_entry_room, qualify_native_entry_room_from_gameplay_manifest,
@@ -854,6 +855,16 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 ))),
             }
         }
+        Some("active-interpretation") => {
+            arguments.finish()?;
+            let active = operator
+                .root
+                .active_character_interpretation()
+                .await
+                .map_err(|error| Failure::Unavailable(format!("interpretation: {error:?}")))?;
+            event(&active_interpretation_line(active.as_ref()));
+            Ok(())
+        }
         Some("bootstrap") => {
             // The operator supplies only the intent's operation id; the node
             // reads the intent and current account security itself (D2).
@@ -872,9 +883,21 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             }
         }
         _ => Err(Failure::Usage(
-            "character fresh-store|restore|interpretation|bootstrap; keep every node stopped until restore reports acknowledged",
+            "character fresh-store|restore|interpretation|active-interpretation|bootstrap; keep every node stopped until restore reports acknowledged",
         )),
     }
+}
+
+/// The one line `deploy-ops.sh interpretation_check` parses; its tokens hold no spaces.
+fn active_interpretation_line(active: Option<&(i64, CharacterInterpretationV1)>) -> String {
+    let Some((revision, interpretation)) = active else {
+        return "character_interpretation=none".into();
+    };
+    let [profile, ruleset, content, starter] = interpretation.revisions();
+    format!(
+        "character_interpretation=active revision={revision} profile={profile} \
+         ruleset={ruleset} content={content} starter={starter}"
+    )
 }
 
 fn restore_store_client(
@@ -2917,6 +2940,22 @@ node_identities = ["status.test"]
             assert_eq!(failure.kind().code().number, number);
         }
     }
+    #[test]
+    fn active_interpretation_prints_the_line_the_deploy_wrapper_parses() -> Result<(), String> {
+        assert_eq!(
+            active_interpretation_line(None),
+            "character_interpretation=none"
+        );
+        let active = CharacterInterpretationV1::new("profile.1", "rules:1", "content_1", "s-1")
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            active_interpretation_line(Some(&(7, active))),
+            "character_interpretation=active revision=7 profile=profile.1 \
+             ruleset=rules:1 content=content_1 starter=s-1"
+        );
+        Ok(())
+    }
+
     #[test]
     fn projection_resync_connects_only_the_projection_login() {
         let database = |username: &str, password: &str| {

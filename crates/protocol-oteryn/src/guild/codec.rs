@@ -109,11 +109,15 @@ pub fn encode_guild_intent(intent: &GuildIntent) -> WireResult<Vec<u8>> {
             put(&mut b, 1, name.as_bytes());
             1
         }
-        GuildIntent::Invite { guild, name } => {
+        GuildIntent::Invite { guild, name } | GuildIntent::RevokeInviteByName { guild, name } => {
             bounded(name.as_bytes(), 29)?;
             put(&mut b, 1, guild);
             put(&mut b, 2, name.as_bytes());
-            2
+            if matches!(intent, GuildIntent::Invite { .. }) {
+                2
+            } else {
+                8
+            }
         }
         GuildIntent::Kick { guild, character } | GuildIntent::RevokeInvite { guild, character } => {
             put(&mut b, 1, guild);
@@ -151,7 +155,7 @@ pub fn encode_guild_intent(intent: &GuildIntent) -> WireResult<Vec<u8>> {
 }
 pub fn decode_guild_intent(bytes: &[u8]) -> WireResult<GuildIntent> {
     bounded(bytes, MAX_GUILD_REQUEST_BYTES)?;
-    let (tag, b) = one(bytes, 7)?;
+    let (tag, b) = one(bytes, 8)?;
     let count = match tag {
         1 | 3 | 4 => 1,
         6 => 4,
@@ -170,10 +174,12 @@ pub fn decode_guild_intent(bytes: &[u8]) -> WireResult<GuildIntent> {
     if tag == 4 {
         return Ok(GuildIntent::Leave { guild });
     }
-    if tag == 2 {
-        return Ok(GuildIntent::Invite {
-            guild,
-            name: text(required(&f, 2)?, 29)?,
+    if matches!(tag, 2 | 8) {
+        let name = text(required(&f, 2)?, 29)?;
+        return Ok(if tag == 2 {
+            GuildIntent::Invite { guild, name }
+        } else {
+            GuildIntent::RevokeInviteByName { guild, name }
         });
     }
     let character = uuid(required(&f, 2)?)?;

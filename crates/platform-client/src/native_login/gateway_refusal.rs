@@ -378,6 +378,8 @@ pub(super) fn parse_refusal(
                     row.1,
                     GatewayErrorCode::UnsupportedVersion
                         | GatewayErrorCode::OfferUnsupported
+                        | GatewayErrorCode::ClientUpdateRequired
+                        | GatewayErrorCode::Maintenance
                         | GatewayErrorCode::AuthenticationRequired
                         | GatewayErrorCode::RateLimited
                         | GatewayErrorCode::Unavailable
