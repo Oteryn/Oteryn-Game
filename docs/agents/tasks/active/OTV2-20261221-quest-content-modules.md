@@ -7,16 +7,16 @@ mode: IMPLEMENT
 status: implementing
 repository: Oteryn/Oteryn-Game
 base_branch: staging
-branch: claude/happy-davinci-ijz3wy-qjd
+branch: claude/happy-davinci-ijz3wy-qfix
 issue: 1622
-pr: 4133
-base_sha: 3dc7c9cd74db8d465a3c58a2b7c02dec08e6e8fe
+pr: null
+base_sha: a4f44a9a8e779bd2046e6aa401dafa7be8aa57ea
 head_sha: null
 final_head_sha: null
 final_head_frozen_at: null
 owner: content lane (S5)
 created_at: 2026-12-21T21:20:00Z
-updated_at: 2026-12-22T09:35:00Z
+updated_at: 2026-12-22T17:10:00Z
 execution_policy: continuous_progress
 owned_paths:
   - crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/
@@ -70,9 +70,8 @@ written by the capture test, which also compares it. A Quest PR never adds a lin
 
 ## Step 3: a Quest journey is a JSON document
 
-Loader, runner and 32 fixed slices are written. Pilots: `geomancer` (journey) and
-`windward_survey` (slice). Next: Ghoul Room, Quarry Survey and Labyrinth Supplies, then a PR
-with two documents and no `.rs` file.
+Merged with step 2 in #4133: loader, runner and 32 fixed slices. Pilots: `geomancer`
+(journey) and `windward_survey` (slice).
 
 Backlog of the reviews of the joined branch (P2):
 
@@ -81,6 +80,31 @@ Backlog of the reviews of the joined branch (P2):
   older content defects that the pair list made visible.
 - The server boot reports only `quest state catalogue` for a refused overlap.
 - The pair list test compares bytes, so it fails on a CRLF checkout.
+
+## Step 4: Quest identity leaves production Rust
+
+Rule approved by the owner on 2026-12-22: Quest keys, NPCs, positions and stages live only in
+JSON. A Quest PR has no `.rs` file; a PR for a new mechanic adds the kind, its schema, its
+runner step and one pilot document. Older Quests are moved too, so there is one standard.
+
+This part moves 50 journal files, the predecessor choices of changed Quests, the
+personal event policies and the World coal contributions to entry files, and adds the journey documents that the runner can
+play. `quest_key_literals_tests.rs` refuses a new Quest key literal in production Rust; its list
+names the 141 files that still hold some.
+
+The 11 tests that failed on PostgreSQL after #4133, and their result on the runners at
+`ddb90ebe3d`:
+
+| Test | Result | Cause of the failure |
+|---|---|---|
+| `quest_catalogue_chests_a_m_…_slice_4_of_8`, `…_slice_6_of_8` | pass | the WSL clock stepped back during the run |
+| `…_every_supported_…_slice_1`, `_15`, `_20_of_24` | pass | chest fixtures without the state a player has |
+| `quest_journey_documents_slice_01` | pass | not established |
+| `quest_catalogue_chests_qchk8_strong_potions_…` | pass | chest fixture |
+| `quest_catalogue_chests_qchk4_beregar_…` | pass | fixture character without Premium |
+| `quest_journey_allowlist_entries_still_occur` | pass | obsolete rows |
+| `quest_data_journeys` | fail | all 24 journeys complete; the test expected 23. Corrected after the run |
+| `compiled_native_quest_journeys_postgres` | fail | `pilgrimage_of_ashes`: join refused with 1051 before the first step. Open |
 
 ## Invariants and checks
 
