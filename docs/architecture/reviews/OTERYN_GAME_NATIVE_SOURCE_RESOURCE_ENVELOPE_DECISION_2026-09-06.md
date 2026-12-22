@@ -127,3 +127,22 @@ Smaller configured profiles are unsupported in this first slice. This explicitly
 Every existing hard maximum, accounting scope, transport restriction, source-age/provenance rule, slot reservation and custody obligation, retained durable floor/receipt obligation and failure classification remains binding. Registration neither activates runtime defaults nor proves enforcement, production capacity or actual source availability.
 
 **Must decide now: YES.** Registry #342 cannot populate required configuration ranges faithfully while lower endpoints remain unspecified. Smaller ranges need not be selected now: no demonstrated source interoperability or product requirement needs them. The cost is no downward cap tuning in the first slice; slow dependencies may remain unavailable under already accepted deadlines. Reopen on a concrete constrained deployment, valid producer incompatibility, security finding or measured resource behavior. No general configuration policy, technology, capacity target, retention policy or external write authority is selected. Validate exact dimensional mapping and independent review before protected acceptance; runtime qualification remains the owning implementation's separate obligation.
+
+## 9. Shared fresh trust read — amendment 2026-12-22
+
+The owner approved this on 2026-12-22 (decision 3 in chapter 9 of
+`OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2026-12-22.md`). It replaces, for the **fresh signing trust only**,
+the sentence "Automatic retries, background refresh loops and coalesced waiter fan-out are disabled in this
+slice". Account security belongs to one account and is still read for each login. Recovery trust is unchanged.
+
+- Logins with the same signing key share one read. An accepted read answers later logins for 2,000
+  milliseconds, counted from the start of its exchange.
+- The read is made on demand by a login, through the same slot, queue and publication as before. There is no
+  periodic loop: a node without logins asks Platform nothing.
+- A refusal answers only the logins that already waited for it. Nobody retries on their behalf.
+- At most 200 logins wait for shared reads at one time, each for at most 5,000 milliseconds
+  (`NSRC-EXCHANGE` and `NSRC-PUBLISH` of the read they wait for). At most 64 keys are remembered, because the
+  key id comes from a grant that is not yet authenticated. Beyond a bound the login gets "unavailable".
+- The five-second source age does not change. The composition and the commit check it on the stored
+  observation. A revocation can be seen up to the reuse age later than with a read per login, which stays
+  inside the five seconds.

@@ -25,6 +25,8 @@ use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+mod shared_trust;
+
 const FRESH_ISSUER: &str = "urn:oteryn:platform:game-admission";
 const FRESH_PROFILE: &str = "oteryn-pre-admission-v1";
 const FRESH_KEY_PURPOSE: &str = "fresh_admission";
@@ -208,6 +210,8 @@ pub struct FreshEvidenceSource {
     /// Slots reserved in this process for demands between their pre-exchange
     /// reconciliation and the end of their publication task.
     reserved: Arc<AtomicUsize>,
+    /// The fresh signing trust all logins of this node share.
+    trust: shared_trust::SharedTrust,
 }
 
 /// One reserved end-to-end publication slot, released when dropped by the
@@ -237,6 +241,7 @@ impl FreshEvidenceSource {
             capacity: TransientCapacity::new(),
             publication: Arc::new(Mutex::new(())),
             reserved: Arc::new(AtomicUsize::new(0)),
+            trust: shared_trust::SharedTrust::default(),
         }
     }
 
@@ -272,7 +277,8 @@ impl FreshEvidenceSource {
             .await
     }
 
-    /// Fetches the account security and the fresh signing trust of `key_id`.
+    /// Fetches the account security. The fresh signing trust of `key_id` is the same for every
+    /// login, so logins share one read of it (see [`shared_trust`]).
     pub async fn refresh_fresh_admission(
         &self,
         root: &DurabilityRoot,
@@ -286,7 +292,11 @@ impl FreshEvidenceSource {
             key_id,
             key_purpose: FRESH_KEY_PURPOSE,
         };
-        self.fetch_and_accept(root, custody, &request, Operation::ReadFreshSigningTrustV1)
+        self.trust
+            .read_once(key_id, async || {
+                self.fetch_and_accept(root, custody, &request, Operation::ReadFreshSigningTrustV1)
+                    .await
+            })
             .await
     }
 
