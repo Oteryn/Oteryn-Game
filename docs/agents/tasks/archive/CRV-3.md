@@ -49,7 +49,8 @@ assertions are unchanged.
 
 - Two steps that arrive as one update also end the click walk.
 - A swapped slot whose cast index the catalog cannot name stays without a saved spell.
-- Battle list rows keep pointer focus, so Space after a click on a row can activate it again.
+- Battle list rows keep pointer focus, so Space or Enter after a click on a row can activate it
+  again. Keeping the row across list changes makes that focus last longer than before.
 - The item menu does not show separate Ctrl or Shift variants of its rows.
 
 ## Validation
