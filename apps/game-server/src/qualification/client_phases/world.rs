@@ -3169,10 +3169,12 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(261) {
-                verdict::indexed("G29.full", async {
-                    full_row_g29::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
+                character_prep::indexed_with_position_restore(
+                    "G29.full",
+                    clients,
+                    0,
+                    async |fixture| full_row_g29::run_packet(clients, fixture).await,
+                )
                 .await;
             }
             if e2e_row_selected(262) {

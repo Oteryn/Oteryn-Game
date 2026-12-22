@@ -4,16 +4,16 @@
 //! signed by the Platform; the game session (`oteryn-session`, `client-runtime`) has no bazaar
 //! command, capability or helper, so a player-driven dev client cannot send or show it. The row
 //! proves the one thing the dev client can do (the session offers no bazaar capability) and
-//! reports MISSING-CLIENT naming the route.
+//! ends FAIL naming what is needed and the route's decoder.
 use super::*;
 
-const SOURCE: &str = "source:crates/gameplay/native-admission-source/src/bazaar/mod.rs:315";
+const NEEDED: &str = "needed:signed-platform-bazaar-and-world-transfer-intent-source-and-login-challenge-endpoint;source:crates/gameplay/native-admission-source/src/bazaar/mod.rs:315";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(())) => ("MISSING-CLIENT", SOURCE.to_owned()),
+        Ok(Ok(())) => ("FAIL", NEEDED.to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
     };

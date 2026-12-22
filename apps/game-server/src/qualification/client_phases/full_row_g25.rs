@@ -1,15 +1,20 @@
 //! G25: review a 25-coin gift, then read the Platform wallet and the coin market
 //! listing from an authored depot. The review must leave the wallet and operation unchanged.
+//! The register entry also covers the coin market itself, and no offer is placed or accepted
+//! here, so a proven review still ends FAIL with that driver as the missing precondition. The
+//! node boot configures no Platform coin source, so today the wallet read already fails.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use sqlx::Connection;
+
+const NEEDED: &str = "needed:platform-coin-source-and-coin-market-offer-accept-driver";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(detail)) => ("PASS", token(&detail)),
+        Ok(Ok(detail)) => ("FAIL", format!("{NEEDED};proven={}", token(&detail))),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
     };
@@ -132,7 +137,7 @@ async fn body(client: &mut DevClientSession, world: &BundleWorld, peer: &str) ->
         json_call(client, coin_market::CAPABILITY, coin_market::COMMAND, &wallet).await?;
     if balance_before["result"] != "ok" {
         return Err(format!(
-            "step=balance observed={} needed=platform-coin-api-at-depot",
+            "step=balance observed={};needed:platform-coin-source-in-node-boot",
             result_of(&balance_before)
         )
         .into());
