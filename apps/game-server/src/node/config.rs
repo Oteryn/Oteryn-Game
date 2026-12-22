@@ -87,8 +87,8 @@ const fn default_handshake_deadline_ms() -> u64 {
 pub struct ListenerConfig {
     pub address: SocketAddr,
     pub entry_deadline_ms: u64,
-    /// Bound on the TLS handshake and the entry frame of a connection that holds one of the
-    /// `max_handshake_units`. `entry_deadline_ms` also covers its wait for the unit.
+    /// Longest time a connection keeps one of the `max_handshake_units` for its TLS handshake, or
+    /// for the body of a large entry frame. `entry_deadline_ms` covers the whole entry.
     #[serde(default = "default_handshake_deadline_ms")]
     pub handshake_deadline_ms: u64,
     pub max_connections: u32,

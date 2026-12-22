@@ -832,6 +832,71 @@ fn silent_peers_keep_a_login_out_for_the_handshake_deadline_only() -> Result<(),
     })
 }
 
+/// A client that opens its connection ahead of its first frame, as a reconnect does while the
+/// old connection still answers, holds no unit meanwhile and is served when it speaks.
+#[test]
+fn a_connection_opened_ahead_keeps_no_unit_and_may_speak_after_the_handshake_deadline()
+-> Result<(), Box<dyn Error>> {
+    runtime()?.block_on(async {
+        let material = material()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let limits = ListenerLimits::new(4, 1, Duration::from_secs(30))
+            .and_then(|limits| limits.with_handshake_deadline(Duration::from_secs(2)))
+            .ok_or("limits")?;
+        let authority = GatedAuthority::new(true);
+        let ends = Ends::default();
+        let shutdown = CancellationToken::new();
+        let serve = serve_listener(
+            &listener,
+            &material.server,
+            limits,
+            &authority,
+            &SecureIdentifiers,
+            &ends,
+            &shutdown,
+        );
+        let check = async {
+            let connector = material.client.clone();
+            let ahead = tokio::spawn(async move {
+                let mut stream = connector
+                    .connect(
+                        ServerName::try_from("localhost")?,
+                        TcpStream::connect(address).await?,
+                    )
+                    .await?;
+                settle(3_000).await;
+                stream.write_all(&padded_bootstrap_frame(0)).await?;
+                let mut prefix = [0u8; 4];
+                stream.read_exact(&mut prefix).await?;
+                let mut body = vec![0; u32::from_be_bytes(prefix) as usize];
+                stream.read_exact(&mut body).await?;
+                Ok::<_, Box<dyn Error + Send + Sync>>(body)
+            });
+            settle(500).await;
+            let login = tokio::time::timeout(
+                Duration::from_secs(20),
+                admit_client(material.client.clone(), address),
+            )
+            .await;
+            let ahead = tokio::time::timeout(Duration::from_secs(20), ahead).await;
+            shutdown.cancel();
+            (login, ahead)
+        };
+        let ((), (login, ahead)) = join(serve, check).await;
+        for accepted in [
+            login?.map_err(|error| error.to_string())?,
+            ahead??.map_err(|error| error.to_string())?,
+        ] {
+            assert_eq!(
+                decode_wire_envelope(&accepted)?.message_type(),
+                MessageType::ServerAccepted
+            );
+        }
+        Ok(())
+    })
+}
+
 /// 200 logins are inside the admission at once with 64 handshake units: none of them waits for
 /// a unit that another login keeps while it is admitted.
 #[test]
@@ -906,7 +971,7 @@ fn a_large_entry_frame_keeps_its_handshake_unit_through_admission() -> Result<()
         let first = tokio::spawn(admit_client_with(
             material.client.clone(),
             address,
-            padded_bootstrap_frame(64 * 1024),
+            padded_bootstrap_frame(48 * 1024),
         ));
         let serve = serve_listener(
             &listener,

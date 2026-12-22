@@ -398,7 +398,8 @@ const MAX_ENTRY_FRAME_WITHOUT_UNIT: usize = 32 * 1024;
 /// Pause after a listener accept error before accepting again.
 const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);
 
-/// Longest time a peer keeps its handshake unit for the TLS handshake and the entry frame.
+/// Longest time a peer keeps its handshake unit for the TLS handshake, and again for the body
+/// of a large entry frame.
 const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Caller-supplied listener budgets. Values may reduce, never exceed, the
@@ -412,7 +413,7 @@ pub struct ListenerLimits {
 }
 
 impl ListenerLimits {
-    /// Another bound than [`HANDSHAKE_DEADLINE`] on the handshake and the entry frame.
+    /// Another bound than [`HANDSHAKE_DEADLINE`] on the time a peer keeps its handshake unit.
     #[must_use]
     pub fn with_handshake_deadline(self, handshake_deadline: Duration) -> Option<Self> {
         (!handshake_deadline.is_zero()).then_some(Self {
@@ -556,7 +557,8 @@ pub struct GameplayListenerConfig {
     pub max_handshake_units: usize,
     /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
     pub entry_deadline: Duration,
-    /// Bound on TLS and the entry frame alone, while the connection holds a handshake unit.
+    /// Bound on TLS, or on the body of a large entry frame, while the connection holds a
+    /// handshake unit.
     pub handshake_deadline: Duration,
 }
 
