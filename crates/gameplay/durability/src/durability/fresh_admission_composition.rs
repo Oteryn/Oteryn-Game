@@ -205,7 +205,7 @@ async fn account_floor(
     .transpose()
 }
 
-/// The newest observation of one signing key. Migration 5207 gives this search
+/// The newest observation of one signing key. Migration 5212 gives this search
 /// its index, so an unknown key costs one step and not a walk of the history.
 const NEWEST_TRUST_OBSERVATION: &str = "SELECT source_revision::text, decision_identity, observed_at, semantic_facts \
      FROM game_durability_native_source_observation_history \
