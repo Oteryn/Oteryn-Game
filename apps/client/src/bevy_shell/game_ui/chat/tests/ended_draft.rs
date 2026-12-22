@@ -4,7 +4,7 @@ use super::{answer_composer, enter, message_menu_fixture};
 use crate::combat_input::{ChatCompletion, PlayCommand};
 use crate::play::{
     Outbox, PlayLink,
-    feature_0007_chat::protocol::{bevy_chat_fixture, chat_handoff_fixture},
+    feature_0007_chat::protocol::{bevy_chat_fixture, chat_handoff_fixture, edit_chat_fixture},
     play_channel,
 };
 use bevy::{prelude::*, text::EditableText, text::TextEdit};
@@ -149,45 +149,70 @@ fn a_queued_enter_never_sends_the_draft_of_a_channel_the_server_ended() -> TestR
 
 #[test]
 fn a_scope_handoff_discards_a_channel_draft_and_keeps_a_local_one() -> TestResult {
-    // `closed` counts the channels the server ended before the handoff.
-    for closed in [0, 1] {
-        for local in [false, true] {
-            for update_first in [false, true] {
-                let case = format!("closed: {closed}, local: {local}, update: {update_first}");
-                let mut chat = Chat::new()?;
-                for _ in 0..closed {
-                    chat.help()?;
-                    chat.app.update();
-                    chat.rooms(&[]);
-                    chat.app.update();
-                }
-                if !local {
-                    chat.help()?;
-                }
+    // Text typed on a receive-only tab goes to Local Chat.
+    for tab in [
+        None,
+        Some(ChannelTab::ServerLog),
+        Some(ChannelTab::Room(ChatRoom::Help)),
+    ] {
+        let local = tab != Some(ChannelTab::Room(ChatRoom::Help));
+        // `closed` counts the channels the server ended before the handoff.
+        for (closed, update_first) in [(0, false), (0, true), (1, false), (1, true)] {
+            let case = format!("{tab:?}, closed: {closed}, update: {update_first}");
+            let mut chat = Chat::new()?;
+            for _ in 0..closed {
+                chat.help()?;
                 chat.app.update();
-                chat.write("a draft")?;
-                chat_handoff_fixture(chat.link()?);
-                chat.rooms(&[ChatRoom::Help]);
-                assert_eq!(chat.link()?.chat_panel().console.current, None);
-                if update_first {
-                    chat.app.update();
-                }
-                if local {
-                    assert_eq!(chat.text()?, "a draft", "{case}");
-                    assert_eq!(chat.link()?.chat_panel().feedback, None, "{case}");
-                    chat.says("a draft")?;
-                } else {
-                    let notice = chat.link()?.chat_panel().feedback;
-                    assert_eq!(notice.as_deref(), Some(NOTICE), "{case}");
-                    enter(&mut chat.app)?;
-                    chat.app.update();
-                    assert!(chat.sent().is_none(), "{case}");
-                    assert_eq!(chat.text()?, "", "{case}");
-                }
+                chat.rooms(&[]);
+                chat.app.update();
+            }
+            match &tab {
+                Some(ChannelTab::Room(_)) => chat.help()?,
+                Some(tab) => edit_chat_fixture(chat.link()?, |panel| {
+                    panel.console.open_channel(tab.clone());
+                }),
+                None => {}
+            }
+            assert_eq!(chat.link()?.chat_panel().console.current, tab);
+            chat.app.update();
+            chat.write("a draft")?;
+            chat_handoff_fixture(chat.link()?);
+            chat.rooms(&[ChatRoom::Help]);
+            assert_eq!(chat.link()?.chat_panel().console.current, None);
+            if update_first {
+                chat.app.update();
+            }
+            // The notice of an earlier close outlives the handoff too.
+            let notice = (!local || closed > 0).then_some(NOTICE);
+            let feedback = chat.link()?.chat_panel().feedback;
+            assert_eq!(feedback.as_deref(), notice, "{case}");
+            if local {
+                assert_eq!(chat.text()?, "a draft", "{case}");
+                chat.says("a draft")?;
+            } else {
+                enter(&mut chat.app)?;
+                chat.app.update();
+                assert!(chat.sent().is_none(), "{case}");
+                assert_eq!(chat.text()?, "", "{case}");
             }
         }
     }
     Ok(())
+}
+
+#[test]
+fn a_line_dropped_by_a_scope_handoff_does_not_block_the_next_one() -> TestResult {
+    let mut chat = Chat::new()?;
+    chat.write("dropped")?;
+    enter(&mut chat.app)?;
+    // The handoff drops the queued command, so its completion never finishes.
+    assert!(chat.sent().is_some());
+    chat_handoff_fixture(chat.link()?);
+    chat.rooms(&[]);
+    chat.app.update();
+    assert_eq!(chat.text()?, "dropped", "the unsent line stays");
+    chat.write("next")?;
+    chat.says("next")
 }
 
 #[test]

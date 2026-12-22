@@ -553,11 +553,21 @@ impl ChatPanel {
     pub fn draft_discarded(&self) -> bool {
         self.feedback.as_deref() == Some(tr!("The channel closed. Unsent text was discarded."))
     }
-    /// A scope handoff starts a new console on Local Chat. The count goes on from the old one,
-    /// and a draft typed for its selected channel is lost with that channel.
+    /// A scope handoff starts a new console on Local Chat. The counts go on from the old one, so
+    /// nothing waits for an answer to a line the handoff dropped. A draft typed for the selected
+    /// channel is lost with it; text typed on a receive-only tab was for Local Chat and stays.
     pub fn follow_handoff(&mut self, old: &Self) {
+        self.scope = old.scope.wrapping_add(1);
         self.console.drafts = old.console.drafts;
-        if let Some(channel) = &old.console.current {
+        if old.draft_discarded() {
+            self.feedback.clone_from(&old.feedback);
+        }
+        if let Some(channel) = old
+            .console
+            .current
+            .as_ref()
+            .filter(|tab| !tab.receive_only())
+        {
             self.console.current = Some(channel.clone());
             self.console.end_channel(channel);
             self.discard_ended_draft();
