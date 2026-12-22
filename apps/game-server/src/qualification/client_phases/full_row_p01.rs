@@ -1554,25 +1554,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }),
     )
     .await?;
-    let target_identity = troll
-        .entity
-        .identity
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    // Force one proc, then misses for the rest of this exact Troll's hunt so
-    // the row can require one impact and one Server Log line.
-    let rolls = format!("{target_identity} {} 0:1,9999:63", troll.entity.generation);
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--force-enflame",
-        rolls,
-    )
-    .await?;
-    evidence(&format!(
-        "P01_FIXTURE enflame-rolls target={:?}",
-        troll.entity
-    ));
+    // The proc is left to the server's own rolls; one Troll per run may give none.
     let mut contacts = CombatContacts::default();
     let hunted = hunt_exact_creature(
         &mut client,
@@ -1629,7 +1611,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     close_relog_fixture(&mut fresh).await?;
     row.at("enflame-attribution");
     if !kill.fire_damage {
-        return Err("no attributed Enflame proc on the selected Troll".into());
+        return Err(
+            "no attributed Enflame proc on the selected Troll; needed: a natural proc within one Troll hunt"
+                .into(),
+        );
     }
     Ok(())
 }
