@@ -172,6 +172,19 @@ async fn append_report(
 }
 
 async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
+    character_prep::declare_seeded(
+        "G32",
+        "forgotten-knowledge-tomes",
+        "shrine use needs the quest tomes",
+    );
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        "oteryn:quest.forgotten_knowledge_quest",
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+        1,
+    )
+    .await?;
     let mut client = connect_world(clients, 0xdc).await?;
     if !client
         .selected_capabilities()
