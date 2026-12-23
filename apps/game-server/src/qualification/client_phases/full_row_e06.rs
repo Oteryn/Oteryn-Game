@@ -23,6 +23,22 @@ use std::collections::BTreeSet;
 #[path = "market_scheduled_expiry.rs"]
 mod scheduled_expiry;
 
+/// A Market read, repeated while the server answers with its retryable code 15.
+async fn read_query(
+    client: &mut DevClientSession,
+    request: MarketRequest,
+) -> TestResult<MarketReply> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = command(client, request).await?;
+        if reply.code != 15 || tokio::time::Instant::now() >= deadline {
+            return Ok(reply);
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
+    }
+}
+
 pub(super) async fn command(
     client: &mut DevClientSession,
     request: MarketRequest,
@@ -119,7 +135,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut definitions = Vec::new();
     let mut seen = BTreeSet::new();
     for page in 0..=100_000 {
-        let reply = command(&mut client, request(1, 0, [0; 16], page)).await?;
+        let reply = read_query(&mut client, request(1, 0, [0; 16], page)).await?;
         if reply.code != 1 || reply.action != 1 || reply.rows.len() > 32 {
             return Err(format!("E06 step 1: wares page={page} observed={reply:?}").into());
         }
@@ -144,7 +160,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ));
 
     for &definition in &definitions {
-        let reply = command(&mut client, request(2, definition, [0; 16], 0)).await?;
+        let reply = read_query(&mut client, request(2, definition, [0; 16], 0)).await?;
         if reply.code != 1
             || reply.action != 2
             || reply.rows.iter().any(|r| r.definition != definition)
@@ -159,7 +175,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .rev()
         .find(|definition| !seen.contains(definition))
         .ok_or("E06 step 3: no unadvertised definition reference")?;
-    let refusal = command(&mut client, request(2, invalid, [0; 16], 0)).await?;
+    let refusal = read_query(&mut client, request(2, invalid, [0; 16], 0)).await?;
     if refusal.code != 14 {
         return Err(format!("E06 step 3: expected code=14 observed={refusal:?}").into());
     }
@@ -177,7 +193,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("E06 step 4: bank balance {initial_balance}->{reserved_balance}, expected fee={fee} and escrow=1").into());
     }
     let offer = created.offer;
-    let own = command(&mut client, request(3, 0, [0; 16], 0)).await?;
+    let own = read_query(&mut client, request(3, 0, [0; 16], 0)).await?;
     if own.code != 1
         || !own
             .rows
@@ -192,8 +208,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if cancelled.code != 1 {
         return Err(format!("E06 step 5: cancel observed={cancelled:?}").into());
     }
-    let own = command(&mut client, request(3, 0, [0; 16], 0)).await?;
-    let history = command(&mut client, request(4, 0, [0; 16], 0)).await?;
+    let own = read_query(&mut client, request(3, 0, [0; 16], 0)).await?;
+    let history = read_query(&mut client, request(4, 0, [0; 16], 0)).await?;
     if own.code != 1
         || history.code != 1
         || own.rows.iter().any(|row| row.offer == offer)
@@ -220,8 +236,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let mut client = connect_character(clients, 0xe7, 1).await?;
     at_market(&mut client, world).await?;
-    let own = command(&mut client, request(3, 0, [0; 16], 0)).await?;
-    let history = command(&mut client, request(4, 0, [0; 16], 0)).await?;
+    let own = read_query(&mut client, request(3, 0, [0; 16], 0)).await?;
+    let history = read_query(&mut client, request(4, 0, [0; 16], 0)).await?;
     if own.code != 1
         || history.code != 1
         || own.rows.iter().any(|row| row.offer == offer)
