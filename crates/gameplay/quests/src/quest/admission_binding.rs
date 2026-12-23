@@ -295,6 +295,13 @@ fn shares_published_world_track(transition: &str, track: &str) -> bool {
     }
     match transition {
         super::koshei_amulet::TOMB_SEAL => track == super::koshei_amulet::TRACK,
+        // Gunther's published acceptance opens the journey the authored stages advance.
+        key if key.starts_with("oteryn:quest-reward/podzilla/")
+            || key.starts_with("oteryn:quest-callback/podzilla/")
+            || key.starts_with("oteryn:quest-transition/native-kills/podzilla-") =>
+        {
+            track == super::podzilla::TRACK
+        }
         key if key.starts_with("oteryn:quest-reward/explorer-society/")
             || key.starts_with("oteryn:quest-callback/explorer-society/") =>
         {
@@ -339,6 +346,27 @@ mod tests {
             .effects
             .retain(|effect| effect.track == super::super::koshei_amulet::TRACK);
         assert!(validate_for_catalogue(catalogue, &changed, false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn podzilla_stages_share_the_journey_opened_by_gunthers_acceptance() -> Result<(), String> {
+        let source = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = source.catalogue();
+        for (key, world) in [
+            ("oteryn:quest-reward/podzilla/accept", false),
+            ("oteryn:quest-reward/podzilla/passage", false),
+            ("oteryn:quest-reward/podzilla/leader", false),
+            ("oteryn:quest-callback/podzilla/landfall", true),
+        ] {
+            let stage = catalogue.transition(key).ok_or(key)?;
+            validate_for_catalogue(catalogue, stage, world)?;
+
+            let mut alias = stage.clone();
+            alias.key.push_str("-alias");
+            assert!(validate_for_catalogue(catalogue, &alias, world).is_err());
+        }
         Ok(())
     }
 

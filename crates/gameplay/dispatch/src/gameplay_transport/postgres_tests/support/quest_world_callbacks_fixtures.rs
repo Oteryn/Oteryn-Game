@@ -616,7 +616,10 @@ pub(super) fn world_cells(
     {
         // Scene evacuation requires source-aware tile facts at its landings.
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i423".into();
-    } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
+    } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY
+        // The hatch raid places only on ground with a known source item.
+        || callback.key.contains("/spring_into_life/")
+    {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i4515".into();
     } else if distinct_seals {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i6685".into();
@@ -1534,6 +1537,29 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                     .map_err(debug)?;
                 assert_eq!(command.command_id, id);
                 result = Some(command.payload.to_vec());
+                client.shutdown().await?;
+            } else if envelope.message_type() == MessageType::ProtocolError
+                && kind == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            {
+                // A stale targeted USE is answered by the map resync control, not by a result
+                // (serve/command.rs). The session reads it as StaleState (command_result.rs).
+                let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+                    .map_err(debug)?;
+                assert_eq!(error.related_command_id, id, "protocol error {error:?}");
+                assert_eq!(
+                    error.error_code,
+                    crate::foundation::FoundationProtocolError::StateRevisionMismatch.code()
+                );
+                assert_eq!(
+                    error.disposition,
+                    oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                );
+                result = Some(
+                    oteryn_protocol_oteryn::world_object::encode_use_result(
+                        UseDisposition::StaleState,
+                    )
+                    .map_err(debug)?,
+                );
                 client.shutdown().await?;
             } else if let Some(expected) = expected
                 && result.is_some()

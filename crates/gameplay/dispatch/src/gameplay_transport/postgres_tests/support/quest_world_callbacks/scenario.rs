@@ -1733,7 +1733,11 @@ fn scenario_case(
                     y: start.y.min(retreat.y),
                     floor: landing.floor.min(retreat.floor),
                 },
-                TilePos { x: trigger.x, y: trigger.y.max(retreat.y), floor: trigger.floor },
+                TilePos {
+                    x: trigger.x,
+                    y: trigger.y.max(retreat.y).max(landing.y),
+                    floor: trigger.floor,
+                },
                 TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("ward native policies")?,
             )?
@@ -2745,6 +2749,10 @@ fn scenario_case(
                 // Player, the retained previous guardian, one unowned Shell, and the final
                 // fight's eight Splinters, eight Essences, Destabilized form and Shell.
                 21
+            } else if name == "questpc7-grave" {
+                // Player, the slain guardians' corpses, King Zelos' sixteen source spawns and
+                // the ritual's shards, masses, blood pools and soldiers.
+                64
             } else if name == "questpc7-friends" {
                 // Thirteen selected vendors/priests and one player; charge every actor slot.
                 14

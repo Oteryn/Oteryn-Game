@@ -453,6 +453,13 @@ async fn scenario(
     if matches!(case, Case::ForgeSliver) {
         super::forge_creature_fixtures::select_nominal_sliver_miss(&mut runtime, native.reward_table())?;
     }
+    if matches!(case, Case::ForgeReplay) {
+        super::forge_creature_fixtures::select_distinct_dust_draws(
+            &mut runtime,
+            [&first, &second]
+                .map(|player| *player.current_character_lease().character_id().as_bytes()),
+        )?;
+    }
     runtime.realize_activation_spawns(sources).map_err(debug)?;
     for creature in runtime.visible_entities().creatures {
         let snapshot = runtime.companion_snapshot(creature.actor).map_err(debug)?;

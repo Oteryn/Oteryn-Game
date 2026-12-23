@@ -5,22 +5,19 @@ use super::{
     quest_world_callbacks_fixtures::{input_item, local, wire, world_cells},
 };
 use crate::{
-    durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest},
-    foundation::{CommandId, CommandRef},
     gameplay_transport::{
         ComposedFreshAdmission,
         connection::{AdmittedSession, FreshAdmissionAuthority},
     },
     map::{boot::BundleWorld, view::MapFacts},
 };
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
-    world_callbacks::{Callback, EncounterDeployment, Offering, Position, Trigger},
+use oteryn_gameplay_quests::quest::world_callbacks::{
+    Callback, EncounterDeployment, Offering, Position, Trigger,
 };
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
-use std::{num::NonZeroU64, sync::Arc};
+use std::num::NonZeroU64;
 
 pub(super) fn world(callback: &Callback, trigger: Position) -> TestResult<BundleWorld> {
     let native = callback.selector.native.as_ref().ok_or("native selector")?;
@@ -60,73 +57,23 @@ pub(super) async fn exercise(
     callback: &Callback,
     trigger: Position,
 ) -> TestResult {
-    let canonical = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
-    let tracks = callback
+    // The statue tracks are gated World tracks (resolved_world.rs): a test transition that
+    // writes them is refused as a renamed owner, so seed the rows themselves.
+    let values: Vec<_> = callback
         .storage
         .iter()
-        .map(|guard| {
-            canonical
-                .track(&guard.track)
-                .cloned()
-                .ok_or("callback track")
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let seed = "oteryn:quest-transition/test/blood-brothers-ready";
-    let catalogue = Arc::new(
-        QuestStateCatalogue::new(
-            canonical.content_revision(),
-            tracks,
-            vec![
-                QuestTransition {
-                    key: seed.into(),
-                    quest: callback.quest.clone(),
-                    effects: callback
-                        .storage
-                        .iter()
-                        .map(|guard| QuestEffect {
-                            track: guard.track.clone(),
-                            from: QuestComparison::Any,
-                            effect: QuestEffectKind::Set(guard.minimum),
-                        })
-                        .collect(),
-                    completes: false,
-                    experience: None,
-                    world_change: None,
-                },
-                canonical
-                    .transition(&callback.key)
-                    .cloned()
-                    .ok_or("real callback transition")?,
-            ],
-        )
-        .map_err(debug)?,
-    );
+        .filter(|guard| guard.minimum >= 0)
+        .map(|guard| (guard.track.clone(), guard.minimum))
+        .collect();
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &values, 127,
+    )
+    .await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
         .map_err(|_| "fence")?
         .ok_or("current fence")?;
-    owner.quest_catalogue = Some(Arc::clone(&catalogue));
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let result = slot
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: seed.into(),
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(900).map_err(debug)?,
-                )),
-            },
-            catalogue,
-        )
-        .await
-        .map_err(debug)?;
-    drop(slot);
-    assert!(matches!(result, QuestTransitionOutcome::Committed(_)));
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

@@ -768,6 +768,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     }
             };
             admission.execution_deadline = Some(deadline);
+            // Only the input guard of a House transfer outlasts the ordinary window: it waits with
+            // the shared input permit alone. A later step can hold the spell lane while it waits.
+            let is_transfer = command.command_type == COMMAND_TYPE_HOUSE_TRANSFER && park.is_none();
+            let guard_deadline = if is_transfer {
+                dispatched_at + crate::durability::ROOT_RECOVERY_WINDOW
+            } else {
+                deadline
+            };
             let receipt_result = replayed.is_some();
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await.inspect_err(|_| {
@@ -866,7 +874,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let guarded = if owner_classifies_commit {
                     Ok(crate::durability::with_holder_deadline(deadline, guards).await)
                 } else {
-                    crate::gameplay_transport::within_operation(deadline, guards).await
+                    crate::gameplay_transport::within_operation(guard_deadline, guards).await
                 };
                 guard = match guarded
                 {
@@ -879,7 +887,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         let holder_busy = matches!(result, GuardOutcome::HolderBusy)
                             && !is_item_move
                             && !podium_read;
-                        if !owner_classifies_commit && !holder_busy && Instant::now() >= deadline {
+                        if !owner_classifies_commit && !holder_busy && Instant::now() >= guard_deadline {
                             GuardOutcome::Deadline
                         } else {
                             result
@@ -931,8 +939,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 return Err(ServeEnd::Disconnected);
             }
+            let training_deadline = if is_transfer {
+                deadline.max(Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
+            } else {
+                deadline
+            };
             if replay.is_none() && permit.is_some() && !crate::gameplay_transport::within_operation(
-                deadline,
+                training_deadline,
                 Box::pin(super::command::training_ready(authority, admitted, command)),
             ).await.unwrap_or(false) {
                 drop(permit.take());

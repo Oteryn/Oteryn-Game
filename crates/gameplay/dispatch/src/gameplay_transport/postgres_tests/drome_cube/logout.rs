@@ -2,7 +2,9 @@
 use super::*;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::GameSessionState;
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::composed_admission::{CONDITION_RELEASE_PROBE, HolderCheckoutProbe};
 use crate::gameplay_transport::connection::{
     ConnectionEnd, ControllerBinding, IDLE_LIVENESS, serve_admitted,
@@ -33,8 +35,9 @@ pub(super) async fn run(
         .map_err(debug)?;
     let mut admitted = cases::admitted(owner, actor, session)?;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
-        &[4, 14, 15, CAPABILITY_LOGOUT_V1, 31],
+        // The Cube USE needs capability 15, offered on a bundle World only; 4 requires 6.
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[4, 6, 15, CAPABILITY_LOGOUT_V1, 31],
     )
     .ok_or("Cube logout capabilities")?;
     assert!(
@@ -43,6 +46,7 @@ pub(super) async fn run(
             .selected_capabilities
             .contains(CAPABILITY_LOGOUT_V1)
     );
+    assert!(admitted.continuity.selected_capabilities.contains(15));
     admitted.controller = Some(ControllerBinding {
         account_id: id(40),
         transport: current.current_transport().ok_or("active transport")?,

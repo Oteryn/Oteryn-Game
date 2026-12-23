@@ -188,6 +188,28 @@ impl DurabilityRoot {
         hit: NativeQuestHit,
         catalogue: Arc<QuestStateCatalogue>,
     ) -> Result<QuestTransitionOutcome> {
+        self.commit_character_native_quest_hit_with_admission(
+            authority,
+            node,
+            fence,
+            hit,
+            catalogue,
+            &super::grizzly::NoGrizzlyPremium,
+        )
+        .await
+    }
+    /// The live Premium authority decides quests whose admission requires Premium.
+    pub async fn commit_character_native_quest_hit_with_admission<
+        G: super::grizzly::GrizzlyPremiumGate,
+    >(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        hit: NativeQuestHit,
+        catalogue: Arc<QuestStateCatalogue>,
+        gate: &G,
+    ) -> Result<QuestTransitionOutcome> {
         let request = QuestTransitionRequest {
             transition_key: hit.transition.clone(),
             cause: QuestCause::NativeHit(hit.occurrence()),
@@ -202,7 +224,7 @@ impl DurabilityRoot {
             None,
             None,
             None,
-            &super::grizzly::NoGrizzlyPremium,
+            gate,
             None,
             None,
             None,

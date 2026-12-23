@@ -247,6 +247,14 @@ pub(super) async fn seed_wedding(h: &Harness) -> TestResult {
     sqlx::query("INSERT INTO game_character_marriages
         SELECT character_id, partner_id, 2, 2, $3 FROM (VALUES ($1::uuid,$2::uuid),($2,$1)) AS pair(character_id,partner_id)")
         .bind(actor).bind(partner).bind(receipt).execute(&mut *tx).await?;
+    // The receipt is a link of the Character revision chain, so the root moves with it
+    // (npc_marriage.rs). Otherwise the next real writer reuses its revision and is refused.
+    for root in [
+        "UPDATE game_character_roots SET character_revision=character_revision+1 WHERE character_id=$1",
+        "UPDATE game_character_progression_state SET character_revision=character_revision+1 WHERE character_id=$1",
+    ] {
+        sqlx::query(root).bind(actor).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -1226,6 +1234,18 @@ pub(super) fn scenario_with_client(
                 assert_eq!(line(&refused), "Sorry, not possible.");
                 assert_eq!(gold(&h).await?, before);
                 seed_wedding(&h).await?;
+                // The wedding moved the root outside the slot; the next writer reloads it.
+                let character = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(|_| "S10T wedding fence")?
+                    .ok_or("S10T wedding session")?
+                    .character_id;
+                owner
+                    .revision_sequencer
+                    .acquire(character)
+                    .await
+                    .observe_home_town();
                 owner.clock_origin -= std::time::Duration::from_secs(1);
             }
             let decline_text = match *captain {

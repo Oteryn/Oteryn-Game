@@ -15,7 +15,7 @@
             let _clock = test_clock::set(schedule.clone(), edge + if level_boundary { 4 } else { 1 });
             owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
             if matches!(case, ExerciseCase::SplitBoundary) {
-                use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
+                use crate::gameplay_transport::loop_training::EXERCISE_SESSION_READ_BARRIER;
                 use std::future::{Future, poll_fn};
                 use std::sync::atomic::Ordering::Relaxed;
                 use std::task::Poll;
@@ -49,7 +49,9 @@
                 let stage = std::sync::atomic::AtomicUsize::new(0);
                 let inspect = async {
                     // Let the first checkpoint finish. Stall only the second receipt's
-                    // session read, after the checkpoint transaction has committed.
+                    // session read, after the checkpoint transaction has committed. The
+                    // Character fence read before it never waits: it yields a PostgreSQL
+                    // lock after one millisecond (`read_current_gameplay_fence`).
                     barrier.0.notified().await;
                     barrier.1.notify_one();
                     stage.store(1, Relaxed);
@@ -83,7 +85,7 @@
                     Ok::<_, sqlx::Error>(position)
                 };
                 let (stopped, position) = tokio::time::timeout(Duration::from_secs(15), async {
-                    let mut stop = std::pin::pin!(EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop));
+                    let mut stop = std::pin::pin!(EXERCISE_SESSION_READ_BARRIER.scope(Arc::clone(&barrier), stop));
                     let mut inspect = std::pin::pin!(inspect);
                     let position = tokio::select! {
                         biased;

@@ -590,12 +590,18 @@ async fn reject_changed(
         Case::Route | Case::BusyResume | Case::BusyResumeOccupied => return Err("expected a changed-source case".into()),
     };
     assert!(owner.states.quest_callbacks.fixture.set(overrides).is_ok());
+    // Crystal binds the action to the cliff item. Without it only walkable grass is left, so the
+    // player walks onto the source tile and the portal does not fire.
+    let (disposition, destination) = match case {
+        Case::Hidden => (StepDisposition::Moved, source),
+        _ => (StepDisposition::Blocked, origin),
+    };
     step(
         owner,
         admitted,
         StepDirection::West,
-        StepDisposition::Blocked,
-        origin,
+        disposition,
+        destination,
     )
     .await
 }

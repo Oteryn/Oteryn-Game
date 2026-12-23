@@ -59,31 +59,9 @@ pub(super) fn retained_world(
             },
             crate::foundation::WorldId::decode(&id(42)).map_err(debug)?,
             crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
-            |key| {
-                use crate::content::{ReferenceItemField, ReferenceItemType};
-                let index = native.item_index()?;
-                let revision = index.revision(key)?;
-                let reference = index.definition_ref("Item", key, revision)?;
-                let profile = native
-                    .item_policy(key, revision)
-                    .map(|policy| policy.record());
-                let pickupable = profile.is_some_and(|profile| {
-                    matches!(
-                    &profile.semantics.physical, ReferenceItemField::Known(physical)
-                    if physical.pickupable == ReferenceItemField::Known(true))
-                });
-                let door = profile.is_some_and(|profile| matches!(
-                    &profile.semantics.classification, ReferenceItemField::Known(classification)
-                    if classification.item_type == ReferenceItemField::Known(ReferenceItemType::Door)));
-                let attributes = profile.map(|profile| &profile.attributes);
-                Some(crate::map::facts::ItemDefinition {
-                    reference,
-                    pickupable,
-                    door,
-                    solid: attributes.and_then(|a| a.blocks_movement),
-                    blocks_projectile: attributes.and_then(|a| a.blocks_projectile).unwrap_or(true),
-                })
-            },
+            // The production lookup: Crystal's collision fills an Item without a native profile,
+            // such as the scattered crystals (15856) on the Nightmare Beast exit tile.
+            |key| crate::map::boot::native_item_definition(Some(native), key),
         ) {
             Ok(world) => return Ok(world),
             Err(crate::map::boot::BootRefusal::StartNotEnterable) => continue,

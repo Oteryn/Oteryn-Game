@@ -650,6 +650,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => return ingress.complete_reconciled(reference, true, &[]),
             }
         }
+        if let UseReceipt::Charm(fence) = receipt {
+            if lost.item_fence != Some(fence) {
+                return None;
+            }
+            return self.recover_charm_progression(lost, reference, &wire).await;
+        }
         if let UseReceipt::PartyHunt { fence, binding } = receipt {
             if lost.item_fence != Some(fence) {
                 return None;
@@ -1408,6 +1414,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Planting(_)
             | UseReceipt::Skinning(_)
             | UseReceipt::Catalyst(_)
+            | UseReceipt::Charm(_)
             | UseReceipt::Imbuement { .. }
             | UseReceipt::ImbuementItem { .. }
             | UseReceipt::MiningPick { .. }

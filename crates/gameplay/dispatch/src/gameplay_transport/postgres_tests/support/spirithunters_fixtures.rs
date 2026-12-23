@@ -121,8 +121,8 @@ pub(super) async fn exercise(
         .place_npcs(
             &NpcPlacementTable {
                 npcs: [
-                    ("oteryn:npc.spectulus", SPECTULUS),
                     ("oteryn:npc.sinclair", SINCLAIR),
+                    ("oteryn:npc.spectulus", SPECTULUS),
                 ]
                 .into_iter()
                 .map(|(key, at)| NpcPlacements {

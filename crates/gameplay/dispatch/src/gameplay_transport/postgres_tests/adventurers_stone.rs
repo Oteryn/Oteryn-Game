@@ -173,6 +173,8 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             4,
             6,
             7,
+            // Without WORLD_INTERACTION a session reads `NotPossible` as `Rejected`.
+            world_object::CAPABILITY_WORLD_INTERACTION_V1,
             world_object::CAPABILITY_ITEM_USE_V1,
             world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
         ],
@@ -309,18 +311,22 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
         let (returned, _) = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
+        assert!(returned.moved_to.is_some(), "Guild return positioning");
+        // STEP can acknowledge the exit tile before its pending publication travels.
+        assert!(
+            crate::gameplay_transport::within_operation(
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                owner.settle_step_publications(actor, session),
+            )
+            .await?,
+            "Guild return publication must settle"
+        );
         let expected = MovementLocalPosition {
             x: i32::from(CARLIN.x),
             y: i32::from(CARLIN.y),
             floor: 7,
         };
-        assert_eq!(
-            returned
-                .moved_to
-                .ok_or("Guild return positioning")?
-                .actor_position,
-            wire_position(expected)
-        );
+        assert_eq!(live_position(&owner, actor).await?, expected);
         assert_eq!(saved_position(&owner, current).await?, expected);
         assert_eq!(
             stored_origin(&h).await?,

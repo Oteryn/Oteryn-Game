@@ -154,6 +154,13 @@ async fn apply_channel(
 }
 
 async fn setup(harness: &Harness, prior: bool) -> TestResult<OutfitCorrectionIntent> {
+    // The harness seeds a reconnectable session; a correction needs an online (active) one.
+    sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET session_state=2 WHERE game_session_id=$1",
+    )
+    .bind(Uuid::from_bytes(*fence(1)?.game_session_id.as_bytes()))
+    .execute(&harness.pool)
+    .await?;
     sqlx::query(
         "CREATE TABLE fixture_outfit_grant(
             admin_id text, permission text, world_id uuid, account_id uuid, character_id uuid,

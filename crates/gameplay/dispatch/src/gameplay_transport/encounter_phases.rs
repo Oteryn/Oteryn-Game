@@ -364,6 +364,17 @@ impl Registry {
         })
     }
 
+    /// Whether the boss forms of the lever `key` still have a live form.
+    pub(super) fn boss_forms_run(&self, runtime: &ChannelRuntimeV1, key: u64) -> bool {
+        self.active.lock().is_ok_and(|active| {
+            active.iter().any(|phase| {
+                phase.key == key
+                    && matches!(phase.fight, Fight::BossForms { .. })
+                    && phase.fight.is_current(runtime)
+            })
+        })
+    }
+
     pub(super) fn reserve_boss_forms<'a>(
         &'a self,
         runtime: &ChannelRuntimeV1,

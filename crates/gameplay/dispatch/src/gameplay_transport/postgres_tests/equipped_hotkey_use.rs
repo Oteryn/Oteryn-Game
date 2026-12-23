@@ -16,6 +16,7 @@ use oteryn_protocol_oteryn::world_object::{
     CAPABILITY_ITEM_USE_V1, COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget,
     decode_use_result, encode_item_use_intent,
 };
+use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 
 #[test]
 fn equipped_hotkey_food_retires_last_unit_and_replays_on_postgres() -> TestResult {
@@ -140,11 +141,20 @@ async fn scenario(admin: String) -> TestResult {
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
         &[
             CAPABILITY_ITEM_VIEW_MOVE_V1,
+            // The item view requires the entity view (capability 4 `requires` 6): without it
+            // the selection drops 4 and with it the item use and equipment capabilities.
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
             CAPABILITY_ITEM_USE_V1,
             CAPABILITY_ITEM_EQUIP_DROP_V1,
         ],
     )
     .ok_or("item use capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_ITEM_USE_V1)
+    );
     let definition = index
         .definition_ref("Item", food, index.revision(food).ok_or("food revision")?)
         .ok_or("food definition")?;

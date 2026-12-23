@@ -176,6 +176,10 @@ pub(super) async fn exercise_reward(
         139,
     )
     .await?;
+    // The seed writes only the store, and the USE gate reads the session's copy.
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     let tile = world
         .base()
         .tile(trigger.x, trigger.y, trigger.floor)
@@ -196,6 +200,9 @@ pub(super) async fn exercise_reward(
         expected_revision: 0,
     };
     let payload = encode_use_intent(&target).map_err(debug)?;
+    // A connection accepts only the next command id of its session. The talks
+    // below take 30_001 and 30_002 outside the wire, so both uses name theirs.
+    admitted.continuity.next_command_id = 30_000;
     let before = wire(owner, admitted, 30_000, 2, payload.clone()).await?;
     assert_ne!(
         decode_use_result(&before).map_err(debug)?,
@@ -205,6 +212,7 @@ pub(super) async fn exercise_reward(
     talk(owner, admitted, npc, 30_002, "addon").await?;
     assert_eq!(progress(owner, admitted, authority, &questline).await?, 24);
     assert_eq!(progress(owner, admitted, authority, &mission).await?, 4);
+    admitted.continuity.next_command_id = 30_003;
     let after = wire(owner, admitted, 30_003, 2, payload).await?;
     assert_eq!(
         decode_use_result(&after).map_err(debug)?,

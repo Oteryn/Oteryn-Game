@@ -530,20 +530,21 @@ pub(super) fn scenario_with_definition_ready_claim(
                 1,
             )
         } else if quest {
+            // A source chest that no World callback shadows, so the RewardClaim route serves it.
             (
-                "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots",
-                (32582, 31405, -15),
-                6284,
-                2472,
-                "oteryn:item.tibia.i9019",
+                "oteryn:reward-claim.quest.u7_8.the_shattered_isles.dragahs_spellbook",
+                (32093, 32574, -8),
+                6194,
+                4240,
+                "oteryn:item.tibia.i6120",
                 1,
             )
         } else {
             (CLAIM, CHEST, 6176, 2434, "oteryn:item.tibia.i3031", 56)
         };
     let transition =
-        "oteryn:quest-transition/quest/u8_4/the_hidden_city_of_beregar/firewalker_boots/chest";
-    let track = "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/firewalker_boots";
+        "oteryn:quest-transition/quest/u7_8/the_shattered_isles/dragahs_spellbook/chest";
+    let track = "oteryn:quest-progress/quest/u7_8/the_shattered_isles/dragahs_spellbook";
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(
             admin,

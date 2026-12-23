@@ -68,11 +68,12 @@ async fn scenario(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     let mut deps = Dependencies::new()?;
+    // The seeded Character's progression state holds this content revision.
     let (controller, activated) =
-        crate::content::native_gameplay::test_support::activated_with_loot_tables(
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
             deps.admitted.world_id,
-            None,
-        );
+            "content-1",
+        )?;
     let active = controller.active().ok_or("active raid generation")?;
     let native = active.native_gameplay().ok_or("native raid gameplay")?;
     deps.room = activated.qualified_room().clone();

@@ -931,6 +931,19 @@ pub(super) fn expired_join_deadline_case() -> TestResult {
         super::with_holder_deadline(join_deadline, async {
             let issued = root.try_issue_semantic_pass_by(join_deadline + Duration::from_secs(1))?;
             assert!(issued.deadline > join_deadline);
+            issued.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            // The deadline has passed: an idle holder still serves, a busy one is refused.
+            root.await_ready().await?;
+            let held = root.issue_ready_semantic_pass().await?;
+            assert!(matches!(
+                root.await_ready().await,
+                Err(crate::durability::DurabilityError::RootNotReady)
+            ));
+            assert!(matches!(
+                root.issue_ready_semantic_pass().await,
+                Err(crate::durability::DurabilityError::RootNotReady)
+            ));
+            drop(held);
             Ok::<(), crate::durability::DurabilityError>(())
         })
         .await?;

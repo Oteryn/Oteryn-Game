@@ -990,7 +990,9 @@ async fn handle_use(
     Ok(
         Box::pin(owner.route_bed_handle_for_test(&mut admitted, command, view))
             .await
-            .ok_or("item-handle route must produce a terminal bed use outcome")?
+            .map_err(|cause| {
+                format!("item-handle route must produce a terminal bed use outcome: {cause}")
+            })?
             .disposition,
     )
 }

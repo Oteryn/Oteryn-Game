@@ -6,24 +6,29 @@ impl transport::ComposedFreshAdmission<'_, '_, '_> {
         admitted: &mut AdmittedSession,
         command: ClientCommandView<'_>,
         item_view: SessionItemView,
-    ) -> Option<UseOutcome> {
+    ) -> Result<UseOutcome, &'static str> {
         // The serve loop reserves each command before it reaches the route.
         self.states
             .command_ingress
-            .reserve_for_test(admitted, command.command_id)?;
+            .reserve_for_test(admitted, command.command_id)
+            .ok_or("the live command stream refused the reservation")?;
+        let actor = admitted.runtime_actor.ok_or("no runtime actor")?;
         match route(
             self,
-            admitted.runtime_actor?,
+            actor,
             admitted,
             command,
             &mut Some(item_view),
             &mut None,
             &None,
         )
-        .await.ok()?
+        .await
         {
-            Dispatch::Use(outcome) => Some(outcome),
-            _ => None,
+            Ok(Dispatch::Use(outcome)) => Ok(outcome),
+            Ok(Dispatch::UseItem(..)) => Err("the route opened the handle as an item"),
+            Ok(_) => Err("the route produced a non-use dispatch"),
+            Err(write) if write == WriteState::NotIssued => Err("the route failed before a write"),
+            Err(_) => Err("the route failed after a read or a write"),
         }
     }
 }

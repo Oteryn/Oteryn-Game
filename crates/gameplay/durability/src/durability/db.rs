@@ -2094,17 +2094,21 @@ impl DurabilityRoot {
             note_checkout_refusal();
             return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
         }
-        if TokioInstant::now() >= deadline {
+        // An expired deadline refuses only a wait, so a holder that is idle now still serves.
+        if TokioInstant::now() >= deadline && !self.is_ready() {
             return Err(DurabilityError::RootNotReady);
         }
         self.request_ready();
         loop {
             let returned = self.holder_return_notification();
-            if TokioInstant::now() >= deadline || self.pool.is_closed() {
+            if self.pool.is_closed() {
                 return Err(DurabilityError::RootNotReady);
             }
             if self.is_ready() {
                 return Ok(());
+            }
+            if TokioInstant::now() >= deadline {
+                return Err(DurabilityError::RootNotReady);
             }
             if let Ok(schema) = self.recovery.incompatible.lock()
                 && let Some(schema) = *schema

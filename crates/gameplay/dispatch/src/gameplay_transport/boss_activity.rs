@@ -399,6 +399,22 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
             return refusal(ActivityRefusal::AuthorityRejected);
         }
+        let off_herald_pad = |at: MovementLocalPosition| {
+            herald_lever.is_some_and(|lever| {
+                !herald_lever_in_reach(at, lever)
+                    || !definition
+                        .lever_positions
+                        .iter()
+                        .any(|pad| (pad.x, pad.y, pad.floor) == (at.x, at.y, at.floor))
+            })
+        };
+        // A lever used off its pads prepares no room. The owner turn below checks again.
+        if herald_lever.is_some() {
+            let at = self.runtime.lock().await.read_actor_position(actor).ok()?;
+            if off_herald_pad(at.position()) {
+                return refusal(ActivityRefusal::Position);
+            }
+        }
         let template_ready = if outburst {
             self.ensure_outburst_definition_runtime(&definition).await
         } else if rotten.is_some() {
@@ -486,15 +502,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .positioned_actor_census()
                 .ok()
                 .or_else(|| activity_unavailable("participant_census"))?;
-            if let Some(lever) = herald_lever {
-                let position = runtime.read_actor_position(actor).ok()?.position();
-                if !herald_lever_in_reach(position, lever)
-                    || !definition.lever_positions.iter().any(|pad| {
-                        (pad.x, pad.y, pad.floor) == (position.x, position.y, position.floor)
-                    })
-                {
-                    return refusal(ActivityRefusal::Position);
-                }
+            if herald_lever.is_some()
+                && off_herald_pad(runtime.read_actor_position(actor).ok()?.position())
+            {
+                return refusal(ActivityRefusal::Position);
             }
             let partition = if definition.boss_key == "oteryn:boss.bakragore" {
                 let cell = runtime

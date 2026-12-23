@@ -164,7 +164,9 @@ pub(super) async fn exercise(
     let epoch = epoch + i64::from(captain);
     let clock_before_use: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
         .fetch_one(&h.pool).await?;
-    let first_use = if captain { 3 } else if callback.offerings.is_empty() { 1 } else { 2 };
+    // The night source is first used after sunrise as command 1. Repeating that command
+    // replays its retained result (session_ingress::reserve), so the harvest is command 2.
+    let first_use = if captain { 3 } else if callback.offerings.is_empty() && !light_period { 1 } else { 2 };
     if !callback.offerings.is_empty() {
         assert_eq!(
             use_command(owner, admitted, &target, 1).await?,
@@ -410,8 +412,17 @@ pub(super) async fn bewitched(
     );
     assert_eq!(balance().await?, 1);
     assert_eq!(super::qengine_voucher_stories_fixtures::quantity(h, potion).await?, before + 1);
+    // A refused NPC exchange still speaks its failure lines under the Rejected disposition.
     assert_eq!(
-        super::classic_quests_fixtures::talk(owner, admitted, npc, 39702, "mana potion").await?,
+        super::classic_quests_fixtures::talk_expecting(
+            owner,
+            admitted,
+            npc,
+            39702,
+            "mana potion",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+        )
+        .await?,
         reward.failure_reply,
     );
     Ok(())

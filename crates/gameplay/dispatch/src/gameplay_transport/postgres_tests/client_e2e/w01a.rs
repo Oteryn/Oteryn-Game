@@ -12,6 +12,7 @@ use super::{
     AttackCase, ComposedFreshAdmission, ExactActorRef, Harness, TestResult, assert_distant, debug,
     run_case, saved_vitals,
 };
+use crate::durability::DurabilityRoot;
 use oteryn_session::EntityRef;
 
 #[test]
@@ -142,7 +143,9 @@ async fn drive_until(
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             clock.set(now);
-            settle_monster_melee_at(owner, now).await?;
+            // The wire server shares this task. Its no-wait holder attempts must not forbid this
+            // independent creature turn to wait for the holder.
+            DurabilityRoot::with_holder_owner(settle_monster_melee_at(owner, now)).await?;
             if moved().await? {
                 return Ok(now);
             }
