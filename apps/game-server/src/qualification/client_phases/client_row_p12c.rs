@@ -16,6 +16,9 @@ pub(super) async fn connect_p12c(
     ];
     let mut supported = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
     supported.extend(extensions);
+    // The client offers these by default; a repeated id is an invalid capability set.
+    supported.sort_unstable();
+    supported.dedup();
     let client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
     for capability in extensions {
         if !client.selected_capabilities().contains(&capability) {
@@ -30,7 +33,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P12C_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "P12C_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -102,7 +107,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P12c.client status=CAPTURED evidence={expected}"
         )),
