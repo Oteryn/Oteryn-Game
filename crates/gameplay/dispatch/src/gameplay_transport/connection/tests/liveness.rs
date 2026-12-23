@@ -27,6 +27,23 @@ fn liveness_counts_only_the_current_probe_and_refuses_unsent_ids() {
 }
 
 #[test]
+fn an_ack_from_before_a_handoff_is_no_sign_of_life() {
+    let mut liveness = Liveness::after(FAST, 7);
+    assert_eq!(
+        liveness.ack(8),
+        Err(FoundationProtocolError::InvalidWireIdentifier)
+    );
+    assert_eq!(liveness.tick(), Ok(8));
+    assert_eq!(liveness.ack(7), Ok(()));
+    assert_eq!(liveness.tick(), Ok(9));
+    assert_eq!(liveness.ack(7), Ok(()));
+    assert_eq!(liveness.tick(), Ok(10));
+    // Three probes are unanswered: the old acks did not restart the count.
+    assert_eq!(liveness.ack(7), Ok(()));
+    assert_eq!(liveness.tick(), Err(LivenessEnd::ControlLost));
+}
+
+#[test]
 fn command_result_backpressure_does_not_hold_the_connection_forever() -> Result<(), Box<dyn Error>>
 {
     std::thread::Builder::new()
