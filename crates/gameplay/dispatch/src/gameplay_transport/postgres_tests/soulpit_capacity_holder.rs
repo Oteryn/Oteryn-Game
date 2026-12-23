@@ -1,7 +1,7 @@
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::soulpit_shared_entry_fixtures::{admit, prepare_source};
-use super::{Dependencies, TestResult, id};
+use super::{Dependencies, TestResult, id, initialize_positioned_actor_with_lease};
 use crate::domain::soulpit::SPAWN_DELAY_MICROS;
 use crate::durability::DurabilityRoot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -54,6 +54,8 @@ fn soulpit_discovery_and_write_preserve_capacity_holder_budget_postgres() -> Tes
         let fence = item_fence_of(source).ok_or("admitted item fence")?;
         admitted.continuity.connection_generation = fence.connection_generation.get();
         admitted.item_fence = Some(fence);
+        // Capacity is read for a positioned actor that holds its Character lease.
+        initialize_positioned_actor_with_lease(&owner, &deps).await?;
         let expected = owner
             .observe_inventory_capacity(admitted)
             .await

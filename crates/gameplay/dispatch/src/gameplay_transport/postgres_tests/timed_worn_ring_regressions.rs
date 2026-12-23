@@ -239,6 +239,8 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.evidence = &recovery.evidence;
+    // Ring clocks read the actor's own Character lease, which normal first entry binds.
+    deps.bind_current_lease(&owner).await?;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     let fence = owner
