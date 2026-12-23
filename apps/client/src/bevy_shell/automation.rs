@@ -39,6 +39,10 @@ enum Event {
     MoveAccepted {
         receipt: StepReceipt,
     },
+    /// A step reply that did not move the character; its `disposition` says why.
+    MoveRefused {
+        receipt: StepReceipt,
+    },
     LoggedOut,
     StepOk {
         index: usize,
@@ -133,6 +137,7 @@ impl Run {
                 .filter(|channel| !channel.is_empty()),
             reported: 0,
             screen_ready: false,
+            step_replies: 0,
         })
         .add_systems(Last, drive);
     }
@@ -233,6 +238,8 @@ struct Runner {
     channel: Option<String>,
     reported: u8,
     screen_ready: bool,
+    /// The latest step reply already checked for a refusal.
+    step_replies: u64,
 }
 
 impl Runner {
@@ -277,6 +284,13 @@ impl Runner {
         if available[Input::SubmitLogin as usize] && !self.screen_ready {
             self.report(Event::LoginScreenReady)?;
             self.screen_ready = true;
+        }
+        if let Some(receipt) = receipt {
+            let (count, accepted_move) = receipt.accepted_move();
+            if count > self.step_replies && !accepted_move {
+                self.report(Event::MoveRefused { receipt })?;
+            }
+            self.step_replies = count;
         }
         let observation = Observation {
             available,

@@ -396,6 +396,7 @@ fn step_receipt_requires_an_actual_reply_and_resets_with_the_play_view() -> Test
                 "result_server_sequence": 50 + index,
                 "accepted": accepted,
                 "moved": moved,
+                "disposition": ["rejected", "blocked", "moved"][index],
             })
         );
     }
