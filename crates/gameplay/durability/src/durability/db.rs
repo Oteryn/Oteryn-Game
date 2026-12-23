@@ -3088,10 +3088,11 @@ impl IssuedSemanticPass {
             };
             (result, HOLDER_USE.with(std::cell::Cell::get))
         });
-        let (result, used) = runtime
-            .spawn(read)
-            .await
-            .map_err(|_| DurabilityError::Unavailable)?;
+        let read = match holder_trace() {
+            Some(trace) => runtime.spawn(HOLDER_TRACE.scope(trace, read)),
+            None => runtime.spawn(read),
+        };
+        let (result, used) = read.await.map_err(|_| DurabilityError::Unavailable)?;
         // The caller counted the checkout; its attempt also needs how the pass ended.
         update_holder_use(|attempt| {
             attempt.commits = attempt.commits.saturating_add(used.commits);
