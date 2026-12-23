@@ -1333,15 +1333,26 @@ fn house_accepts_the_ack_of_a_probe_sent_before_the_handoff() -> TestResult {
             let drive = async {
                 write_frame(&mut client, &encode_liveness_ack(1, 7, 0)?).await?;
                 let next = read_probe(&mut client).await?;
-                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                // Probe 9 was never sent, before or after the handoff.
+                write_frame(&mut client, &encode_liveness_ack(1, 9, 0)?).await?;
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>(next)
             };
-            let (_, next) = tokio::time::timeout(IDLE_LIVENESS.interval * 3, async {
+            let (end, next) = tokio::time::timeout(IDLE_LIVENESS.interval * 3, async {
                 tokio::join!(serving, drive)
             })
             .await?;
             assert_eq!(next?, 8, "the probes of one socket keep counting");
             assert_eq!(last_probe, 8);
+            assert!(
+                matches!(
+                    end.as_ref().map_err(|end| &**end),
+                    Err(ConnectionEnd::AdmittedThenClosed(
+                        _,
+                        FoundationProtocolError::InvalidWireIdentifier
+                    ))
+                ),
+                "the ack of an unsent probe stays a protocol error"
+            );
             Ok(())
         })
     })?
