@@ -200,6 +200,26 @@ def corrected(records: list, profiles: list, facts: dict | None) -> tuple:
     return records, profiles
 
 
+def corrected_schedule(schedule: dict, creature: str, group: str, facts: dict | None) -> dict:
+    """Return a pinned schedule slot with the corrections of its own chance and interval."""
+    schedule = copy.deepcopy(schedule)
+    behavior = creature.replace("oteryn:creature.", "oteryn:behavior.creature.", 1)
+    slot = [group, {"ability": schedule["ability"]["key"]}]
+    for change in (facts or {}).get("set", []):
+        if change["target"] == ["Behavior", behavior] and change["path"][:2] == slot:
+            _set(schedule, change["path"][2:], change["before"], change["after"], behavior)
+    return schedule
+
+
+def added_attacks(facts: dict | None) -> list:
+    """List the attack slots that the corrections add to existing behaviours."""
+    return [
+        change["value"]
+        for change in (facts or {}).get("append", [])
+        if change["target"][0] == "Behavior" and change["path"] == ["attacks"]
+    ]
+
+
 def install(repo_root: Path, package: Path) -> None:
     facts = load_facts(repo_root)
     if facts is None:
