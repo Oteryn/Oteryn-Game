@@ -791,6 +791,7 @@ where
         .await
             != Some(true)
         {
+            operator_event("event=join_preparation_refused cause=jail_reconcile");
             return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         }
         record_join_progress("baseline", admitted.first_entry);
