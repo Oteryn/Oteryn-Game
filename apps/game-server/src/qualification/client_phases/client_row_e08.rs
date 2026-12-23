@@ -12,7 +12,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("E08_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "E08_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -32,7 +34,8 @@ async fn search_command(
     if response.status != CommandStatus::Accepted {
         return Err(format!("depot search status {:?}", response.status).into());
     }
-    let reply = wire::decode_reply(&response.payload).map_err(|error| format!("decode {error:?}"))?;
+    let reply =
+        wire::decode_reply(&response.payload).map_err(|error| format!("decode {error:?}"))?;
     Ok((reply, response.payload))
 }
 
@@ -44,7 +47,11 @@ async fn depot_intent(
         depot::encode_depot_intent(intent).map_err(|error| format!("depot encode {error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(depot::CAPABILITY_DEPOT_V1, depot::COMMAND_TYPE_DEPOT_INTENT, &payload)
+        .gated_command(
+            depot::CAPABILITY_DEPOT_V1,
+            depot::COMMAND_TYPE_DEPOT_INTENT,
+            &payload,
+        )
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("depot status {:?}", response.status).into());
@@ -136,7 +143,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     wait_carried(&mut client, |client| !carried(client, item.handle)).await?;
     let deposited_count = carried_count(&client, item.item_definition_ref);
 
-    let (found, found_bytes) = search_command(&mut client, wire::Request::Search { client_id }).await?;
+    let (found, found_bytes) =
+        search_command(&mut client, wire::Request::Search { client_id }).await?;
     let row = found.results.first().ok_or("search returned no row")?;
     let tier = row.tiers.first().ok_or("search row has no tier")?;
     if found.outcome != wire::Outcome::Found
@@ -168,7 +176,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     if retrieved.outcome != wire::Outcome::Retrieved || retrieved.retrieved != total {
-        return Err(format!("retrieve reply {retrieved:?}").into());
+        return Err(
+            format!("retrieve reply {retrieved:?}, searched total={total} {found:?}").into(),
+        );
     }
     let restored_count = deposited_count + u64::from(retrieved.retrieved);
     wait_carried(&mut client, |client| {
@@ -207,11 +217,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("e08-empty.bin", &empty_bytes);
     capture("e08-expected.txt", expected.as_bytes());
     let _ = client.session_mut().logout().await;
-    Ok(format!("item={client_id} depot={} retrieved={}", first.depot, retrieved.retrieved))
+    Ok(format!(
+        "item={client_id} depot={} retrieved={}",
+        first.depot, retrieved.retrieved
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=E08.client status=CAPTURED evidence={observed}"
         )),

@@ -13,7 +13,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("S15B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "S15B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -37,13 +39,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             entities.iter().find(|entry| {
                 creature_sweep::creature_named(entry, rat)
                     && entry.position.floor == here.floor
-                    && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
+                    && entry
+                        .position
+                        .x
+                        .abs_diff(here.x)
+                        .max(entry.position.y.abs_diff(here.y))
+                        <= 1
             })
         })
         .copied()
         .ok_or("step=attack no adjacent creature after walking")?;
     client.take_events();
-    let attack = client.session_mut().attack_target(Some(&target.entity)).await?;
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
     if attack.disposition != AttackIntentDisposition::Ok {
         return Err(format!("step=attack reply={attack:?}").into());
     }
@@ -61,6 +71,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         client
             .service_liveness(remaining.min(Duration::from_millis(50)))
             .await?;
+        client.take_events();
     }
     let refused = client.session_mut().logout().await?;
     let Some(LogoutResult::InFight { retry_after_ms }) = refused.result else {
@@ -77,6 +88,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let accepted = loop {
         client.session_mut().attack_target(None).await?;
         client.service_liveness(Duration::from_millis(250)).await?;
+        client.take_events();
         let reply = client.session_mut().logout().await?;
         match reply.result {
             Some(LogoutResult::Accepted) => break reply,
@@ -97,7 +109,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=S15b.client status=CAPTURED evidence={observed}"
         )),
