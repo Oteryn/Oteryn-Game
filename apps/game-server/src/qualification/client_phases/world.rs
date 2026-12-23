@@ -3049,6 +3049,8 @@ pub(super) async fn journeys(
             full_e2ef5::run(clients, world).await;
         }
         packets_released = packets_released.and(all_characters_released(clients).await);
+        // The journeys above can leave the shared pair away from town, where F4 starts.
+        reset_shared_row_characters(clients).await;
         if groups.runs("f4") {
             include!("full_e2ef4_mount.rs");
         }
