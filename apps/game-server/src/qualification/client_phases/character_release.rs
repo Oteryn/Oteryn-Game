@@ -1,5 +1,8 @@
 fn character_release_need(clients: &SeamClients<'_>, index: usize) -> verdict::Need {
-    verdict::Need::Fixture { world: clients.world, character: clients.characters[index] }
+    verdict::Need::Fixture {
+        world: clients.world,
+        character: clients.characters[index],
+    }
 }
 
 /// The need of a row that is about to start. An earlier row's release timeout blocks it
@@ -7,7 +10,9 @@ fn character_release_need(clients: &SeamClients<'_>, index: usize) -> verdict::N
 async fn fixture_need(clients: &SeamClients<'_>, index: usize) -> verdict::Need {
     let need = character_release_need(clients, index);
     if let Err(error) = verdict::Harness::global()
-        .fixture_gate(need, index, async || fixture_released_now(clients, index).await)
+        .fixture_gate(need, index, async || {
+            fixture_released_now(clients, index).await
+        })
         .await
     {
         evidence(&format!("e2e_row_need account={index} error={error}"));
@@ -32,7 +37,9 @@ async fn wait_character_released(clients: &SeamClients<'_>, index: usize) -> Tes
     let harness = verdict::Harness::global();
     let need = character_release_need(clients, index);
     harness
-        .fixture_gate(need, index, async || fixture_released_now(clients, index).await)
+        .fixture_gate(need, index, async || {
+            fixture_released_now(clients, index).await
+        })
         .await?;
     wait_fixture_released(clients, index)
         .await
@@ -47,14 +54,14 @@ async fn wait_character_released(clients: &SeamClients<'_>, index: usize) -> Tes
 
 // Rows may only inherit a released character. One that an earlier row already
 // failed to release blocks the rows that use it, through their own admission,
-// and not every row of the batch.
-async fn release_unless_blocked(clients: &SeamClients<'_>, index: usize) -> TestResult {
+// and not every row of the batch. `Ok(false)` is such an earlier row's hold.
+async fn release_unless_blocked(clients: &SeamClients<'_>, index: usize) -> TestResult<bool> {
     let Err(error) = wait_character_released(clients, index).await else {
-        return Ok(());
+        return Ok(true);
     };
     evidence(&format!("e2e_row_release account={index} error={error}"));
     match verdict::classify(error.as_ref()) {
-        verdict::Cause::BlockedBy { root } if !verdict::Harness::global().owns(&root) => Ok(()),
+        verdict::Cause::BlockedBy { root } if !verdict::Harness::global().owns(&root) => Ok(false),
         _ => Err(error),
     }
 }

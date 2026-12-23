@@ -1381,6 +1381,7 @@ pub(super) async fn journeys(
     {
         let core_clients = clients;
         let clients = packet_clients;
+        share_row_characters(clients);
         // Default runs retain the ordinary packets alongside the indexed rows.
         // Explicit groups can isolate those packets from the row batch.
         #[path = "full_e2ef6.rs"]
@@ -1388,6 +1389,8 @@ pub(super) async fn journeys(
         let verified_deaths = include!("full_e2ef6_mount.rs");
         if groups.runs("rows") {
             packets_released = packets_released.and(all_characters_released(clients).await);
+            // The packet journeys above moved the pair.
+            reset_shared_row_characters(clients).await;
             if e2e_row_selected(1) {
                 verdict::indexed("C03.full", async {
                     full_row_c03::run_packet(clients).await;
@@ -3051,6 +3054,7 @@ pub(super) async fn journeys(
         }
         // F4 can drop its socket; require terminal release before the next journey.
         packets_released = packets_released.and(all_characters_released(clients).await);
+        reset_shared_row_characters(clients).await;
         if groups.runs("rows") {
             if e2e_row_selected(233) {
                 verdict::indexed("G01.full", async {
@@ -4281,7 +4285,14 @@ async fn reset_core_fixture_position(
     clients: &SeamClients<'_>,
     position: ActorPosition,
 ) -> TestResult {
-    let index = 1;
+    reset_fixture_position(clients, 1, position).await
+}
+
+async fn reset_fixture_position(
+    clients: &SeamClients<'_>,
+    index: usize,
+    position: ActorPosition,
+) -> TestResult {
     wait_character_released(clients, index).await?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let pending_respawn = sqlx::query_scalar::<_, bool>(
@@ -4295,18 +4306,20 @@ async fn reset_core_fixture_position(
         // A previous journey can die after losing its transport. Let ordinary
         // admission consume that respawn before resetting the released fixture.
         database.close().await?;
-        let mut respawned = connect_world(clients, 0x7c).await?;
+        let mut respawned = connect_character(clients, 0x7c, index).await?;
         let (result, detail, attempts, busy_timed_out) =
             logout_retrying_busy(&mut respawned).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!(
-                "core fixture respawn logout refused: {detail}; attempts={attempts}; busy_timed_out={busy_timed_out}"
+                "fixture {index} respawn logout refused: {detail}; attempts={attempts}; busy_timed_out={busy_timed_out}"
             ).into());
         }
         drop(respawned);
         wait_character_released(clients, index).await?;
         database = sqlx::PgConnection::connect(clients.url).await?;
-        evidence("world_fixture role=core phase=respawn_released");
+        evidence(&format!(
+            "world_fixture role=row index={index} phase=respawn_released"
+        ));
     }
     // Reset the disposable fixture's ordinary saved position. A missing row
     // follows normal first entry. A pending placement still belongs to its owner.
@@ -4331,7 +4344,7 @@ async fn reset_core_fixture_position(
     .await?;
     database.close().await?;
     evidence(&format!(
-        "world_fixture role=core phase=position_reset previous={previous:?} position={position:?}"
+        "world_fixture role=row index={index} phase=position_reset previous={previous:?} position={position:?}"
     ));
     Ok(())
 }

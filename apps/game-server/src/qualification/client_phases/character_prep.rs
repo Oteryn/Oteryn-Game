@@ -453,6 +453,14 @@ fn pending_origins()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Owe a character that is still held the town start, over any earlier origin.
+pub(super) fn owe_town_start(clients: &SeamClients<'_>, index: usize) {
+    pending_origins().insert(
+        character_release_need(clients, index),
+        ("shared-start", TOWN),
+    );
+}
+
 /// Runs after every observed release. The origin stays pending until its write succeeded.
 pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usize) -> TestResult {
     let need = character_release_need(clients, index);
@@ -545,7 +553,12 @@ pub(super) async fn indexed_with_position_restore(
             run(fixture).await;
             release_row_characters(clients).await
         },
-        async |fixture| fixture.restore(clients).await,
+        async |fixture| {
+            let restored = fixture.restore(clients).await;
+            // Town is the last write for the shared pair, after the row's own restore.
+            reset_shared_row_characters(clients).await;
+            restored
+        },
     )
     .await;
 }
