@@ -75,6 +75,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     capture("p17-denied.bin", &denied_bytes);
 
+    // AddName only edits the list; the whitelist applies once SetModes enables it.
+    if accepted(&mut target, &[0, 2]).await? != [1] {
+        return Err("SetModes(2) lacked the accepted receipt".into());
+    }
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
     if accepted(&mut target, &add).await? != [1] {
