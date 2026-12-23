@@ -532,6 +532,20 @@ async fn npc_approach_path(
     Ok(path)
 }
 
+/// Run a long parse or route search off the session task, answering liveness meanwhile.
+async fn off_session_task<T: Send + 'static>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> TestResult<T> {
+    let task = tokio::task::spawn_blocking(work);
+    let output = mp::observations::while_servicing_liveness(task, async || {
+        client.service_liveness(Duration::from_millis(50)).await?;
+        Ok(())
+    })
+    .await??;
+    Ok(output)
+}
+
 /// Plan from immutable production map facts; only replies to real STEP commands prove travel.
 fn route(
     world: &BundleWorld,

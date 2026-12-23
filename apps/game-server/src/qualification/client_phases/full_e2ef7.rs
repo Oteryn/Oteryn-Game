@@ -4206,7 +4206,9 @@ async fn hunt_one_inner(
     let origin = tile(client.world_spatial().actor_position)?;
     let positions = match spawns {
         Some(positions) => positions,
-        None => spawns.insert(authored_rat_spawns()?),
+        None => spawns.insert(
+            off_session_task(client, || authored_rat_spawns().map_err(|e| e.to_string())).await??,
+        ),
     };
     let nearby: Vec<_> = positions
         .iter()
@@ -4993,7 +4995,7 @@ async fn wait_units(
 // item. Every acquisition still needs the served offer, accepted BUY and inventory.
 pub(super) async fn acquire(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     key: &str,
     count: u32,
@@ -5007,7 +5009,7 @@ pub(super) async fn acquire(
 
 pub(super) async fn acquire_from_vendor(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     key: &str,
     vendor: &str,
@@ -5019,9 +5021,26 @@ pub(super) async fn acquire_from_vendor(
     .await
 }
 
+async fn vendor_route(
+    client: &mut DevClientSession,
+    world: &'static BundleWorld,
+    vendor: &oteryn_world_bundle::npc::Npc,
+) -> TestResult<Option<Vec<TownAction>>> {
+    let from = tile(client.world_spatial().actor_position)?;
+    let placements = vendor.placements.clone();
+    off_session_task(client, move || {
+        rat_followup_route(world, from, |at| {
+            placements
+                .iter()
+                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
+        })
+    })
+    .await
+}
+
 async fn acquire_inner(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     key: &str,
     count: u32,
@@ -5039,11 +5058,15 @@ async fn acquire_inner(
     if units(client, reference) >= u64::from(count) {
         return Ok(reference);
     }
-    let offers: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
-    let metadata = oteryn_world_bundle::bundle::visit(
-        &fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
-        |_, _| Ok(()),
-    )?;
+    let (offers, metadata) = off_session_task(client, || {
+        let offers = crate::qualification::authored_trade_catalogue().map_err(|e| e.to_string())?;
+        let path = required("NODE_BOOT_WORLD_BUNDLE").map_err(|e| e.to_string())?;
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
+        let metadata =
+            oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(())).map_err(|e| e.to_string())?;
+        Ok::<_, String>((offers, metadata))
+    })
+    .await??;
     let mut attempted = Vec::new();
     for record in offers["records"].as_array().ok_or("trade records absent")? {
         let declaration = &record["declaration"];
@@ -5070,12 +5093,7 @@ async fn acquire_inner(
         else {
             continue;
         };
-        let Some(_path) = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-            vendor
-                .placements
-                .iter()
-                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
-        }) else {
+        let Some(_path) = vendor_route(client, world, vendor).await? else {
             attempted.push(format!("{name}:unreachable"));
             continue;
         };
@@ -5099,13 +5117,9 @@ async fn acquire_inner(
         )
         .await?;
         // Hunting may move the player; resolve the actual route again.
-        let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-            vendor
-                .placements
-                .iter()
-                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
-        })
-        .ok_or("vendor route unavailable after gold hunt")?;
+        let path = vendor_route(client, world, vendor)
+            .await?
+            .ok_or("vendor route unavailable after gold hunt")?;
         acquisition_step("vendor-walk", walk_town_actions(client, world, &path)).await?;
         let vendor_name = name.replace('_', " ");
         let vendor_actor = client
@@ -5405,7 +5419,7 @@ async fn imbuement_journey(
     row: &mut JourneyRow,
     connection: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
 ) -> TestResult {
     *connection = Some(connect_character(clients, 0xf6, 1).await?);
     let client = connection.as_mut().ok_or("imbuement admission absent")?;
