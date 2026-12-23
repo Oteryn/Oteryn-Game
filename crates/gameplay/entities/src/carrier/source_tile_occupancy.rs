@@ -20,6 +20,7 @@ impl ChannelRuntimeV1 {
         positions
             .try_reserve_exact(self.carrier.occupied.len())
             .map_err(|_| CarrierError::AllocationFailed)?;
+        let _t = super::slot_store::ScanTimer::new("scan.occupied");
         for &raw in &self.carrier.occupied {
             let index =
                 usize::try_from(raw).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;

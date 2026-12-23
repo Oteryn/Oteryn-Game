@@ -22,6 +22,7 @@ impl ChannelRuntimeV1 {
         self.carrier.validate_current_continuity(&self.continuity)?;
         self.owner_fence()?;
         let mut result = Vec::new();
+        let _t = super::slot_store::ScanTimer::new("scan.occupied");
         for &index in &self.carrier.occupied {
             let index =
                 usize::try_from(index).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;

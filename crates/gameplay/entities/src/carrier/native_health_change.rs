@@ -137,6 +137,7 @@ impl ChannelRuntimeV1 {
             .try_reserve(self.carrier.occupied.len())
             .map_err(|_| CarrierError::AllocationFailed)?;
         let mut guarded = false;
+        let _t = super::slot_store::ScanTimer::new("scan.occupied");
         for &slot in &self.carrier.occupied {
             let index =
                 usize::try_from(slot).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;

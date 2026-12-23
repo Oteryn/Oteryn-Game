@@ -169,9 +169,11 @@ impl ChannelRuntimeV1 {
             _ => Err(CarrierError::NotCreature),
         }
     }
+    #[track_caller]
     pub fn source_registered_creature_census(
         &self,
     ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
+        let _t = super::slot_store::ScanTimer::new("scan.registered");
         self.registered_creatures_of(self.carrier.occupied.iter().map(|&slot| slot as usize))
     }
     /// The creatures of [`Self::source_registered_creature_census`] whose kind has a native

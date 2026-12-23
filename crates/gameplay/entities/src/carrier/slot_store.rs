@@ -49,7 +49,7 @@ struct ChunkAnswer {
     context: AtomicU64,
 }
 
-pub type SlotIter<'a> = std::iter::FlatMap<
+type SlotIterInner<'a> = std::iter::FlatMap<
     std::slice::Iter<'a, Arc<[Slot]>>,
     std::slice::Iter<'a, Slot>,
     fn(&'a Arc<[Slot]>) -> std::slice::Iter<'a, Slot>,
@@ -98,8 +98,9 @@ impl SlotStore {
         (index < self.len).then(|| &mut self[index])
     }
 
+    #[track_caller]
     pub fn iter(&self) -> SlotIter<'_> {
-        self.chunks.iter().flat_map(|chunk| chunk.iter())
+        SlotIter(self.chunks.iter().flat_map(|chunk| chunk.iter()), ScanTimer::new("scan.slots"))
     }
 
     /// The slots holding a player actor, in slot order like every answer below.
@@ -368,7 +369,9 @@ impl<T> Deref for SharedList<T> {
 }
 
 impl<T: Clone> DerefMut for SharedList<T> {
+    #[track_caller]
     fn deref_mut(&mut self) -> &mut Vec<T> {
+        let _t = ScanTimer::new("scan.sharedcopy");
         Arc::make_mut(&mut self.0)
     }
 }
@@ -379,5 +382,36 @@ impl<'a, T> IntoIterator for &'a SharedList<T> {
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.iter()
+    }
+}
+
+/// Measurement only: reports the caller of a slow World scan.
+pub struct ScanTimer(std::time::Instant, &'static std::panic::Location<'static>, &'static str);
+impl ScanTimer {
+    #[track_caller]
+    pub fn new(what: &'static str) -> Self {
+        Self(std::time::Instant::now(), std::panic::Location::caller(), what)
+    }
+}
+impl Drop for ScanTimer {
+    fn drop(&mut self) {
+        let us = self.0.elapsed().as_micros();
+        if us >= 1_000 {
+            let file = self.1.file().rsplit("src/").next().unwrap_or_default();
+            eprintln!("PROF {}@{}:{} us={us}", self.2, file, self.1.line());
+        }
+    }
+}
+
+pub struct SlotIter<'a>(SlotIterInner<'a>, #[allow(dead_code)] ScanTimer);
+impl<'a> Iterator for SlotIter<'a> {
+    type Item = &'a Slot;
+    fn next(&mut self) -> Option<&'a Slot> {
+        self.0.next()
+    }
+}
+impl DoubleEndedIterator for SlotIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.0.next_back()
     }
 }

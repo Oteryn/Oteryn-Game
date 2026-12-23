@@ -1360,6 +1360,7 @@ impl ChannelRuntimeV1 {
         self.owner_fence()?;
         let context = self.pinned_position_context();
         let mut players = Vec::new();
+        let _t = super::slot_store::ScanTimer::new("scan.occupied");
         for index in &self.carrier.occupied {
             let Some(Slot::Occupied {
                 game_session_id: Some(_),

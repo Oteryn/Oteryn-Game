@@ -432,7 +432,9 @@ impl ChannelRuntimeV1 {
     /// `WORLD_SPATIAL_VISIBILITY` under the pinned Movement context, read in one owner work item:
     /// committed present players, live creatures and placed NPCs. Corpses wait on their item binding (D3-7).
     /// Read-only: a value snapshot of the existing `slots`, never an authority token.
+    #[track_caller]
     pub fn visible_entities(&self) -> VisibleRuntimeEntities {
+        let _t = super::slot_store::ScanTimer::new("scan.visible");
         let context = self.pinned_position_context();
         let carrier = &self.carrier;
         let actor = |version: &VersionedPosition| VisibleRuntimeActor {

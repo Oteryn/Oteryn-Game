@@ -633,6 +633,7 @@ impl ChannelRuntimeV1 {
     /// Complete bounded census of the owner's positioned committed players and
     /// live creatures. These current value snapshots grant no mutation authority;
     /// each consumer must revalidate exact actors, session and positions at commit.
+    #[track_caller]
     pub fn positioned_actor_census(
         &self,
     ) -> Result<
@@ -643,10 +644,12 @@ impl ChannelRuntimeV1 {
         )>,
         CarrierError,
     > {
+        let _t = super::slot_store::ScanTimer::new("scan.actor");
         self.census(false)
     }
     /// ATTACK0-RL-03: the creature melee census. It also lists committed players whose control
     /// was lost and who stay positioned; the consumer admits only those still in fight.
+    #[track_caller]
     pub fn positioned_melee_census(
         &self,
     ) -> Result<
@@ -657,6 +660,7 @@ impl ChannelRuntimeV1 {
         )>,
         CarrierError,
     > {
+        let _t = super::slot_store::ScanTimer::new("scan.melee");
         self.census(true)
     }
     fn census(
