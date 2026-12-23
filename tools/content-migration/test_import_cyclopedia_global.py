@@ -275,6 +275,50 @@ class SharedDetailsGeneration(unittest.TestCase):
         sold = [o["item"]["key"] for o in declarations[1]["offers"]]
         self.assertEqual(sold, ["oteryn:item.tibia.i2920"])
 
+    def test_capture_creates_only_unheld_gold_shops(self):
+        ref = {"family": "Item", "revision": "definition-r1"}
+        identities = {
+            i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (3031, 3507)
+        }
+
+        def quote(npc, **extra):
+            return {"npc": npc, "price": 2, **extra}
+
+        rows = {
+            3507: {
+                "id": 3507,
+                "npc_buy_from": [
+                    quote("Kiru"),
+                    quote("Cillia"),
+                    quote("Jorge", currency_object_type_id=3031),
+                ],
+            }
+        }
+        declarations = [
+            {
+                "kind": "NPC",
+                "identity": {"key": f"oteryn:npc.{name}"},
+                "services": [],
+            }
+            for name in ("cillia", "jorge", "kiru")
+        ]
+        cyclopedia.apply_trades(
+            declarations,
+            rows,
+            identities,
+            cyclopedia.Counter(),
+            cyclopedia.shop_held_npcs(ROOT),
+        )
+        shops = [d for d in declarations if d["kind"] == "Service"]
+        self.assertEqual(
+            [d["identity"]["key"] for d in shops], ["oteryn:service.trade.kiru"]
+        )
+        self.assertEqual([o["unit_price"] for o in shops[0]["offers"]], [2])
+        self.assertEqual(
+            [[r["key"] for r in d["services"]] for d in declarations[:3]],
+            [[], [], ["oteryn:service.trade.kiru"]],
+        )
+
     def test_baltim_wrap_quote_has_exact_full_charge_evidence(self):
         baltim = next(
             row["declaration"]
