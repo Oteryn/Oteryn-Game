@@ -162,7 +162,8 @@ async fn mutate(
     if reply.status != CommandStatus::Accepted {
         return Ok((0, 0, description));
     }
-    let (disposition, revision) = house::result(&reply.payload)
+    // A refused command may end in the negotiated refusal detail.
+    let (disposition, revision, _) = house::result_with_refusal(&reply.payload)
         .map_err(|error| format!("House result decode: {error}; {description}"))?;
     Ok((disposition, revision, description))
 }
@@ -238,6 +239,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let world_bytes = *world_id.as_bytes();
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_character(clients, 0xb5, 1).await?;
 
     let initial = query(&mut client, world_bytes).await?;
