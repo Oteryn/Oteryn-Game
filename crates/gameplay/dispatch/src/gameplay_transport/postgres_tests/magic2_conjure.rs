@@ -15,6 +15,7 @@ use crate::gameplay_transport::spell_access_facts::{
 use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms};
 use crate::spell::cast::CharacterCastFacts;
 use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
