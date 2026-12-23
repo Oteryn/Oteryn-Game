@@ -19,13 +19,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()?;
     let path = path.canonicalize()?;
-    if !path.starts_with(root) {
-        return Err("E2E_ALL_CAPTURE_DIR must be inside the Game worktree".into());
-    }
 
     let mut client = connect_character(clients, 0xc1, 0).await?;
     let reply = client

@@ -47,13 +47,7 @@ async fn query_quest_journal(
         })
         .map_err(|error| format!("quest list reducer: {error:?}"))?;
     if capture && let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()?;
         let path = Path::new(&path).canonicalize()?;
-        if !path.starts_with(root) {
-            return Err("E2E_ALL_CAPTURE_DIR must be inside the Game worktree".into());
-        }
         std::fs::write(path.join("quest-snapshot.bin"), &snapshot.payload)?;
         std::fs::write(path.join("quest-list.bin"), &delta.payload)?;
         std::fs::write(

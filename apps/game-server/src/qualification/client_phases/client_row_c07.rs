@@ -567,13 +567,7 @@ fn capture_expected(
         return Ok(());
     };
     let result = (|| -> TestResult {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()?;
         let path = Path::new(&path).canonicalize()?;
-        if !path.starts_with(root) {
-            return Err("E2E_ALL_CAPTURE_DIR must be inside the Game worktree".into());
-        }
         let expected = format!(
             "field_ref={} target={} {} {} health_before={} health_after={} field_present={}\n",
             field,
