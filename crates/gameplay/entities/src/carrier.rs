@@ -224,6 +224,8 @@ pub mod runtime_actor_spell_types;
 #[path = "carrier/spawn.rs"]
 mod spawn;
 
+pub mod slot_store;
+
 mod spawn_realization;
 
 #[cfg(test)]
@@ -1010,7 +1012,7 @@ pub struct PlayerControlFacts {
 pub struct ChannelActorCarrier {
     runtime_scope: RuntimeScopeRefV1,
     scope_generation: ScopeOwnershipGeneration,
-    pub slots: Box<[Slot]>,
+    pub slots: slot_store::SlotStore,
     free_head: Option<u32>,
     encounter_reservation: Option<encounter_access::ReservedEncounterSlots>,
     encounter_spawn_claims: Vec<encounter_access::EncounterSpawnClaim>,
@@ -1035,7 +1037,7 @@ pub struct ChannelActorCarrier {
     /// pending/retry state for this carrier's ownership generation. Kept in strictly
     /// ascending source order, so a source is found by binary search (`spawn_index`) and
     /// the iteration order is the canonical (source, point ordinal) order.
-    spawns: Vec<SpawnRealization>,
+    spawns: slot_store::SharedList<SpawnRealization>,
     spawn_kill_gates: Vec<spawn_realization::SpawnKillGate>,
     native_summons: NativeSummonLinks,
     native_summon_deaths: [Option<NativeSummonDeath>; 64],
@@ -1899,14 +1901,14 @@ impl ChannelActorCarrier {
         Ok(Self {
             runtime_scope: continuity.runtime_scope,
             scope_generation: continuity.current_generation,
-            slots: slots.into_boxed_slice(),
+            slots: slot_store::SlotStore::new(slots),
             free_head: Some(0),
             encounter_spawn_claims: Vec::new(),
             operator_spawn: None,
             tile_entry_counter: 0,
             corpse_projections: Vec::new(),
             death_reward_occurrences: Vec::new(),
-            spawns: Vec::new(),
+            spawns: Vec::new().into(),
             spawn_kill_gates: Vec::new(),
             native_summons: NativeSummonLinks::default(),
             native_summon_deaths: [None; 64],
