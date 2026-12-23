@@ -3334,6 +3334,11 @@ fn scenario_case(
                 COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
                 encode_quest_log_query,
             };
+            super::super::qd_world_fixtures::select_talk_capabilities(
+                &owner,
+                &mut admitted,
+                &[oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1],
+            )?;
             let command = admitted.continuity.next_command_id;
             let response = wire(
                 &owner,
