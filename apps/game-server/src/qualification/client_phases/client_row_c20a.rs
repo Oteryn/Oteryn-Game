@@ -283,7 +283,9 @@ async fn capture_journey(
     evidence(&format!(
         "FIXTURE_PLACEMENT row=C20a.client session={session_label} creature={CREATURE} planned={placement:?}"
     ));
-    let answer = request_spawn(session_label.clone(), format!("north:{CREATURE}")).await?;
+    // The control command takes a bare creature key and places it on the first free
+    // neighbour, north first.
+    let answer = request_spawn(session_label.clone(), CREATURE.to_owned()).await?;
     let actor = parse_spawned_entity(&answer)?;
     evidence(&format!(
         "C20A_ENCOUNTER session={session_label} input=fixture-native-dragon spawn={answer:?} player={encounter:?} temple={temple:?} baseline_health={}",
@@ -428,8 +430,7 @@ async fn capture_journey(
     }
     drop(client);
     let relog_wire = WireCapture::default();
-    let mut fresh =
-        connect_character_observed(clients, 0xcc, 1, Some(relog_wire.clone())).await?;
+    let mut fresh = connect_character_observed(clients, 0xcc, 1, Some(relog_wire.clone())).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
     if fresh_session == session || fresh_session == setup_session {
         return Err("C20a relog did not admit the same character in a fresh session".into());
