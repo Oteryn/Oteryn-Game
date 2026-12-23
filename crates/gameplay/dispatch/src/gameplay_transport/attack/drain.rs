@@ -2706,7 +2706,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 clear_refused_pvp_target(attack, hit);
                 return PvpLanding::Done(true);
             }
-            Err(_) => return false,
+            Err(_) => return PvpLanding::Done(false),
         };
         let Some(components) = pvp_swing_components(
             hit.components,

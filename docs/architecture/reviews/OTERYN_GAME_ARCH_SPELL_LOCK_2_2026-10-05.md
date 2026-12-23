@@ -253,6 +253,11 @@ needed only once 2b releases the guards before S.
 
 ### 1.6 Unknown outcome and restart
 
+- **Condition: one root holder.** Taking the Channel guards again while a transaction is open
+  (§1.5, and the PvP hit) holds only while the process has one root holder connection. The
+  transaction owns that connection, so no task that holds a Channel guard can be waiting for SQL
+  that this transaction blocks. With more than one root holder connection this argument no longer
+  holds, and the lock order between Channel guards and database rows must be decided first.
 - The reservation is kept on `CommitOutcomeUnknown`, as today. The retry re-runs the retained
   attempt, when the client resends the same command or when control loss reconciles
   (`reconcile_pending_native_for_control_loss` for a native cast). It takes the AlreadyCommitted
