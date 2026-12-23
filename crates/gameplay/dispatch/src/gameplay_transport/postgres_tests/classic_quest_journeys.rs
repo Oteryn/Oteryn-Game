@@ -135,8 +135,7 @@ fn hunt(
                     1,
                     1,
                     "runtime-scope-assignment:1",
-                    // The hunter and every hunted creature, whose slots outlive the kill.
-                    16,
+                    2,
                     pin,
                 )
                 .map_err(debug)?;
