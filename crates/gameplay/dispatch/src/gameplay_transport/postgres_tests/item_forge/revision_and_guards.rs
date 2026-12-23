@@ -15,6 +15,15 @@ fn forge_postgres_committed_attempt_is_not_repeated_after_a_revision_change() ->
     })
 }
 
+/// The reply of a committed command is lost and its World is cut over to the next release
+/// before the player logs in again. The repeated command charges and mints nothing.
+#[test]
+fn forge_postgres_committed_attempt_is_not_repeated_after_a_world_cutover() -> TestResult {
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run("forge-cutover-replay", || {
+        support::scenario(Case::WorldCutoverAfterCommit)
+    })
+}
+
 #[test]
 fn forge_postgres_sql_rejects_unreceipted_tier_and_core_changes() -> TestResult {
     super::super::kill_reward_e2e_fixtures::scenario_thread::run("forge-sql-guards", || {

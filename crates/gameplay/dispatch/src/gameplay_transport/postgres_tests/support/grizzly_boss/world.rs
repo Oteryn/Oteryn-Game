@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub(in super::super) fn source_rooms(
     bosses: Vec<&quest::GrizzlyBoss>,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    rooms(bosses, 1)
+    Ok(rooms(bosses, 1)?.0)
 }
 
 /// The room of `boss` in another map release: without the tile west of the portal, where a
@@ -13,7 +13,19 @@ pub(in super::super) fn source_rooms(
 pub(in super::super) fn next_release(
     boss: &quest::GrizzlyBoss,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    rooms(vec![boss], 2)
+    Ok(release(boss, 2)?.0)
+}
+
+/// The room of `boss` with its release evidence, for a World cutover from the map of
+/// [`source_rooms`] (`start_west` 1) to the one of [`next_release`] (2).
+pub(in super::super) fn release(
+    boss: &quest::GrizzlyBoss,
+    start_west: u16,
+) -> TestResult<(
+    crate::map::boot::BundleWorld,
+    super::super::world_cutover_fixtures::Release,
+)> {
+    rooms(vec![boss], start_west)
 }
 
 /// `start_west`: the distance from the first portal to the entry start; the tiles between
@@ -21,7 +33,10 @@ pub(in super::super) fn next_release(
 fn rooms(
     bosses: Vec<&quest::GrizzlyBoss>,
     start_west: u16,
-) -> TestResult<crate::map::boot::BundleWorld> {
+) -> TestResult<(
+    crate::map::boot::BundleWorld,
+    super::super::world_cutover_fixtures::Release,
+)> {
     use oteryn_world_bundle::{bundle, sector};
     type SectorTiles = BTreeMap<(u16, u16), sector::Tile>;
     let first = bosses.first().ok_or("source room")?;
@@ -108,8 +123,9 @@ fn rooms(
     sectors.sort_by_key(bundle::order);
     let bytes = oteryn_world_bundle::writer::write(&data.manifest, &sectors, &Default::default())?;
     pins.digest = bundle::read(&bytes)?.digest;
+    let release = super::super::world_cutover_fixtures::Release::new(&bytes, pins.digest)?;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-    crate::map::boot::boot(
+    let world = crate::map::boot::boot(
         &bytes,
         &crate::map::boot::BootPins {
             map_revision: crate::map::overlay::map_revision(&base),
@@ -124,7 +140,8 @@ fn rooms(
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
         |_| None,
     )
-    .map_err(debug)
+    .map_err(debug)?;
+    Ok((world, release))
 }
 
 pub(in super::super) async fn activate(

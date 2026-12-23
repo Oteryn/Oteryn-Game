@@ -24,6 +24,8 @@ use std::sync::Arc;
 
 #[path = "grizzly_boss/combat.rs"]
 mod combat;
+#[path = "grizzly_boss/cutover.rs"]
+mod cutover;
 #[path = "grizzly_boss/vacancy.rs"]
 mod vacancy;
 
@@ -82,6 +84,17 @@ fn scenario(
     vacancy: Option<vacancy::Case>,
     released: bool,
 ) -> TestResult {
+    scenario_with(boss_id, unknown_expiry, vacancy, released, false)
+}
+
+/// `cutover`: the visit stays open while its World is cut over to the next release.
+fn scenario_with(
+    boss_id: u8,
+    unknown_expiry: bool,
+    vacancy: Option<vacancy::Case>,
+    released: bool,
+    cutover: bool,
+) -> TestResult {
     let boss = quest::boss(boss_id).ok_or("boss")?;
     let origin = MovementLocalPosition {
         x: i32::from(boss.portal.x) - 1,
@@ -95,7 +108,8 @@ fn scenario(
     run(async |admin| {
         reset();
         let h =
-            Harness::create_with_admission_seed(admin, "grizzly_boss_wire", false, false).await?;
+            Harness::create_with_admission_seed(admin.clone(), "grizzly_boss_wire", false, false)
+                .await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -253,12 +267,20 @@ fn scenario(
                 &deps,
                 boss,
                 origin,
-                vacancy.is_none(),
+                vacancy.is_none() && !cutover,
             )
             .await?;
             super::channel_switch_fixtures::assert_encounter_switch_lock(
                 &owner, admitted, true,
             ).await?;
+            if cutover {
+                let published =
+                    cutover::publish(&owner, admitted, &h, deps.actor, boss, origin).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return Box::pin(cutover::next_release(h, &admin, published, boss, origin)).await;
+            }
             if let Some(case) = vacancy {
                 vacancy::qualify(&owner, &mut admitted, &h, &deps, boss, origin, case).await?;
                 drop(owner);
