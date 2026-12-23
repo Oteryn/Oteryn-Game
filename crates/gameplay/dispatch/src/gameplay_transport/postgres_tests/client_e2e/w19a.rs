@@ -1,5 +1,6 @@
 use std::{num::NonZeroU32, time::Duration};
 
+use super::super::client_e2e_combat_wait as combat_wait;
 use super::{Case, TestResult, run_cases_with_client};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_dev_client::client_runtime::world_interaction::{self, Action, Command, Target};
@@ -45,7 +46,6 @@ pub(super) async fn exercise(
             )
             .await?;
             assert_eq!(opened, "Use: completed");
-            peer.service_liveness(Duration::from_millis(100)).await?;
             let inventory =
                 |peer: &oteryn_session::Session<tokio::io::DuplexStream>| -> TestResult<Vec<_>> {
                     Ok(peer
@@ -56,17 +56,26 @@ pub(super) async fn exercise(
                         .map(|item| (item.item_definition_ref, item.count.get()))
                         .collect())
                 };
-            assert_eq!(inventory(&peer)?, rewards);
-            let refused = world_interaction::send(
+            combat_wait::for_client_state(
                 &mut peer,
-                &Command {
-                    action: Action::Use,
-                    target: Target::Definition(source),
-                    selection: None,
-                },
+                "reward in backpack",
+                |peer| matches!(inventory(peer), Ok(items) if items == rewards),
             )
             .await?;
-            assert_eq!(refused, "Use: nothing to use here");
+            assert_eq!(inventory(&peer)?, rewards);
+            // Two refusals: the first one's publications precede the second result.
+            for _ in 0..2 {
+                let refused = world_interaction::send(
+                    &mut peer,
+                    &Command {
+                        action: Action::Use,
+                        target: Target::Definition(source),
+                        selection: None,
+                    },
+                )
+                .await?;
+                assert_eq!(refused, "Use: nothing to use here");
+            }
             peer.service_liveness(Duration::from_millis(100)).await?;
             assert_eq!(inventory(&peer)?, rewards);
             Ok(())

@@ -1,4 +1,4 @@
-use super::super::fixture::Harness;
+use super::super::fixture::{Harness, id, pvp_source_death_fixture};
 use super::TestResult;
 use super::support::{self, runtime as client};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
@@ -20,6 +20,8 @@ pub(super) async fn exercise(
     sqlx::query("INSERT INTO game_account_loyalty_projections(account_id,loyalty_points,platform_revision) SELECT account_id,101,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(admitted.item_fence.ok_or("character fence")?.character_id.as_bytes().as_slice())
             .execute(&h.pool).await?;
+    // A real second character, sharing the account data, that gave no VIP consent.
+    pvp_source_death_fixture::seed_root(&h.pool, 41, 60, 42).await?;
     support::with_step_peer(owner, admitted, async |mut session| {
         let mut panel = CyclopediaCharacterPanel {
             selected: true,
@@ -47,7 +49,7 @@ pub(super) async fn exercise(
 
         let mut other = CyclopediaCharacterPanel {
             selected: true,
-            target: Some([0xff; 16]),
+            target: Some(id(60)),
             ..Default::default()
         };
         let query =

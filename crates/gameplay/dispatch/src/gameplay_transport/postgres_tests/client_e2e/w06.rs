@@ -1,3 +1,4 @@
+use super::super::client_e2e_combat_wait as combat_wait;
 use super::super::source_boss_handoff_fixtures::with_client_peer;
 use super::{
     AdmittedSession, ComposedFreshAdmission, ExactActorRef, FirstEntryOutcome, GameSessionId,
@@ -7,7 +8,6 @@ use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
-use std::time::Duration;
 
 #[test]
 fn client_e2e_w06_echo_portal_entry_and_blocked_step_refusal() -> TestResult {
@@ -74,7 +74,11 @@ pub(super) async fn exercise(
             peer.step(StepDirection::West).await?.disposition,
             StepDisposition::Moved
         );
-        peer.service_liveness(Duration::from_millis(250)).await?;
+        combat_wait::for_client_state(&mut peer, "Echo portal entry", |peer| {
+            let at = peer.world_spatial().actor_position;
+            (at.x, at.y) == (POSITION.x, POSITION.y) && matches!(portal_visible(peer), Ok(false))
+        })
+        .await?;
         let inside = peer.world_spatial().actor_position;
         assert_eq!((inside.x, inside.y), (POSITION.x, POSITION.y));
         assert!(!portal_visible(&peer)?);

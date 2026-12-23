@@ -1,7 +1,7 @@
-use std::{num::NonZeroU32, time::Duration};
+use std::num::NonZeroU32;
 
 use super::super::{
-    TestResult,
+    TestResult, client_e2e_combat_wait as combat_wait,
     fixture::Harness,
     item_cosmetics_fixtures::{self, positive},
     source_boss_handoff_fixtures::with_client_peer,
@@ -43,7 +43,15 @@ async fn exercise(
             world_interaction::send(&mut peer, &use_token).await?,
             "Use: completed"
         );
-        peer.service_liveness(Duration::from_millis(200)).await?;
+        combat_wait::for_client_state(&mut peer, "spent mount token", |peer| {
+            peer.inventory().is_some_and(|items| {
+                items
+                    .entries
+                    .iter()
+                    .all(|entry| entry.item_definition_ref != source)
+            })
+        })
+        .await?;
         assert!(
             peer.inventory()
                 .ok_or("updated backpack")?

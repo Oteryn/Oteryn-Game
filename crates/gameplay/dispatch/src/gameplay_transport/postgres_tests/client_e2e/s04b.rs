@@ -1,4 +1,5 @@
 //! The created private channel appears in the native client list exactly once.
+use super::super::client_e2e_combat_wait as combat_wait;
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::support::{self, Case};
@@ -35,9 +36,14 @@ pub(super) async fn exercise(
                     .disposition,
                 ChatDisposition::Ok,
             );
-            client
-                .service_liveness(std::time::Duration::from_millis(300))
-                .await?;
+            combat_wait::for_client_state(&mut client, "private channel list", |client| {
+                client
+                    .chat_log()
+                    .and_then(|log| log.private_channels())
+                    .and_then(|list| list.own_channel)
+                    .is_some()
+            })
+            .await?;
             let channel = client
                 .chat_log()
                 .and_then(|log| log.private_channels())

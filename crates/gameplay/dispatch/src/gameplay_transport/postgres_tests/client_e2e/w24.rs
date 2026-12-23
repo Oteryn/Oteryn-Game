@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use super::super::client_e2e_wait::for_events;
 use super::{Harness, MovementLocalPosition, TestResult, debug, scenario};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_ui::ambient_sound::protocol::cue;
@@ -29,8 +30,17 @@ pub(super) async fn exercise(
             _ => None,
         }).flatten().filter_map(|event| cue(event.kind)).collect::<Vec<_>>();
 
+        let first = for_events(&mut peer, "city ambient cue", |_, events| {
+            !collect(events.to_vec()).is_empty()
+        })
+        .await?;
+        let mut initial = collect(first);
+        // A second cue would follow the first no-op result's publications.
+        for _ in 0..2 {
+            peer.use_object(b"fixture:absent-placement", 0).await?;
+        }
         peer.service_liveness(Duration::from_millis(400)).await?;
-        let initial = collect(peer.take_events());
+        initial.extend(collect(peer.take_events()));
         assert!(matches!(initial.as_slice(), [25 | 28]), "Thais day or night cue: {initial:?}");
         {
             let mut runtime = owner.runtime.lock().await;
@@ -38,8 +48,20 @@ pub(super) async fn exercise(
             let at = runtime.read_actor_position(actor).map_err(debug)?;
             runtime.borrow_movement_position().commit_cardinal(at, MovementLocalPosition { x: 32361, y: 31009, floor: 7 }).map_err(debug)?;
         }
+        let first = for_events(&mut peer, "outside ambient stop", |_, events| {
+            !collect(events.to_vec()).is_empty()
+        })
+        .await?;
+        let mut outside = collect(first);
+        for _ in 0..2 {
+            peer.use_object(b"fixture:absent-placement", 0).await?;
+        }
         peer.service_liveness(Duration::from_millis(400)).await?;
-        assert_eq!(collect(peer.take_events()), [0]);
+        outside.extend(collect(peer.take_events()));
+        assert_eq!(outside, [0]);
+        for _ in 0..2 {
+            peer.use_object(b"fixture:absent-placement", 0).await?;
+        }
         peer.service_liveness(Duration::from_millis(400)).await?;
         assert!(collect(peer.take_events()).is_empty());
         let row: (i16, String) = sqlx::query_as("SELECT session_state,current_generation::text FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid")

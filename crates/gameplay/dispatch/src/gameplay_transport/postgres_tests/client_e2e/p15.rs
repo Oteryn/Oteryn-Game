@@ -1,4 +1,5 @@
 use super::super::{
+    client_e2e_combat_wait as combat_wait,
     fixture::{Harness, debug, id},
     item_forge_fixtures::support::seed_items,
 };
@@ -77,6 +78,13 @@ pub(super) async fn exercise(
     sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) VALUES(encode($1,'hex')::uuid,1,1)")
         .bind(id(80).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
+    let character = admitted.item_fence.ok_or("exercise fence")?.character_id;
+    let distance = || {
+        sqlx::query_as::<_, (i32, i64)>("SELECT distance_level,distance_tries FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid")
+            .bind(character.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+    };
+    let trained_before = distance().await?;
     support::play_selected(owner, admitted, async |mut session| {
         let mut panel = Panel {
             selected: true,
@@ -130,6 +138,27 @@ pub(super) async fn exercise(
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(receipt, (1, 0));
+        // The spent weapon is gone and the distance skill advanced.
+        combat_wait::for_client_state(&mut session, "used-up weapon removal", |session| {
+            session.inventory().is_some_and(|items| {
+                items.entries.iter().all(|item| item.appearance_id != 28555)
+            })
+        })
+        .await?;
+        let lifecycle: i16 = sqlx::query_scalar(
+            "SELECT lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(80).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(lifecycle, 2);
+        let trained: (i16, i64) =
+            sqlx::query_as("SELECT family,gain FROM game_character_exercise_receipts")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(trained.0, 5);
+        assert!(trained.1 > 0);
+        assert!(distance().await? > trained_before);
         Ok(())
     })
     .await
