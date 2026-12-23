@@ -28,7 +28,7 @@ mod holder_queue;
 mod holder_recovery;
 mod metrics;
 mod pass_ledger;
-pub use pass_ledger::{PassLedger, PassRecord, observe_passes};
+pub use pass_ledger::{PassLedger, PassRecord, observe_pass_ledger};
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod read_pool;

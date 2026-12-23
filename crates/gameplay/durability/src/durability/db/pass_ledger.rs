@@ -2,7 +2,7 @@
 //!
 //! Work spawned through the durability root is followed: the root hands the ledger to the task
 //! it starts. A bare `tokio::spawn` is not followed, and neither is a task supervisor's.
-//! A nested [`observe_passes`] keeps its passes to itself; the outer one does not see them.
+//! A nested [`observe_pass_ledger`] keeps its passes to itself; the outer one does not see them.
 //!
 //! Without an observer a pass costs one failed task-local lookup, and each future spawned through
 //! the root is still wrapped in a task-local scope that holds `None`: no allocation, no lock.
@@ -62,7 +62,7 @@ impl Ledger {
 }
 
 /// Runs `future` and returns the durable passes it used.
-pub async fn observe_passes<F: Future>(future: F) -> (F::Output, PassLedger) {
+pub async fn observe_pass_ledger<F: Future>(future: F) -> (F::Output, PassLedger) {
     let ledger = Arc::new(Ledger::new());
     let output = LEDGER.scope(Some(Arc::clone(&ledger)), future).await;
     // Taking the ledger closes it: a task that outlives the operation records nothing more.
@@ -156,7 +156,7 @@ mod tests {
 
     #[tokio::test]
     async fn finished_and_dropped_passes_are_told_apart_by_site() {
-        let ((), ledger) = observe_passes(async {
+        let ((), ledger) = observe_pass_ledger(async {
             finish(pass());
             drop(pass());
         })
@@ -171,7 +171,7 @@ mod tests {
     #[tokio::test]
     async fn refused_checkouts_are_counted_per_site_and_are_not_passes() {
         let (first, second) = (Location::caller(), pass_site());
-        let ((), ledger) = observe_passes(async {
+        let ((), ledger) = observe_pass_ledger(async {
             refused(first);
             refused(second);
             refused(first);
@@ -188,7 +188,7 @@ mod tests {
 
     #[tokio::test]
     async fn records_beyond_the_reserved_capacity_are_counted() {
-        let ((), ledger) = observe_passes(async {
+        let ((), ledger) = observe_pass_ledger(async {
             for _ in 0..MAX_PASSES + 3 {
                 finish(pass());
             }
@@ -201,7 +201,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_pass_dropped_by_an_unwind_is_recorded_even_with_a_poisoned_lock() {
-        let ((), ledger) = observe_passes(async {
+        let ((), ledger) = observe_pass_ledger(async {
             let shared = current();
             let unwound = catch_unwind(AssertUnwindSafe(|| {
                 let _pass = pass();
@@ -223,15 +223,15 @@ mod tests {
         assert!(pass.measurement.is_none());
         finish(pass);
         refused(pass_site());
-        let ((), ledger) = observe_passes(async {}).await;
+        let ((), ledger) = observe_pass_ledger(async {}).await;
         assert!(ledger.passes.is_empty() && ledger.refused.is_empty());
     }
 
     #[tokio::test]
     async fn a_nested_observer_keeps_its_passes() {
-        let (inner, outer) = observe_passes(async {
+        let (inner, outer) = observe_pass_ledger(async {
             finish(pass());
-            let ((), inner) = observe_passes(async { finish(pass()) }).await;
+            let ((), inner) = observe_pass_ledger(async { finish(pass()) }).await;
             inner
         })
         .await;
@@ -241,7 +241,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_inheriting_task_is_followed_and_a_late_pass_is_reported_open() {
-        let (late, ledger) = observe_passes(async {
+        let (late, ledger) = observe_pass_ledger(async {
             let followed = tokio::spawn(inherit(async { finish(pass()) }));
             assert!(followed.await.is_ok());
             let bare = tokio::spawn(async { finish(pass()) });

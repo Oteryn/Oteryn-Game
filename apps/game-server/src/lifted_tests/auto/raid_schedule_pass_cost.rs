@@ -5,7 +5,7 @@ use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::raid_schedule::{
     RaidScheduleCandidate, RaidSchedulerCheck, RaidSchedulerOutcome,
 };
-use crate::durability::{DurabilityError, observe_passes};
+use crate::durability::{DurabilityError, observe_pass_ledger};
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration, WorldId};
 use oteryn_gameplay_content::content::ProductionKey;
 use oteryn_gameplay_encounter_rules::raid::{
@@ -115,7 +115,7 @@ async fn pass(
     request.now_ms = now_ms;
     let raids = request.candidates.len();
     let (outcome, ledger) =
-        observe_passes(h.root.check_raid_schedules(authority, &h.node, request)).await;
+        observe_pass_ledger(h.root.check_raid_schedules(authority, &h.node, request)).await;
     assert_eq!((ledger.overflow, ledger.open), (0, 0));
     let [pass] = ledger.passes.as_slice() else {
         return Err(format!("one check is one pass, not {}", ledger.passes.len()).into());

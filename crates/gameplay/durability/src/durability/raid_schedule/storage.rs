@@ -20,8 +20,17 @@ pub async fn load(
     world: WorldId,
     key: &ProductionKey,
 ) -> Result<Option<RaidSchedule>, RaidStoreError> {
-    let row = sqlx::query(concat!("SELECT ", schedule_columns!(), " FROM public.game_world_raid_schedules s ", latest_firing!(), " WHERE s.world_id=encode($1,'hex')::uuid AND s.raid_key=$2 LIMIT 1"))
-        .bind(world.as_bytes().as_slice()).bind(key.as_str()).fetch_optional(&mut **tx).await?;
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        schedule_columns!(),
+        " FROM public.game_world_raid_schedules s ",
+        latest_firing!(),
+        " WHERE s.world_id=encode($1,'hex')::uuid AND s.raid_key=$2 LIMIT 1"
+    ))
+    .bind(world.as_bytes().as_slice())
+    .bind(key.as_str())
+    .fetch_optional(&mut **tx)
+    .await?;
     row.as_ref().map(decode).transpose()
 }
 
