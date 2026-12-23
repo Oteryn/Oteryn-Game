@@ -710,33 +710,10 @@ mod tests {
             Some(&settled),
             "replay retains the original primary receipt and secondary condition"
         );
-        // Crystal e4b2ee1f: a Megalomania attacker takes the same hatred multiplier.
-        let megalomania = runtime
-            .spawn_arena_opponent(
-                "oteryn:creature.goshnar_s_megalomania_purple",
-                MovementLocalPosition { x: at.x - 1, ..at },
-                |_, _| Some(true),
-            )
-            .map_err(|error| format!("actual Megalomania source: {error:?}"))?;
-        let megalomania_before = runtime.companion_snapshot(megalomania)?;
-        runtime.change_soul_war_hatred_percent(
-            &megalomania_before,
-            0,
-            oteryn_gameplay_entities::carrier::soul_war_hatred::HatredEmpowerment::Add(10),
-        )?;
-        let empowered = states
-            .apply_source_typed_attack_damage(
-                &mut runtime,
-                megalomania,
-                target,
-                session,
-                100,
-                PlayerHitKind::Physical,
-                "source.megalomania.primary.postblock",
-                now,
-            )
-            .ok_or("actual Megalomania post-block hit")?;
-        assert_eq!(empowered.applied, 110);
+        assert!(
+            crate::domain::character_name::CharacterName::parse("Goshnar's Megalomania").is_err(),
+            "the donor's Player-name Mego branch is unreachable under accepted naming policy1"
+        );
         Ok(())
     }
 }

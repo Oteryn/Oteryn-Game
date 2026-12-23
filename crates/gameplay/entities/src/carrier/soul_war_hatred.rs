@@ -203,10 +203,10 @@ impl ChannelRuntimeV1 {
         else {
             return Ok(original);
         };
-        // Crystal e4b2ee1f `soul_war_mechanics.lua:655`: the attacker is Goshnar's Hatred or
-        // Goshnar's Megalomania.
-        let key = companion.policy.definition_key.as_str();
-        if !empowered_boss(key) || spell_combat.soul_war_hatred_percent == 0 {
+        // The literal alternate condition tests the Player's name against
+        // Goshnar's Megalomania. CharacterName forbids apostrophes; no admitted
+        // Player can satisfy it. Do not repair it into a Mego attacker test.
+        if companion.policy.definition_key != HATRED {
             return Ok(original);
         }
         let policy = spell_combat
@@ -216,11 +216,14 @@ impl ChannelRuntimeV1 {
         if !policy.is_empowered_boss()
             || !policy.matches(
                 self.content_pin().server_artifact_digest(),
-                key,
+                HATRED,
                 &companion.policy.definition_revision,
             )
         {
             return Err(CarrierError::ContentPinWorldMismatch);
+        }
+        if spell_combat.soul_war_hatred_percent == 0 {
+            return Ok(original);
         }
         let scaled =
             f64::from(original) * (1.0 + f64::from(spell_combat.soul_war_hatred_percent) / 100.0);
