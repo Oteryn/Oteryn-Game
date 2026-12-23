@@ -550,7 +550,7 @@ async fn off_session_task<T: Send + 'static>(
 /// outlast server liveness, so the served bundle is walked once, before any admission.
 fn served_walk(
     data: &[u8],
-) -> Result<oteryn_world_bundle::bundle::Visited, oteryn_world_bundle::bundle::Error> {
+) -> Result<oteryn_world_bundle::bundle::Visited, oteryn_world_bundle::Error> {
     static WALKED: std::sync::OnceLock<oteryn_world_bundle::bundle::Visited> =
         std::sync::OnceLock::new();
     let copy =

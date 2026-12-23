@@ -1,6 +1,6 @@
 //! E2EF18 C14: ordinary combat progression, skill training, spell learning and reload.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind};
+use oteryn_dev_client::{DevClientSession, EntityDetail};
 use oteryn_protocol_oteryn::{
     attack::AttackIntentDisposition,
     cyclopedia_character::{self as character, CharacterTab, GeneralStats},

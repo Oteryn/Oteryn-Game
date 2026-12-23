@@ -5,7 +5,6 @@
 //! raw bytes, so the capture records the server-observed outcomes in `s15b-expected.txt`; the
 //! replay encodes them with the production logout encoder. No `.bin` file is written.
 use super::*;
-use oteryn_dev_client::EntityKind;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::logout::LogoutResult;
 
