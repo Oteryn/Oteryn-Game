@@ -1820,9 +1820,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Before further player input, reconcile an interrupted commit with its original cause.
     /// The Channel's existing input gate closes a connection if a result is still unknown.
     pub(super) async fn reconcile_quest_callbacks(&self, session: GameSessionId) -> bool {
-        if !self.reconcile_source_boss(Some(session)).await
-            || !self.reconcile_grizzly_boss(session).await
-        {
+        if !self.reconcile_source_boss(Some(session)).await {
+            #[cfg(test)]
+            eprintln!("diag quest_callbacks refresh=source_boss");
+            return false;
+        }
+        if !self.reconcile_grizzly_boss(session).await {
+            #[cfg(test)]
+            eprintln!("diag quest_callbacks refresh=grizzly_boss");
             return false;
         }
         let session = match self.states.quest_callbacks.records.lock() {
@@ -1835,6 +1840,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return false,
         };
         if !self.reconcile_quest_callback_receipts(session).await {
+            #[cfg(test)]
+            eprintln!("diag quest_callbacks refresh=receipts");
             return false;
         }
         let pending = match self.states.quest_callbacks.records.lock() {

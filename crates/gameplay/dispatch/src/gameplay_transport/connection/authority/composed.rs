@@ -2509,6 +2509,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 .resume_dawnport_departure(actor, admitted.game_session_id)
                 .await
         {
+            #[cfg(test)]
+            eprintln!("diag callback_resume failed phase=callback_dawnport");
             record_entry_decision("unplayable", 1, started.elapsed(), "callback_dawnport");
             return false;
         }
@@ -2534,6 +2536,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         .await
         .unwrap_or(false)
         {
+            #[cfg(test)]
+            eprintln!(
+                "diag callback_resume failed phase={phase} elapsed_ms={}",
+                started.elapsed().as_millis()
+            );
             record_entry_decision("unplayable", 1, started.elapsed(), phase);
             return false;
         }
@@ -2541,6 +2548,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let started = tokio::time::Instant::now();
         if !crate::gameplay_transport::hireling::recover_pending_lamp_ingress(self, admitted).await
         {
+            #[cfg(test)]
+            eprintln!("diag callback_resume failed phase=hireling_ingress");
             record_entry_decision("unplayable", 1, started.elapsed(), "hireling_ingress");
             return false;
         }
@@ -2554,6 +2563,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
             .unwrap_or(false)
         {
+            #[cfg(test)]
+            eprintln!("diag callback_resume failed phase=stamina_extension");
             return false;
         }
         let started = tokio::time::Instant::now();
@@ -2563,6 +2574,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .recover_trade_continuity(admitted)
             .is_some()
             || admitted.continuity.next_command_id == 1;
+        #[cfg(test)]
+        if !recovered {
+            eprintln!("diag callback_resume failed phase=trade_continuity");
+        }
         record_entry_decision(
             if recovered { "playable" } else { "unplayable" },
             1,
