@@ -18,7 +18,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         let mut bytes = Vec::new();
         append_refusal_detail(
             &mut bytes,
-            admitted.continuity.selected_capabilities.as_slice(),
+            &admitted.continuity.selected_capabilities.to_vec(),
             Some(RefusalDetail::NotPossible),
         );
         return Some(Dispatch::Reply(

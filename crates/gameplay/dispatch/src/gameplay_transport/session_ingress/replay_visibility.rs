@@ -69,7 +69,7 @@ impl RetainedCommand {
     pub(in crate::gameplay_transport) fn matches(&self, admitted: &AdmittedSession) -> bool {
         let selected = admitted.continuity.selected_capabilities;
         selected.command_selected(self.command_type)
-            && self.selected.resumable_with(selected.as_slice())
+            && self.selected.ids().all(|id| selected.contains(id))
             && self.actor == admitted.runtime_actor
             && self.fence == admitted.item_fence
             && self.account == admitted.controller.map(|controller| controller.account_id)

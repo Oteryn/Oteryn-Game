@@ -506,7 +506,7 @@ async fn exercise(
             item_fence: admitted.item_fence,
         },
         oteryn_protocol_oteryn::world_object::decode_use_intent_target(
-            admitted.continuity.selected_capabilities.as_slice(), &payload,
+            &admitted.continuity.selected_capabilities.to_vec(), &payload,
         ).map_err(debug)?,
         Some(composed_test_owner::ItemKey::Instance(id(92))),
         Some(composed_test_owner::ItemKey::Instance(*body.as_bytes())),
@@ -632,7 +632,7 @@ async fn exercise(
             recovery_material: token.as_bytes(),
             transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[10; 16]).map_err(debug)?,
             last_applied_server_sequence: 0,
-            supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &lost.continuity.selected_capabilities.to_vec(),
         }).await.map_err(|error| format!("committed ground USE reconnect: {error:?}"))?;
         assert_eq!(admitted.continuity.next_command_id, command + 1);
         actual
@@ -1537,7 +1537,7 @@ async fn framed_attempt(
         }
         let actual = if source.is_some() || target.is_some() {
             let mut intent = decode_use_intent_target(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 payload,
             )
             .map_err(debug)?;

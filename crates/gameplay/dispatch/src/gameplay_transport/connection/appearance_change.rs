@@ -229,7 +229,7 @@ impl SessionAppearance {
         }
         note_none(
             encode_visibility_snapshot_lit(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 &snapshot,
                 view.lights(),
             )
@@ -303,7 +303,7 @@ impl RegressionAppearanceWire {
         }
         let spatial = decode_world_spatial_entities_snapshot_with_fields(
             &spatial,
-            EntityFields::selected(selected.as_slice()),
+            EntityFields::selected(&selected.to_vec()),
         )
         .ok()?;
         let appearance = wire::Snapshot::decode(state.appearances.snapshot.as_deref()?).ok()?;
@@ -350,7 +350,7 @@ impl RegressionAppearanceWire {
                 (STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2) => {
                     let spatial = decode_world_spatial_entities_delta_with_fields(
                         delta.payload,
-                        EntityFields::selected(selected.as_slice()),
+                        EntityFields::selected(&selected.to_vec()),
                     )
                     .ok()?
                     .0;

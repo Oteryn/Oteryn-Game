@@ -1345,7 +1345,7 @@ where
                         current_server_sequence: continuity.server_sequence,
                         next_command_id: continuity.next_command_id,
                         schema_revision: SERVER_SCHEMA_REVISION,
-                        selected_capabilities: continuity.selected_capabilities.as_slice(),
+                        selected_capabilities: &continuity.selected_capabilities.to_vec(),
                     },
                     proof.as_deref(),
                 )
@@ -1515,7 +1515,7 @@ where
         current_server_sequence: 0,
         next_command_id: 1,
         schema_revision: SERVER_SCHEMA_REVISION,
-        selected_capabilities: selected.as_slice(),
+        selected_capabilities: &selected.to_vec(),
     };
     let Some(proof) = optional_reconnect_proof(authority, admitted, deadline).await else {
         return Err(join_unavailable(stream, admitted, 0).await);
@@ -1585,7 +1585,7 @@ pub(in crate::gameplay_transport) async fn retained_fresh_capability_selection<
     retained: &[u32],
 ) -> Option<SelectedCapabilities> {
     let selected = fresh_capability_selection(authority, retained).await?;
-    (selected.as_slice() == retained).then_some(selected)
+    selected.is_exactly(retained).then_some(selected)
 }
 
 /// Test observation of a current actor's optional offer. Production Fresh/
