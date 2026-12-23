@@ -346,6 +346,10 @@ impl crate::play::Outbox {
         panel.pending_intent = None;
     }
 
+    pub(crate) fn bevy_chat_private_selected(&self) {
+        lock(&self.0).chat_private.selected = true;
+    }
+
     /// The private-channel request in flight is answered.
     pub(crate) fn bevy_private_channels_answered(&self) {
         let mut mailbox = lock(&self.0);

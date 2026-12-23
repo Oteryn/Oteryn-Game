@@ -456,6 +456,7 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 (false, false, false),
                 None,
                 false,
+                Default::default(),
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;
@@ -487,6 +488,8 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
 
 #[path = "tests/amount.rs"]
 mod amount;
+#[path = "tests/extras.rs"]
+mod extras;
 
 #[test]
 fn fallback_backpack_contents_can_be_dragged() -> TestResult {

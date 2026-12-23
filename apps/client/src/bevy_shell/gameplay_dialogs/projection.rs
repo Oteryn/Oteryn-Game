@@ -68,7 +68,8 @@ pub(super) fn project(
         // The popup takes the whole overlay so its scrim catches the click outside the menu.
         background.0 = Color::NONE;
         let (rotate, wrap) = owner.furniture(menu.as_deref());
-        let entries = context_items(&request.content, rotate, wrap);
+        let mut entries = context_items(&request.content, rotate, wrap);
+        request.extras.apply(&mut entries);
         let entries = if request.rotation.is_some() {
             let mut entries = entries;
             let index = entries

@@ -40,3 +40,10 @@ impl crate::play::Outbox {
         mailbox.cyclopedia_character.gallery.owned_selected = true;
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_appearance_selected(&self) {
+        lock(&self.0).properties.appearance.selected = true;
+    }
+}

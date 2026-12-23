@@ -12,6 +12,7 @@ mod bulk;
 mod bulk_tests;
 mod dialogs;
 mod expiry;
+mod extras;
 #[cfg(test)]
 mod manual_sort_tests;
 mod presentation;
@@ -196,6 +197,13 @@ enum Control {
     Write(Slot),
     /// Inspect a timed item, then use or repair it in the timed item window.
     Timed(Slot),
+    Stow(Slot),
+    StowMatching(Slot),
+    StowContents(Slot),
+    /// Add the item to the active Loot List, or remove it.
+    LootList(Slot),
+    Cyclopedia(Slot),
+    Proficiency(Slot),
     Up {
         generation: u64,
         view: u8,

@@ -54,6 +54,33 @@ impl PlayLink {
         }
     }
 
+    /// The item menu opens the stash window, which asks for confirmation of the quote.
+    pub(crate) fn stash_container_preview_item(&self, source: NonZeroU64) {
+        let panel = {
+            let mut mailbox = lock(&self.mailbox);
+            let stash = &mailbox.stash;
+            if mailbox.depot_shutdown
+                || !stash.selected
+                || !stash.container_selected
+                || stash.pending
+                || stash.container_stow != ContainerStow::Idle
+                || !stash.carried.iter().any(|item| item.handle == source)
+            {
+                return;
+            }
+            mailbox.market_shortcut.cancel();
+            mailbox.stash.open = true;
+            mailbox.stash.clone()
+        };
+        self.stash_container_request(
+            &panel,
+            Request::Preview {
+                source,
+                recursive: true,
+            },
+        );
+    }
+
     pub(crate) fn stash_container_cancel(&self, expected: &StashPanel) {
         let mut mailbox = lock(&self.mailbox);
         if &mailbox.stash == expected {
