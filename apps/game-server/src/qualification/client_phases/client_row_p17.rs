@@ -94,7 +94,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("p17-allowed.bin", &allowed_bytes);
 
     let (status, refused) = settings(&mut target, &[0, 32]).await?;
-    if status != CommandStatus::Rejected || !refused.is_empty() {
+    // exiva-settings-v1.md, Reply: a refused edit answers the one byte 0.
+    if status != CommandStatus::Rejected || refused != [0] {
         return Err(format!("malformed SetModes: status={status:?} payload={refused:?}").into());
     }
     let (after_bytes, _) = list(&mut target).await?;
