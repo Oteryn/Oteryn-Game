@@ -1211,10 +1211,7 @@ pub(super) async fn npc_bank_talk(
     }
     let amount_prompt = conversations.take_bank_amount(session);
     let yes = intent.text.trim_matches(' ').eq_ignore_ascii_case("yes");
-    let unknown = || NpcTalkOutcome {
-        unknown: true,
-        ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-    };
+    let unknown = unknown_talk_outcome;
     let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
     let reply = |text| NpcConversations::bank_reply(&intent, text);
     let reference = CommandId::new(command.command_id)
@@ -2355,7 +2352,18 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[track_caller]
 fn held_quest_npc() -> NpcTalkOutcome {
+    unknown_talk_outcome()
+}
+
+/// An NPC talk left unclassified; logs the site that held it.
+#[track_caller]
+fn unknown_talk_outcome() -> NpcTalkOutcome {
+    super::operator_event(&format!(
+        "event=npc_talk_unknown source={}",
+        std::panic::Location::caller()
+    ));
     NpcTalkOutcome {
         unknown: true,
         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
@@ -2572,11 +2580,9 @@ async fn settle_bank_talk(
 
 /// The unknown outcome of an accepted original Bank command that cannot be classified yet: it
 /// is held, never sequenced as a refusal or as a new command.
+#[track_caller]
 fn held_bank_outcome() -> NpcTalkOutcome {
-    NpcTalkOutcome {
-        unknown: true,
-        ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-    }
+    unknown_talk_outcome()
 }
 
 /// A retained Bank command that cannot be classified with current authority; its outcome is

@@ -952,6 +952,16 @@
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
     },
     {
+      "event": "npc_talk_unknown",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "source"
+      ],
+      "codes": [],
+      "note": "An NPC talk was held unanswered as unknown; source is the site that held it."
+    },
+    {
       "event": "owner_watch_replaced",
       "level": "warn",
       "span": false,
