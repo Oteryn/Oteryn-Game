@@ -956,6 +956,13 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                     map, key, id,
                                 );
                             }
+                            if callback.key == encounter::thalassara_access::EXIT {
+                                return encounter::thalassara_access::matches_exit(
+                                    map,
+                                    key,
+                                    binding.appearance,
+                                );
+                            }
                             map.facts
                                 .quest_callback_native_object(key, id, binding.appearance)
                                 || (map.floors.teleport(pos) == Some(tile(destination))

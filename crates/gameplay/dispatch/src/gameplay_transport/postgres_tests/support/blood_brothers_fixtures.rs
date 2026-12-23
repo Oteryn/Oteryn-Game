@@ -137,6 +137,12 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     let map = owner.bundle_map().ok_or("bundle map")?;
     let actor = admitted.runtime_actor.ok_or("player")?;
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 15, 18],
+        )
+        .ok_or("use and map capabilities")?;
     let expected = if callback.trigger == Trigger::Use {
         let encounter = callback.effects.encounter.as_ref().ok_or("encounter")?;
         let native = owner

@@ -881,7 +881,13 @@ async fn scenario(
         );
         return Ok(());
     }
-    if !matches!(case, Case::Wire | Case::OutfitAckLost | Case::BedOwnerWake(_)) {
+    // Only the reach refusal stays on the doorway, two tiles from the bed foot.
+    if !matches!(
+        case,
+        Case::Wire
+            | Case::OutfitAckLost
+            | Case::BedOwnerWake(super::bed_owner_wake_fixtures::Case::TooFar)
+    ) {
         wire::enter_interior(&owner, &mut admitted, deps.actor).await?;
     }
     if matches!(case, Case::Store | Case::StoreClaimAfterRecovery) {

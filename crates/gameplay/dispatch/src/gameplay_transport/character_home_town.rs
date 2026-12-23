@@ -502,7 +502,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(self
                 .adventurers_guild_return(actor, session, entered, map, source)
-                .await
+                .await?
                 .unwrap_or(entered));
         }
         let mut citizens = ordinals
@@ -590,6 +590,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// The Guild exit consumes the Stone's attunement or uses the citizen temple.
+    /// `Err` is a busy holder that decided nothing, so the exit runs again; `None` leaves
+    /// the actor on the exit tile.
     async fn adventurers_guild_return(
         &self,
         actor: ExactActorRef,
@@ -597,57 +599,80 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         entered: MovementPositionSnapshot,
         map: &crate::map::boot::BundleMap,
         source: TilePos,
-    ) -> Option<MovementPositionSnapshot> {
+    ) -> Result<Option<MovementPositionSnapshot>, super::HolderBusy> {
+        let unmoved = |failure: HomeTownFailure| failure.busy.map_or(Ok(None), Err);
         let scope = crate::foundation::RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
         if map.overlay.runtime_scope() != scope {
-            return None;
+            return Ok(None);
         }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        let fence = budget
+        let fence = match budget
             .retry_command_guard(async || self.current_quest_fence_durable(session).await)
             .await
-            .ok()??
-            .item_fence();
-        let origin = budget
+        {
+            Ok(Some(fence)) => fence.item_fence(),
+            Ok(None) => return Ok(None),
+            Err(error) => return unmoved(HomeTownFailure::durable(&error, Some(&error))),
+        };
+        let origin = match budget
             .retry_command_guard(async || {
                 self.root
                     .read_guild_stone_origin(self.character, self.holder, fence)
                     .await
             })
             .await
-            .ok()?;
+        {
+            Ok(origin) => origin,
+            Err(error) => return unmoved(HomeTownFailure::durable(&error, Some(&error))),
+        };
         let town = match origin {
             Some(town) => town,
-            None => self.home_town(session, None).await?,
+            None => match self.commit_home_town(session, None, None, None, self).await {
+                Ok(town) => town,
+                Err(failure) => return unmoved(failure),
+            },
         };
-        let temple = map.overlay.base().subareas.town(town)?.temple?;
+        let Some(temple) = map
+            .overlay
+            .base()
+            .subareas
+            .town(town)
+            .and_then(|area| area.temple)
+        else {
+            return Ok(None);
+        };
         let target = MovementLocalPosition {
             x: i32::from(temple.x),
             y: i32::from(temple.y),
             floor: -i16::from(temple.floor),
         };
         if origin.is_some() {
-            let _permit = self.spell_lane_permit().await.ok()?;
-            let id = crate::foundation::CommandId::new(entered.revision()).ok()?;
-            return self.commit_stone_move(map, super::adventurers_stone::StoneMove {
+            let _permit = match self.spell_lane_permit().await {
+                Ok(permit) => permit,
+                Err(error) => return unmoved(HomeTownFailure::durable(&error, Some(&error))),
+            };
+            let Ok(id) = crate::foundation::CommandId::new(entered.revision()) else {
+                return Ok(None);
+            };
+            // The travel parks only a checkout that issued nothing.
+            return super::holder_attempt(super::holder_wait_guarded(), self.commit_stone_move(map, super::adventurers_stone::StoneMove {
                 actor, fence,
                 command: crate::foundation::CommandRef::new(session, id),
                 expected: entered, destination: target,
                 travel: crate::durability::quest_state::adventurers_stone::GuildStoneTravel::Return { town },
-            }).await;
+            })).await;
         }
         let mut runtime = self.runtime.lock().await;
-        if runtime.binding().runtime_scope() != scope {
-            return None;
+        if runtime.binding().runtime_scope() != scope || runtime.owner_fence().is_err() {
+            return Ok(None);
         }
-        runtime.owner_fence().ok()?;
         let states = self.states.spell_states.lock().await;
         if states.is_dead(actor) {
-            return None;
+            return Ok(None);
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
-        let proof = crate::map::floor::prepare_quest_callback_teleport(
+        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
             &runtime,
             self.movement_cells(),
             actor,
@@ -656,9 +681,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target,
             blocked,
             &closed,
-        )
-        .ok()?;
-        let arrival = runtime.commit_source_step(proof).ok()?;
+        ) else {
+            return Ok(None);
+        };
+        let Ok(arrival) = runtime.commit_source_step(proof) else {
+            return Ok(None);
+        };
         let _ = map.facts.emit_movement_effect(source, TELEPORT_EFFECT);
         let _ = map.facts.emit_movement_effect(
             TilePos {
@@ -668,7 +696,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             TELEPORT_EFFECT,
         );
-        Some(arrival)
+        Ok(Some(arrival))
     }
 }
 

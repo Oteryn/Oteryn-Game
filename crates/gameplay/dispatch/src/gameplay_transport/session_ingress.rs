@@ -226,6 +226,27 @@ impl SessionCommands {
         }
     }
 
+    /// Reserve `command` on the live stream, as the serve loop does, for a test that
+    /// drives a route directly.
+    #[cfg(test)]
+    pub(super) fn reserve_for_test(&self, admitted: &AdmittedSession, command: u64) -> Option<()> {
+        let entry = Arc::clone(self.0.lock().ok()?.get(&admitted.game_session_id)?);
+        let mut stream = SessionCommandStream {
+            state: Some(entry),
+            next: command,
+            selected: admitted.continuity.selected_capabilities,
+        };
+        let reserved = stream.begin(
+            command,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        );
+        // The live connection still owns the stream; dropping this view must not close it.
+        stream.state = None;
+        matches!(reserved, Ok(CommandAction::Execute)).then_some(())
+    }
+
     #[cfg(test)]
     pub(super) fn retain_for_test(
         &self,

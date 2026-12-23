@@ -58,6 +58,8 @@ fn m06_quest_door_step_out_skips_a_walkable_east_tile_with_full_ground() -> Test
 }
 
 fn run_case(admin: String, direction: StepDirection, south_blocked: bool, east_full: bool) -> TestResult {
+    // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+    oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(64 << 20)

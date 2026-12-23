@@ -26,7 +26,7 @@ pub(super) fn world(
             )),
             region: (9, 128, 126),
             bounds: (AT.x - 2, AT.y - 2, AT.x + 2, AT.y + 2),
-            start: (AT.x + 1, AT.y),
+            start: (AT.x, AT.y + 1),
             expected: vec![ExpectedTile {
                 position: (AT.x, AT.y),
                 ids: vec![231, 1713, u32::from(appearance)],

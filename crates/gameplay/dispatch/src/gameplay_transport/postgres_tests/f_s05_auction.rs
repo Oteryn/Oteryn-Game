@@ -671,13 +671,16 @@ fn scenario(case: Case) -> TestResult {
                 }
                 let earlier = Some(seed::sid(90, 1).to_vec());
                 assert_eq!(title(h).await?, (3, earlier.clone(), earlier));
-                assert_eq!(money(h).await?, (balance - held, held, 3));
+                let price = if maximum == 60 { 61 } else { 70 };
+                // The online bid's hold, price and rent; a winner below its maximum also gets
+                // the unspent part of its hold back in one release entry.
+                let entries = if price < 70 { 4 } else { 3 };
+                assert_eq!(money(h).await?, (balance - held, held, entries));
                 let winner: (i64, i64, i64) = sqlx::query_as(
                     "SELECT price,first_rent,balance_after FROM game_house_operations WHERE kind=2",
                 )
                 .fetch_one(&h.pool)
                 .await?;
-                let price = if maximum == 60 { 61 } else { 70 };
                 assert_eq!(winner, (price, 20, balance - price - 20));
                 assert_eq!(
                     h.root
@@ -694,7 +697,7 @@ fn scenario(case: Case) -> TestResult {
                         .map_err(debug)?,
                     HouseOwnershipOutcome::Applied
                 );
-                assert_eq!(money(h).await?, (balance, 0, 4));
+                assert_eq!(money(h).await?, (balance, 0, entries + 1));
             } else {
                 let command = admitted.continuity.next_command_id;
                 // This bid is affordable and would have succeeded before the deadline.

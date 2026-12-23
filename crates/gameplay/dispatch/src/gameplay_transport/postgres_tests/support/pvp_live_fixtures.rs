@@ -1751,6 +1751,15 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
+        if presentation.is_some() {
+            // The presentation run stops after one committed swing; the kill, points and
+            // reload assertions below belong to the lethal mode 6 run.
+            assert!(receipt_count > 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if retro {
             assert!(receipt_count > 0);
             let points: Vec<i32> = sqlx::query_scalar("SELECT points_milli FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid")
