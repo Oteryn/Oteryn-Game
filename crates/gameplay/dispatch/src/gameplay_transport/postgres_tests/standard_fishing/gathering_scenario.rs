@@ -72,12 +72,6 @@ fn gathering_scenario(
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         let desert = matches!(target_id, 13989 | 13988) && setup != SculptureSetup::AuthoredDesert;
-        let desert_terrain = setup == SculptureSetup::RiverTerrain;
-        let epoch = if desert {
-            river_reset(&harness, deps.admitted.world_id, 1).await?
-        } else {
-            0
-        };
         let lake = matches!(target_id, 4610 | 12558..=12563);
         let deposit = tool == 4178;
         for key in [rod, "oteryn:item.tibia.i3492", "oteryn:item.tibia.i3578"] {
@@ -136,7 +130,7 @@ fn gathering_scenario(
         } else {
             "oteryn:item.tibia.i13989"
         };
-        let extra = if (desert || setup == SculptureSetup::AuthoredDesert) && !desert_terrain {
+        let extra = if setup == SculptureSetup::AuthoredDesert {
             vec![(
                 alternate,
                 reference(alternate)
@@ -171,46 +165,61 @@ fn gathering_scenario(
                     tile.y += dy;
                 }
             }
-            if desert_terrain {
-                use oteryn_world_bundle::bundle::{Family, PaletteEntry, Terrain, TerrainKind};
-                let projected_water = data
-                    .manifest
-                    .palette
-                    .iter_mut()
-                    .find(|entry| entry.key == water)
-                    .ok_or("desert fixture water")?;
-                projected_water.key = "oteryn:terrain.tibia.i13989".into();
-                projected_water.family = Family::Terrain;
-                let terrain = Terrain {
-                    kind: TerrainKind::Ground,
-                    walkable: Some(true),
-                    ground_speed: Some(200),
-                    blocks_projectile: None,
+            if desert {
+                // The river is ground of the reset day's flowing layer; the authored bed is dry.
+                use oteryn_world_bundle::bundle::{
+                    Family, PaletteEntry, Sector, Terrain, TerrainKind,
                 };
-                projected_water.terrain = Some(terrain);
-                let tile = data
+                let terrain = |item: &str| -> TestResult<PaletteEntry> {
+                    Ok(PaletteEntry {
+                        key: item.replace(":item.", ":terrain."),
+                        family: Family::Terrain,
+                        id: reference(item).ok_or("desert water state")?.get() - 1,
+                        terrain: Some(Terrain {
+                            kind: TerrainKind::Ground,
+                            walkable: Some(true),
+                            ground_speed: Some(200),
+                            blocks_projectile: None,
+                        }),
+                    })
+                };
+                // As compiled, the layer owns the palette entries of its water and successor.
+                let palette = vec![terrain(water)?, terrain(alternate)?];
+                let removed = data.manifest.palette.pop();
+                assert_eq!(removed.map(|entry| entry.key).as_deref(), Some(water));
+                let (at, tile) = data
                     .sectors
                     .iter_mut()
-                    .flat_map(|sector| &mut sector.tiles)
-                    .find(|tile| (tile.x, tile.y) == (start.x + 1, start.y))
+                    .find_map(|sector| {
+                        let at = (sector.floor, sector.sx, sector.sy);
+                        sector
+                            .tiles
+                            .iter_mut()
+                            .find(|tile| (tile.x, tile.y) == (start.x + 1, start.y))
+                            .map(|tile| (at, tile))
+                    })
                     .ok_or("projected river tile")?;
-                tile.items.remove(0);
-
-                data.manifest.palette.push(PaletteEntry {
-                    key: "oteryn:terrain.tibia.i13988".into(),
-                    family: Family::Terrain,
-                    id: reference("oteryn:item.tibia.i13988")
-                        .ok_or("spent desert water")?
-                        .get()
-                        - 1,
-                    terrain: Some(terrain),
+                let mut flowing = tile.clone();
+                flowing.items.truncate(1);
+                flowing.items[0].palette = 0;
+                tile.items.truncate(1);
+                data.layers.push(oteryn_world_bundle::layers::Layer {
+                    key: "river_runs_deep/flowing".into(),
+                    palette,
+                    sectors: vec![Sector {
+                        floor: at.0,
+                        sx: at.1,
+                        sy: at.2,
+                        tiles: vec![flowing],
+                    }],
                 });
             }
-            bytes = oteryn_world_bundle_compiler::bundle::write_with_npcs(
+            bytes = oteryn_world_bundle_compiler::bundle::write_with_layers(
                 &data.manifest,
                 &data.sectors,
                 &data.spawns,
                 &data.npcs,
+                &data.layers,
             )?;
             pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
         }
@@ -233,9 +242,25 @@ fn gathering_scenario(
         };
         let map_revision = boot_pins.map_revision.clone();
         let checked = crate::map::boot::check(bytes, boot_pins).map_err(debug)?;
+        let epoch = if desert {
+            river_reset(&harness, deps.admitted.world_id, 1, &map_revision).await?
+        } else {
+            0
+        };
         let checked = if desert {
+            // The production boot composes the layers of the committed day.
+            let day = harness
+                .root
+                .world_changes(deps.admitted.world_id, epoch)
+                .await?
+                .ok_or("river day")?;
+            assert!(
+                day.layers().contains(&"river_runs_deep/flowing"),
+                "river day layers {:?}",
+                day.layers()
+            );
             checked
-                .compose_epoch_admitted_layers(epoch, &[], &[])
+                .compose_epoch_admitted_layers(epoch, &day.layers(), &day.exit_layers())
                 .map_err(debug)?
         } else {
             checked
@@ -293,6 +318,15 @@ fn gathering_scenario(
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
         owner.reset_epoch = epoch;
+        if desert && yield_item.is_some() {
+            // A river sandfish also credits its journal quest.
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?
+                    .catalogue()
+                    .clone(),
+            ));
+        }
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
@@ -515,7 +549,7 @@ fn gathering_scenario(
             floor: start.floor,
         };
         placement.extend_from_slice(
-            &crate::map::view::placement_key(target_pos, u8::from(!desert_terrain))
+            &crate::map::view::placement_key(target_pos, u8::from(!desert))
                 .ok_or("target placement")?
                 .to_be_bytes(),
         );
@@ -682,11 +716,8 @@ fn gathering_scenario(
                     crate::foundation::CommandId::new(999).map_err(debug)?,
                 ),
                 base_bundle_digest: map.base().digest(),
-                placement_key: crate::map::view::placement_key(
-                    target_pos,
-                    u8::from(!desert_terrain),
-                )
-                .ok_or("placement")?,
+                placement_key: crate::map::view::placement_key(target_pos, u8::from(!desert))
+                    .ok_or("placement")?,
                 reset_epoch: 0,
                 item: crate::gameplay_transport::item_ref_admission::generation_item_facts(
                     native,
@@ -842,7 +873,7 @@ fn gathering_scenario(
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         admitted.continuity.item_view.handle_counter = counter;
         if setup == SculptureSetup::RiverRetired {
-            river_reset(&harness, deps.admitted.world_id, epoch + 1).await?;
+            river_reset(&harness, deps.admitted.world_id, epoch + 1, &map_revision).await?;
             assert!(
                 owner
                     .root

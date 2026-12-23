@@ -1444,7 +1444,8 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
     let mut published = Vec::new();
     // Sample just after each scheduled tick to allow for timer rounding.
     let mut sample = SERENE_EVALUATION + std::time::Duration::from_millis(1);
-    for second in 1..=6 {
+    // Fed mana completes every five owner seconds (soc-069), so two credits need ten or eleven.
+    for second in 1..=11 {
         owner
             .states
             .test_owner_time
@@ -1502,7 +1503,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
         2,
         "published mana increases: {published:?}"
     );
-    assert!((3..=4).contains(&published[0]));
-    assert_eq!(published[1] - published[0], 3);
+    assert!((5..=6).contains(&published[0]));
+    assert_eq!(published[1] - published[0], 5);
     Ok(())
 }

@@ -2785,7 +2785,8 @@ fn scenario_case(
                 12
             } else if name == "authored-secret-library" {
                 // The completed-objective case captures two additional damage contributors.
-                5 + 2 * usize::from(past_oberon_objective)
+                // Player, four NPCs and Oberon; the completed objective adds two peers.
+                6 + 2 * usize::from(past_oberon_objective)
             } else if matches!(name, "authored-anniversary" | "authored-venore") {
                 12
             } else if super::super::qh_authored_cases_fixtures::is_city(name) {

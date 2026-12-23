@@ -152,16 +152,35 @@ pub(in super::super) async fn exercise(
         .acknowledge_raid_effect(&h.node, wave.identity, placements, wave_at)
         .await?;
     step(owner, admitted, 5, West).await?;
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
+    let crossed = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    if crossed != at(LANDING) {
+        // Name each input of the refused crossing.
+        let tracks: Vec<(String, i64)> = sqlx::query_as("SELECT track_key,value::bigint FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key LIKE '%chakoya%'")
+            .bind(super::super::fixture::id(41).as_slice()).fetch_all(&h.pool).await?;
+        let raid: String = sqlx::query_scalar("SELECT concat_ws(' ',
+                'firing=' || (SELECT string_agg(concat_ws('/', state, reset_epoch, deadline_ms), ',') FROM game_world_raid_firings),
+                'active_epoch=' || (SELECT string_agg(reset_epoch::text, ',') FROM game_world_reset_active),
+                'run=' || (SELECT string_agg(concat_ws('/', state, owner_generation), ',') FROM game_world_raid_channel_runs),
+                'placed=' || (SELECT count(*) FROM game_world_raid_creature_placements WHERE placed),
+                'retiring=' || (SELECT count(*) FROM game_world_reset_jobs WHERE phase='RETIRING'),
+                'now_ms=' || floor(extract(epoch FROM clock_timestamp())*1000)::bigint)")
+            .fetch_one(&h.pool).await?;
+        let fence = owner
+            .current_quest_fence(session)
             .await
-            .read_actor_position(actor)
             .map_err(debug)?
-            .position(),
-        at(LANDING)
-    );
+            .map(|fence| fence.item_fence().scope_ownership_generation.get());
+        return Err(format!(
+            "crossing refused at {crossed:?}: tracks={tracks:?} {raid} fence_generation={fence:?}"
+        )
+        .into());
+    }
 
     assert!(owner.refresh_source_party_presence(actor, session).await);
     let targets = owner
