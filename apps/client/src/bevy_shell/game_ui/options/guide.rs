@@ -1,4 +1,4 @@
-//! The Misc page's local help guide: choose a topic and read it in the options window.
+//! The Help page's local help guide: choose a topic and read it in the options window.
 use super::*;
 use crate::play::help::Topic;
 use bevy::ui_widgets::Activate;
@@ -42,7 +42,7 @@ fn pick(
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
 ) {
-    if !section::editable(&owner, &state, &guard, event.entity, Page::Misc) {
+    if !section::editable(&owner, &state, &guard, event.entity, Page::Help) {
         return;
     }
     let Ok(&Pick(topic)) = picks.get(event.entity) else {
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn help_topics_navigate_and_show_the_local_guide_text() -> TestResult {
-        let mut app = super::super::tests::app(Page::Misc, None)?;
+        let mut app = super::super::tests::app(Page::Help, None)?;
         for topic in Topic::ALL {
             let button = app.world_mut().spawn(Pick(topic)).observe(pick).id();
             app.world_mut().trigger(Activate { entity: button });

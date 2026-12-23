@@ -1,4 +1,4 @@
-//! Row 147: General Hotkeys key bindings; each action gets a primary and a secondary chord.
+//! Row 147: General and Action Bar Hotkeys key bindings; each action gets a primary and a secondary chord.
 use super::*;
 use crate::play::{PreferenceBinding, ReferencePreferences, preference_bindings};
 use bevy::{text::EditableText, ui_widgets::Activate};
@@ -19,6 +19,11 @@ fn keyboard_bindings() -> Vec<PreferenceBinding> {
     let mut bindings = preference_bindings().unwrap_or_default();
     bindings.retain(|binding| !binding.default_chord.starts_with("MOUSE"));
     bindings
+}
+
+/// The action bar slot keys have their own page; every other binding is a general one.
+pub(super) fn on_action_bar_page(id: &str) -> bool {
+    id.starts_with("local-spell-action-bar-spell-")
 }
 
 /// "0013-paced-movement-move-north" reads as "paced movement move north".
@@ -44,7 +49,7 @@ pub(super) fn build(
     parent: Entity,
     skins: &Skins,
     draft: &ReferencePreferences,
-    selected: Option<&'static str>,
+    (action_bar, selected): (bool, Option<&'static str>),
     search: &str,
 ) {
     section::label(
@@ -70,7 +75,8 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(parent).add_child(list);
-    let bindings = keyboard_bindings();
+    let mut bindings = keyboard_bindings();
+    bindings.retain(|binding| on_action_bar_page(binding.id) == action_bar);
     for binding in &bindings {
         let button = section::action(
             commands,
@@ -158,7 +164,9 @@ pub(super) fn activate(
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
 ) {
-    if !section::editable(&owner, &state, &guard, event.entity, Page::GeneralHotkeys) {
+    if !state.page.lists_bindings()
+        || !section::editable(&owner, &state, &guard, event.entity, state.page)
+    {
         return;
     }
     let Ok(&action) = actions.get(event.entity) else {
@@ -304,7 +312,7 @@ mod tests {
         let fixture = tempfile::tempdir()?;
         let path = fixture.path().join("bevy-options-keys-slots.json");
         let result = (|| -> TestResult {
-            let mut app = super::super::tests::app(Page::GeneralHotkeys, Some(path.clone()))?;
+            let mut app = super::super::tests::app(Page::ActionBarHotkeys, Some(path.clone()))?;
             let field = app
                 .world_mut()
                 .spawn((ChordField, EditableText::new("CTRL+ALT+SHIFT+F9")))

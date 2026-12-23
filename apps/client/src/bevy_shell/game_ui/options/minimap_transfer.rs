@@ -1,4 +1,4 @@
-//! Minimap import and export on the Misc page: the path field and the two transfer actions
+//! Minimap import and export on the Help page: the path field and the two transfer actions
 //! that the settings owner applies to the active world's minimap at once.
 use super::*;
 use bevy::{
@@ -69,7 +69,7 @@ fn transfer(
         return;
     };
     if !guard.allows(event.entity)
-        || state.page != Page::Misc
+        || state.page != Page::Help
         || state.generation != Some(owner.generation())
         || top_server_dialog(&owner)
     {
@@ -97,13 +97,13 @@ mod tests {
     use super::*;
     use crate::play::{PlayView, play_channel};
     #[test]
-    fn misc_page_exports_and_imports_the_active_world_minimap()
+    fn help_page_exports_and_imports_the_active_world_minimap()
     -> Result<(), Box<dyn std::error::Error>> {
         let fixture = tempfile::tempdir()?;
         let root = fixture.path().join("bevy-minimap-transfer");
         std::fs::create_dir_all(&root)?;
         let export = root.join("portable.json");
-        let mut app = super::super::tests::app(Page::Misc, None)?;
+        let mut app = super::super::tests::app(Page::Help, None)?;
         let (link, _, _) = play_channel();
         let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), -7, &[])?;
         view.bind_test_minimap(root.join("maps"));

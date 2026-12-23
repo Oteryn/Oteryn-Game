@@ -7,11 +7,14 @@ pub(super) enum Page {
     Basic,
     Controls,
     GeneralHotkeys,
+    ActionBarHotkeys,
+    CustomHotkeys,
     Interface,
     Hud,
     Console,
     GameWindow,
     ActionBars,
+    Shortcuts,
     Graphics,
     Effects,
     Sound,
@@ -20,38 +23,56 @@ pub(super) enum Page {
     Misc,
     Gameplay,
     Screenshots,
+    Help,
     Diagnostics,
 }
 impl Page {
-    pub const BASIC_NAV: [Self; 1] = [Self::Basic];
-    pub const ADVANCED: [Self; 16] = [
-        Self::Controls,
+    pub const BASIC_NAV: [Self; 4] = [
+        Self::Basic,
         Self::GeneralHotkeys,
-        Self::Interface,
-        Self::Hud,
-        Self::Console,
-        Self::GameWindow,
-        Self::ActionBars,
-        Self::Graphics,
-        Self::Effects,
-        Self::Sound,
-        Self::BattleSounds,
-        Self::UiSounds,
-        Self::Misc,
-        Self::Gameplay,
-        Self::Screenshots,
-        Self::Diagnostics,
+        Self::Shortcuts,
+        Self::Help,
     ];
-    pub const fn label(self) -> &'static str {
+    /// The advanced accordion; the first page of a category is the one its own button opens.
+    pub const CATEGORIES: [&'static [Self]; 5] = [
+        &[
+            Self::Controls,
+            Self::GeneralHotkeys,
+            Self::ActionBarHotkeys,
+            Self::CustomHotkeys,
+        ],
+        &[
+            Self::Interface,
+            Self::Hud,
+            Self::Console,
+            Self::GameWindow,
+            Self::ActionBars,
+            Self::Shortcuts,
+        ],
+        &[Self::Graphics, Self::Effects],
+        &[Self::Sound, Self::BattleSounds, Self::UiSounds],
+        &[
+            Self::Misc,
+            Self::Gameplay,
+            Self::Screenshots,
+            Self::Help,
+            Self::Diagnostics,
+        ],
+    ];
+    pub const fn label(self, advanced: bool) -> &'static str {
         match self {
             Self::Basic => "Basic Options",
             Self::Controls => "Controls",
-            Self::GeneralHotkeys => "General Hotkeys",
+            Self::GeneralHotkeys if advanced => "General Hotkeys",
+            Self::GeneralHotkeys => "Hotkeys",
+            Self::ActionBarHotkeys => "Action Bar Hotkeys",
+            Self::CustomHotkeys => "Custom Hotkeys",
             Self::Interface => "Interface",
             Self::Hud => "HUD",
             Self::Console => "Console",
             Self::GameWindow => "Game Window",
             Self::ActionBars => "Action Bars",
+            Self::Shortcuts => "Shortcuts",
             Self::Graphics => "Graphics",
             Self::Effects => "Effects",
             Self::Sound => "Sound",
@@ -60,22 +81,17 @@ impl Page {
             Self::Misc => "Misc.",
             Self::Gameplay => "Gameplay",
             Self::Screenshots => "Screenshots",
+            Self::Help => "Help",
             Self::Diagnostics => "Diagnostics",
         }
     }
-    pub const fn child(self) -> bool {
-        matches!(
-            self,
-            Self::GeneralHotkeys
-                | Self::Hud
-                | Self::Console
-                | Self::GameWindow
-                | Self::ActionBars
-                | Self::Effects
-                | Self::BattleSounds
-                | Self::UiSounds
-                | Self::Gameplay
-        )
+    /// The pages that list key bindings.
+    pub const fn lists_bindings(self) -> bool {
+        matches!(self, Self::GeneralHotkeys | Self::ActionBarHotkeys)
+    }
+    /// The pages that edit the selected hotkey set.
+    pub const fn edits_hotkey_set(self) -> bool {
+        self.lists_bindings() || matches!(self, Self::CustomHotkeys)
     }
 }
 #[derive(Clone, Copy)]
@@ -204,8 +220,13 @@ pub(super) fn rows(page: Page) -> &'static [Row] {
     match page {
         Page::Basic => &BASIC,
         Page::Controls => &controls::ROWS,
-        // Hotkey sets and key bindings are list editors (`profiles.rs`, `keys.rs`).
-        Page::GeneralHotkeys => &[],
+        // Hotkey sets, key bindings and custom hotkeys are list editors (`profiles.rs`,
+        // `keys.rs`, `hotkeys.rs`); Shortcuts and Help have no preference rows.
+        Page::GeneralHotkeys
+        | Page::ActionBarHotkeys
+        | Page::CustomHotkeys
+        | Page::Shortcuts
+        | Page::Help => &[],
         Page::Interface => &interface::MAIN,
         Page::Hud => &hud::HUD,
         Page::Console => &interface::CONSOLE,

@@ -41,7 +41,8 @@ pub(super) fn project(
     if *hotkey_options != owner.hotkey_options {
         *hotkey_options = owner.hotkey_options;
         state.advanced = true;
-        state.page = Page::Controls;
+        state.page = Page::GeneralHotkeys;
+        state.binding = None;
     }
     let draft = owner.preferences_draft();
     let visible = draft.is_some();
@@ -78,29 +79,14 @@ pub(super) fn project(
         state.generation = Some(generation);
         for parent in &navigation {
             commands.entity(parent).despawn_children();
-            let pages = if state.advanced {
-                &Page::ADVANCED[..]
-            } else {
-                &Page::BASIC_NAV[..]
-            };
-            for page in pages {
-                let caption = if page.child() {
-                    format!("   {}", page.label())
-                } else {
-                    format!("▾ {}", page.label())
-                };
-                let button = widgets::button(
-                    &mut commands,
-                    &skins,
-                    &caption,
-                    115.,
-                    Control::Page(*page),
-                    &format!("options.page.{page:?}"),
-                );
-                if *page == state.page {
-                    commands.entity(button).try_insert(Checked);
+            if state.advanced {
+                for pages in Page::CATEGORIES {
+                    widgets::category(&mut commands, &skins, parent, pages, state.page, true);
                 }
-                commands.entity(parent).add_child(button);
+            } else {
+                for page in Page::BASIC_NAV {
+                    widgets::category(&mut commands, &skins, parent, &[page], state.page, false);
+                }
             }
         }
         let help = state
