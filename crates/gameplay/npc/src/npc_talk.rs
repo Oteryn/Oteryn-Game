@@ -538,6 +538,7 @@ impl NpcTalkBook {
         let documents = reward_greetings()
             .and(reward_callback_npcs())
             .and(ordinary::document())
+            .and(crate::npc_voice::check_voice_lines())
             .map(|_| ());
         self.bind_with_documents(documents, catalogue, model, qualify)
     }
