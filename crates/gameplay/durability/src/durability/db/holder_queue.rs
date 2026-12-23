@@ -8,9 +8,10 @@
 //! owner refused first. A served owner keeps its place across related passes until its operation
 //! ends or reaches its absolute deadline. A dependency wait can temporarily yield the reservation.
 //! The place is an order, not a claim on an idle connection: once the holder has been idle for
-//! [`IDLE_RESERVATION`], whoever asks first takes it, and the older owner stays ahead of every
-//! later one at the next return. The interval lets an operation of several passes, and an owner
-//! that was just woken, reach its checkout first.
+//! [`IDLE_RESERVATION`], an owner between its passes no longer keeps it, and after twice that
+//! time nobody does: whoever asks first takes it, and the older owner stays ahead of every later
+//! one at the next return. The first interval lets an operation of several passes reach its next
+//! checkout; the second lets the oldest refused owner, which looks once per interval, go first.
 //! Tickets are keyed by the owning task, or by an explicit scope for independent futures polled
 //! in one task. Root tasks spawned on an owner's behalf inherit its key. A future driven outside
 //! any task by its thread's `block_on` is keyed by that thread.
@@ -178,16 +179,17 @@ impl HolderQueue {
     }
 
     pub(super) fn reservation(&self, owner: OwnerKey, now: Instant) -> Option<(OwnerKey, Instant)> {
-        if self
+        let idle = self
             .idle_since
-            .is_some_and(|since| now.duration_since(since) >= IDLE_RESERVATION)
-        {
-            return None;
-        }
+            .map_or(Duration::ZERO, |since| now.duration_since(since));
+        let keeps = |waiter: &Waiter| {
+            waiter.waiting(now)
+                && (idle < IDLE_RESERVATION || (idle < IDLE_RESERVATION * 2 && waiter.refused(now)))
+        };
         let mine = self.find(owner);
         self.waiters.iter().find_map(|waiter| {
             let older = mine.is_none_or(|mine| waiter.ticket < mine.ticket);
-            (older && waiter.waiting(now)).then_some((waiter.owner, waiter.last_refused?))
+            (older && keeps(waiter)).then_some((waiter.owner, waiter.last_refused?))
         })
     }
 
@@ -562,6 +564,9 @@ mod tests {
             // It does other work instead: the holder does not idle until its deadline.
             let elsewhere = now + IDLE_RESERVATION;
             assert_eq!(queue.turn(second, elsewhere), Turn::Mine);
+            // The refused owner is next in line; a later one waits until it had time to look.
+            assert_eq!(queue.turn(later, elsewhere), Turn::Kept);
+            assert_eq!(queue.turn(later, now + IDLE_RESERVATION * 2), Turn::Free);
             queue.taken();
             queue.served(second);
             // Back and refused, it is ahead of every later owner at the next return.

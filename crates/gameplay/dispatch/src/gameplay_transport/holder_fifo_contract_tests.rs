@@ -375,7 +375,7 @@ fn holder_fifo_command_nine_and_movement_exhaustion_stays_parked_or_retryable() 
 }
 
 /// Holder checkouts whose error must reach `checkout_outcome` before it is dropped.
-const CHECKOUT_CALLS: [&str; 10] = [
+const CHECKOUT_CALLS: [&str; 11] = [
     ".commit_agent_jam(",
     ".current_quest_fence(",
     ".current_quest_fence_durable(",
@@ -383,6 +383,7 @@ const CHECKOUT_CALLS: [&str; 10] = [
     ".read_item_loop_",
     ".read_item_use_inventory(",
     "loop_ground_in_lane(",
+    "poll_ground_in_lane(",
     ".skin_corpse(",
     "try_issue_semantic_pass()",
     "try_spell_lane_permit()",

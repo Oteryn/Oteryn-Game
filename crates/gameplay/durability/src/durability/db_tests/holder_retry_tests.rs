@@ -841,6 +841,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         assert_eq!(ordinary_turn()?, super::Turn::Kept, "a returned holder goes to the ticket");
         assert!(
             matches!(
+                root.try_issue_semantic_pass(),
+                Err(crate::durability::DurabilityError::RootNotReady)
+            ),
+            "a checkout at the return is refused for the ticket"
+        );
+        assert!(
+            matches!(
                 root.try_issue_background_semantic_pass(),
                 Err(crate::durability::DurabilityError::RootNotReady)
             ),
@@ -884,6 +891,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ordinary_turn()?,
             super::Turn::Kept,
             "background service must preserve the waiting ticket"
+        );
+        assert!(
+            matches!(
+                root.try_issue_semantic_pass(),
+                Err(crate::durability::DurabilityError::RootNotReady)
+            ),
+            "the ticket still holds an ordinary checkout back"
         );
         drop(ticket);
         drop(foreground);

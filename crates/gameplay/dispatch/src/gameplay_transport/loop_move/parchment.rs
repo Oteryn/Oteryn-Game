@@ -31,10 +31,12 @@ pub(super) async fn publish(
     if current != (fence.runtime_scope, fence.scope_ownership_generation) {
         return false;
     }
-    reconcile(admission, current).await.unwrap_or(false)
+    reconcile(admission, current, super::super::checkout_outcome)
+        .await
+        .unwrap_or(false)
 }
 
-/// `Err` when a busy holder refused the read: nothing was read or changed, and the caller may
+/// `Err` when `refusal` says that the read was only refused for now: nothing was read or changed, and the caller may
 /// try again. `Ok(false)` when the scope or the stored wave cannot be served.
 pub(super) async fn reconcile(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
@@ -42,6 +44,7 @@ pub(super) async fn reconcile(
         crate::foundation::RuntimeScopeRefV1,
         crate::foundation::ScopeOwnershipGeneration,
     ),
+    refusal: impl Fn(&crate::durability::DurabilityError) -> Option<super::super::HolderBusy>,
 ) -> Result<bool, super::super::HolderBusy> {
     let Some(map) = admission.bundle_map() else {
         return Ok(true);
@@ -74,7 +77,7 @@ pub(super) async fn reconcile(
     {
         Ok(removal) => removal,
         Err(crate::durability::map_item_mint::MapItemMintError::Unavailable(error)) => {
-            return super::super::repeatable_read_refusal(&error).map_or(Ok(false), Err);
+            return refusal(&error).map_or(Ok(false), Err);
         }
         Err(_) => return Ok(false),
     };

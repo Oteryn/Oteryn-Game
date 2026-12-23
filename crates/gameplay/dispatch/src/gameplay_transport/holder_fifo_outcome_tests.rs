@@ -14,7 +14,7 @@ fn a_busy_holder_is_not_a_retryable_move() {
     assert!(super::checkout_outcome(&DurabilityError::RootPassDeadlineExceeded).is_none());
 }
 
-/// A map read that lost its 1 ms lock race is repeated like a busy holder; a read that proves
+/// A map read that lost a lock race is repeated like a busy holder; a read that proves
 /// bad stored state, or lost its connection, still ends the view.
 #[test]
 fn only_contention_makes_a_map_read_repeatable() {

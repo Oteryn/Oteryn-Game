@@ -318,7 +318,7 @@ fn run_scene(scene: Scene) -> TestResult {
             Scene::InheritedParchment => {
                 exercise_inherited_parchment(&owner, &h, deps.actor, admitted, &world).await?
             }
-            Scene::BusyMapPoll => exercise_busy_map_poll(&owner, deps.actor).await?,
+            Scene::BusyMapPoll => exercise_busy_map_poll(&owner, &h.pool, deps.actor).await?,
             Scene::CoalBasin {
                 occupant,
                 landing_blocked,
@@ -345,6 +345,7 @@ fn run_scene(scene: Scene) -> TestResult {
 /// that stays busy past the command window defers a live poll; it never ends the map view.
 async fn exercise_busy_map_poll(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
     actor: crate::foundation::ExactActorRef,
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
@@ -387,6 +388,29 @@ async fn exercise_busy_map_poll(
     assert!(
         matches!(recovered, Some(Ok(_))),
         "the next poll reads the map again, got {recovered:?}"
+    );
+
+    // Another writer holds what the poll reads. The read gives way and the poll is deferred.
+    let revision = view.revision();
+    owner.states.loop_ground.invalidate();
+    let mut writer = pool.begin().await?;
+    sqlx::raw_sql("LOCK TABLE game_parchment_removals IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *writer)
+        .await?;
+    let deferred = owner
+        .root
+        .with_periodic_lock_budget(owner.observe_world_map(actor, &mut view, &mut items))
+        .await;
+    assert!(
+        matches!(deferred, Some(Ok(None))),
+        "a lost lock race must defer the live poll, got {deferred:?}"
+    );
+    assert_eq!(view.revision(), revision);
+    writer.rollback().await?;
+    let recovered = owner.observe_world_map(actor, &mut view, &mut items).await;
+    assert!(
+        matches!(recovered, Some(Ok(_))),
+        "the poll after the writer reads the map again, got {recovered:?}"
     );
     eprintln!("BUSY_MAP_POLL_EXECUTED");
     Ok(())

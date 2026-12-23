@@ -164,7 +164,7 @@ async fn observe_in_lane(
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
     // A busy holder also marks the enclosing attempt, which `observe` retries.
-    let ground = match loop_move::loop_ground_in_lane(
+    let ground = match loop_move::poll_ground_in_lane(
         admission,
         &permit,
         at.map.overlay.base(),
