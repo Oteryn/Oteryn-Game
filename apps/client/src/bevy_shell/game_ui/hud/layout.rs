@@ -146,13 +146,12 @@ pub(super) fn setup(
     let tools = commands
         .spawn(Node {
             width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(2.),
+            flex_direction: FlexDirection::Column,
             row_gap: px(2.),
             ..default()
         })
         .id();
-    for tool in oteryn_client_ui::analyser::Tool::ALL {
+    for tool in selector_tools() {
         let selector = button(
             &mut commands,
             &skins,
@@ -161,6 +160,10 @@ pub(super) fn setup(
             tool.title(),
             78.,
         );
+        commands
+            .entity(selector)
+            .entry::<Node>()
+            .and_modify(|mut node| node.width = percent(100.));
         commands.entity(tools).add_child(selector);
     }
     let text = commands
@@ -178,6 +181,31 @@ pub(super) fn setup(
     commands
         .entity(sidebar.analytics)
         .add_children(&[tools, text]);
+}
+
+/// The analytics selector's buttons: the reference client's set in its order, then the
+/// tools only Oteryn has.
+pub(super) fn selector_tools() -> Vec<oteryn_client_ui::analyser::Tool> {
+    use oteryn_client_ui::analyser::Tool;
+    const REFERENCE: [Tool; 9] = [
+        Tool::Session,
+        Tool::Loot,
+        Tool::Supplies,
+        Tool::Impact,
+        Tool::Input,
+        Tool::Experience,
+        Tool::LootTracker,
+        Tool::Party,
+        Tool::Bosses,
+    ];
+    REFERENCE
+        .into_iter()
+        .chain(
+            Tool::ALL
+                .into_iter()
+                .filter(|tool| !REFERENCE.contains(tool)),
+        )
+        .collect()
 }
 
 /// The combat column of the inventory widget, docked at the right of the equipment.

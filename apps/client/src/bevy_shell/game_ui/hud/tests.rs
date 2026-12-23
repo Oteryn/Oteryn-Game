@@ -202,6 +202,56 @@ fn absent_vitals_show_unknown_instead_of_claiming_full_health() -> TestResult {
 }
 
 #[test]
+fn analytics_selector_is_one_full_width_column_in_reference_order() -> TestResult {
+    use oteryn_client_ui::analyser::Tool;
+    let (mut app, _commands, _outbox) = app()?;
+    let first = app
+        .world_mut()
+        .query::<(Entity, &HudAction)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| {
+            matches!(action.command, Command::Analyser(Tool::Session)).then_some(entity)
+        })
+        .ok_or("hunting session selector")?;
+    let column = app.world().get::<ChildOf>(first).ok_or("column")?.parent();
+    assert_eq!(
+        app.world()
+            .get::<Node>(column)
+            .ok_or("column")?
+            .flex_direction,
+        FlexDirection::Column
+    );
+    let mut order = Vec::new();
+    for button in app.world().get::<Children>(column).ok_or("buttons")? {
+        assert_eq!(
+            app.world().get::<Node>(*button).ok_or("button")?.width,
+            percent(100.)
+        );
+        let action = app.world().get::<HudAction>(*button).ok_or("action")?;
+        match action.command {
+            Command::Analyser(tool) => order.push(tool),
+            _ => return Err("only analyser selectors belong in the column".into()),
+        }
+    }
+    assert_eq!(order.len(), Tool::ALL.len());
+    assert_eq!(
+        order[..9],
+        [
+            Tool::Session,
+            Tool::Loot,
+            Tool::Supplies,
+            Tool::Impact,
+            Tool::Input,
+            Tool::Experience,
+            Tool::LootTracker,
+            Tool::Party,
+            Tool::Bosses,
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn analyser_selection_uses_retained_session_counters() -> TestResult {
     let (mut app, _commands, _outbox) = app()?;
     let button = app
