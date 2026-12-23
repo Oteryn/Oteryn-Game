@@ -574,6 +574,25 @@ class PublicProfileRejectionTests(unittest.TestCase):
             "authority_epoch",
         )
 
+    def test_testing_epoch_changes_only_the_epoch_and_ids(self):
+        source = load_json_file(HERE / "fixtures/supported-native-input.json")
+        offline = build_snapshot(source)
+        testing = build_snapshot(dict(source, authority_epoch="testing-1"))
+        verify_snapshot(testing)
+        self.assertEqual(testing["authority_epoch"], "testing-1")
+        self.assertNotEqual(testing["snapshot_id"], offline["snapshot_id"])
+        self.assertEqual(testing["entities"], offline["entities"])
+        self.assertEqual(testing["relations"], offline["relations"])
+
+    def test_testing_epoch_is_reserved_for_the_public_profile(self):
+        self.assert_cli_rejects(
+            lambda document: document.update(
+                authority_epoch="testing-1",
+                content_profile_id="oteryn:profile.other",
+            ),
+            "authority_epoch",
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

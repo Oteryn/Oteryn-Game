@@ -63,7 +63,7 @@ The tests cover deterministic ordering, semantic and artifact digests, stable na
 `unsupported-native-input.json` is the negative-semantics fixture.
 `supported-native-input.json` samples admitted public records using the exact
 payload revision and declares partial coverage for the sampled capabilities.
-Build the populated artifact with `build.py --preproduction` from a checkout of the desired Game commit.
+Build the populated artifact with `build.py --preproduction` from a checkout of the desired Game commit. `build.py --testing` writes the same records with the `testing-1` epoch, which a consumer may activate only outside production.
 
 ## Production boundary
 

@@ -6,12 +6,14 @@ use std::{io::Write, path::Path};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let (root, revision, generated_at, preproduction) = match args.as_slice() {
-        [root, revision, generated_at] => (root, revision, generated_at, false),
-        [root, revision, generated_at, flag] if flag == "--preproduction" => {
-            (root, revision, generated_at, true)
+    let (root, revision, generated_at, mode) = match args.as_slice() {
+        [root, revision, generated_at] => (root, revision, generated_at, None),
+        [root, revision, generated_at, flag]
+            if flag == "--preproduction" || flag == "--testing" =>
+        {
+            (root, revision, generated_at, Some(flag.as_str()))
         }
-        _ => return Err("usage: oteryn-game-platform-catalog <project-root> <source-revision|--inventory> <generated-at> [--preproduction]".into()),
+        _ => return Err("usage: oteryn-game-platform-catalog <project-root> <source-revision|--inventory> <generated-at> [--preproduction|--testing]".into()),
     };
     let root = Path::new(root);
     let parent = root
@@ -23,10 +25,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let view = public_content_view(&project)?;
     let value = if revision == "--inventory" {
         serde_json::to_value(view.field_fingerprints())?
-    } else if preproduction {
-        view.preproduction_input(revision, generated_at)
     } else {
-        view.native_input(revision, generated_at)
+        match mode {
+            Some("--testing") => view.testing_input(revision, generated_at),
+            Some(_) => view.preproduction_input(revision, generated_at),
+            None => view.native_input(revision, generated_at),
+        }
     };
     let mut out = std::io::stdout().lock();
     serde_json::to_writer(&mut out, &value)?;

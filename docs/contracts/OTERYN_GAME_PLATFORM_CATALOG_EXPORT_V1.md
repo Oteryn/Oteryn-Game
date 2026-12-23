@@ -30,7 +30,11 @@ Only canonical native Oteryn content may populate authoritative records.
 
 For schema `1.0.0`, `source_revision` is an exact lowercase 40-hex commit SHA from `Oteryn/Oteryn-Game`. It pins the Game source state from which the normalized native catalogue input was derived.
 
-`authority_epoch` is a Game-issued opaque stable token. It is not inferred from a branch, timestamp or release label. The committed fixture value `preproduction-unallocated` is deliberately non-production and grants no activation authority.
+`authority_epoch` is a Game-issued opaque stable token. It is not inferred from a branch, timestamp or release label. The committed fixture value `preproduction-unallocated` is deliberately non-production and grants no activation authority: it serves offline checks and inactive import.
+
+`testing-1` is the Game-issued authority epoch for testing. Only the public view profile `oteryn:profile.public-content-view-v1` may carry it, and only when the build is started with the testing option. A consumer may activate a snapshot with this epoch only in an environment that is configured as non-production; a production consumer must refuse it, whatever its other fields say. An environment that does not state that it is non-production counts as production. Activation makes the public catalogue readable there. It grants no production, player admission, World or Channel authority. The epoch is part of the activation fence and is not ordered: two snapshots with the same epoch are told apart by `source_revision` and `snapshot_id`.
+
+Which World runs a snapshot, and in what order snapshots were deployed, is stated outside this artifact by the running node or its installer. A consumer must not infer it from `source_revision`, `generated_at` or the epoch. Deploying an older snapshot again is a new deployment and is allowed.
 
 `ruleset_id` and `content_profile_id` are stable namespaced Game identifiers. A consumer must not replace either with protocol version, display version or legacy datapack identity.
 
@@ -241,7 +245,7 @@ A capability-specific additive contract must preserve stable native identity, pr
 
 ### Public WorldProject payloads, revision 1
 
-The opt-in preproduction export of `oteryn:profile.public-content-view-v1` carries the following Game-owned payloads for offline compatibility testing and inactive import. The v1.0.0 envelope is unchanged. Each record has an integer `data.payload_revision` equal to `1` and its `type` equals its `capability_id`. Only the fields listed here are accepted. A consumer must validate this exact revision before accepting the payload as production-relevant. The offline artifacts use the `preproduction-unallocated` authority epoch.
+The opt-in preproduction export of `oteryn:profile.public-content-view-v1` carries the following Game-owned payloads for offline compatibility testing and inactive import. The v1.0.0 envelope is unchanged. Each record has an integer `data.payload_revision` equal to `1` and its `type` equals its `capability_id`. Only the fields listed here are accepted. A consumer must validate this exact revision before accepting the payload as production-relevant. The offline artifacts (`build.py --preproduction`) use the `preproduction-unallocated` authority epoch. `build.py --testing` emits the same records with the `testing-1` authority epoch; the envelope, payload revision and schema version are the same, and the snapshot id differs because the epoch is part of the hashed content.
 
 | Capability | Record and admitted source | Other `data` fields |
 | --- | --- | --- |
