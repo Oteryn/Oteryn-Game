@@ -45,7 +45,7 @@ pub(in crate::bevy_shell) fn setup(mut commands: Commands, skins: Res<Skins>) {
         })
         .id();
     let status_bar = region(&mut commands);
-    // The grey client background shows around the map.
+    // The world camera draws under this node, so the node has no background of its own.
     let world = commands
         .spawn((
             WorldRegion,
@@ -56,7 +56,6 @@ pub(in crate::bevy_shell) fn setup(mut commands: Commands, skins: Res<Skins>) {
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(70, 70, 70)),
         ))
         .id();
     let bars = commands
