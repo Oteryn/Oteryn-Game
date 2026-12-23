@@ -272,9 +272,20 @@ def replay_cause(row, package, test, names, captures, server, log):
             metadata = path.lstat()
             if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
                 return "capture-missing"
-            if metadata.st_size or (row == "C20b" and path.name == "c20b-inventory.bin"):
+            # An empty inventory and an empty quest log encode to zero bytes.
+            if metadata.st_size or (row, path.name) in (
+                    ("C20b", "c20b-inventory.bin"), ("W15d", "w15d-snapshot.bin")):
                 files.add(path.name)
-        if not files or not names <= files:
+        required = names
+        if row == "W05a":
+            # The producer writes a countdown only when the server sent a notice.
+            expected = captures / "w05a-expected.txt"
+            try:
+                if "countdown=absent" in expected.read_text().splitlines():
+                    required = names - {"w05a-countdown.bin"}
+            except (OSError, UnicodeError):
+                return "capture-missing"
+        if not files or not required <= files:
             return "capture-missing"
     if row == "P04" and package and server:
         if server != [("e2e_capture", "CAPTURED")]:
