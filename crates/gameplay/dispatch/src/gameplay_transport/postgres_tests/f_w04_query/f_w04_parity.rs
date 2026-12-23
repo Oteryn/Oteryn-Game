@@ -60,12 +60,20 @@ fn flower_firing_delivers_all_four_announcements_and_retains_one_hundred_dryads(
                 },
                 Stage {
                     at: 2_700_000,
-                    steps: 9,
-                    running: false,
+                    steps: 8,
+                    running: true,
                     alive: 100,
                     notice: Some(
                         "Dryads have returned to protect their tree gardens underneath Cormaya.",
                     ),
+                },
+                // The next poll closes the run; the final wave stays queryable until then.
+                Stage {
+                    at: 2_700_000,
+                    steps: 9,
+                    running: false,
+                    alive: 100,
+                    notice: None,
                 },
             ],
             placements: &[25, 25, 25, 25],
@@ -91,6 +99,14 @@ fn persistent_badger_firing_closes_the_schedule_and_leaves_its_hundred_actors() 
                     alive: 0,
                     notice: None,
                 },
+                Stage {
+                    at: 1_000,
+                    steps: 1,
+                    running: true,
+                    alive: 100,
+                    notice: None,
+                },
+                // The next poll closes the run; the final wave stays queryable until then.
                 Stage {
                     at: 1_000,
                     steps: 2,
@@ -168,6 +184,14 @@ fn dracola_precedes_the_eighteen_creature_wave_and_survives_schedule_completion(
                     alive: 1,
                     notice: None,
                 },
+                Stage {
+                    at: 2_000,
+                    steps: 2,
+                    running: true,
+                    alive: 19,
+                    notice: None,
+                },
+                // The next poll closes the run; the final wave stays queryable until then.
                 Stage {
                     at: 2_000,
                     steps: 3,

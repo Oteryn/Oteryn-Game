@@ -1304,6 +1304,9 @@ async fn assert_red_floors(
             [Some(53096); 3]
         };
         assert_eq!(appearances(), expected, "Crystal red-floor StepIn state");
+        // The step can cancel an optional ground read; its dropped pass returns the holder
+        // in the background, and this fixture has no node pump to wait for it.
+        owner.root.await_ready().await?;
         assert_eq!(owner.root.read_item_loop_ground_for_scope(scope).await?.len(), if i == 2 { 0 } else { 25 });
         if let Some(duration) = duration {
             owner.states.test_owner_time.fetch_add(
