@@ -316,20 +316,19 @@ pub(super) async fn admit_inner(
     sqlx::query("DROP SEQUENCE soulpit_test_after_debit")
         .execute(&h.pool)
         .await?;
-    // Native entry refreshes and holds current Account evidence immediately
+    // Native entry refreshes current Account evidence immediately
     // before transfer. Content qualification above can outlive its five-second
     // admission freshness window, so the durable fixture must do the same.
     let account:String=sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(source.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
-    let held = evidence
+    evidence
         .evidence
-        .refresh_account_held(&h.root, &h.node, &account)
+        .refresh_account(&h.root, &h.node, &account)
         .await
         .map_err(debug)?;
     let entered = owner
         .enter_soulpit(&authority, &h.node, &permit, group.clone(), &entry, native)
         .await;
-    held.release().await.map_err(debug)?;
     let receipt =
         match entered.map_err(|error| format!("Soulpit shared successful entry: {error:?}"))? {
             ActivityEnterOutcome::Entered(receipt) => receipt,

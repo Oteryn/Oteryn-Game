@@ -365,21 +365,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let row = sqlx::query(
-                        "SELECT harmony, serene_forced_remaining_micros \
-                           FROM game_character_progression_state \
-                          WHERE character_id = encode($1,'hex')::uuid",
-                    )
-                    .bind(character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let state = match row {
-                        Some(row) => DurableMonkState::stored(
-                            row.try_get("harmony")?,
-                            row.try_get("serene_forced_remaining_micros")?,
-                        )?,
-                        None => DurableMonkState::default(),
-                    };
+                    let state = read_monk_in_transaction(&mut tx, character_id).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(state))
                 })
@@ -451,6 +437,28 @@ fn decode_receipt(
             row.try_get("serene_forced_remaining_micros_after")?,
         )?,
     })
+}
+
+pub(super) async fn read_monk_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<DurableMonkState, DurabilityError> {
+    let row = sqlx::query(
+        "SELECT harmony, serene_forced_remaining_micros \
+           FROM game_character_progression_state \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let state = match row {
+        Some(row) => DurableMonkState::stored(
+            row.try_get("harmony")?,
+            row.try_get("serene_forced_remaining_micros")?,
+        )?,
+        None => DurableMonkState::default(),
+    };
+    Ok(state)
 }
 
 #[cfg(test)]

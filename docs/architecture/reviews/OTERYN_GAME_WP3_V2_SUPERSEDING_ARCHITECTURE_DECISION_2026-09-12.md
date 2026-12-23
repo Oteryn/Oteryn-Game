@@ -7,6 +7,12 @@
 > accounting clauses. Read the 12 MiB equation as applying to the controlled
 > graph defined by that amendment; all other topology, lifetime, security,
 > finality, hostile-input, and deadline requirements remain in force.
+>
+> **Read connections:** the owner's decision of 2026-12-22, recorded in
+> [`OTERYN_GAME_WP3_READ_POOL_AMENDMENT_2026-12-22.md`](OTERYN_GAME_WP3_READ_POOL_AMENDMENT_2026-12-22.md),
+> allows a root bounded read connections with a budget of their own beside the
+> one write holder. Read `max_connections = 1` and the 12 MiB equation below as
+> applying to the write holder.
 
 - Decision ID: `WP3-V2-ROOT-OWNED-BOUNDED-PGPOOL-V1`
 - Revision: **5 — P1-A finite dedicated Tokio topology and complete root-runtime backing closure**

@@ -1861,27 +1861,22 @@ pub async fn decide_character_service_for_node(
         Input::ReadConflict => return Decision::Conflict,
         _ => None,
     };
-    let held = if let Some(account) = account {
-        match evidence.refresh_account_held(root, proof, &account).await {
-            Ok(held) => Some(held),
-            Err(_) => return Decision::Transient,
-        }
-    } else {
-        None
-    };
-    let decision = root
-        .decide_character_service(
-            authority,
-            proof,
-            source_authority,
-            (command, operation_id, source_revision),
-            input,
-        )
-        .await;
-    if let Some(held) = held {
-        let _ = held.release().await;
+    if let Some(account) = account
+        && evidence
+            .refresh_account(root, proof, &account)
+            .await
+            .is_err()
+    {
+        return Decision::Transient;
     }
-    decision
+    root.decide_character_service(
+        authority,
+        proof,
+        source_authority,
+        (command, operation_id, source_revision),
+        input,
+    )
+    .await
 }
 
 impl Decider for CommandDecider<'_, '_, '_> {
@@ -2067,7 +2062,6 @@ impl Decider for CommandDecider<'_, '_, '_> {
     }
 
     async fn decide(&mut self, command: &str, operation_id: &str, input: Input<'_>) -> Decision {
-        let mut held = None;
         let refresh_account = match input {
             Input::Intent(raw) => match classify_intent(raw, command, operation_id) {
                 Classified::Create(intent) => Some(uuid_text(&intent.account_id)),
@@ -2094,24 +2088,19 @@ impl Decider for CommandDecider<'_, '_, '_> {
             let started = std::time::Instant::now();
             match self
                 .evidence
-                .refresh_account_held(self.root, self.proof, &account)
+                .refresh_account(self.root, self.proof, &account)
                 .await
             {
-                Ok(evidence) => {
-                    event(&format!(
-                        "event=character_commands operation=refresh command={command} result=accepted elapsed_ms={}",
-                        started.elapsed().as_millis()
-                    ));
-                    held = Some(evidence);
-                }
+                Ok(()) => event(&format!(
+                    "event=character_commands operation=refresh command={command} result=accepted elapsed_ms={}",
+                    started.elapsed().as_millis()
+                )),
                 Err(unavailable) => event(&format!(
                     "event=character_commands operation=refresh command={command} result=unavailable {unavailable} elapsed_ms={}",
                     started.elapsed().as_millis()
                 )),
             }
         }
-        // The decision is the next pass after the acceptance; the accepted
-        // slot is cleared only once it has read the evidence.
         let mut deletion = self.deletion.clone();
         if deletion.lifecycle_source
             == crate::durability::character_command::account_deletion::LifecycleSource::PlatformPull
@@ -2120,8 +2109,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
             deletion.lifecycle_source =
                 crate::durability::character_command::account_deletion::LifecycleSource::Pending;
         }
-        let decision = self
-            .root
+        self.root
             .decide_character_command_configured(
                 self.authority,
                 self.proof,
@@ -2130,11 +2118,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
                 input,
                 &deletion,
             )
-            .await;
-        if let Some(evidence) = held {
-            let _ = evidence.release().await;
-        }
-        decision
+            .await
     }
 }
 
@@ -2330,7 +2314,6 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             return Decision::Transient;
         }
         let value = serde_json::from_slice::<serde_json::Value>(raw).ok();
-        let mut held = Vec::new();
         let mut accounts = std::collections::BTreeSet::new();
         for key in ["seller_account_id", "buyer_account_id"] {
             if let Some(account) = value
@@ -2343,15 +2326,13 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             }
         }
         for account in accounts {
-            if let Ok(evidence) = self
+            // Without fresh evidence the decision reads the account as unknown.
+            let _ = self
                 .evidence
-                .refresh_account_held(self.root, self.proof, account)
-                .await
-            {
-                held.push(evidence);
-            }
+                .refresh_account(self.root, self.proof, account)
+                .await;
         }
-        let result = dispatch_bazaar_intent(
+        dispatch_bazaar_intent(
             self.root,
             self.authority,
             self.proof,
@@ -2360,11 +2341,7 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             operation,
             raw,
         )
-        .await;
-        for evidence in held {
-            let _ = evidence.release().await;
-        }
-        result
+        .await
     }
     async fn read_failure(&mut self, command: &str, operation: &str, input: Input<'_>) -> Decision {
         if !self.enabled {
@@ -5262,6 +5239,7 @@ async fn boot_and_serve(
         max_handshake_units: usize::try_from(config.listener.max_handshake_units)
             .map_err(|_| BootError::Serve)?,
         entry_deadline: Duration::from_millis(config.listener.entry_deadline_ms),
+        handshake_deadline: Duration::from_millis(config.listener.handshake_deadline_ms),
     };
     let last_position_flush = crate::gameplay_transport::LastPositionFlush::default();
     // PREM-WIRE-1: the one Premium fence every Premium gate reads, the system trusted clock

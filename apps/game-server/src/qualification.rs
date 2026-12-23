@@ -2103,6 +2103,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             max_connections: 256,
             max_handshake_units: 64,
             entry_deadline: Duration::from_secs(20),
+            handshake_deadline: Duration::from_secs(5),
         },
         GameplaySeamOwners {
             analytics_spool: None,

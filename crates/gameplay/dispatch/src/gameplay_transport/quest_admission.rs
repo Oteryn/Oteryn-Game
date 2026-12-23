@@ -90,7 +90,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         makeshift_recovery: bool,
     ) {
         let mut deferred = false;
-        let fence = self.current_quest_fence(session).await;
+        // Every durable step below proves the fence again under its own locks.
+        let fence = self.observed_quest_fence(session).await.map_err(|_| ());
         #[cfg(test)]
         test_pause::after_fence().await;
         let mut map_marks = None;
@@ -251,6 +252,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())
     }
 
+    /// The same fence as of one snapshot, for a projection that writes nothing.
+    pub(super) async fn observed_quest_fence(
+        &self,
+        session: GameSessionId,
+    ) -> Result<
+        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
+        crate::durability::DurabilityError,
+    > {
+        self.root
+            .observe_current_gameplay_fence(self.character, session, true)
+            .await
+            .map_err(quest_fence_error)
+    }
+
     /// Preserve the acquisition error for command callers that retry only a busy holder.
     pub(super) async fn current_quest_fence_durable(
         &self,
@@ -259,16 +274,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
         crate::durability::DurabilityError,
     > {
-        use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
         self.root
             .read_current_gameplay_fence(self.character, session)
             .await
-            .map_err(|error| match error {
-                CharacterAuthorityError::Unavailable(error) => error,
-                CharacterAuthorityError::Rejected
-                | CharacterAuthorityError::Conflict
-                | CharacterAuthorityError::NameUnavailable => DurabilityError::CommitRejected,
-            })
+            .map_err(quest_fence_error)
+    }
+}
+
+fn quest_fence_error(
+    error: crate::durability::character_authority::CharacterAuthorityError,
+) -> crate::durability::DurabilityError {
+    use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
+    match error {
+        CharacterAuthorityError::Unavailable(error) => error,
+        CharacterAuthorityError::Rejected
+        | CharacterAuthorityError::Conflict
+        | CharacterAuthorityError::NameUnavailable => DurabilityError::CommitRejected,
     }
 }
 

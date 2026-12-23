@@ -247,6 +247,14 @@ pub(super) async fn read_chat_spam_mute(
     .bind(character)
     .fetch_one(&mut **tx)
     .await?;
+    decode_chat_spam_mute(now, offences, until)
+}
+
+pub(super) fn decode_chat_spam_mute(
+    now: i64,
+    offences: Vec<i64>,
+    until: Option<i64>,
+) -> Result<(u64, Vec<u64>, Option<u64>), DurabilityError> {
     let read_time = |t| u64::try_from(t).map_err(|_| DurabilityError::InvalidStoredState);
     Ok((
         read_time(now)?,

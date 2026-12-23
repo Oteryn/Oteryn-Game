@@ -55,6 +55,36 @@ mod public_cause;
 pub use public_cause::PublicDeathCause;
 
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
+
+fn decode_respawn(
+    row: &sqlx::postgres::PgRow,
+) -> std::result::Result<ConsumedRespawn, DurabilityError> {
+    let id: String = row.try_get("death_occurrence_id")?;
+    Ok(ConsumedRespawn {
+        occurrence: PlayerDeathOccurrence::from_bytes(uuid_text(&id)?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        respawn_position: row.try_get("respawn_position")?,
+    })
+}
+
+/// The pending respawn as of the caller's snapshot, without a lock.
+pub(super) async fn observe_pending_respawn(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+) -> std::result::Result<Option<ConsumedRespawn>, DurabilityError> {
+    sqlx::query(
+        "SELECT death_occurrence_id::text, respawn_position \
+           FROM game_character_pending_respawns \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .as_ref()
+    .map(decode_respawn)
+    .transpose()
+}
+
 const DEATH_BINDING_VERSION: u8 = 1;
 const DEATH_BUILD_BINDING_VERSION: u8 = 2;
 const DEATH_BINDING_DOMAIN: &[u8] = b"oteryn:character-death";
@@ -526,14 +556,7 @@ impl DurabilityRoot {
                     .await?;
                     let consumed = match row {
                         None => None,
-                        Some(row) => {
-                            let id: String = row.try_get("death_occurrence_id")?;
-                            Some(ConsumedRespawn {
-                                occurrence: PlayerDeathOccurrence::from_bytes(uuid_text(&id)?)
-                                    .map_err(|_| DurabilityError::InvalidStoredState)?,
-                                respawn_position: row.try_get("respawn_position")?,
-                            })
-                        }
+                        Some(row) => Some(decode_respawn(&row)?),
                     };
                     if let (Some(placed), Some(_)) = (placed, &consumed) {
                         let key = LastPositionKey {

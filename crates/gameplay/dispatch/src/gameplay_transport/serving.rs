@@ -201,6 +201,7 @@ pub async fn serve_gameplay(
         config.max_handshake_units,
         config.entry_deadline,
     )
+    .and_then(|limits| limits.with_handshake_deadline(config.handshake_deadline))
     .ok_or(GameplayServeError::InvalidLimits)?;
     let tls = tcp_tls::tls_config(config.certificates, config.private_key)
         .map_err(GameplayServeError::InvalidTls)?;

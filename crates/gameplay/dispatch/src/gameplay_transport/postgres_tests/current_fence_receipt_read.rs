@@ -1,4 +1,4 @@
-//! One immutable fresh receipt scan is enough for both current authority readers.
+//! Current authority preserves exact receipt mirrors, guard history, and session state.
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
 use crate::durability::DurabilityError;
@@ -63,6 +63,14 @@ fn current_fences_read_one_receipt_and_keep_replay_and_history_checks_postgres()
                     current.current_connection_generation()
                 );
 
+                assert_eq!(
+                    h.root
+                        .observe_current_gameplay_fence(&authority, session, true)
+                        .await
+                        .map_err(debug)?,
+                    Some(fence),
+                    "the relation-fenced reader and unchanged observation agree",
+                );
                 let replay = store.reconcile(fresh.operation()).await?;
                 let FreshReconciliation::Committed(replay) = replay else {
                     return Err(format!("exact fresh replay: {replay:?}").into());
@@ -163,6 +171,19 @@ async fn assert_invalid(
             ))
         ),
         "{gameplay:?}"
+    );
+    let observed = h
+        .root
+        .observe_current_gameplay_fence(authority, session, true)
+        .await;
+    assert!(
+        matches!(
+            observed,
+            Err(CharacterAuthorityError::Unavailable(
+                DurabilityError::InvalidStoredState
+            ))
+        ),
+        "{observed:?}"
     );
     Ok(())
 }

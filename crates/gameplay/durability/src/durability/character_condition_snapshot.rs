@@ -59,6 +59,73 @@ impl CharacterConditionSnapshot {
             && oteryn_gameplay_foundation::foundation::condition::ConditionStore::from_persistent_snapshot(&self.conditions, 0).is_ok()
     }
 }
+
+pub(super) async fn read_conditions_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+) -> Result<Option<CharacterConditionSnapshot>, DurabilityError> {
+    let sampled_at = Instant::now();
+    let row = sqlx::query("SELECT character_lease_generation::text, content_digest, \
+        snapshot - 'pve_logout_remaining_us' - 'spell_cooldowns_remaining_us' AS snapshot, \
+        snapshot->'spell_cooldowns_remaining_us' AS spell_cooldowns, \
+        GREATEST(0, (extract(epoch FROM (clock_timestamp() - saved_at)) * 1000000)::bigint) AS offline_us, \
+        GREATEST(0, COALESCE((snapshot->>'pve_logout_remaining_us')::bigint, 0) \
+            - GREATEST(0, (extract(epoch FROM (clock_timestamp() - saved_at)) * 1000000)::bigint)) AS pve_logout_remaining_us \
+        FROM game_character_condition_snapshots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    row.map(|row| {
+        let remaining = row.try_get::<i64, _>("pve_logout_remaining_us")?;
+        let offline_us = u64::try_from(row.try_get::<i64, _>("offline_us")?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let stored: Vec<(String, u64)> = row
+            .try_get::<Option<serde_json::Value>, _>("spell_cooldowns")?
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| DurabilityError::InvalidStoredState)?
+            .unwrap_or_default();
+        if !CharacterConditionSnapshot::valid_cooldown_keys(
+            stored.iter().map(|(key, _)| key.as_str()),
+        ) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let mut spell_cooldowns = Vec::with_capacity(stored.len());
+        for (key, remaining) in stored {
+            // The time spent offline counts against every cooldown.
+            let left = remaining.saturating_sub(offline_us);
+            if left > 0 {
+                spell_cooldowns.push((
+                    key,
+                    sampled_at
+                        .checked_add(Duration::from_micros(left))
+                        .ok_or(DurabilityError::InvalidStoredState)?,
+                ));
+            }
+        }
+        Ok::<_, DurabilityError>(CharacterConditionSnapshot {
+            lease_generation: row
+                .try_get::<String, _>("character_lease_generation")?
+                .parse()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            content_digest: row
+                .try_get::<Vec<u8>, _>("content_digest")?
+                .try_into()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            conditions: row.try_get("snapshot")?,
+            pve_logout_deadline: if remaining > 0 {
+                Some(
+                    sampled_at
+                        .checked_add(Duration::from_micros(remaining as u64))
+                        .ok_or(DurabilityError::InvalidStoredState)?,
+                )
+            } else {
+                None
+            },
+            spell_cooldowns,
+        })
+    })
+    .transpose()
+}
+
 impl DurabilityRoot {
     /// Data only; the admission owner independently proves its new live authority.
     pub async fn read_character_conditions(
@@ -69,54 +136,17 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let sampled_at = Instant::now();
-            let row = sqlx::query("SELECT character_lease_generation::text, content_digest, \
-                snapshot - 'pve_logout_remaining_us' - 'spell_cooldowns_remaining_us' AS snapshot, \
-                snapshot->'spell_cooldowns_remaining_us' AS spell_cooldowns, \
-                GREATEST(0, (extract(epoch FROM (clock_timestamp() - saved_at)) * 1000000)::bigint) AS offline_us, \
-                GREATEST(0, COALESCE((snapshot->>'pve_logout_remaining_us')::bigint, 0) \
-                    - GREATEST(0, (extract(epoch FROM (clock_timestamp() - saved_at)) * 1000000)::bigint)) AS pve_logout_remaining_us \
-                FROM game_character_condition_snapshots WHERE character_id=encode($1,'hex')::uuid")
-                .bind(character.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let saved = row.map(|row| {
-                let remaining = row.try_get::<i64, _>("pve_logout_remaining_us")?;
-                let offline_us = u64::try_from(row.try_get::<i64, _>("offline_us")?)
-                    .map_err(|_| DurabilityError::InvalidStoredState)?;
-                let stored: Vec<(String, u64)> = row
-                    .try_get::<Option<serde_json::Value>, _>("spell_cooldowns")?
-                    .map(serde_json::from_value)
-                    .transpose()
-                    .map_err(|_| DurabilityError::InvalidStoredState)?
-                    .unwrap_or_default();
-                if !CharacterConditionSnapshot::valid_cooldown_keys(stored.iter().map(|(key, _)| key.as_str())) {
-                    return Err(DurabilityError::InvalidStoredState);
-                }
-                let mut spell_cooldowns = Vec::with_capacity(stored.len());
-                for (key, remaining) in stored {
-                    // The time spent offline counts against every cooldown.
-                    let left = remaining.saturating_sub(offline_us);
-                    if left > 0 {
-                        spell_cooldowns.push((key, sampled_at.checked_add(Duration::from_micros(left))
-                            .ok_or(DurabilityError::InvalidStoredState)?));
-                    }
-                }
-                Ok::<_, DurabilityError>(CharacterConditionSnapshot {
-                    lease_generation: row.try_get::<String, _>("character_lease_generation")?.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
-                    content_digest: row.try_get::<Vec<u8>, _>("content_digest")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-                    conditions: row.try_get("snapshot")?,
-                    pve_logout_deadline: if remaining > 0 {
-                        Some(sampled_at.checked_add(Duration::from_micros(remaining as u64))
-                            .ok_or(DurabilityError::InvalidStoredState)?)
-                    } else { None },
-                    spell_cooldowns,
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let saved = read_conditions_in_transaction(&mut tx, character).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(saved))
                 })
-            }).transpose()?;
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(saved))
-        })).await?
+            })
+            .await?
     }
 
     pub async fn save_character_conditions(

@@ -253,25 +253,43 @@ impl FreshAdmissionStore {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         session: GameSessionId,
     ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
-        let activity_origin: Option<bool> = sqlx::query_scalar("SELECT COALESCE(game_activity_session_origin_valid(s.game_session_id,s.character_id),false) FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid")
-            .bind(session.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-        if activity_origin != Some(true) {
-            return Err(DurabilityError::Unavailable);
-        }
+        self.current_session_origin(tx, session, false).await
+    }
+
+    /// The caller already holds the admission relation write fence, so the
+    /// receipt's reconnect row is the same row the subsequent read would see.
+    pub(super) async fn current_session_with_locked_origin_state(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        session: GameSessionId,
+    ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
+        self.current_session_origin(tx, session, true).await
+    }
+
+    async fn current_session_origin(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        session: GameSessionId,
+        use_origin_state: bool,
+    ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
         use sqlx::Row;
         // The current and initial keys select the same immutable origin used
-        // for replay. Read its bounded mirrors with the payload in this snapshot.
+        // for replay. Require the activity/session-use origin and read the bounded
+        // receipt mirrors from the same statement snapshot.
         let row = sqlx::query(
             "SELECT CASE WHEN octet_length(r.operation_json) <= $2 THEN r.operation_json END AS payload, \
-                    CASE WHEN octet_length(to_jsonb(r)::text) <= $3 THEN to_jsonb(r) - 'operation_json' END AS mirrors \
+                    CASE WHEN octet_length(to_jsonb(r)::text) <= $3 THEN to_jsonb(r) - 'operation_json' END AS mirrors, \
+                    CASE WHEN $4 THEN CASE WHEN octet_length(to_jsonb(s)::text) <= $3 THEN to_jsonb(s) END END AS state \
              FROM game_durability_reconnect_sessions s \
              JOIN game_durability_fresh_admission_receipts r \
                ON r.replay_key = COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key) \
-             WHERE s.game_session_id = encode($1,'hex')::uuid",
+             WHERE s.game_session_id = encode($1,'hex')::uuid \
+               AND COALESCE(game_activity_session_origin_valid(s.game_session_id,s.character_id),false)",
         )
         .bind(session.as_bytes().as_slice())
         .bind(checked(i64::try_from(self.maximum_operation_bytes))?)
         .bind(super::MAX_ADMISSION_ROW_BYTES)
+        .bind(use_origin_state)
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(DurabilityError::Unavailable)?;
@@ -285,10 +303,14 @@ impl FreshAdmissionStore {
             original,
             mirrors.ok_or(DurabilityError::InvalidStoredState)?,
         )?;
-        Ok(self
-            .read_reconciled_session(tx, receipt, session)
-            .await?
-            .current_session)
+        let reconciled = if use_origin_state {
+            let state: Option<serde_json::Value> = row.try_get("state")?;
+            self.read_reconciled_session_from_state(tx, receipt, session, state)
+                .await?
+        } else {
+            self.read_reconciled_session(tx, receipt, session).await?
+        };
+        Ok(reconciled.current_session)
     }
 
     pub async fn current_session(
@@ -365,6 +387,28 @@ impl FreshAdmissionStore {
                     .await?;
                     super::admission_journal::commit_pass_read(tx, deadline).await?;
                     Ok((current, now))
+                })
+            })
+            .await
+    }
+
+    /// The current canonical session as of one snapshot, for a projection. A write proves the
+    /// session again under its locks.
+    pub async fn observe_current_session(
+        &self,
+        session: GameSessionId,
+    ) -> Result<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>> {
+        let store = self.clone();
+        self.guards
+            .backend
+            .run_read(move |connection, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::admission_journal::begin_pass_observation(connection, deadline)
+                            .await?;
+                    let current = store.current_session_in_transaction(&mut tx, session).await?;
+                    super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    Ok(current)
                 })
             })
             .await

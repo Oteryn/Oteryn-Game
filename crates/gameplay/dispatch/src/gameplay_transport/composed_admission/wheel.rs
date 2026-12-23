@@ -93,38 +93,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        let promoted = self
-            .root
-            .read_character_promotion(self.character, character)
-            .await
-            .map_err(|_| Unavailable)?;
-        if !promoted {
-            return Ok(None);
-        }
-        let allocation = self
-            .root
-            .read_character_wheel(self.character, character, std::sync::Arc::clone(ruleset))
-            .await
-            .map_err(|_| Unavailable)?;
-        if !allocation.current {
-            return Ok(None);
-        }
-        let atelier = match self
-            .root
-            .read_character_atelier(self.character, character)
-            .await
-        {
-            Ok(atelier) => atelier,
+        let (allocation, atelier) = if first_entry {
+            let wheel = self
+                .root
+                .read_login_wheel(self.character, character, std::sync::Arc::clone(ruleset))
+                .await
+                .map_err(|_| Unavailable)?;
+            let Some(wheel) = wheel else {
+                return Ok(None);
+            };
+            (wheel.allocation, wheel.atelier)
+        } else {
+            let promoted = self
+                .root
+                .read_character_promotion(self.character, character)
+                .await
+                .map_err(|_| Unavailable)?;
+            if !promoted {
+                return Ok(None);
+            }
+            let allocation = self
+                .root
+                .read_character_wheel(self.character, character, std::sync::Arc::clone(ruleset))
+                .await
+                .map_err(|_| Unavailable)?;
+            if !allocation.current {
+                return Ok(None);
+            }
             // Other restores keep their existing best-effort projection.
-            Err(_) if !first_entry => None,
-            Err(_) => return Err(Unavailable),
+            let atelier = self
+                .root
+                .read_character_atelier(self.character, character)
+                .await
+                .unwrap_or_default();
+            (allocation, atelier)
         };
         let bonuses = super::super::spell_access_facts::project_wheel_effects(
             &allocation,
             atelier.as_ref(),
             vocation,
             level,
-            promoted,
+            true,
         )
         .ok_or(Unavailable)?;
         if wait_for_premium

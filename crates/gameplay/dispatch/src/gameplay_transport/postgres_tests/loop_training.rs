@@ -52,6 +52,16 @@ fn scenario(check_release: bool) -> TestResult {
                 .current_session(admitted.game_session_id)
                 .await?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        // A missing build row must preserve the defaults of both former reads.
+        let missing = crate::domain::CharacterId::from_bytes(id(205)).map_err(debug)?;
+        h.root.await_ready().await?;
+        let (missing_build, missing_stamina) = h
+            .root
+            .read_training_admission_projection(&authority, missing)
+            .await
+            .map_err(debug)?;
+        assert_eq!(missing_build, Default::default());
+        assert_eq!(missing_stamina, 2520);
         // Exercise the unavailable context explicitly; shipped training is now enabled.
         std::sync::Arc::get_mut(&mut owner.states)
             .expect("W02: isolated fixture state")
@@ -76,6 +86,28 @@ fn scenario(check_release: bool) -> TestResult {
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         let first:(String,i32,i32,i16)=sqlx::query_as("SELECT committed_character_revision::text,stamina_minutes,offline_pool_s,offline_skill FROM game_character_build_state").fetch_one(&h.pool).await?;
         assert_eq!(first, ("2".into(), 2520, 43200, -1));
+        let character = admitted.item_fence.ok_or("training fence")?.character_id;
+        h.root.await_ready().await?;
+        let (build, stamina) = h
+            .root
+            .read_training_admission_projection(&authority, character)
+            .await
+            .map_err(debug)?;
+        h.root.await_ready().await?;
+        let previous_build = h
+            .root
+            .read_character_build_state(&authority, character)
+            .await
+            .map_err(debug)?;
+        h.root.await_ready().await?;
+        let previous_stamina = h
+            .root
+            .read_hunting_stamina(&authority, character)
+            .await
+            .map_err(debug)?;
+        assert_eq!(build, previous_build);
+        assert_eq!(stamina, previous_stamina);
+        assert_eq!(i32::from(stamina), first.1);
         owner.admit_loop_training(&mut admitted).await;
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_training_markers")
             .fetch_one(&h.pool)

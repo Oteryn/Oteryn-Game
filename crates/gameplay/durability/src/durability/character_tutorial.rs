@@ -82,20 +82,7 @@ pub(super) async fn tutorial_progress_in_transaction(
     character: crate::domain::CharacterId,
     change: Option<(i64, TutorialProgress)>,
 ) -> Result<TutorialProgressOutcome, DurabilityError> {
-    let stored = sqlx::query(
-                "SELECT version,step,hunting,corruptor,pending_islet FROM game_character_tutorial WHERE character_id=encode($1,'hex')::uuid FOR UPDATE"
-            ).bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
-                .map(|row| -> Result<StoredTutorialProgress, DurabilityError> {
-                    let step = match row.try_get::<i16,_>("step")? {
-                        1 => TutorialStep::Islet,
-                        2 => TutorialStep::Island,
-                        3 => TutorialStep::Departed,
-                        _ => return Err(DurabilityError::InvalidStoredState),
-                    };
-                    Ok(StoredTutorialProgress { version: row.try_get("version")?, pending_islet:row.try_get("pending_islet")?, progress: TutorialProgress {
-                        step, hunting: row.try_get("hunting")?, corruptor: row.try_get("corruptor")?,
-                    }})
-                }).transpose()?;
+    let stored = load(tx, character, true).await?;
     let outcome = match change {
         None => TutorialProgressOutcome::Read(stored),
         Some((expected, _)) if stored.map_or(0, |row| row.version) != expected => {
@@ -129,4 +116,33 @@ pub(super) async fn tutorial_progress_in_transaction(
         }
     };
     Ok(outcome)
+}
+
+/// The stored progress as of the caller's snapshot, without a lock.
+pub(super) async fn observe_tutorial(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+) -> Result<Option<StoredTutorialProgress>, DurabilityError> {
+    load(tx, character, false).await
+}
+
+async fn load(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+    lock: bool,
+) -> Result<Option<StoredTutorialProgress>, DurabilityError> {
+    const SQL: &str = "SELECT version,step,hunting,corruptor,pending_islet FROM game_character_tutorial WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
+    sqlx::query(if lock { SQL } else { SQL.trim_end_matches(" FOR UPDATE") })
+        .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
+                .map(|row| -> Result<StoredTutorialProgress, DurabilityError> {
+                    let step = match row.try_get::<i16,_>("step")? {
+                        1 => TutorialStep::Islet,
+                        2 => TutorialStep::Island,
+                        3 => TutorialStep::Departed,
+                        _ => return Err(DurabilityError::InvalidStoredState),
+                    };
+                    Ok(StoredTutorialProgress { version: row.try_get("version")?, pending_islet:row.try_get("pending_islet")?, progress: TutorialProgress {
+                        step, hunting: row.try_get("hunting")?, corruptor: row.try_get("corruptor")?,
+                    }})
+                }).transpose()
 }

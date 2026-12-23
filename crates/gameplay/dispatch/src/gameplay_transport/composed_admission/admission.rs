@@ -1,5 +1,6 @@
 use super::super::capabilities::SelectedCapabilities;
 use super::*;
+use crate::durability::fresh_admission_composition::ObservedFreshAdmission;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
@@ -18,6 +19,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let token = std::str::from_utf8(attempt.admission_material).map_err(|_| malformed)?;
         // Untrusted selector only; verification below checks the same token.
         let signing_key_id = fresh_grant_signing_key_id(token).ok_or(malformed)?;
+        // A forged grant costs no database read while this node knows the key. Without a young
+        // answer the reads below come first: the key id is not authenticated, and asking
+        // Platform about it would let anyone spend evidence slots without a known character.
+        if let Some(public_key) = self.evidence.young_trust_key(&signing_key_id) {
+            let now = unix_seconds().ok_or(Unavailable)?;
+            check_fresh_grant_alone_v1(token, now, public_key).map_err(fresh_grant_refusal)?;
+        }
         let character_id = domain::CharacterId::from_bytes(*attempt.character_id.as_bytes())
             .map_err(|_| malformed)?;
         // Every durable pass shares the single, non-blocking durability holder, so a
@@ -99,17 +107,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (request, reservation, mut source) = loop {
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
-            if let Err(error) = self
+            let composed = match self
                 .evidence
-                .refresh_fresh_admission(
-                    self.root,
-                    self.holder,
-                    &subject.account_id,
-                    &subject.signing_key_id,
-                )
+                .compose_fresh_admission(self.root, self.character, self.holder, &subject)
                 .await
             {
-                if error.holder_busy() {
+                Ok(composed) => composed,
+                Err(error) if error.holder_busy() => {
                     let started =
                         evidence_holder_wait.get_or_insert_with(tokio::time::Instant::now);
                     if !budget.retries_holder_until_deadline().await {
@@ -117,47 +121,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             waited: started.elapsed(),
                         });
                     }
-                } else {
+                    continue;
+                }
+                Err(_) => {
                     evidence_holder_wait = None;
                     if !budget.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);
                     }
+                    continue;
                 }
-                continue;
-            }
+            };
             evidence_holder_wait = None;
-            let now = unix_seconds().ok_or(Unavailable)?;
-            match self
-                .root
-                .publish_fresh_admission_sources(self.character, self.holder, &subject, now)
-                .await
-            {
-                Ok(
-                    GuardPublicationDisposition::Applied | GuardPublicationDisposition::Existing,
-                ) => {}
-                Ok(GuardPublicationDisposition::Stale | GuardPublicationDisposition::Conflict) => {
-                    if !budget.retries_stale().await {
-                        return Err(Unavailable);
-                    }
-                    continue;
-                }
-                Err(_) => {
-                    if !budget.retries_unavailable(Unavailable).await {
-                        return Err(Unavailable);
-                    }
-                    continue;
-                }
-            }
-            let Ok(composition) = self
-                .root
-                .compose_fresh_admission(self.character, self.holder, &subject)
-                .await
-            else {
-                if !budget.retries_unavailable(Unavailable).await {
+            let ObservedFreshAdmission::Composed(composition) = composed else {
+                if !budget.retries_stale().await {
                     return Err(Unavailable);
                 }
                 continue;
             };
+            let composition = *composition;
+            let now = unix_seconds().ok_or(Unavailable)?;
             let facts = verify_fresh_grant_durability_v1(
                 token,
                 now,
@@ -890,12 +872,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
     ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
         let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
-        let Some(assignment) = self.root.read_runtime_scope_assignment(scope).await? else {
-            return Ok(false);
+        let assignment = self.root.read_runtime_scope_assignment(scope).await?;
+        Ok(self.assignment_is_current(assignment).await)
+    }
+
+    /// The same comparison for a first entry, from a read connection. The admission commit
+    /// proved the assignment under its locks, and every later write proves it again.
+    pub(super) async fn observed_assignment_precondition(
+        &self,
+    ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
+        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
+        let assignment = self.root.observe_runtime_scope_assignment(scope).await?;
+        Ok(self.assignment_is_current(assignment).await)
+    }
+
+    async fn assignment_is_current(
+        &self,
+        assignment: Option<crate::durability::runtime_scope_assignment::RuntimeScopeAssignment>,
+    ) -> bool {
+        let Some(assignment) = assignment else {
+            return false;
         };
         let fact = self.holder.fact();
         let binding = self.runtime.lock().await.binding();
-        Ok(assignment.state == AssignmentState::Assigned
+        assignment.state == AssignmentState::Assigned
             && assignment.holder == Some(fact)
             && binding.matches_committed_assignment(
                 self.world_id,
@@ -905,7 +905,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 assignment.ownership_generation,
                 assignment.source_revision,
                 &assignment.decision_identity,
-            ))
+            )
     }
 
     /// Commit the reserved actor of a fresh admission. S15a: the commit starts Crystal's login

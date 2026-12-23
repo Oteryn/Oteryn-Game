@@ -278,13 +278,24 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            let row = sqlx::query("SELECT stance_key,committed_character_revision::text FROM game_character_stance WHERE character_id=encode($1,'hex')::uuid")
-                .bind(character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let projection = row.as_ref().map(decode_projection).transpose()?.unwrap_or_default();
+            let projection = read_stance_in_transaction(&mut tx, character_id).await?;
             commit_semantic_read(tx,deadline).await?;
             Ok(Ok(projection))
         })).await?
     }
+}
+
+pub(super) async fn read_stance_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<DurableCharacterStance, DurabilityError> {
+    let row = sqlx::query("SELECT stance_key,committed_character_revision::text FROM game_character_stance WHERE character_id=encode($1,'hex')::uuid")
+        .bind(character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    Ok(row
+        .as_ref()
+        .map(decode_projection)
+        .transpose()?
+        .unwrap_or_default())
 }
 
 fn command_binding(

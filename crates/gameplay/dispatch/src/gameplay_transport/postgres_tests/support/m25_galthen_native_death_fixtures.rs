@@ -586,6 +586,7 @@ async fn serve_idle_successor(
                     max_connections: 1,
                     max_handshake_units: 1,
                     entry_deadline: Duration::from_secs(1),
+                    handshake_deadline: Duration::from_secs(1),
                 },
                 GameplaySeamOwners {
                     analytics_spool: None,

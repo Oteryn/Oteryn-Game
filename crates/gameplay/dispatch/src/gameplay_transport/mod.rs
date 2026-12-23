@@ -318,9 +318,7 @@ use crate::achievement_catalogue::AccountAchievementsRequest;
 use crate::content::NativeEntryMovementCells;
 use crate::domain;
 use crate::durability::DurabilityRoot;
-use crate::durability::admission_authority_guards::{
-    AdmissionGuardStore, GuardPublicationDisposition,
-};
+use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
@@ -336,7 +334,8 @@ use crate::foundation::admission_authority_publication::{
 };
 use crate::foundation::fnd04_verifier::{
     Fnd04ConsumerError, FreshDurabilityCurrentAuthorityV1, FreshDurabilityTrustContext,
-    fresh_grant_signing_key_id, recovery_source_sealed, verify_fresh_grant_durability_v1,
+    check_fresh_grant_alone_v1, fresh_grant_signing_key_id, recovery_source_sealed,
+    verify_fresh_grant_durability_v1,
 };
 use crate::foundation::fresh_admission_durability::{
     FreshAdmissionCommitAuthorizationV1, FreshAdmissionCommitRequestV1,
@@ -384,14 +383,25 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
-/// Registered Server Seam hard maximum of pre-admission connections. Admitted
-/// connections stay inside the same budget: no separate maximum is registered.
+/// Registered Server Seam hard maximum of pre-admission connections
+/// (`NET03-PREADMISSION-CONNECTIONS`). A player who is online holds none of them.
 pub const MAX_CONNECTIONS: usize = 256;
+/// Registered hard maximum of all open connections of one node, the players online included
+/// (`NET03-NODE-CONNECTIONS`).
+pub const MAX_NODE_CONNECTIONS: usize = 2 * MAX_CONNECTIONS;
 /// Registered Server Seam hard maximum of concurrent handshake/auth units.
 pub const MAX_HANDSHAKE_UNITS: usize = 64;
+/// Largest entry frame that waits for its admission without a handshake unit. A bootstrap with
+/// the largest admission material and capability list fits. All pre-admission connections
+/// together retain at most 8 MiB this way; a larger frame keeps its unit.
+const MAX_ENTRY_FRAME_WITHOUT_UNIT: usize = 32 * 1024;
 
 /// Pause after a listener accept error before accepting again.
 const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);
+
+/// Longest time a peer keeps its handshake unit for the TLS handshake, and again for the body
+/// of a large entry frame.
+const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Caller-supplied listener budgets. Values may reduce, never exceed, the
 /// registered maxima; the entry deadline has no default.
@@ -400,9 +410,25 @@ pub struct ListenerLimits {
     connections: usize,
     handshake_units: usize,
     entry_deadline: Duration,
+    handshake_deadline: Duration,
 }
 
 impl ListenerLimits {
+    /// Another bound than [`HANDSHAKE_DEADLINE`] on the time a peer keeps its handshake unit.
+    #[must_use]
+    pub fn with_handshake_deadline(self, handshake_deadline: Duration) -> Option<Self> {
+        (!handshake_deadline.is_zero()).then_some(Self {
+            handshake_deadline,
+            ..self
+        })
+    }
+
+    /// Whether one more connection may be accepted, with `open` connections of which
+    /// `entering` are not past their admission.
+    fn has_room(&self, open: usize, entering: usize) -> bool {
+        entering < self.connections && open < 2 * self.connections
+    }
+
     pub fn new(
         connections: usize,
         handshake_units: usize,
@@ -415,6 +441,7 @@ impl ListenerLimits {
             connections,
             handshake_units,
             entry_deadline,
+            handshake_deadline: HANDSHAKE_DEADLINE,
         })
     }
 }
@@ -524,12 +551,16 @@ pub struct GameplayListenerConfig {
     pub server_motd: String,
     pub certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
     pub private_key: rustls::pki_types::PrivateKeyDer<'static>,
-    /// At most the registered 256.
+    /// Connections before admission, at most the registered 256. As many players again may be
+    /// online without taking a place from the next login.
     pub max_connections: usize,
     /// At most the registered 64.
     pub max_handshake_units: usize,
-    /// Bound on TLS plus the entry frame for one connection.
+    /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
     pub entry_deadline: Duration,
+    /// Bound on TLS, or on the body of a large entry frame, while the connection holds a
+    /// handshake unit.
+    pub handshake_deadline: Duration,
 }
 
 #[derive(Debug)]
@@ -2156,17 +2187,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         on_retry();
         match self.root {
             Some(root) => {
-                let waiter = self.waiter.get_or_init(|| {
-                    let ticket = root.holder_waiter_by(self.deadline);
+                // Another operation of this owner can have the owner's ticket now and end
+                // before this one, so having got none is not remembered.
+                if self.waiter.get().is_none()
+                    && let Some(ticket) = root.holder_waiter_by(self.deadline)
+                {
+                    let _ = self.waiter.set(Some(ticket));
                     #[cfg(test)]
-                    if ticket.is_some() {
-                        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
-                            let _ = registrations.send(RopeHolderRegistration::Inner);
-                        });
-                    }
-                    ticket
-                });
-                if waiter.is_none() && !root.has_holder_waiter() {
+                    let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+                        let _ = registrations.send(RopeHolderRegistration::Inner);
+                    });
+                }
+                if self.waiter.get().is_none() && !root.has_holder_waiter() {
                     return false;
                 }
                 #[cfg(test)]
