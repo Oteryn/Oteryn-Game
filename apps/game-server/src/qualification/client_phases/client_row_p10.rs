@@ -10,20 +10,30 @@ use sqlx::Connection;
 use std::io::Write;
 
 async fn wall(client: &mut DevClientSession) -> TestResult<daily_reward::DailyRewardWall> {
-    let reply = client
-        .session_mut()
-        .gated_command(
-            daily_reward::CAPABILITY_DAILY_REWARD_V2,
-            daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
-            &[],
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("P10 wall refused: {reply:?}").into());
-    }
-    match decode_reply(DailyRewardCommand::Query, &reply.payload)? {
-        DailyRewardReply::Wall(wall) => Ok(wall),
-        _ => Err("P10 invalid wall".into()),
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                daily_reward::CAPABILITY_DAILY_REWARD_V2,
+                daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
+                &[],
+            )
+            .await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(format!("P10 wall refused: {reply:?}").into());
+        }
+        match decode_reply(DailyRewardCommand::Query, &reply.payload)? {
+            DailyRewardReply::Wall(wall) => return Ok(wall),
+            // The server answers a query "unavailable" (5) while its durable view cannot
+            // be read (a busy or not-yet-ready durability root); ask again.
+            DailyRewardReply::Result(result)
+                if result.disposition == 5 && tokio::time::Instant::now() < deadline =>
+            {
+                client.service_liveness(Duration::from_millis(250)).await?;
+            }
+            _ => return Err("P10 invalid wall".into()),
+        }
     }
 }
 
