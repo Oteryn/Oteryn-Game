@@ -314,11 +314,33 @@ class QuestPc7QuestRewards(unittest.TestCase):
                 )
             ]
 
+        bindings = json.loads(
+            (
+                q.ROOT
+                / "tools/content-schema/world-authoring/samples/quest-door-bindings.json"
+            ).read_bytes()
+        )
+        found_doors = [
+            r for v in bindings.values() if isinstance(v, list)
+            for r in v if isinstance(r, dict) and "action" in r and "position" in r
+        ]
+        self.assertTrue(found_doors)
+        door_actions = {
+            (r["position"][0], r["position"][1], -r["position"][2]): r["action"]
+            for r in found_doors
+        }
+        self.assertIn(46890, door_actions.values())
         entered = ["survey-11"] + [f"knight-passage-{n}" for n in range(5)]
         left = [f"knight-passage-{n}" for n in range(5)] + ["zelos-passage"]
         bosses = [(0,), (1,), (2,), (3,), (4, 5), (6,)]
         for stage, members in enumerate(bosses):
             site = programme.return_sites()[stage][0]
+            # A source-bound object answers only a callback that names its action.
+            for name in rows:
+                if name.startswith((f"return-{stage}", f"onward-{stage}")):
+                    self.assertEqual(
+                        rows[name]["selector"]["action"], door_actions.get(tuple(site)), name
+                    )
             for dead in itertools.product((0, 1), repeat=len(members)):
                 with self.subTest(stage=stage, dead=dead):
                     tracks = {

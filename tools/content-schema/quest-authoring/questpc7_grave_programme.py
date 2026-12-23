@@ -60,6 +60,9 @@ RETURN_GRAVES = (0, 9, 3, 2, 8)
 # King Zelos reopens from the source KingZelosDoor beside his lever's exit
 # (Crystal startup/tables/door_quest.lua, itemPos).
 ZELOS_DOOR = ((32173, 31922, -8), 6260)
+# The World placement of that door carries this source action id, and a source-bound
+# object only answers a callback that names it.
+ZELOS_DOOR_ACTION = 46890
 ENTRY = (33221, 31670, -7)
 ENTRY_APPEARANCE = 103
 COBRA_POSITION = (33384, 32627, -7)
@@ -278,6 +281,7 @@ def stage_ways_back(worlds, stages, callback, sources):
     result = []
     for stage, members in enumerate(stages):
         site, appearance = return_sites()[stage]
+        action = ZELOS_DOOR_ACTION if (site, appearance) == ZELOS_DOOR else None
         # Disjoint boss-counter ranges that together mean "not every boss is dead".
         standing = [[(0, 0)]] if len(members) == 1 else [[(0, 0), (0, 1)], [(1, 1), (0, 0)]]
         for case, ranges in enumerate(standing):
@@ -296,12 +300,13 @@ def stage_ways_back(worlds, stages, callback, sources):
                 "The spectral trail leads you back to the Lich Knights.",
             )
             row.update(requirements=None, teleport=dict(rows[entered[stage]]["teleport"]))
+            row["selector"]["action"] = action
             result.append(row)
         row = copy.deepcopy(rows[left[stage]])
         row.update(
             key=f"oteryn:quest-callback/questpc7-grave-onward-{stage}",
             trigger="use",
-            selector={"position": pos(site), "appearance": appearance, "unique": None, "action": None},
+            selector={"position": pos(site), "appearance": appearance, "unique": None, "action": action},
             sources=sources(site),
         )
         result.append(row)
