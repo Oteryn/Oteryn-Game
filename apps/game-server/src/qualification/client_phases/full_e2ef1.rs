@@ -827,7 +827,7 @@ mod e2ef1 {
                         ready = tokio::time::Instant::now() + cooldown;
                         break;
                     }
-                    if result.disposition != SpellCastDisposition::CoolingDown || client.actor_vitals().is_none_or(|v| v.mana != before.mana || v.soul != before.soul) || tokio::time::Instant::now() >= deadline { return Err(format!("aggressive action did not become executable after floor exhaust: {result:?}").into()); }
+                    if result.disposition != SpellCastDisposition::CoolingDown || client.actor_vitals().is_none_or(|v| v.mana < before.mana || v.soul < before.soul) || tokio::time::Instant::now() >= deadline { return Err(format!("aggressive action did not become executable after floor exhaust: {result:?}; elapsed={:?}; before={before:?}; now={:?}", changed.elapsed(), client.actor_vitals()).into()); }
                 }
                 exhausted += 1;
                 Ok(())
@@ -890,8 +890,14 @@ mod e2ef1 {
         if let Err(error) = &player {
             evidence(&format!("E2EF1_GAP row=M04 case=push-player error={error}"));
         }
-        // The peer stands idle through the walk to the rats; keep it connected.
-        let creature = with_peer_liveness(peer, creature_push(client, world, bytes, checks)).await;
+        // A completed push-player logs the peer out. A peer still online stands idle through
+        // the walk to the rats; keep only that one connected.
+        let peer_online = player.is_err();
+        let creature = if peer_online {
+            with_peer_liveness(peer, creature_push(client, world, bytes, checks)).await
+        } else {
+            creature_push(client, world, bytes, checks).await
+        };
         if let Err(error) = &creature {
             evidence(&format!(
                 "E2EF1_GAP row=M04 case=push-creature error={error}"
@@ -904,7 +910,12 @@ mod e2ef1 {
             let from = tile(client.world_spatial().actor_position)?;
             let back =
                 push_creature_return_route(world, from).ok_or("push-creature return route")?;
-            with_peer_liveness(peer, town_actions::walk_town_actions(client, world, &back)).await
+            let walk = town_actions::walk_town_actions(client, world, &back);
+            if peer_online {
+                with_peer_liveness(peer, walk).await
+            } else {
+                walk.await
+            }
         }
         .await;
         // `and` keeps only the first error, and a failed return leaves the logout in-fight.

@@ -911,6 +911,9 @@ fn check_route_deadline(deadline: Option<tokio::time::Instant>) -> TestResult {
     Ok(())
 }
 
+/// How often a walk waits half a second for one occupied tile before it fails.
+const BLOCKED_STEP_WAITS: u32 = 6;
+
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
@@ -922,6 +925,7 @@ async fn walk_with_landing_budget(
 ) -> TestResult {
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
+    let mut waits = 0;
     while let Some(direction) = path.pop_front() {
         check_route_deadline(route_deadline)?;
         let before = client.world_spatial().actor_position;
@@ -980,6 +984,18 @@ async fn walk_with_landing_budget(
                 path = detour.into();
                 continue;
             }
+            // Someone may stand there that this client has not been shown yet, or no way
+            // around exists. Creatures move on; a tile that stays blocked still fails.
+            if waits < BLOCKED_STEP_WAITS {
+                waits += 1;
+                evidence(&format!(
+                    "town_route step_blocked wait={waits} direction={direction:?} from={before:?} occupied={occupied:?} seen={}",
+                    visible_blockers.contains(&occupied),
+                ));
+                client.service_liveness(Duration::from_millis(500)).await?;
+                path.push_front(direction);
+                continue;
+            }
         }
         if outcome.disposition != StepDisposition::Moved || outcome.world_spatial_delta.is_none() {
             return Err(format!(
@@ -989,6 +1005,7 @@ async fn walk_with_landing_budget(
             )
             .into());
         }
+        waits = 0;
         verdict::Harness::global().progress("walk");
         let after = client.world_spatial().actor_position;
         if Some(tile(after)?) != expected {
