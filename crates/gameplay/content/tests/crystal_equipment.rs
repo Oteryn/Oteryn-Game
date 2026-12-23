@@ -552,14 +552,16 @@ fn check_crystal_equipment() -> TestResult {
                     source.script["todamage"].parse::<u16>()?,
                     "{key}"
                 );
-                assert_eq!(
-                    shot.range_cells,
+                // Global gives the lion wand 4 cells, the donor 5.
+                let range_cells = if source.id == 34152 {
+                    4
+                } else {
                     source
                         .xml
                         .get("range")
-                        .map_or(Ok(1), |raw| raw.parse::<u8>())?,
-                    "{key}"
-                );
+                        .map_or(Ok(1), |raw| raw.parse::<u8>())?
+                };
+                assert_eq!(shot.range_cells, range_cells, "{key}");
             }
         }
     }

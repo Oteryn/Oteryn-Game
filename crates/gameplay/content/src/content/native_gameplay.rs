@@ -5148,6 +5148,9 @@ mod tests {
                     (21401, "defense") => 15, // 2877
                     (22755, "defense") => 29, // 3099
                     (22758, "defense") => 50, // 3102
+                    // Crystal gives its whole 22043-22050 ammunition range attack 20.
+                    (22046, "attack") => 24,
+                    (22050, "attack") => 16,
                     _ => points.parse()?,
                 };
                 assert_eq!(
