@@ -4796,6 +4796,19 @@ mod tests {
                         && reward.addons == addon)
             );
         }
+        // Palimuth takes the crest with either addon (Crystal 86818a4).
+        for side in ["sage", "villain"] {
+            let key = format!("oteryn:quest-reward/l1-yalaharian-{side}");
+            let callback = callbacks
+                .iter()
+                .find(|callback| callback.key == key)
+                .ok_or("yalaharian addon")?;
+            let [crest] = callback.take.as_slice() else {
+                return Err("one crest hand-in".into());
+            };
+            assert_eq!(crest.item, "oteryn:item.tibia.i9041");
+            assert!(callback.present.is_empty());
+        }
         for (name, addon) in [("qb-warrior-shoulder", 1), ("qb-warrior-sword", 2)] {
             let callback = callbacks
                 .iter()

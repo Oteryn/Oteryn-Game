@@ -1351,8 +1351,8 @@ def build():
         callbacks[-1]["sources"].append(
             f"https://tibia.fandom.com/index.php?curid={page}&oldid={revision}"
         )
-        # The captured NPC checks possession and retains the original crest.
-        callbacks[-1]["present"] = [{"item": "oteryn:item.tibia.i9041", "count": 1}]
+        # Palimuth takes the crest with the addon (Crystal 86818a4).
+        callbacks[-1]["take"] = [{"item": "oteryn:item.tibia.i9041", "count": 1}]
         offers.append(
             {
                 "npc": "oteryn:npc.palimuth",
