@@ -782,7 +782,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return RespawnExit::StaleOwner;
             }
         };
-        let mut cursor: Option<RaidFiringCursor> = None;
+        let mut discovery = FiringDiscovery::new();
         let mut pending_page = VecDeque::new();
         let mut progress = RaidEffectProgress::default();
         loop {
@@ -804,11 +804,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 }
                                 if pending_page.is_empty()
                                     && progress.retries.len() < MAX_CANDIDATES
+                                    && discovery.due()
                                 {
-                                    match self.root.page_raid_firings(self.channel_id, cursor).await
+                                    match self
+                                        .root
+                                        .page_raid_firings(self.channel_id, discovery.cursor)
+                                        .await
                                     {
                                         Ok(page) => {
-                                            cursor = page.next;
+                                            discovery.read(page.next);
                                             pending_page.extend(page.firings);
                                         }
                                         Err(error) => super::operator_event(&format!(
@@ -825,6 +829,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             };
                             if !attempted.insert(firing) {
                                 return Ok(true);
+                            }
+                            if follows_source_clock(&key) {
+                                discovery.read_next_round();
                             }
                             let Some(result) = super::world_respawns::stopping_first(
                                 self.drive_raid_firing_with_clock(
@@ -874,6 +881,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+/// Source raid events are at least one second apart (`RAID_MINTICKS`), and one
+/// drive drains every step already due.
+const FIRING_DISCOVERY_PERIOD: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// When the effect loop reads its firings again. Each read is a durable pass and
+/// each firing it returns costs several more, so a World with nothing due must
+/// not repeat them on every round of the loop.
+struct FiringDiscovery {
+    cursor: Option<RaidFiringCursor>,
+    due_at: tokio::time::Instant,
+}
+
+impl FiringDiscovery {
+    fn new() -> Self {
+        Self {
+            cursor: None,
+            due_at: tokio::time::Instant::now(),
+        }
+    }
+
+    fn due(&self) -> bool {
+        tokio::time::Instant::now() >= self.due_at
+    }
+
+    /// A page was read. More rows follow at once; the last page ends the turn. A
+    /// failed read never gets here and stays due.
+    fn read(&mut self, next: Option<RaidFiringCursor>) {
+        self.cursor = next;
+        if next.is_none() {
+            self.due_at = tokio::time::Instant::now() + FIRING_DISCOVERY_PERIOD;
+        }
+    }
+
+    fn read_next_round(&mut self) {
+        self.due_at = tokio::time::Instant::now();
+    }
+}
+
+/// These raids also run map, spectator or cue timers finer than one second.
+fn follows_source_clock(key: &crate::content::ProductionKey) -> bool {
+    key.as_str() == "raid:edron.feroxa"
+        || oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid::from_key(
+            key.as_str(),
+        )
+        .is_some()
+}
+
 #[path = "raid_live_tests.rs"]
 mod tests;
 

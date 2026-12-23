@@ -356,3 +356,53 @@ fn qn5_intermediate_body_death_cannot_finish_a_pending_source_continuation() -> 
     );
     Ok(())
 }
+
+/// Rounds of the effect loop that read firings while the clock runs for `rounds`.
+async fn reads(rounds: u32, mut turn: impl FnMut(&mut FiringDiscovery)) -> u32 {
+    let mut discovery = FiringDiscovery::new();
+    let mut reads = 0;
+    for _ in 0..rounds {
+        if discovery.due() {
+            reads += 1;
+            turn(&mut discovery);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    reads
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_world_reads_its_raid_firings_once_a_second() {
+    assert_eq!(reads(100, |discovery| discovery.read(None)).await, 10);
+}
+
+#[tokio::test(start_paused = true)]
+async fn more_pages_failed_reads_and_source_timers_are_read_on_the_next_round() {
+    let next = RaidFiringCursor {
+        fired_at_ms: 1,
+        firing_id: id(4),
+    };
+    assert_eq!(reads(10, |discovery| discovery.read(Some(next))).await, 10);
+    assert_eq!(reads(10, |_| {}).await, 10);
+    assert_eq!(
+        reads(10, |discovery| {
+            discovery.read(None);
+            discovery.read_next_round();
+        })
+        .await,
+        10
+    );
+}
+
+#[test]
+fn only_raids_with_their_own_timers_follow_the_source_clock() -> TestResult {
+    use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::Raid;
+
+    let feroxa = ProductionKey::new("raid:edron.feroxa")?;
+    assert!(follows_source_clock(&feroxa));
+    for raid in Raid::ALL {
+        assert!(follows_source_clock(&ProductionKey::new(raid.key())?));
+    }
+    assert!(!follows_source_clock(&ProductionKey::new("raid:badger")?));
+    Ok(())
+}
