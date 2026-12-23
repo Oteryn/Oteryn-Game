@@ -430,7 +430,7 @@
         "command_id"
       ],
       "codes": [],
-      "note": "S7-1 port: a daily reward command could not read its reward view. Phase is reward_view; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
+      "note": "S7-1 port: a daily reward command could not read its reward view or run its returner reward. Phase is reward_view or returner; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
     },
     {
       "event": "dispenser_cask_collision_failed",
