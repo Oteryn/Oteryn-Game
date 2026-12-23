@@ -336,12 +336,13 @@ impl CreatureAiTable {
                 motion.stop();
                 continue;
             };
-            let Some(duration) =
-                creature_step_duration(runtime, actor, source, ground, cell(next), cadence_now)
-                    // Crystal201189f creature.cpp:88-99,1514-1521: the wait carries the
-                    // cost of the diagonal step just taken.
-                    .and_then(|duration| duration.checked_mul(if near { 2 } else { 1 }))
-                    .and_then(|duration| duration.checked_mul(motion.last_step_cost))
+            let base =
+                creature_step_duration(runtime, actor, source, ground, cell(next), cadence_now);
+            // Crystal201189f creature.cpp:88-99,1514-1521: the wait carries the
+            // cost of the diagonal step just taken.
+            let Some(duration) = base
+                .and_then(|duration| duration.checked_mul(if near { 2 } else { 1 }))
+                .and_then(|duration| duration.checked_mul(motion.last_step_cost))
             else {
                 motion.stop();
                 continue;
