@@ -25,7 +25,9 @@ const ROW: &str = "S15b";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
+            .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err(
@@ -114,7 +116,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let resume_started = tokio::time::Instant::now();
     client = client_disconnect_resume::recover(client, clients, expected)
         .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step=2 reconnect observed={error} need=committed CompleteReconnect"), error) })?;
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(
+                format!("step=2 reconnect observed={error} need=committed CompleteReconnect"),
+                error,
+            )
+        })?;
     let resumed_at = tokio::time::Instant::now();
     if resumed_at.duration_since(resume_started) >= reconnect_quiet_window() {
         return Err(
@@ -174,9 +182,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
 
     let admission_started = tokio::time::Instant::now();
-    let mut fresh = connect_world(clients, 0x8c)
-        .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step=5 fresh admission observed={error}"), error) })?;
+    let mut fresh = connect_world(clients, 0x8c).await.map_err(|error| {
+        verdict::record_error(verdict::IndexedError::as_error(&error));
+        verdict::context(format!("step=5 fresh admission observed={error}"), error)
+    })?;
     let admitted_at = tokio::time::Instant::now();
     // The commit is between the request start and the joined-session receipt.
     // Demand silence only through the earliest possible expiry.
@@ -255,20 +264,32 @@ async fn walk_during_fresh_protection(
         }
         let next = match action {
             TownAction::Step(direction) => {
-                let landing = destination(world, tile(client.world_spatial().actor_position)?, direction)
-                    .ok_or("step=5 route no longer has a STEP landing")?;
+                let landing = destination(
+                    world,
+                    tile(client.world_spatial().actor_position)?,
+                    direction,
+                )
+                .ok_or("step=5 route no longer has a STEP landing")?;
                 Some((direction, landing))
             }
-            _ => tokio::time::timeout(budget, use_town_action(client, world, action)).await
+            _ => tokio::time::timeout(budget, use_town_action(client, world, action))
+                .await
                 .map_err(|_| "step=5 fresh-login route exceeded the protection window")??,
         };
         if let Some((direction, expected)) = next {
-            let outcome = tokio::time::timeout(fresh_quiet_budget(admitted_at.elapsed()), client.step_retrying(direction)).await
-                .map_err(|_| "step=5 fresh-login route exceeded the protection window")??;
+            let outcome = tokio::time::timeout(
+                fresh_quiet_budget(admitted_at.elapsed()),
+                client.step_retrying(direction),
+            )
+            .await
+            .map_err(|_| "step=5 fresh-login route exceeded the protection window")??;
             if outcome.disposition != StepDisposition::Moved
                 || tile(client.world_spatial().actor_position)? != expected
             {
-                return Err(format!("step=5 fresh-login STEP did not reach the rat route: {outcome:?}").into());
+                return Err(format!(
+                    "step=5 fresh-login STEP did not reach the rat route: {outcome:?}"
+                )
+                .into());
             }
             verdict::Harness::global().progress("walk");
         }
@@ -285,16 +306,26 @@ async fn walk_during_fresh_protection(
 }
 
 /// Leaves the fight for a protection zone first, so no creature renews the in-fight lock.
-pub(super) async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+pub(super) async fn retreat_and_logout(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let refuge = town_action_route(world, from, |at| {
+    let protected = |at: TilePos| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
             .is_some_and(|tile| tile.protection_zone())
-    }, true)
-    .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
-    walk_town_actions(client, world, &refuge).await?;
+    };
+    // The rat stands on one way out: plan a plain walk around every visible body first.
+    let occupied = visible_blocking_tiles(client);
+    if let Some(path) = route_avoiding(world, from, protected, |at| !occupied.contains(&at)) {
+        walk(client, world, &path).await?;
+    } else {
+        let refuge = town_action_route(world, from, protected, true)
+            .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
+        walk_town_actions(client, world, &refuge).await?;
+    }
     logout_after_combat(client).await
 }
 
