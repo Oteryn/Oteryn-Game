@@ -30,19 +30,20 @@ run() { # name, command...
 say "HEAD $HEAD_SHA"
 # Small crates first: a compile error stops the run before the expensive build.
 run fmt cargo fmt --all --check || exit 1
-run entities cargo test --locked -p oteryn-gameplay-entities --lib || exit 1
-run durability cargo test --locked -p oteryn-gameplay-durability --lib -- --test-threads=4 holder publisher projection journal audit || grep -aq '^test result' out/durability.txt || exit 1
-if [ -n "$RED" ]; then # the new test must fail when the read runs inside its caller again
-  R=src/crates/gameplay/durability/src/durability/db_tests/holder_retry_tests.rs
-  sed -i 's/\.run_read_as_task(|holder/.run(|holder/' $R; git -C src diff --quiet && { say "RED EDIT MISSING"; exit 1; }
-  run red cargo test --locked -p oteryn-gameplay-durability --lib -- a_read_returns_the_holder
-  say "  $(grep -aA1 'panicked at' out/red.txt | tr '\n' ' ' | cut -c1-250)"; git -C src checkout -q -- .
-fi
 export CAP_KEEP=$(sed 's/::.*//' cases.list | sort -u | paste -sd,)
 (cd src && python3 ../filter_build.py)
 P=gameplay_transport::monk_save::postgres_tests::; T="cargo test --locked -p oteryn-gameplay-dispatch --features test-support --lib"
 run build $T --no-run || exit 1
+run entities cargo test --locked -p oteryn-gameplay-entities --lib || exit 1
+run durability cargo test --locked -p oteryn-gameplay-durability --lib -- --test-threads=4 holder publisher projection journal audit || grep -aq '^test result' out/durability.txt || exit 1
+if [ -n "$RED" ]; then # the new test must fail when the read runs inside its caller again
+  R=src/crates/gameplay/durability/src/durability/db_tests/holder_retry_tests.rs
+  sed -i 's/\.run_read_as_task(|holder/.run(|holder/' $R; git -C src diff --quiet -- crates/gameplay/durability && { say "RED EDIT MISSING"; exit 1; }
+  run red cargo test --locked -p oteryn-gameplay-durability --lib -- a_read_returns_the_holder
+  say "  $(grep -aA1 'panicked at' out/red.txt | tr '\n' ' ' | cut -c1-250)"; git -C src checkout -q -- crates/gameplay/durability
+fi
 run cases $T -- --exact --test-threads=2 --nocapture $(sed "s/^/$P/" cases.list)
+grep -a LANE_WAIT out/cases.txt >> $S
 for t in $(sed -n '/^failures:$/,$p' out/cases.txt | grep -aoE "^    [A-Za-z0-9_:]+" | sort -u); do
   say "  $t"; n=alone-${t##*::}; run $n $T -- --exact --nocapture $t
   say "    $(grep -aA3 'panicked at' out/$n.txt | tr '\n' ' ' | cut -c1-300) $(grep -a '^Error' out/$n.txt | head -1 | cut -c1-200)"
