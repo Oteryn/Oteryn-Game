@@ -188,6 +188,8 @@ pub(super) async fn exercise_nightmare_document(
     );
     assert_eq!(count_at(&definition).await?, 0);
     owner.clock_origin -= std::time::Duration::from_secs(1);
+    // The document is played from its inventory handle.
+    super::qd_world_fixtures::select_talk_capabilities(owner, admitted, &[4, 6, 11, 15, 18])?;
     super::questpc7_outfit_items_fixtures::use_token(owner, admitted, u32::from(appearance))
         .await?;
     assert_eq!(
