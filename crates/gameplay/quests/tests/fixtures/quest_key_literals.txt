@@ -83,7 +83,7 @@ quest/planegazer_finale.rs 4
 quest/podzilla.rs 3
 quest/predicate.rs 3
 quest/published_quest_pins.rs 103
-quest/reward_callbacks.rs 176
+quest/reward_callbacks.rs 99
 quest/reward_callbacks/colours_peer.rs 1
 quest/reward_callbacks/sinatuki.rs 1
 quest/reward_callbacks/state_ops.rs 1

@@ -216,7 +216,8 @@ pub fn load_embedded_quest_state(
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
     super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
-    super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
     super::authored_bindings::retain_horse_station_predecessor(&mut lowered.catalogue);
