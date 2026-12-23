@@ -288,7 +288,7 @@ fn handle(
 
 async fn acquire(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     reference: std::num::NonZeroU32,
 ) -> TestResult<u64> {
@@ -314,21 +314,37 @@ async fn acquire(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = npcs
+    let sellers: Vec<_> = npcs
         .npcs
         .iter()
         .filter(|n| sellers.contains(&n.key))
-        .filter_map(|n| {
-            route(world, here, |at| {
-                n.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
+        .collect();
+    let spots: Vec<_> = sellers
+        .iter()
+        .flat_map(|n| n.placements.iter().map(|p| (p.x, p.y, p.floor)))
+        .collect();
+    // One search for the nearest seller, off the session task: a search per seller
+    // outlasts server liveness.
+    let path = crate::qualification::client_world::walk_off_session(client, &[], move |_| {
+        Ok(route(world, here, |at| {
+            spots.iter().any(|&(x, y, floor)| {
+                floor == at.floor && at.x.abs_diff(x).max(at.y.abs_diff(y)) <= 3
             })
-            .map(|p| (n, p))
-        })
-        .min_by_key(|(_, p)| p.len())
-        .ok_or("step=acquire observed=no-reachable-rune-seller need=compiled-vendor-route")?;
+        }))
+    })
+    .await?
+    .ok_or("step=acquire observed=no-reachable-rune-seller need=compiled-vendor-route")?;
     walk(client, world, &path).await?;
+    let reached = tile(client.world_spatial().actor_position)?;
+    let npc = sellers
+        .into_iter()
+        .find(|n| {
+            n.placements.iter().any(|p| {
+                p.floor == reached.floor
+                    && reached.x.abs_diff(p.x).max(reached.y.abs_diff(p.y)) <= 3
+            })
+        })
+        .ok_or("step=acquire observed=route-ended-away-from-every-seller need=vendor-placement")?;
     let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(
