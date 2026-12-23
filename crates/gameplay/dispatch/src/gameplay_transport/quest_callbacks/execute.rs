@@ -810,6 +810,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Occupied;
         }
         if !super::scene::player_pads_occupied(runtime, states, callback) {
+            #[cfg(test)]
+            eprintln!(
+                "diag scene pads_unoccupied census={:?}",
+                runtime.scene_actor_census().map(|actors| actors
+                    .iter()
+                    .map(|entry| (
+                        entry.kind.clone(),
+                        entry.position.position(),
+                        states.is_dead(entry.actor)
+                    ))
+                    .collect::<Vec<_>>())
+            );
             return UseDisposition::NothingToUse;
         }
         if callback.effects.random_outcome.is_some()

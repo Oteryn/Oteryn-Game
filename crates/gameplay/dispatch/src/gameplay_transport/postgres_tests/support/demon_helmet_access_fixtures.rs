@@ -169,7 +169,12 @@ fn assert_walls(
     assert!(
         walls
             .iter()
-            .all(|wall| map.facts.base_hidden(*wall) == open)
+            .all(|wall| map.facts.base_hidden(*wall) == open),
+        "walls expected hidden={open}, hidden={:?}",
+        walls
+            .iter()
+            .map(|wall| map.facts.base_hidden(*wall))
+            .collect::<Vec<_>>()
     );
     Ok(())
 }
