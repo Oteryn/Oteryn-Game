@@ -156,7 +156,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
+        .inspect_err(|_| log_unresolved("event_world_object", "deadline", command.command_id))
         .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("event_world_object", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
     {
         return Ok(Dispatch::Use(outcome));
@@ -178,7 +180,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 command_id: command.command_id,
                 item_fence: admitted.item_fence,
             }, key, command.payload),
-        ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)?
+        )
+        .await
+        .inspect_err(|_| log_unresolved("cult_quest_corpse", "deadline", command.command_id))
+        .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("cult_quest_corpse", "owner_error", command.command_id))
+        .map_err(|()| issued_unknown)?
     {
         return Ok(Dispatch::Use(outcome));
     }
@@ -586,7 +593,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
+        .inspect_err(|_| log_unresolved("mount_machine", "deadline", command.command_id))
         .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("mount_machine", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
         {
             return Ok(Dispatch::Use(outcome));
@@ -711,7 +720,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 // Other target arms can lose a taming or quest commit acknowledgement,
                 // and a timeout can interrupt the base-object callback while it commits.
-                Ok(Err(())) | Err(_) => return Err(issued_unknown),
+                Ok(Err(())) => {
+                    log_unresolved("mount_taming", "owner_error", command.command_id);
+                    return Err(issued_unknown);
+                }
+                Err(_) => {
+                    log_unresolved("mount_taming", "deadline", command.command_id);
+                    return Err(issued_unknown);
+                }
             }
         }
     }
