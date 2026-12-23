@@ -40,7 +40,7 @@ fn boot_closure_is_transitive_sorted_and_deduplicates_shared_dependencies() {
     let selected = scope
         .select_for_session(&[10, 20, 30, 40, 99], &[])
         .unwrap();
-    assert_eq!(selected.as_slice(), REGISTERED); // Unknown supported IDs keep CAP-NEG-1 behavior.
+    assert_eq!(selected.to_vec(), REGISTERED); // Unknown supported IDs keep CAP-NEG-1 behavior.
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn floor_cannot_be_omitted_even_with_an_empty_declaration() {
         scope
             .select_for_session(&[], &[])
             .unwrap()
-            .as_slice()
+            .to_vec()
             .is_empty()
     );
 }
@@ -253,11 +253,11 @@ fn profile_closure_is_checked_per_session_without_changing_the_boot_set() {
     assert_eq!(scope.as_slice(), &[40]);
     // Preserve optional CAP-NEG-1 intersection/pruning outside the forced set.
     assert_eq!(
-        scope.select_for_session(&[30, 40], &[]).unwrap().as_slice(),
+        scope.select_for_session(&[30, 40], &[]).unwrap().to_vec(),
         &[30, 40]
     );
     assert_eq!(
-        scope.select_for_session(&[10, 40], &[]).unwrap().as_slice(),
+        scope.select_for_session(&[10, 40], &[]).unwrap().to_vec(),
         &[40]
     );
     assert_eq!(
@@ -268,7 +268,7 @@ fn profile_closure_is_checked_per_session_without_changing_the_boot_set() {
         scope
             .select_for_session(REGISTERED, &[10])
             .unwrap()
-            .as_slice(),
+            .to_vec(),
         REGISTERED
     );
     assert_eq!(scope.as_slice(), &[40]);
@@ -558,7 +558,7 @@ fn real_required_members_are_forced_and_each_missing_member_refuses() {
             .authenticate_support(&[4, 6, 11, 15, 18, 30])
             .unwrap()
             .selected()
-            .as_slice(),
+            .to_vec(),
         &[4, 6, 11, 15, 18, 30]
     );
     // Required additions get a replacement baseline; optional negotiation never widens a resume.
@@ -567,7 +567,7 @@ fn real_required_members_are_forced_and_each_missing_member_refuses() {
             .authenticate_resume_support(&[3, 4, 6, 7, 11, 15, 18, 30], SelectedCapabilities::NONE)
             .unwrap()
             .selected()
-            .as_slice(),
+            .to_vec(),
         &[4, 6, 11, 15, 18, 30]
     );
 }
@@ -704,7 +704,7 @@ fn missing_native_gameplay_withholds_entity_names_and_required_v2_refuses_boot()
             assert_eq!(
                 SelectedCapabilities::select(offered, &[6, 286])
                     .unwrap()
-                    .as_slice(),
+                    .to_vec(),
                 &[6]
             );
         }
