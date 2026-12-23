@@ -58,60 +58,132 @@ async fn purchase_journal_stage(url: &str, request_id: &[u8; 16]) -> &'static st
     }
 }
 
-const COSMETIC_CATEGORY: &str = "consumables.blessings";
-const COSMETIC_OFFER: &str = "store:blessing:twist_of_fate";
+const BLESSING_CATEGORY: &str = "consumables.blessings";
+const BLESSING_OFFER: &str = "store:blessing:twist_of_fate";
 
-/// Platform sells no COSMETIC unit (it has no Game-facing entitlement reader), so the
-/// purchase must be refused without a debit or a delivery.
-async fn cosmetic_refusal(client: &mut DevClientSession, url: &str) -> TestResult {
-    let page = catalogue(client, COSMETIC_CATEGORY).await?;
+/// Twist of Fate is a SERVICE unit that Game delivers as a character blessing, so the purchase
+/// must be debited, ordered, delivered and acknowledged.
+async fn blessing_delivery(client: &mut DevClientSession, url: &str) -> TestResult {
+    let page = catalogue(client, BLESSING_CATEGORY).await?;
     let offer = page
         .offers
         .iter()
-        .find(|offer| offer.offer_key == COSMETIC_OFFER)
-        .ok_or_else(|| format!("store catalogue missing {COSMETIC_OFFER}"))?;
-    if offer.price == 0 || offer.price > page.total_coins || offer.currency != "TIBIA_COIN" {
-        return Err(format!(
-            "store invalid quote {offer:?}, balance={}",
-            page.total_coins
-        )
-        .into());
-    }
+        .find(|offer| offer.offer_key == BLESSING_OFFER)
+        .ok_or_else(|| format!("store catalogue missing {BLESSING_OFFER}"))?;
+    let remaining = page
+        .total_coins
+        .checked_sub(offer.price)
+        .filter(|_| offer.price > 0 && offer.currency == "TIBIA_COIN")
+        .ok_or_else(|| {
+            format!(
+                "store invalid quote {offer:?}, balance={}",
+                page.total_coins
+            )
+        })?;
     // A UUIDv7 distinct from the ITEM purchase, which uses the session id itself.
     let mut request_id = *client.join_snapshot().game_session_id.as_bytes();
     request_id[15] ^= 0xff;
     let result = purchase(client, url, &page, offer, request_id).await?;
-    if !matches!(
-        result,
-        wire::StorePurchaseResult {
-            code: wire::StorePurchaseCode::PurchaseDisabled,
-            order_id: None,
-            operation_id: None,
-        }
-    ) {
-        return Err(format!("store expected PurchaseDisabled, observed {result:?}").into());
-    }
-    let after = catalogue(client, COSMETIC_CATEGORY).await?;
-    if after.total_coins != page.total_coins || after.catalog_revision != page.catalog_revision {
+    let (wire::StorePurchaseCode::Accepted, Some(order), Some(operation)) =
+        (result.code, result.order_id, result.operation_id)
+    else {
+        return Err(format!("store purchase refused: {result:?}").into());
+    };
+    let order_id = uuid_text(&order);
+    let operation_id = uuid_text(&operation);
+    evidence(&format!(
+        "mechanic=store step=purchase order={order_id} operation={operation_id} offer={BLESSING_OFFER}"
+    ));
+
+    let after = catalogue(client, BLESSING_CATEGORY).await?;
+    if after.total_coins != remaining || after.catalog_revision != page.catalog_revision {
         return Err(format!(
-            "store refused purchase changed quote or balance: before={}/{}, after={}/{}",
-            page.catalog_revision, page.total_coins, after.catalog_revision, after.total_coins
+            "store expected balance={remaining} revision={}, observed balance={} revision={}",
+            page.catalog_revision, after.total_coins, after.catalog_revision
         )
         .into());
     }
-    let mut db = sqlx::PgConnection::connect(url).await?;
-    let delivered: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM store_delivery_receipts WHERE purchase_request_id = $1::uuid)",
-    )
-    .bind(uuid_text(&request_id))
-    .fetch_one(&mut db)
-    .await?;
-    if delivered {
-        return Err("store refused purchase produced a delivery receipt".into());
-    }
+    require_debit(client, BLESSING_OFFER, order, offer.price).await?;
     evidence(&format!(
-        "mechanic=store step=cosmetic-refusal offer={COSMETIC_OFFER} code=PurchaseDisabled debit=0 delivery=none"
+        "mechanic=store step=debit order={order_id} balance={remaining} delta=-{}",
+        offer.price
     ));
+
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    tokio::time::timeout_at(deadline, async {
+        loop {
+            let (acknowledged, item, entitlement): (bool, Option<String>, Option<String>) =
+                sqlx::query_as(
+                    "SELECT o.acknowledged_at IS NOT NULL
+                         -- A SERVICE decision keeps its own receipt.
+                         AND NOT EXISTS (SELECT 1 FROM game_store_service_receipts s
+                             WHERE s.operation_id=r.operation_id AND s.acknowledged_at IS NULL),
+                         i.definition_production_key, r.entitlement_key
+                     FROM store_delivery_receipts r JOIN store_receipt_outbox o USING (operation_id)
+                     LEFT JOIN game_item_instances i USING (item_instance_id)
+                     WHERE r.operation_id = $1::uuid AND r.result = 'COMMITTED'
+                       AND r.purchase_request_id = $2::uuid",
+                )
+                .bind(&operation_id)
+                .bind(uuid_text(&request_id))
+                .fetch_one(&mut db)
+                .await?;
+            if item.is_some()
+                || entitlement.as_deref() != Some("store-blessing:oteryn:blessing.twist_of_fate")
+            {
+                return Err(
+                    format!("store unexpected delivery for operation={operation_id}").into(),
+                );
+            }
+            if acknowledged {
+                return Ok::<(), Box<dyn std::error::Error>>(());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+    })
+    .await
+    .map_err(|_| {
+        format!("store receipt acknowledgement timed out for operation={operation_id}")
+    })??;
+    evidence(&format!(
+        "mechanic=store step=delivery operation={operation_id} receipt=acknowledged"
+    ));
+    Ok(())
+}
+
+async fn require_debit(
+    client: &mut DevClientSession,
+    offer_key: &str,
+    order: [u8; 16],
+    price: u64,
+) -> TestResult {
+    let bytes = command(
+        client,
+        wire::COMMAND_TYPE_STORE_HISTORY_PAGE,
+        wire::encode_coin_history_request(&wire::StoreHistoryRequest {
+            page_cursor: String::new(),
+        }),
+    )
+    .await?;
+    let history = wire::decode_coin_history_page(&bytes)
+        .map_err(|error| format!("store history decode: {error:?}"))?;
+    let debit = -i64::try_from(price)?;
+    if !history.entries.iter().any(|row| {
+        row.order_id == Some(order)
+            && row.kind == "STORE_PURCHASE"
+            && row.currency == "COINS"
+            && row.available_delta == debit
+            && row.reserved_delta == 0
+            && row.offer_key.as_deref() == Some(offer_key)
+            && row.quantity == Some(1)
+    }) {
+        return Err(format!(
+            "store history missing matching debit for order={}",
+            uuid_text(&order)
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -150,7 +222,7 @@ async fn purchase(
         .map_err(|error| format!("store purchase decode: {error:?}").into())
 }
 
-/// The ITEM delivery and the COSMETIC refusal are separate checks: each runs and reports.
+/// The ITEM delivery and the blessing delivery are separate checks: each runs and reports.
 pub(super) async fn store(
     client: &mut DevClientSession,
     url: &str,
@@ -164,13 +236,13 @@ pub(super) async fn store(
         evidence("mechanic=store step=item-delivery status=not-run needed=native-item-definitions");
         Ok(())
     };
-    let refusal = cosmetic_refusal(client, url).await;
-    match (delivery, refusal) {
+    let blessing = blessing_delivery(client, url).await;
+    match (delivery, blessing) {
         (Ok(()), Ok(())) => Ok(()),
         (Err(error), Ok(())) => Err(format!("store item delivery: {error}").into()),
-        (Ok(()), Err(error)) => Err(format!("store cosmetic refusal: {error}").into()),
-        (Err(delivery), Err(refusal)) => Err(format!(
-            "store item delivery: {delivery}; store cosmetic refusal: {refusal}"
+        (Ok(()), Err(error)) => Err(format!("store blessing delivery: {error}").into()),
+        (Err(delivery), Err(blessing)) => Err(format!(
+            "store item delivery: {delivery}; store blessing delivery: {blessing}"
         )
         .into()),
     }
@@ -223,28 +295,8 @@ async fn item_delivery(client: &mut DevClientSession, url: &str) -> TestResult {
         )
         .into());
     }
-    let bytes = command(
-        client,
-        wire::COMMAND_TYPE_STORE_HISTORY_PAGE,
-        wire::encode_coin_history_request(&wire::StoreHistoryRequest {
-            page_cursor: String::new(),
-        }),
-    )
-    .await?;
-    let history = wire::decode_coin_history_page(&bytes)
-        .map_err(|error| format!("store history decode: {error:?}"))?;
+    require_debit(client, offer_key, order, offer.price).await?;
     let debit = -i64::try_from(offer.price)?;
-    if !history.entries.iter().any(|row| {
-        row.order_id == Some(order)
-            && row.kind == "STORE_PURCHASE"
-            && row.currency == "COINS"
-            && row.available_delta == debit
-            && row.reserved_delta == 0
-            && row.offer_key.as_deref() == Some(offer_key)
-            && row.quantity == Some(1)
-    }) {
-        return Err(format!("store history missing matching debit for order={order_id}").into());
-    }
     evidence(&format!(
         "mechanic=store step=debit order={order_id} balance={remaining} delta={debit}"
     ));
