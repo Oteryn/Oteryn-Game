@@ -54,7 +54,6 @@
     {"npc": "an_old_dragonlord", "cell": [32796, 31558, 2], "xml_line": 49},
     {"npc": "an_ominous_bat", "cell": [33264, 31785, 7], "xml_line": 1607},
     {"npc": "an_orchish_ancestor_spirit", "cell": [32956, 31420, 6], "xml_line": 550},
-    {"npc": "anaztassja_moroia", "cell": [32914, 31444, 6], "xml_line": 553},
     {"npc": "anaztassja_moroia", "cell": [32949, 31462, 15], "xml_line": 3267},
     {"npc": "anaztassja_moroia_init", "cell": [33268, 31787, 8], "xml_line": 2468, "block_solid_contact": true, "supersedes": "anaztassja_moroia_vampires_lair"},
     {"npc": "anderson", "cell": [32127, 31660, 7], "xml_line": 1472},
