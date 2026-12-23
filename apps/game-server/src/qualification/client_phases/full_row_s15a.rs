@@ -1,5 +1,5 @@
 //! S15a (login protection: monsters ignore a fresh login for 10 s):
-//! 1. Place the released character beside a compiled rat spawn before the measured login.
+//! 1. Place the released character beside a lone compiled rat spawn before the measured login.
 //! 2. On fresh admission, bind the live rat and require no monster-attributed damage
 //!    frame and no HP loss during the protection window.
 //! 3. After the window, require a monster-attributed damage frame and a lower HP, proving the
@@ -61,30 +61,71 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     ))
 }
 
+/// No other spawn point within this many tiles: the bound rat is then the only attacker.
+const ISOLATION: u16 = 10;
+
+/// A tile beside a lone rat spawn, walkable from the town and back to a protection zone.
 fn rat_placement(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<TilePos> {
-    let path = route(world, TOWN, |at| {
+    let points: Vec<_> = spawns
+        .sources
+        .iter()
+        .flat_map(|source| {
+            source.points.iter().filter_map(|point| {
+                let creature = spawns.creatures.get(point.creature as usize)?;
+                let at = TilePos {
+                    x: point.x,
+                    y: point.y,
+                    floor: source.floor,
+                };
+                Some((at, creature.key == "oteryn:creature.rat"))
+            })
+        })
+        .collect();
+    let distance = |a: TilePos, b: TilePos| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y));
+    let mut lone: Vec<TilePos> = points
+        .iter()
+        .filter(|(at, rat)| {
+            *rat && distance(*at, TOWN) <= 60
+                && points
+                    .iter()
+                    .filter(|(other, _)| {
+                        other.floor == at.floor && distance(*other, *at) <= ISOLATION
+                    })
+                    .count()
+                    == 1
+        })
+        .map(|(at, _)| *at)
+        .collect();
+    lone.sort_by_key(|at| distance(*at, TOWN));
+    let protected = |at: TilePos| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone())
-            && spawns.sources.iter().any(|source| {
-                source.floor == at.floor
-                    && source.points.iter().any(|point| {
-                        spawns
-                            .creatures
-                            .get(point.creature as usize)
-                            .is_some_and(|creature| creature.key == "oteryn:creature.rat")
-                            && adjacent_spawn(at, point.x, point.y)
-                    })
+            .is_some_and(|tile| tile.protection_zone())
+    };
+    lone.into_iter()
+        .flat_map(|rat| {
+            (-1..=1).flat_map(move |dy| {
+                (-1..=1).filter_map(move |dx| {
+                    let at = TilePos {
+                        x: rat.x.checked_add_signed(dx)?,
+                        y: rat.y.checked_add_signed(dy)?,
+                        floor: rat.floor,
+                    };
+                    adjacent_spawn(at, rat.x, rat.y).then_some(at)
+                })
             })
-    })
-    .ok_or("step=fixture;observed=no-reachable-rat-approach")?;
-    path.into_iter()
-        .try_fold(TOWN, |at, direction| destination(world, at, direction))
-        .ok_or_else(|| "step=fixture;observed=invalid-rat-approach".into())
+        })
+        .find(|&at| {
+            world.enterable(at)
+                && !protected(at)
+                && town_action_route(world, TOWN, |tile| tile == at, true).is_some()
+                && town_action_route(world, at, protected, true).is_some()
+        })
+        .ok_or_else(|| "step=fixture;observed=no-reachable-lone-rat".into())
 }
 
 async fn place_character(clients: &SeamClients<'_>, at: TilePos) -> TestResult {
