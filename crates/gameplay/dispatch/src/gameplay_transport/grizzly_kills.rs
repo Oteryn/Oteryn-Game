@@ -589,7 +589,13 @@ pub(super) fn capture(
                     return false;
                 }
                 use crate::durability::quest_state::native_kills::{NativeDeathSource, QualifiedDeath};
-                let NativeDeathSource::Party(party) = &recipient.death.source else { return false; };
+                // A counter with a death area arrives with its position; the area was checked above.
+                let (NativeDeathSource::Party(party)
+                | NativeDeathSource::PositionedParty { source: party, hunt_at: None, .. }) =
+                    &recipient.death.source
+                else {
+                    return false;
+                };
                 let equipment = cache.equipment.get(&recipient.session)
                     .filter(|(actor, equipment)| *actor == recipient.actor
                         && equipment.character == recipient.character

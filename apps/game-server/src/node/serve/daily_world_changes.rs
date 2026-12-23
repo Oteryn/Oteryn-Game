@@ -1134,8 +1134,10 @@ pub(crate) mod tests {
                         // Separate native runtime: the spawn owner drives its own Tokio clock.
                         std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
                             exercise_fungus_snapshot(snapshot);
-                            // Spirit Grounds adds its own rolled homes; this case counts Grimvale's.
+                            // These rolled changes add their own homes; this case counts Grimvale's.
                             exercise_grimvale_snapshot(DailyWorldChanges {
+                                nomads: None,
+                                recipes: Default::default(),
                                 spirit_grounds: None,
                                 ..snapshot
                             });

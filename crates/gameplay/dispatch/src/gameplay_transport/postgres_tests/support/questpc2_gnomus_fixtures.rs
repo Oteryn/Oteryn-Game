@@ -187,6 +187,8 @@ pub(super) async fn escort_turn_in(
     slot.observe_endgame_progression();
     drop(slot);
     drop(permit);
+    // The live escort drain refreshes every credited session (spite_step/creature.rs).
+    owner.refresh_quest_session(session, false).await;
     assert_eq!(progress(owner, admitted, authority, &effect.track).await?, cap);
     talk(owner, admitted, npc, 34013, "hi").await?;
     let reply = talk(owner, admitted, npc, 34014, "ordnance").await?;

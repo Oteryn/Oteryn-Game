@@ -113,7 +113,13 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     }))
     .execute(&h.pool)
     .await?;
-    let (a, b) = tokio::join!(attempt(command(4)?, last), attempt(command(4)?, last));
+    // The root has one holder and a use never waits for it, so the retry that arrives
+    // while the first use is in flight waits for the holder, as its live caller does.
+    let retry = async {
+        h.root.await_ready().await?;
+        Ok::<_, Box<dyn std::error::Error>>(attempt(command(4)?, last).await?)
+    };
+    let (a, b) = tokio::join!(attempt(command(4)?, last), retry);
     assert_eq!(a?, Some(Outcome::Advanced));
     assert_eq!(b?, Some(Outcome::Advanced));
     assert_eq!(attempt(command(4)?, 0).await?, None);

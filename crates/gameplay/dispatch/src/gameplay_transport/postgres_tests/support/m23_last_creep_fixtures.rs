@@ -886,6 +886,8 @@ pub(super) async fn exercise(
                 .clock_origin
                 .checked_sub(std::time::Duration::from_millis(500))
                 .ok_or("clock")?;
+            // The repeated USE is new input: wait for the world action clock.
+            super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
             assert_eq!(use_marker(owner, admitted, claim_position).await?, UseDisposition::Rejected);
         }
         let (return_id, return_payload) = step(owner, admitted, StepDirection::North).await?;

@@ -110,13 +110,13 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     };
 
     let area = calibration.areas[0];
-    assert!(matches!(apply(1, 1, &probe.key, 94, area.min)?.await.map_err(f::debug)?, QuestTransitionOutcome::Refused(_)));
-    let QuestTransitionOutcome::Committed(first) = apply(1, 2, &detector.key, 92, area.min)?.await.map_err(f::debug)? else {
+    assert!(matches!(apply(1, 1, &probe.key, 94, area.min)?.await.map_err(|error| format!("survey write 1: {error:?}"))?, QuestTransitionOutcome::Refused(_)));
+    let QuestTransitionOutcome::Committed(first) = apply(1, 2, &detector.key, 92, area.min)?.await.map_err(|error| format!("survey write 2: {error:?}"))? else {
         return Err("detector must calibrate".into());
     };
     let value = first.changes.iter().find(|change| change.track == calibration.target_track).ok_or("survey target")?.after;
     let target = (0..area.size()).map(|index| area.position(index)).find(|position| encode(*position) == value).ok_or("target in the selected region")?;
-    let QuestTransitionOutcome::Committed(second) = apply(2, 3, &detector.key, 92, calibration.areas[1].min)?.await.map_err(f::debug)? else {
+    let QuestTransitionOutcome::Committed(second) = apply(2, 3, &detector.key, 92, calibration.areas[1].min)?.await.map_err(|error| format!("survey write 3: {error:?}"))? else {
         return Err("detector must keep the existing target".into());
     };
     assert!(second.changes.iter().any(|change| change.track == calibration.target_track && change.before == value && change.after == value));
@@ -132,11 +132,11 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
             .execute(&mut *seed).await?;
     }
     seed.commit().await?;
-    assert!(matches!(apply(3, 4, &probe.key, 94, Position { floor: target.floor - 1, ..target })?.await.map_err(f::debug)?, QuestTransitionOutcome::Refused(_)));
-    assert!(matches!(apply(3, 5, &probe.key, 94, target)?.await.map_err(f::debug)?, QuestTransitionOutcome::Committed(_)));
-    assert!(matches!(apply(3, 5, &probe.key, 94, target)?.await.map_err(f::debug)?, QuestTransitionOutcome::AlreadyCommitted(_)));
+    assert!(matches!(apply(3, 4, &probe.key, 94, Position { floor: target.floor - 1, ..target })?.await.map_err(|error| format!("survey write 4: {error:?}"))?, QuestTransitionOutcome::Refused(_)));
+    assert!(matches!(apply(3, 5, &probe.key, 94, target)?.await.map_err(|error| format!("survey write 5: {error:?}"))?, QuestTransitionOutcome::Committed(_)));
+    assert!(matches!(apply(3, 5, &probe.key, 94, target)?.await.map_err(|error| format!("survey write 6: {error:?}"))?, QuestTransitionOutcome::AlreadyCommitted(_)));
     assert_eq!(h.root.reconcile_quest_carried_use(&authority, f::fence(4)?.character_id, command(5)?, intent.clone()).await.map_err(f::debug)?, Some(true));
-    assert!(matches!(apply(4, 6, &probe.key, 93, target)?.await.map_err(f::debug)?, QuestTransitionOutcome::Refused(_)));
+    assert!(matches!(apply(4, 6, &probe.key, 93, target)?.await.map_err(|error| format!("survey write 7: {error:?}"))?, QuestTransitionOutcome::Refused(_)));
     let burned: Vec<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_quest_callback_consumptions WHERE transition_key=$1")
         .bind(&probe.key).fetch_all(&h.pool).await?;
     assert_eq!(burned, vec![f::id(94).to_vec()]);

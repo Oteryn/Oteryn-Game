@@ -260,6 +260,7 @@ fn scenario(case: Case) -> TestResult {
             super::full_world_support::publish_pvp_field_policy(&h, scope).await?;
             owner.premium_coordinator = Some(&coordinator);
         }
+        super::first_step_statics::load_first_step_statics(&owner)?;
         let check = Box::pin(async {
             let (town, receipts) = if matches!(case, Case::WireDeath) {
                 let lost = wire_step_and_replay(&owner, admitted).await?;

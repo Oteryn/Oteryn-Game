@@ -36,7 +36,7 @@ fn arena_world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
+    use super::l6_world_pickups_fixtures::{ExpectedTeleport, NativeCrop, native_scene};
     macro_rules! crop {
         ($floor:literal, $file:literal, $bounds:expr, $start:expr) => {
             NativeCrop {
@@ -74,7 +74,11 @@ fn arena_world(
                 (33062, 31029)
             ),
         ],
-        &[],
+        &[ExpectedTeleport {
+            position: (33062, 31020, 7),
+            ordinal: 1,
+            destination: (33080, 31022, 2),
+        }],
     )
 }
 
