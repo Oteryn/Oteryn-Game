@@ -253,6 +253,18 @@ fn scenario(drop_scimitar: bool) -> TestResult {
                 .iter()
                 .find(|state| state.preserve)
                 .ok_or("Arito stage")?;
+            // The seeded stage was written at Character revision two, so the root and its
+            // progression stand there too. The pour then writes the track at revision three.
+            for statement in [
+                "UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+                "UPDATE game_character_progression_state SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+            ] {
+                let raised = sqlx::query(statement)
+                    .bind(id(41).as_slice())
+                    .execute(&mut *tx)
+                    .await?;
+                assert_eq!(raised.rows_affected(), 1);
+            }
             sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,2)")
                 .bind(id(41).as_slice()).bind(&stage.track).bind(&callback.quest)
                 .bind(stage.minimum).execute(&mut *tx).await?;

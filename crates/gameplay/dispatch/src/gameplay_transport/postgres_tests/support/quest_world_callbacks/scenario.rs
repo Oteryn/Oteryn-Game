@@ -2758,6 +2758,8 @@ fn scenario_case(
                 14
             } else if paradox_journey {
                 8 // Pilgrim, six contacts, and the lever's timed Ghoul.
+            } else if name == "qengine-rewards-tibia-tales-spider-cult" {
+                3 // Player, Daniel Steelsoul and the giant spider of a destroyed egg.
             } else if native_story
                 || (native_upper && name.ends_with("-complete"))
                 || matches!(

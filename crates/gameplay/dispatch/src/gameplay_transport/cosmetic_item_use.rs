@@ -1301,8 +1301,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             }
         };
-        let Some(corpse) = corpse else {
-            return Ok(None);
+        // A body without contents is never bound (`kill_reward`, `source_plain_body`):
+        // the map view shows its Ground item, so that durable item names it.
+        let (body, production_key, revision_ref, plain_ground) = match (corpse, target) {
+            (Some(corpse), _) => (
+                corpse.item.item_instance_id,
+                corpse.item.production_key,
+                corpse.item.revision_ref,
+                None,
+            ),
+            (None, ItemKey::Instance(item)) if !self.states.loop_ground.excludes_corpse(&item) => {
+                let retry = super::AdmissionRetryBudget::for_command(self.root);
+                let Some(ground) = retry
+                    .retry_command_guard(async || {
+                        self.root
+                            .read_ground_action_source(self.character, item_fence, item)
+                            .await
+                    })
+                    .await
+                    .map_err(|_| ())?
+                else {
+                    return Ok(None);
+                };
+                let definition = ground.definition().clone();
+                (
+                    item,
+                    definition.production_key,
+                    definition.revision_ref,
+                    Some(ground),
+                )
+            }
+            _ => return Ok(None),
         };
         let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
         let mut matching = callbacks
@@ -1312,8 +1341,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && callback.creature_target.as_deref().is_some_and(|race| {
                         native.reward_table().row(race).ok().is_some_and(|row| {
                             row.corpse_item.as_ref().is_some_and(|definition| {
-                                definition.production_key == corpse.item.production_key
-                                    && definition.revision_ref == corpse.item.revision_ref
+                                definition.production_key == production_key
+                                    && definition.revision_ref == revision_ref
                             })
                         })
                     })
@@ -1359,12 +1388,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             callback
         };
-        let Some(ground) = self
-            .root
-            .read_ground_action_source(self.character, item_fence, corpse.item.item_instance_id)
-            .await
-            .map_err(|_| ())?
-        else {
+        let ground = match plain_ground {
+            Some(ground) => Some(ground),
+            None => self
+                .root
+                .read_ground_action_source(self.character, item_fence, body)
+                .await
+                .map_err(|_| ())?,
+        };
+        let Some(ground) = ground else {
             return Ok(outcome(UseDisposition::StaleState));
         };
         let Some(permit) = self.optional_spell_lane_permit().await else {

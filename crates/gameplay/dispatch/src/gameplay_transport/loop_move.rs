@@ -728,6 +728,14 @@ impl LoopGroundCache {
         }
     }
 
+    /// Whether the current projection shows that `item` is no corpse on this Ground.
+    /// False without a current projection: the caller then reads Ground custody.
+    pub(super) fn excludes_corpse(&self, item: &[u8; 16]) -> bool {
+        self.cached()
+            .1
+            .is_some_and(|ground| !ground.ground_corpses.contains(item))
+    }
+
     pub(super) fn epoch(&self) -> Option<u64> {
         self.state.lock().ok().map(|state| state.epoch)
     }

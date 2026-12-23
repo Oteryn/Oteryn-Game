@@ -283,19 +283,6 @@ async fn loop_ground_with_policy(
     }) {
         return Some(cached);
     }
-    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
-        && !parchment::reconcile(
-            admission,
-            (
-                scope,
-                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
-            ),
-        )
-        .await
-    {
-        return None;
-    }
-    let index = index?;
     let retry_busy = |busy| {
         if let Some(busy) = busy
             && lane_held
@@ -306,6 +293,29 @@ async fn loop_ground_with_policy(
             busy
         }
     };
+    let mint_busy = |error: &crate::durability::map_item_mint::MapItemMintError| {
+        retry_busy(match error {
+            crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
+                super::checkout_outcome(error)
+            }
+            _ => None,
+        })
+    };
+    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+        && !parchment::reconcile(
+            admission,
+            (
+                scope,
+                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
+            ),
+            // A busy holder is not an unserved map: retry the read, or the lane-held attempt.
+            &mint_busy,
+        )
+        .await
+    {
+        return None;
+    }
+    let index = index?;
     let items = projection_read(
         || async {
             let read = async || {
@@ -361,14 +371,7 @@ async fn loop_ground_with_policy(
                     .await?;
                 Ok((taken, reset_in.and_then(|delay| read_at.checked_add(delay))))
             },
-            |error| {
-                retry_busy(match error {
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
-                        super::checkout_outcome(error)
-                    }
-                    _ => None,
-                })
-            },
+            &mint_busy,
         )
         .await?
     } else {

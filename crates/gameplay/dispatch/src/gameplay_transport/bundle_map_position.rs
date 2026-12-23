@@ -143,7 +143,9 @@ async fn observe_in_lane(
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.
-    let permit = admission.optional_spell_lane_permit().await?;
+    // A busy holder met on the way into the lane flags the attempt too: `observe` retries it
+    // instead of ending the connection on an unserved map.
+    let permit = flag_lane_checkout(admission.try_spell_lane_permit().await.checkout_outcome())?;
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = item_ref_admission::pinned_index(&runtime, admission.active_generation)?;

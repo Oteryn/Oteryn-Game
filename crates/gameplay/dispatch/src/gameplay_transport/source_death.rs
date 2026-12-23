@@ -175,11 +175,55 @@ fn source_death_unported(creature: &str, callback: &str) {
     ));
 }
 
-/// The value is a static content key.
-fn source_death_corpse_unported(creature: &str) {
+/// The creature is a static content key.
+fn source_death_corpse_unported(creature: &str, credited: bool) {
     super::operator_event(&format!(
-        "event=source_death_corpse_unported creature={creature}"
+        "event=source_death_corpse_unported creature={creature} credited={credited}"
     ));
+}
+
+/// Why a capture cannot run its event now. Only a named reason is reported.
+#[derive(Debug, PartialEq, Eq)]
+struct SourceDeathHold(Option<&'static str>);
+
+impl From<()> for SourceDeathHold {
+    fn from((): ()) -> Self {
+        Self(None)
+    }
+}
+
+/// Report a hold of the queue head once per death, not per tick, and return whether this
+/// call did. A lethal reflection is recorded by a later pass, so its death only waits.
+fn source_death_held(
+    states: &mut actor_spell::ChannelSpellStates,
+    begin: &SourceCreatureDeathSeal,
+    callback: &str,
+    reason: &'static str,
+) -> bool {
+    if states.source_death_held == Some(begin.death_key())
+        || states
+            .equipment_reflection_kills
+            .iter()
+            .any(|(actor, _, _)| *actor == begin.actor())
+    {
+        return false;
+    }
+    states.source_death_held = Some(begin.death_key());
+    super::operator_event(&format!(
+        "event=source_death_held creature={} callback={callback} reason={reason}",
+        begin.definition_key()
+    ));
+    true
+}
+
+/// Whether the kill of a credited death, which has no queued drop and no refusal, was
+/// recorded and ended without either. `record_creature_kill` projects the death before it
+/// admits a reward, so no entry can follow. Two copied handlers project their own death,
+/// where a projection proves nothing.
+fn kill_settlement_ended(runtime: &ChannelRuntimeV1, begin: &SourceCreatureDeathSeal) -> bool {
+    begin.definition_key() != "oteryn:creature.outburst"
+        && begin.prepare_players().is_empty()
+        && runtime.retains_corpse_projection(begin.actor())
 }
 
 /// Whether a native callback can run its copied death event.
@@ -198,8 +242,9 @@ type FinishSourceDeath =
         &SourceCreatureDeathSeal,
     ) -> Result<SourceCreatureDeathCompletion, crate::foundation::CarrierError>;
 
-/// Finish a death of a corpse species that no corpse owner can take: a native summon,
-/// or an uncredited death outside the closed corpse port. `None` leaves every other
+/// Finish a death of a corpse species that no corpse owner can take: a native summon or a
+/// Soulpit creature below its boss, an uncredited death outside the closed corpse port, or
+/// a credited one whose settlement ended without a drop. `None` leaves every other
 /// death, and each of its errors, to the corpse path. The begin seal was already checked
 /// against the current content by `freeze_source_drop_profile`, so a digest mismatch
 /// never reaches this. Nothing pins the projection here: the bounded FIFO evicts it.
@@ -208,13 +253,20 @@ fn finish_without_corpse(
     begin: &SourceCreatureDeathSeal,
     finish: FinishSourceDeath,
 ) -> Result<Option<SourceCreatureDeathCompletion>, ()> {
-    // A summon has no rewards and no projection, whoever killed it.
-    let summon = runtime.native_summon_master(begin.actor()).is_some();
-    if !summon {
-        if begin.has_reward_damage_credit() || begin.uncredited_corpse_item_key().is_some() {
+    // Neither has rewards or a projection, whoever killed it.
+    let rewardless = runtime.native_summon_master(begin.actor()).is_some()
+        || runtime.soulpit_variant(begin.actor()).is_some_and(|tag| {
+            tag.is_summon || tag.stack != crate::domain::soulpit::SoulpitStack::Boss
+        });
+    let credited = begin.has_reward_damage_credit();
+    if !rewardless {
+        if begin.uncredited_corpse_item_key().is_some()
+            || (credited && !kill_settlement_ended(runtime, begin))
+        {
             return Ok(None);
         }
-        // No ordinary kill settlement has projected this committed lethal receipt.
+        // No ordinary kill settlement has projected an uncredited lethal receipt. For a
+        // credited one this returns the projection of its record.
         crate::combat::project_fixed_one_creature_death(
             &mut runtime.borrow_combat_death(),
             begin.actor(),
@@ -222,8 +274,8 @@ fn finish_without_corpse(
         .map_err(|_| ())?;
     }
     let completed = finish(runtime, begin).map_err(|_| ())?;
-    if !summon {
-        source_death_corpse_unported(begin.definition_key());
+    if !rewardless {
+        source_death_corpse_unported(begin.definition_key(), credited);
     }
     Ok(Some(completed))
 }
@@ -353,7 +405,7 @@ impl PreparedSourceDeathAction {
         native: &crate::content::native_gameplay::NativeGameplayState,
         begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
         now_us: u64,
-    ) -> Result<Self, ()> {
+    ) -> Result<Self, SourceDeathHold> {
         let index = runtime
             .source_creature_death_event_index(begin)
             .map_err(|_| ())?
@@ -765,9 +817,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(());
                 }
             } else {
-                let action = PreparedSourceDeathAction::capture(
+                let action = match PreparedSourceDeathAction::capture(
                     self, runtime, states, attack, native, &begin, now,
-                )?;
+                ) {
+                    Ok(action) => action,
+                    Err(SourceDeathHold(reason)) => {
+                        if let Some(reason) = reason {
+                            source_death_held(states, &begin, event.name(), reason);
+                        }
+                        return Err(());
+                    }
+                };
                 if (action.heart.is_some() || action.rotten.is_some())
                     && !begin.has_reward_damage_credit()
                     && !attack.kills().has_source_drop(&begin)
@@ -906,6 +966,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(completed) = finish_without_corpse(runtime, &begin, finish)? {
                 attack.kills().complete_source_drop(runtime, &completed)?;
                 return Ok(true);
+            }
+            if begin.has_reward_damage_credit() {
+                // The uncredited corpse port refuses it, and its kill can still be recorded.
+                source_death_held(states, &begin, "-", "kill_record_absent");
+                return Err(());
             }
             if states.source_death_corpse.is_some() {
                 return Err(());

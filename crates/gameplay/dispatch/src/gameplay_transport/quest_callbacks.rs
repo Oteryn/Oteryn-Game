@@ -2521,11 +2521,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
-            let Ok(snapshot) = self
-                .root
-                .read_character_quest_state(self.character, fence.character_id)
-                .await
-            else {
+            // The inventory read of this USE has just given the holder back. Nothing is
+            // written yet, so wait for a busy holder instead of refusing the USE.
+            let snapshot = super::AdmissionRetryBudget::for_command(self.root)
+                .retry_command_guard(async || {
+                    use crate::durability::character_progression::CharacterProgressionError;
+                    match self
+                        .root
+                        .read_character_quest_state(self.character, fence.character_id)
+                        .await
+                    {
+                        Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                        result => Ok(result),
+                    }
+                })
+                .await;
+            let Ok(Ok(snapshot)) = snapshot else {
                 return Some(UseOutcome::rejected());
             };
             let mut refusal = None;

@@ -225,6 +225,8 @@ pub struct ChannelSpellStates {
     pub(super) source_death_action: Option<super::source_death::PreparedSourceDeathAction>,
     pub(super) source_death_action_ready: bool,
     pub(super) source_death_corpse: Option<std::sync::Arc<tokio::sync::Mutex<super::source_death::PendingSourceCorpse>>>,
+    /// The held death whose hold is already reported; only the FIFO head is ever held.
+    pub(super) source_death_held: Option<crate::foundation::CreatureDeathOccurrenceKey>,
     pub(super) source_death_action_reservation: Option<oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::SourceDeathActionReservation>,
     pub(in crate::gameplay_transport) rotten_waves:
         super::monster_profile_cycle::rotten_waves::RoomWaveStates,
@@ -419,6 +421,7 @@ impl Default for ChannelSpellStates {
             source_death_action: None,
             source_death_action_ready: false,
             source_death_corpse: None,
+            source_death_held: None,
             source_death_action_reservation: None,
             rotten_waves: Default::default(),
             next_monster_ai_pass_us: Default::default(),

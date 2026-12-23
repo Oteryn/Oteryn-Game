@@ -2674,6 +2674,11 @@ impl DurabilityRoot {
                         for change in &mut changes {
                             change.after = change.before;
                         }
+                        // A receipt names only tracks it writes. A miss keeps the stored
+                        // tracks at their values and creates no row for the others.
+                        if changes.iter().any(|change| stored.contains_key(&change.track)) {
+                            changes.retain(|change| stored.contains_key(&change.track));
+                        }
                     }
                     if !chance_missed
                         && let Some(world) = &callback
@@ -3099,8 +3104,7 @@ impl DurabilityRoot {
                     if let Some(input)=&flame {
                         super::rotten_flame::record(&mut tx,fence,input,&binding).await?;
                     }
-                    // Miss receipts retain the checked values for replay and feedback.
-                    for change in changes.iter().filter(|_| !chance_missed) {
+                    for change in &changes {
                         let written = sqlx::query(
                             "INSERT INTO game_character_quest_tracks(character_id, track_key, \
                                quest_key, value, committed_character_revision) \

@@ -468,11 +468,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+        // The receipt read above has just given the holder back, so another owner can
+        // hold it now. Wait for it before any write instead of refusing the USE.
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let inventory = super::item_craft::retry_item_use_holder(&retry, async || {
+            self.root
+                .read_item_use_inventory(self.character, self.holder, fence)
+                .await
+        })
+        .await
+        .map_err(|_| ())?;
+        drop(retry);
         let selected = inventory
             .backpack
             .iter()

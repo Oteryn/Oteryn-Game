@@ -987,14 +987,16 @@ async fn handle_use(
         command_type: COMMAND_TYPE_USE_INTENT,
         payload: &payload,
     };
-    Ok(
-        Box::pin(owner.route_bed_handle_for_test(&mut admitted, command, view))
-            .await
-            .map_err(|cause| {
-                format!("item-handle route must produce a terminal bed use outcome: {cause}")
-            })?
-            .disposition,
-    )
+    // The live serve loop is polled in this same task. Its follow-up work can hold the
+    // holder and the spell lane, whose no-wait mark is kept per holder owner. A route of
+    // its own owner waits for the holder's return, as a served connection does.
+    let route = Box::pin(owner.route_bed_handle_for_test(&mut admitted, command, view));
+    let outcome = crate::durability::DurabilityRoot::with_holder_owner(route)
+        .await
+        .map_err(|cause| {
+            format!("item-handle route must produce a terminal bed use outcome: {cause}")
+        })?;
+    Ok(outcome.disposition)
 }
 
 async fn bed_targets(client: &mut tokio::io::DuplexStream) -> TestResult<(UseTarget, UseTarget)> {

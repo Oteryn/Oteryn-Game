@@ -1,13 +1,20 @@
 //! Every registered death event of the embedded profiles through the real queue step.
-use super::{finish_without_corpse, next_owned_death_event};
+use super::{
+    SoulWarAction, SourceDeathHold, finish_without_corpse, next_owned_death_event,
+    source_death_held,
+};
+use crate::combat::CapturedRewardPrincipal;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::content::native_gameplay::{
     CallbackNativePolicyFixture, callback_native_policy_fixture_at,
 };
 use crate::foundation::{
-    ChannelContentPin, ChannelId, ChannelRuntimeV1, ExactActorRef, MovementLocalPosition,
-    NativeSummonAdmissionSpec, NodeId, OwnerDamageCommand, WorldId,
+    ChannelContentPin, ChannelId, ChannelRuntimeV1, CharacterId, CharacterLease, CommandId,
+    CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, NativeSummonAdmissionSpec,
+    NodeId, OwnerDamageCommand, WorldId,
 };
+use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use crate::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal;
 use std::error::Error;
 
@@ -225,6 +232,62 @@ fn kill(
     Ok(())
 }
 
+/// A present player with a bound lease, which can have credit for a kill.
+fn player(runtime: &mut ChannelRuntimeV1) -> Result<CapturedRewardPrincipal, String> {
+    let session = GameSessionId::decode(&id(4)).map_err(debug)?;
+    let character = CharacterId::decode(&id(5)).map_err(debug)?;
+    let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    runtime
+        .initialize_first_entry_position(actor)
+        .map_err(debug)?;
+    let lease = CharacterLease::new(character, 1).map_err(debug)?;
+    runtime
+        .bind_attacker_lease(actor, session, lease)
+        .map_err(debug)?;
+    Ok(CapturedRewardPrincipal {
+        character,
+        lease_generation: 1,
+        session,
+        actor,
+    })
+}
+
+/// A lethal hit of `killer`, whose kill is not recorded.
+fn kill_for(
+    runtime: &mut ChannelRuntimeV1,
+    killer: CapturedRewardPrincipal,
+    actor: ExactActorRef,
+    key: &str,
+    damage: i64,
+) -> Result<(), String> {
+    let command = CommandRef::new(killer.session, CommandId::new(1).map_err(debug)?);
+    let hit = runtime
+        .borrow_exact_actor_commit_at_us(200_000)
+        .commit_damage_for_bound_attacker(
+            actor,
+            killer.actor,
+            command,
+            0,
+            OwnerDamageCommand {
+                target: key.as_bytes(),
+                occurrence: b"credited-death",
+                binding: b"credited-death",
+                damage,
+            },
+        )
+        .map_err(debug)?;
+    assert_eq!(hit.health_after, 0, "{key} dies of the hit");
+    Ok(())
+}
+
+/// The projection that `record_creature_kill` makes before it admits a reward.
+fn project(runtime: &mut ChannelRuntimeV1, actor: ExactActorRef) -> Result<(), String> {
+    crate::combat::project_fixed_one_creature_death(&mut runtime.borrow_combat_death(), actor)
+        .map(|_| ())
+        .map_err(debug)
+}
+
 /// The head of the death queue, which must be `actor`.
 fn begin_death(
     runtime: &mut ChannelRuntimeV1,
@@ -272,6 +335,156 @@ fn a_death_without_a_corpse_owner_does_not_hold_the_next_death() -> Result<(), B
 fn an_owned_event_outside_its_boss_room_does_not_hold_the_next_death() -> Result<(), Box<dyn Error>>
 {
     run(pass_owned_events_outside_their_room)
+}
+
+#[test]
+fn a_held_heart_event_is_reported_once_per_death() -> Result<(), Box<dyn Error>> {
+    run(report_a_held_heart_event_once)
+}
+
+#[test]
+fn a_credited_death_holds_the_queue_only_until_its_kill_is_recorded() -> Result<(), Box<dyn Error>>
+{
+    run(hold_a_credited_death_until_its_record)
+}
+
+#[test]
+fn a_soul_war_event_waits_only_for_the_kill_record() -> Result<(), Box<dyn Error>> {
+    run(hold_a_soul_war_event_until_the_record)
+}
+
+fn report_a_held_heart_event_once() -> Result<(), String> {
+    const OUTBURST: &str = "oteryn:creature.outburst";
+    const EVENT: &str = "HeartBossDeath";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 3)?;
+    let mut states = ChannelSpellStates::default();
+    let health = runtime
+        .companion_policy(OUTBURST)
+        .map_err(debug)?
+        .maximum_health;
+    let first = admit(&mut runtime, 33_000, OUTBURST, health)?;
+    let second = admit(&mut runtime, 33_001, OUTBURST, health)?;
+    kill(&mut runtime, first, OUTBURST, health)?;
+    kill(&mut runtime, second, OUTBURST, health)?;
+    for actor in [first, second] {
+        let begin = begin_death(&mut runtime, actor)?;
+        // The event keeps its place on every tick, and only the first tick reports it.
+        for reported in [true, false, false] {
+            let index = next_owned_death_event(&mut runtime, &begin, |_| false)
+                .map_err(|()| "the queue step was refused")?
+                .ok_or("the heart event has an owner")?;
+            assert_eq!(begin.events()[index].name(), EVENT);
+            assert_eq!(
+                source_death_held(&mut states, &begin, EVENT, "source_context_absent"),
+                reported
+            );
+        }
+        while let Some(index) = next_owned_death_event(&mut runtime, &begin, |_| false)
+            .map_err(|()| "the queue step was refused")?
+        {
+            runtime
+                .acknowledge_source_creature_death_event(&begin, &begin.events()[index])
+                .map_err(debug)?;
+        }
+        runtime
+            .finish_source_creature_death_task(&begin)
+            .map_err(debug)?;
+    }
+    Ok(())
+}
+
+fn hold_a_credited_death_until_its_record() -> Result<(), String> {
+    const DEMON: &str = "oteryn:creature.demon";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 4)?;
+    let mut states = ChannelSpellStates::default();
+    let killer = player(&mut runtime)?;
+    let health = runtime
+        .companion_policy(DEMON)
+        .map_err(debug)?
+        .maximum_health;
+    let credited = admit(&mut runtime, 33_001, DEMON, health)?;
+    let last = admit(&mut runtime, 33_002, DEMON, health)?;
+    kill_for(&mut runtime, killer, credited, DEMON, health)?;
+    kill(&mut runtime, last, DEMON, health)?;
+
+    let finish = ChannelRuntimeV1::finish_source_creature_death_task;
+    let begin = begin_death(&mut runtime, credited)?;
+    assert!(begin.has_reward_damage_credit());
+    // A reflection kill is recorded by a later pass: it waits without a report.
+    states
+        .equipment_reflection_kills
+        .push((credited, killer, 200));
+    assert!(!source_death_held(
+        &mut states,
+        &begin,
+        "-",
+        "kill_record_absent"
+    ));
+    states.equipment_reflection_kills.clear();
+    // Without a record the reward can still come, so the death stays and is reported once.
+    for reported in [true, false] {
+        assert!(
+            finish_without_corpse(&mut runtime, &begin, finish)
+                .map_err(|()| "the credited death was refused")?
+                .is_none()
+        );
+        assert_eq!(
+            source_death_held(&mut states, &begin, "-", "kill_record_absent"),
+            reported
+        );
+    }
+    assert!(!runtime.retains_corpse_projection(credited));
+
+    // The record ended without a queued drop: this death finishes and the next one settles.
+    project(&mut runtime, credited)?;
+    let completed = finish_without_corpse(&mut runtime, &begin, finish)
+        .map_err(|()| "the recorded death was refused")?
+        .ok_or("the recorded death keeps the queue")?;
+    assert_eq!(completed.actor(), credited);
+    let begin = begin_death(&mut runtime, last)?;
+    finish_without_corpse(&mut runtime, &begin, finish)
+        .map_err(|()| "the later death was refused")?
+        .ok_or("the later death keeps the queue")?;
+    assert!(
+        runtime
+            .next_source_creature_death()
+            .map_err(debug)?
+            .is_none(),
+        "the whole queue settles"
+    );
+    Ok(())
+}
+
+fn hold_a_soul_war_event_until_the_record() -> Result<(), String> {
+    const SPITE: &str = "oteryn:creature.goshnar_s_spite";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 3)?;
+    let killer = player(&mut runtime)?;
+    let health = runtime
+        .companion_policy(SPITE)
+        .map_err(debug)?
+        .maximum_health;
+    let boss = admit(&mut runtime, 33_001, SPITE, health)?;
+    kill_for(&mut runtime, killer, boss, SPITE, health)?;
+    let begin = begin_death(&mut runtime, boss)?;
+    let index = begin
+        .events()
+        .iter()
+        .position(|event| event.name() == "SoulWarBossesDeath")
+        .ok_or("the boss has no Soul War event")?;
+    let attack = ChannelAttackStates::default();
+    assert_eq!(
+        SoulWarAction::capture(&runtime, &attack, &begin, index, 200_000),
+        Err(SourceDeathHold(Some("kill_record_absent")))
+    );
+    project(&mut runtime, boss)?;
+    assert!(matches!(
+        SoulWarAction::capture(&runtime, &attack, &begin, index, 200_000),
+        Ok(Some(_))
+    ));
+    Ok(())
 }
 
 fn finish_deaths_without_a_corpse_owner() -> Result<(), String> {

@@ -842,6 +842,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(index) = native.item_index() else {
             return;
         };
+        let skinning_replacements: std::collections::BTreeSet<_> = self
+            .callback_content()
+            .iter()
+            .filter_map(|callback| {
+                let after = callback.item_on_target.as_ref()?.target_replacement?;
+                let target = callback.skinning_target()?;
+                let key = oteryn_world_bundle::bundle::placement_key(
+                    target.position.floor,
+                    target.position.x,
+                    target.position.y,
+                    target.ordinal,
+                )?;
+                Some((key, u32::from(after)))
+            })
+            .collect();
         for row in rows {
             if row.placement.len() != 40 || row.placement[..32] != map.overlay.base().digest()[..] {
                 return;
@@ -898,13 +913,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             };
             // Map-authored plants may be Terrain; the pinned palette owns each successor.
-            if matches!(
-                row.item,
-                306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
-            ) || u16::try_from(row.item)
-                .ok()
-                .and_then(oteryn_gameplay_world_change::fishing::site_for_appearance)
-                .is_some_and(|site| site.admits_placement(key))
+            // A quest's authored replacement is projected the same way, on a fresh USE
+            // and during recovery.
+            if skinning_replacements.contains(&(key, row.item))
+                || matches!(
+                    row.item,
+                    306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
+                )
+                || u16::try_from(row.item)
+                    .ok()
+                    .and_then(oteryn_gameplay_world_change::fishing::site_for_appearance)
+                    .is_some_and(|site| site.admits_placement(key))
             {
                 let Some(after) = u16::try_from(row.item)
                     .ok()

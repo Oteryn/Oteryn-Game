@@ -546,7 +546,8 @@ async fn equip_and_expire_rainbow_shield(
     .bind(&shield)
     .fetch_one(&harness.pool)
     .await?;
-    assert_eq!(expired, ("oteryn:item.tibia.i8077".into(), 5, 3));
+    // Durable slot 6 is SHIELD, the left hand this test equips to; 5 is WEAPON.
+    assert_eq!(expired, ("oteryn:item.tibia.i8077".into(), 6, 3));
     assert_no_active_shield_deadline(harness, &shield).await?;
     Ok(())
 }

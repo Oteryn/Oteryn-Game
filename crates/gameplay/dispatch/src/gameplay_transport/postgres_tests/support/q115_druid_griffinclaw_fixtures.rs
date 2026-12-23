@@ -3,6 +3,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
     fixture::{Harness, debug},
 };
+use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
 use crate::gameplay_transport::quest_callbacks::{matches, startup_transforms::Cycle};
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Position};
@@ -108,6 +109,13 @@ pub(super) async fn exercise(
         .and_then(|native| native.item_index())
         .and_then(|index| index.definition_ref("Item", &tool.item, "definition-r1"))
         .ok_or("container reference")?;
+    // A carried item on a map object is a USE only under capabilities 4, 11 and 15.
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 15, 18],
+        )
+        .ok_or("carried use capabilities")?;
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let payload = encode_item_use_intent(&UseIntent {
