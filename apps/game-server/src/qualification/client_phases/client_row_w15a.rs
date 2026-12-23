@@ -107,9 +107,46 @@ async fn track(
     })
 }
 
+/// The authored start only lists the quest: its missions show on their own tracks. Put the
+/// released fixture at the start of the first mission too, so there is a mission to track.
+async fn seed_first_mission(clients: &SeamClients<'_>, index: usize, quest: &str) -> TestResult {
+    let lowered =
+        oteryn_gameplay_quests::quest::loader::load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let mission = log
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == quest)
+        .and_then(|entry| entry.missions.first())
+        .ok_or("seeded quest has no mission")?;
+    wait_character_released(clients, index).await?;
+    let row = super::quest_sweep::SeedRow {
+        quest: quest.to_owned(),
+        track: mission.track.clone(),
+        value: mission.start_value,
+    };
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let mut tx = db.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        super::quest_sweep::write_track(&mut tx, clients.characters[index].as_slice(), &row)
+            .await?;
+        tx.commit().await?;
+        TestResult::Ok(())
+    };
+    within_fixture_database("started mission seed", write).await??;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     // The journal lists started quests only; a fresh Character has none.
     super::quest_sweep::seed_started_quest(clients, 1, CORE_QUEST).await?;
+    seed_first_mission(clients, 1, CORE_QUEST).await?;
     let mut client = connect_world(clients, 0x86).await?;
     let snapshot = client
         .session_mut()
