@@ -104,6 +104,8 @@ IDS |= {349}
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.
 IDS |= {22731, 22775}
+# Ferumbras' Ascension blood well: the dug-up signet ring is carried to the fount.
+IDS |= {22170}
 # Demons Lullaby carried infant and the seven return dolls.
 IDS |= {12178, 12575, 12576, 12577, 12578, 30362, 30363, 30364}
 # M51 arena trophy custody is qualified from the same pinned physical sources.
