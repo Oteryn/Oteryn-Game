@@ -74,7 +74,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let proof = proof.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_publisher_pass().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await?{return Err(DurabilityError::Unavailable);}
             let changed=sqlx::query("UPDATE game_bazaar_audit_outbox SET acknowledged=true WHERE event_id=encode($1,'hex')::uuid AND envelope_digest=$2 AND NOT acknowledged").bind(event.as_slice()).bind(digest.as_slice()).execute(&mut *tx).await?.rows_affected()==1;

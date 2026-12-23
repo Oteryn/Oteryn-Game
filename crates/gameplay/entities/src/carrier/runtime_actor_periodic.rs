@@ -165,13 +165,16 @@ impl ChannelRuntimeV1 {
         field: Option<&CreatureFieldEntry>,
     ) -> Result<(), CarrierError> {
         self.assert_actor_spell_unreserved(actor)?;
-        let before = self.companion_snapshot(actor)?;
+        let view = self.companion_view_including_dead(actor)?;
+        let (health, position_revision) = (view.health, view.position.revision);
         self.owner_fence()?;
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
         let Slot::CreatureOccupied { committed, .. } = &self.carrier.slots[index] else {
             return Err(CarrierError::NotCreature);
         };
-        if committed.field_entry_revision == Some(before.position_revision)
+        // Nearly every creature of a pass ends here, so nothing is copied before.
+        if health > 0
+            && committed.field_entry_revision == Some(position_revision)
             && match (committed.field_entry.as_ref(), field) {
                 (Some(previous), Some(current)) => {
                     previous.occurrence == current.occurrence
@@ -183,6 +186,7 @@ impl ChannelRuntimeV1 {
         {
             return Ok(());
         }
+        let before = self.companion_snapshot(actor)?;
         let mut next = before.state.clone();
         if let Some(field) = field {
             if field.source.is_some() != field.lineage.is_some() {

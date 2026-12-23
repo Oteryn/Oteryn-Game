@@ -80,16 +80,11 @@ impl ChannelRuntimeV1 {
         self.owner_fence()?;
         let content = self.content_pin().server_artifact_digest();
         let mut actors = Vec::new();
-        for &index in &self.carrier.occupied {
+        for index in self.carrier.slots.linked_wave_indexes() {
             if let Slot::CreatureOccupied {
-                generation,
-                spell_combat,
-                health,
-                ..
-            } = &self.carrier.slots[index as usize]
+                generation, health, ..
+            } = &self.carrier.slots[index]
                 && *health > 0
-                && (spell_combat.linked_waves.is_some()
-                    || spell_combat.linked_wave_parent.is_some())
             {
                 actors
                     .try_reserve(1)
@@ -97,7 +92,10 @@ impl ChannelRuntimeV1 {
                 actors.push(ExactActorRef(ActorRef::from_scoped_owner_parts(
                     self.binding.runtime_scope(),
                     self.binding.scope_generation(),
-                    ActorLocalId(index + 1),
+                    ActorLocalId(
+                        u32::try_from(index + 1)
+                            .map_err(|_| CarrierError::CapacityArithmeticOverflow)?,
+                    ),
                     ActorLocalGeneration(*generation),
                 )));
             }
