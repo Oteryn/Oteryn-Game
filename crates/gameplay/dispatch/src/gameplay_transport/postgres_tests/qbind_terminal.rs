@@ -2,6 +2,7 @@
 
 use super::classic_quests_fixtures::{install_with_offsets, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
+use super::quest_blessing_purchase_fixtures::{allow_regular_blessings, seed_purse, total_gold};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::starter_grant::StarterTemplate;
@@ -95,32 +96,10 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
         .ok_or("blessing turn-in")?;
     let blessing_catalogue = crate::content::blessing_catalogue::BlessingCatalogue::load()?;
     let quoted_level = u32::try_from(level)?;
-    let total_gold = visits
-        .iter()
-        .filter_map(|callback| callback.blessing_purchase.as_ref())
-        .filter_map(|terms| {
-            blessing_catalogue
-                .blessings
-                .iter()
-                .find(|blessing| blessing.service == terms.service)
-                .map(|blessing| (blessing, terms.discount_gold))
-        })
-        .map(|(blessing, discount)| blessing.price(quoted_level) - discount)
-        .sum::<u64>();
+    let total_gold = total_gold(visits.iter().map(|callback| &***callback), quoted_level)?;
 
     prepare_current_session(h).await?;
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE game_character_progression_state SET level=$1 WHERE character_id=encode($2,'hex')::uuid")
-        .bind(level).bind(id(41).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
-        .bind(id(42).as_slice()).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity)
-        VALUES(encode($1,'hex')::uuid,'policy-1',1,20,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'pilgrimage-fixture')")
-        .bind(id(42).as_slice()).execute(&h.pool).await?;
+    allow_regular_blessings(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -228,6 +207,8 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
         .map_err(debug)?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
+    // The first bind creates the progression row at level 1, so earn the level after it.
+    super::questpc6_fibula_route_fixtures::level(&owner, &mut admitted, quoted_level).await?;
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.admit_quest_session(&admitted).await;
 
@@ -362,7 +343,8 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
     talk(&mut owner, &admitted, guide, report_command - 3, "hi").await?;
     if replay {
         let key = turn_in.required.first().ok_or("required blessing")?;
-        // Only a death or a staff receipt may remove a blessing; this is fixture seeding.
+        // Arrange the lost blessing as saved state: the guard allows a live removal only
+        // with a death or an administrative correction.
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
@@ -447,25 +429,6 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
             );
         }
     }
-    Ok(())
-}
-
-async fn seed_purse(h: &Harness, character: &[u8], coin: &str, quantity: u32) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(
-        crate::durability::item_fee_burn::test_support::item(72, coin, "definition-r1", quantity),
-    ))
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id)
-         SELECT character_id,item_instance_id,encode($2,'hex')::uuid,world_id,1,encode($3,'hex')::uuid
-         FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid",
-    ).bind(character).bind(id(72).as_slice()).bind(id(75).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
     Ok(())
 }
 

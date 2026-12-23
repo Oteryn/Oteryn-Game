@@ -278,6 +278,12 @@ async fn seed(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    sqlx::query(include_str!(
+        "../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(fence.character_id.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
     for (track, value) in tracks {
         assert_eq!(sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value")
             .bind(fence.character_id.as_bytes().as_slice()).bind(format!("{prefix}{track}")).bind(quest).bind(value)

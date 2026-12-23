@@ -7,6 +7,8 @@ use crate::durability::character_authority::ReconciledCharacterAuthority;
 
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
+const REPORTED: &str = "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10";
+
 const MISSION: &str = "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11";
 
 const REWARD: &str = "oteryn:quest-reward/m09-rookie-mission11";
@@ -32,18 +34,14 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("NPC capabilities")?;
-    super::qengine_outfit_stories_fixtures::commit_fixture(
+    // The Rookie Guard callbacks own these tracks, so the accepted report and the
+    // opened mission are arranged as saved state.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
         owner,
         admitted,
-        "oteryn:quest-transition/quest/u9_1/the_rookie_guard/mission10/npc_3",
-        9000,
-    )
-    .await?;
-    super::qengine_outfit_stories_fixtures::commit_fixture(
-        owner,
-        admitted,
-        "oteryn:quest-transition/quest/u9_1/the_rookie_guard/mission11/npc_4",
-        9001,
+        &[(REPORTED.to_owned(), 3), (MISSION.to_owned(), -1)],
+        106,
     )
     .await?;
     owner
@@ -104,11 +102,12 @@ pub(super) async fn exercise(
     );
     // Restore the real source prerequisite, without replacing the full runtime
     // catalogue. A new claim must still fail the already committed once ledger.
-    super::qengine_outfit_stories_fixtures::commit_fixture(
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
         owner,
         admitted,
-        "oteryn:quest-transition/quest/u9_1/the_rookie_guard/mission11/npc_4",
-        9002,
+        &[(MISSION.to_owned(), -1)],
+        107,
     )
     .await?;
     owner

@@ -2070,9 +2070,10 @@ pub(super) async fn exercise(
     } else {
         vec![]
     };
-    // Ice Islands and Ape City own these prerequisite tracks. Arrange their
-    // prior progress as saved state before exercising the outfit hand-ins.
-    let import_prerequisites = matches!(family, "norseman" | "knight");
+    // Ice Islands, Ape City, The Secret Library and The Demon Oak own these
+    // prerequisite tracks. Arrange their prior progress as saved state before
+    // exercising the outfit hand-ins.
+    let import_prerequisites = matches!(family, "battle-mage" | "demon" | "norseman" | "knight");
     let mut setup = BTreeMap::<String, Vec<QuestEffect>>::new();
     for (key, value) in initial.iter().filter(|_| !import_prerequisites) {
         let track = tracks.get(key).ok_or("setup track")?;

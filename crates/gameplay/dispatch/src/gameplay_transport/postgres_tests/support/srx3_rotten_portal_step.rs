@@ -31,6 +31,7 @@ pub(super) async fn exercise(
     // Leave wall-clock scheduling out of the source movement and portal deadlines.
     clock.set(clock_view.owner_now().get());
     super::srx3_activity_source_fixture::drive_native_cycle(&clock_view).await?;
+    super::first_step_statics::load_first_step_statics(&clock_view)?;
     // Move the real target away, allowing the native boss to vacate the centre.
     for direction in [D::West] {
         clock.set(clock_view.owner_now().get() + 1_000_000);

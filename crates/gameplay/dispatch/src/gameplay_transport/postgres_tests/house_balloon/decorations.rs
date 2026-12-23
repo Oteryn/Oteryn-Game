@@ -85,6 +85,12 @@ pub(super) async fn scenario(
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx).await?;
+        sqlx::query(include_str!(
+            "../../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+        ))
+        .bind(id(41).as_slice())
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "INSERT INTO game_character_quest_tracks
              (character_id,track_key,quest_key,value,committed_character_revision)

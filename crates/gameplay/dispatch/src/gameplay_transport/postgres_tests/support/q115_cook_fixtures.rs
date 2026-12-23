@@ -20,8 +20,16 @@ pub(super) async fn exercise(
             .await
             .map_err(|()| "quest fence")?
             .ok_or("quest fence")?;
+        // Both keys are registered NPC rewards, so only the reward entry point of
+        // the sole writer accepts them.
+        let native = owner
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or("native gameplay")?;
+        let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
+            .with_wheel(owner.premium_coordinator);
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        slot.commit_quest_transition(
+        slot.commit_quest_reward(
             owner.root,
             authority,
             owner.holder,
@@ -34,6 +42,17 @@ pub(super) async fn exercise(
                 )),
             },
             Arc::clone(catalogue),
+            crate::durability::reward_claim_mint::QuestRewardAdmission {
+                selected_fish: None,
+                native,
+                weights: &weights,
+                fee_payment: None,
+                actor_conditions: None,
+                carried_use: None,
+                creature_use: None,
+                peer_use: None,
+            },
+            &owner.premium_coordinator,
         )
         .await
         .map_err(debug)
