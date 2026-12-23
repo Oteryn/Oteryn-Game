@@ -359,11 +359,6 @@ async fn journey(
     fresh.take_events();
     let outcome = step_onto(&mut fresh, direction).await?;
     messages_until(&mut fresh, REFUSAL).await?;
-    // The temple relocation is a separate frame and may follow the refusal line.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-    while fresh.world_spatial().actor_position != temple && tokio::time::Instant::now() < deadline {
-        fresh.service_liveness(Duration::from_millis(50)).await?;
-    }
     if fresh.world_spatial().actor_position != temple {
         return Err(format!(
             "step=svargrond-refusal observed=position-{:?} need=temple-{temple:?}",
