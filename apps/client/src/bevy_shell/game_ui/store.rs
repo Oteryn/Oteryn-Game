@@ -239,8 +239,8 @@ fn project(
     {
         // Details typed for one product must not buy another. Gifts use the same fields.
         if state.offer.is_some() && !matches!(state.page, Page::Gift | Page::Transfer) {
-            for index in 0..3 {
-                state.fields[index].clear();
+            for field in &mut state.fields[..3] {
+                field.clear();
             }
             if state.page != Page::NameChange {
                 state.fields[4].clear();
