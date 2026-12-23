@@ -894,6 +894,17 @@ async fn scenario(
             .apply_owner_premium_transition(true, Some(u64::MAX))
             .map_err(debug)?;
     }
+    // A queued death takes its time from the scheduled-event clock. The Cake window is wall
+    // time, so this clock leaves the neutral epoch once the window row exists.
+    let _cake_clock = if cake_case {
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                .fetch_one(&h.pool)
+                .await?;
+        Some(test_clock::set(Schedule::default(), now))
+    } else {
+        None
+    };
     if let Some((rule, starts_at, _clock)) = &bewitched {
         let completed = i32::from(rule.rounds()) - i32::from(!bewitched_success);
         sqlx::query(
