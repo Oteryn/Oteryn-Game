@@ -1939,8 +1939,23 @@ pub(super) fn item_dictionary_pin(
         .parent()
         .and_then(Path::parent)
         .ok_or("C12 activation directory absent")?;
-    let activation: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(deploy.join("state/content-1.json"))?)?;
+    let record = deploy.join("state/content-1.json");
+    let bytes = match std::fs::read(&record) {
+        // The activation record is owner-only operator state (the stack runs under umask 077),
+        // so read it through the same passwordless sudo the fixture control uses.
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            let output = std::process::Command::new("sudo")
+                .args(["-n", "cat", "--"])
+                .arg(&record)
+                .output()?;
+            if !output.status.success() {
+                return Err(format!("C12 activation record unreadable: {}", output.status).into());
+            }
+            output.stdout
+        }
+        other => other?,
+    };
+    let activation: serde_json::Value = serde_json::from_slice(&bytes)?;
     if activation["world_id"].as_str() != Some(uuid_text(&clients.world).as_str())
         || activation["channel_id"].as_str() != Some(uuid_text(&clients.channel).as_str())
         || activation["activation_sequence"].as_u64() != Some(1)
