@@ -496,29 +496,15 @@ async fn prepare_hunter(clients: &SeamClients<'_>) -> TestResult {
 }
 
 async fn live_refresh(recorder: &mut Recorder<'_, '_>) -> TestResult<String> {
-    use CommandStatus::Accepted;
     let mut client = recorder.connect(0x73).await?;
     if rat_progress(recorder.clients, recorder.index).await? != 0 {
         return Err("step=precondition;observed=rat-already-killed;needed:fresh-character".into());
     }
-    let (bestiary, _) = recorder.join(&mut client, "join-before").await?;
-    require(bestiary.is_empty(), "join-before", &bestiary)?;
-    let rows = recorder
-        .command(&mut client, "add", false, "add", RAT, Accepted)
-        .await?;
-    require(rows == [(RAT.to_owned(), 0)], "add", &rows)?;
-
-    let pushed = kill_rat(&mut client).await?;
-    if rat_progress(recorder.clients, recorder.index).await? != 1 {
-        return Err("step=live-refresh;observed=durable-kill-count-not-1".into());
-    }
-    let (bestiary, _) = recorder.snapshot("live", &pushed).await?;
-    require(bestiary == [(RAT.to_owned(), 1)], "live", &bestiary)?;
-    let rows = recorder
-        .command(&mut client, "read", false, "read", "-", Accepted)
-        .await?;
-    require(rows == [(RAT.to_owned(), 1)], "read", &rows)?;
-    full_row_p05::logout_after_combat(&mut client).await?;
+    let observed = tracked_kill(recorder, &mut client).await;
+    // The World keeps a dropped connection's character in the fight; the next row would meet it.
+    let left = full_row_p05::logout_after_combat(&mut client).await;
+    observed?;
+    left?;
     drop(client);
     wait_character_released(recorder.clients, recorder.index).await?;
 
@@ -527,6 +513,31 @@ async fn live_refresh(recorder: &mut Recorder<'_, '_>) -> TestResult<String> {
     require(bestiary == [(RAT.to_owned(), 1)], "relog", &bestiary)?;
     logout(&mut client).await?;
     Ok("kill-push-count-1=pass".to_owned())
+}
+
+/// The tracked kill: the push after it, the durable count and a read all say one.
+async fn tracked_kill(
+    recorder: &mut Recorder<'_, '_>,
+    client: &mut DevClientSession,
+) -> TestResult {
+    use CommandStatus::Accepted;
+    let (bestiary, _) = recorder.join(client, "join-before").await?;
+    require(bestiary.is_empty(), "join-before", &bestiary)?;
+    let rows = recorder
+        .command(client, "add", false, "add", RAT, Accepted)
+        .await?;
+    require(rows == [(RAT.to_owned(), 0)], "add", &rows)?;
+
+    let pushed = kill_rat(client).await?;
+    if rat_progress(recorder.clients, recorder.index).await? != 1 {
+        return Err("step=live-refresh;observed=durable-kill-count-not-1".into());
+    }
+    let (bestiary, _) = recorder.snapshot("live", &pushed).await?;
+    require(bestiary == [(RAT.to_owned(), 1)], "live", &bestiary)?;
+    let rows = recorder
+        .command(client, "read", false, "read", "-", Accepted)
+        .await?;
+    require(rows == [(RAT.to_owned(), 1)], "read", &rows)
 }
 
 async fn journey(clients: &SeamClients<'_>, row: Row) -> TestResult<String> {
