@@ -48,7 +48,6 @@ fn view(worn: &[(EquipmentSlot, u32)], carried: &[(u32, u32)]) -> CharacterInven
             .iter()
             .map(|&(item, count)| entry(u64::from(item), item, count))
             .collect(),
-        ..CharacterInventory::default()
     }
 }
 
