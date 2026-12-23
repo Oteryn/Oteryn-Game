@@ -58,7 +58,7 @@ pub(super) async fn reconcile(
         }
         runtime.content_pin().server_artifact_digest()
     };
-    let Ok(removal) = admission
+    let removal = match admission
         .root
         .read_parchment_wave(
             admission.holder,
@@ -69,8 +69,14 @@ pub(super) async fn reconcile(
             admission.reset_epoch,
         )
         .await
-    else {
-        return false;
+    {
+        Ok(removal) => removal,
+        Err(error) => {
+            // A view observation parks on a busy holder instead of reading it as unobservable.
+            let _ = super::super::browse_field::PARK_ON_FENCE_CONTENTION
+                .try_with(|()| super::super::flag_checkout(error));
+            return false;
+        }
     };
     let Some(removal) = removal else {
         return true;
