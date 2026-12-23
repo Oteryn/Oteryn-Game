@@ -1,7 +1,9 @@
 # Handover of the capacity lane, 2026-12-23
 
 The owner proposed on 2026-12-23 that the capacity lane hands its work to the E2E lane and to Server (S2).
-The split below is the capacity lane's proposal; the coordinator allocates the work.
+The coordinator agreed to the split below on the same day. Condition: S2 starts stages 4 to 6 only after
+#4161, the second repair PR and the promotion to `main`. This lane finishes the PC run of `-capraid`, gives
+E2E the result and stops.
 
 ## Goal, not reached yet
 
@@ -12,7 +14,7 @@ No test has shown this so far. Design: `OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2
 
 PR #4162 is merged into `staging` as `7d91fc62ec9ecc610597c46163cba2f8c14f602a`. It is not on `main`.
 
-## Part A, proposed for E2E: finish the open branch and measure
+## Part A, for E2E: finish the open branch and measure
 
 1. Branch `claude/happy-davinci-ijz3wy-capraid`, head `518ae1af8ed5318d801865862e39b87795ecce69`, `staging`
    `7d91fc62` merged in. No PR yet. Contents:
@@ -41,14 +43,14 @@ PR #4162 is merged into `staging` as `7d91fc62ec9ecc610597c46163cba2f8c14f602a`.
 5. The login burst tools are not on `staging`. They are in commit `fdc32228ba`, `tools/qualification/capacity/`,
    reachable from `-capraid` and `-captest`.
 
-## Part B, proposed for Server (S2): logins side by side
+## Part B, for Server (S2): logins side by side
 
 1. Stage 4, chapter 13: the gate and the queue for the connection, lock order, conversion of the login, member
    lock and slot number. Not started in code. Today all writes use one connection.
 2. Stage 5 and 6: more write connections. A login had 59 passes when last counted; the count after stage 3 is
    not measured. Chapter 13.7 explains why fewer passes are needed in any case.
-3. Two passes of the first entry are saved in the held branch `-capentry`, head `a3b84d0eb9`, six commits. It
-   was held until the nbserver work merges and exists only in the capacity session's container.
+3. Two passes of the first entry are saved in branch `claude/happy-davinci-ijz3wy-capentry`, head
+   `a3b84d0eb9957b37be2b64c2864782d369c0f915`, six commits, no PR. It lands after the nbserver work.
 4. The creature turn holds the holder, the runtime lock and the lane while it computes
    (`monster_profile_cycle.rs:348`, 23 s of about 110 s holder time in a run of 404 s).
 5. Smaller findings: every step reads the ground from the database (about 100 ms); `current_session_at` runs two
