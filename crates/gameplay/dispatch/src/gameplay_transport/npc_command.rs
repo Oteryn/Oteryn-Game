@@ -33,6 +33,15 @@ use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::bank::BankCoinFacts;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 
+/// Test builds print which exit refused; production builds are unchanged.
+macro_rules! diag_npc_rejected {
+    () => {{
+        #[cfg(test)]
+        eprintln!("diag npc_talk rejected line={}", line!());
+        NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+    }};
+}
+
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
 pub(super) fn travel_failure_kind(
@@ -1215,7 +1224,6 @@ pub(super) async fn npc_bank_talk(
         unknown: true,
         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     };
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
     let reply = |text| NpcConversations::bank_reply(&intent, text);
     let reference = CommandId::new(command.command_id)
         .ok()
@@ -1224,10 +1232,10 @@ pub(super) async fn npc_bank_talk(
         let Some(permit) = admission.optional_spell_lane_permit().await else {
             // The lane's retained work belongs to an earlier operation. This NPC
             // command has attempted no mutation and has no retained invocation yet.
-            return rejected();
+            return diag_npc_rejected!();
         };
         if !admission.states.player_trades.physical_service(session) {
-            return rejected();
+            return diag_npc_rejected!();
         }
         Some(permit)
     } else {
@@ -1309,7 +1317,7 @@ pub(super) async fn npc_bank_talk(
                     .is_some_and(|copy| rewards::accepts_parcel(site, copy.tracks()))
             });
         if !eligible {
-            return rejected();
+            return diag_npc_rejected!();
         }
     }
     let mut ordinary = conversations.talk_admitted(
@@ -1400,7 +1408,7 @@ pub(super) async fn npc_bank_talk(
                 }
                 return outcome;
             }
-            return rejected();
+            return diag_npc_rejected!();
         }
         if let Some(outcome) = robbery {
             return outcome;
@@ -1579,7 +1587,7 @@ pub(super) async fn npc_bank_talk(
         };
         let quest_level = if needs_quest_quote {
             let Some(fence) = command.item_fence else {
-                return rejected();
+                return diag_npc_rejected!();
             };
             admission
                 .root
@@ -1610,7 +1618,7 @@ pub(super) async fn npc_bank_talk(
                 .try_lock()
                 .map_or(true, |states| states.is_dead(actor))
         {
-            return rejected();
+            return diag_npc_rejected!();
         }
         if admission.states.npc_conversations.current_npc(
             &admission.states.chat,
@@ -1620,7 +1628,7 @@ pub(super) async fn npc_bank_talk(
             &intent,
         ) != context
         {
-            return rejected();
+            return diag_npc_rejected!();
         }
         (inventory, skip_opening, quest_now, quest_level)
     } else {
@@ -1875,12 +1883,12 @@ pub(super) async fn npc_bank_talk(
             &runtime,
             received_at,
         ) {
-            return rejected();
+            return diag_npc_rejected!();
         }
         return ordinary;
     };
     let (Some(fence), Some(reference)) = (command.item_fence, reference) else {
-        return rejected();
+        return diag_npc_rejected!();
     };
     let guild_conversation = guild_bank::Conversation {
         intent: &intent,
@@ -1897,7 +1905,7 @@ pub(super) async fn npc_bank_talk(
                 if _trade_permit.is_none()
                     || !admission.states.player_trades.physical_service(session)
                 {
-                    return rejected();
+                    return diag_npc_rejected!();
                 }
                 drop(runtime);
                 guild_bank::commit(admission, guild_conversation, amount, recipient).await
@@ -1906,7 +1914,7 @@ pub(super) async fn npc_bank_talk(
     }
     let world_id = fence.runtime_scope.world_id();
     let Ok(world) = crate::domain::WorldId::from_bytes(*world_id.as_bytes()) else {
-        return rejected();
+        return diag_npc_rejected!();
     };
     let context = BankDialogueContext {
         session,
@@ -1940,7 +1948,7 @@ pub(super) async fn npc_bank_talk(
         };
         let Some(request) = bank_request(&operation, pending.coins, session, command.command_id)
         else {
-            return rejected();
+            return diag_npc_rejected!();
         };
         let source = BankNpcSource {
             command: reference,
@@ -2030,11 +2038,11 @@ pub(super) async fn npc_bank_talk(
                     &intent,
                 ) != Some((catalogue_revision, conversation_generation, npc_key.clone()))
                 {
-                    return rejected();
+                    return diag_npc_rejected!();
                 }
                 return reply(bank_robbery::clue(&npc_key).into());
             }
-            Err(_) => return rejected(),
+            Err(_) => return diag_npc_rejected!(),
         };
         drop(enqueue_retry);
         if matches!(
@@ -2133,7 +2141,7 @@ pub(super) async fn npc_bank_talk(
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
         else {
-            return rejected();
+            return diag_npc_rejected!();
         };
         match admission
             .root
@@ -2150,13 +2158,13 @@ pub(super) async fn npc_bank_talk(
                     crystal,
                     backpack,
                 }),
-                Err(_) => return rejected(),
+                Err(_) => return diag_npc_rejected!(),
             },
             Ok(None) => None,
             Err(crate::durability::item_transfer::ItemTransferError::Unavailable(_)) => {
                 return unknown();
             }
-            Err(_) => return rejected(),
+            Err(_) => return diag_npc_rejected!(),
         }
     } else {
         None
@@ -2194,7 +2202,7 @@ pub(super) async fn npc_bank_talk(
         Ok(preview) => preview,
         Err(BankError::Unavailable(_)) => return unknown(),
         Err(BankError::Suspended) => return reply(bank_robbery::clue(&npc_key).into()),
-        Err(_) => return rejected(),
+        Err(_) => return diag_npc_rejected!(),
     };
     runtime = admission.runtime.lock().await;
     if admission.states.npc_conversations.current_bank(
@@ -2205,7 +2213,7 @@ pub(super) async fn npc_bank_talk(
         &intent,
     ) != Some((catalogue_revision, conversation_generation, npc_key.clone()))
     {
-        return rejected();
+        return diag_npc_rejected!();
     }
     if matches!(parsed, BankNpcIntent::Balance) {
         return bank_balance::reply(&intent, preview.balance, preview.house_reserved);
@@ -2222,7 +2230,7 @@ pub(super) async fn npc_bank_talk(
         return reply(bank_npc::refusal_reply(refusal).into());
     }
     let operation = match parsed {
-        BankNpcIntent::Balance => return rejected(),
+        BankNpcIntent::Balance => return diag_npc_rejected!(),
         BankNpcIntent::AskAmount(kind) => {
             return conversations.ask_bank_amount(
                 &intent,
@@ -2260,7 +2268,7 @@ pub(super) async fn npc_bank_talk(
     let Ok(confirmation) =
         BankConfirmation::new(operation, context, admission.owner_now().get() / 1000)
     else {
-        return rejected();
+        return diag_npc_rejected!();
     };
     if !admission.states.npc_conversations.prompt_bank(
         session,
@@ -2273,7 +2281,7 @@ pub(super) async fn npc_bank_talk(
             coins,
         },
     ) {
-        return rejected();
+        return diag_npc_rejected!();
     }
     reply(line)
 }

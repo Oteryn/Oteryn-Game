@@ -196,6 +196,12 @@ pub(super) fn park_retry(
             .ok_or(ServeEnd::Disconnected)?;
     }
     let command_type = command.command_type;
+    #[cfg(test)]
+    eprintln!(
+        "diag command_parked id={} type={command_type} issued_write={}",
+        command.command_id,
+        write.has_issued_write(),
+    );
     if write.has_issued_write()
         && admission.issued_recovery_deadline.is_none()
         && (item_receipt(command_type)

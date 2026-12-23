@@ -484,6 +484,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Lock order (§1.2): the lane before any Channel guard.
         let Some(permit) = self.optional_spell_lane_permit().await else {
+            #[cfg(test)]
+            eprintln!("diag source_item_deadlines skipped=no_lane_permit");
             return;
         };
         let (scope, generation, now) = {
@@ -526,6 +528,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 now.saturating_add(next_ms.saturating_mul(1000))
                     .max(deadline_clock_us(self.clock_origin).saturating_add(1_000)),
             );
+        }
+        #[cfg(test)]
+        match &result {
+            Ok((count, next)) => {
+                if *count != 0 {
+                    eprintln!("diag source_item_deadlines retired={count} next_ms={next:?}");
+                }
+            }
+            Err(error) => eprintln!("diag source_item_deadlines error={error:?}"),
         }
         let holder_unavailable = matches!(
             &result,

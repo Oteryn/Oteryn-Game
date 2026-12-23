@@ -10,6 +10,15 @@ use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// Test builds print which exit refused; production builds are unchanged.
+macro_rules! diag_npc_rejected {
+    () => {{
+        #[cfg(test)]
+        eprintln!("diag quest_dialogue rejected line={}", line!());
+        NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+    }};
+}
+
 pub(super) type Context = (u64, u64, String);
 
 /// The donor NPC's one topic and optional held configuration identity. A named
@@ -629,10 +638,9 @@ pub(super) async fn apply(
     intent: NpcTalkIntent,
     mut step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
     let unknown = || NpcTalkOutcome {
         unknown: true,
-        ..rejected()
+        ..diag_npc_rejected!()
     };
     if step.context.2 == "oteryn:npc.cledwyn"
         && step.transition.is_none()
@@ -640,7 +648,7 @@ pub(super) async fn apply(
     {
         use crate::domain::appearance::AppearanceContent;
         let Some((_, content)) = admission.appearance_context() else {
-            return rejected();
+            return diag_npc_rejected!();
         };
         let Some(fence) = super::super::character_gameplay_fence::current(
             admission,
@@ -649,7 +657,7 @@ pub(super) async fn apply(
         )
         .await
         else {
-            return rejected();
+            return diag_npc_rejected!();
         };
         let Ok(state) = admission
             .root
@@ -705,10 +713,10 @@ pub(super) async fn apply(
                 &intent,
             ) != Some(step.context.clone())
         {
-            return rejected();
+            return diag_npc_rejected!();
         }
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
-            return rejected();
+            return diag_npc_rejected!();
         };
         let state = sessions.entry(command.game_session_id).or_default();
         if matches!(state.catalogue, Some(catalogue::Pending::Commit { .. })) {
@@ -717,7 +725,7 @@ pub(super) async fn apply(
         if state.quest_dialogue.pending.is_some()
             || state.quest_dialogue.topic(&step.context) != step.topic
         {
-            return rejected();
+            return diag_npc_rejected!();
         }
         if step.refused && step.failure_topic.is_some() {
             state.quest_dialogue.reward_request = None;
@@ -746,7 +754,7 @@ pub(super) async fn apply(
         CommandId::new(command.command_id),
         admission.quest_catalogue.as_ref(),
     ) else {
-        return rejected();
+        return diag_npc_rejected!();
     };
     let reward_callback =
         oteryn_gameplay_quests::quest::reward_callbacks::resolved_callbacks(catalogue)
@@ -758,7 +766,7 @@ pub(super) async fn apply(
     let trade_permit = if changes_inventory {
         // The offer owner and this writer share the lane, including the commit.
         let Some(permit) = admission.optional_spell_lane_permit().await else {
-            return rejected();
+            return diag_npc_rejected!();
         };
         Some(permit)
     } else {
@@ -774,7 +782,7 @@ pub(super) async fn apply(
         Err(error) => return error.reply(&intent, command, "quest_dialogue_fence"),
     };
     if fence.item_fence() != item_fence {
-        return rejected();
+        return diag_npc_rejected!();
     }
     let actor_conditions = {
         let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
@@ -803,7 +811,7 @@ pub(super) async fn apply(
                         && lease.generation() == fence.character_lease_generation
                 })
         {
-            return rejected();
+            return diag_npc_rejected!();
         }
         admission
             .active_generation
@@ -844,7 +852,7 @@ pub(super) async fn apply(
             .player_trades
             .physical_service(command.game_session_id)
     {
-        return rejected();
+        return diag_npc_rejected!();
     }
     let request = QuestTransitionRequest {
         transition_key: transition,
@@ -852,7 +860,7 @@ pub(super) async fn apply(
     };
     {
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
-            return rejected();
+            return diag_npc_rejected!();
         };
         let state = sessions.entry(command.game_session_id).or_default();
         if state.quest_dialogue.pending.is_some()
@@ -861,7 +869,7 @@ pub(super) async fn apply(
             return unknown();
         }
         if state.quest_dialogue.topic(&step.context) != step.topic {
-            return rejected();
+            return diag_npc_rejected!();
         }
         // Switching away from an offer retires it even if the writer refuses.
         if step.clear_topic_before_transition {
@@ -905,7 +913,7 @@ pub(super) async fn apply(
             .and_then(|g| g.native_gameplay())
         else {
             finish(admission, command.game_session_id, Completion::Refused);
-            return rejected();
+            return diag_npc_rejected!();
         };
         let weights =
             super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
@@ -1069,7 +1077,7 @@ pub(super) async fn apply(
                 known_refusal(reason, key, step.failure_topic, step.failure_reply);
             finish(admission, command.game_session_id, completion);
             if failure_reply.is_empty() {
-                return rejected();
+                return diag_npc_rejected!();
             }
             let rendered = reply(
                 &admission.states.chat,

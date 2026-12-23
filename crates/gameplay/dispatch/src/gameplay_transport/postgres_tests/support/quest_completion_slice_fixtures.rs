@@ -69,7 +69,8 @@ pub(super) async fn exercise(
             for (id, text) in [(88001, "hi"), (88002, "talk"), (88003, "task")] {
                 assert_eq!(
                     qengine_rewards_fixtures::talk(owner, admitted, npc, id, text).await?,
-                    NpcIntentDisposition::Ok
+                    NpcIntentDisposition::Ok,
+                    "first loop: talk {id} {text:?}"
                 );
             }
             assert_eq!(
@@ -91,7 +92,8 @@ pub(super) async fn exercise(
             for (id, text) in [(88004, "talk"), (88005, "task")] {
                 assert_eq!(
                     qengine_rewards_fixtures::talk(owner, admitted, npc, id, text).await?,
-                    NpcIntentDisposition::Ok
+                    NpcIntentDisposition::Ok,
+                    "second loop: talk {id} {text:?}"
                 );
             }
             assert_eq!(track(h, &ward).await?, Some(2));
