@@ -8,7 +8,7 @@
   "families": {
     "Ability": {
       "index": "content/abilities/definitions/index.json",
-      "records": 7805
+      "records": 7818
     },
     "Behavior": {
       "index": "content/behaviors/index.json",
@@ -32,7 +32,7 @@
     },
     "Effect": {
       "index": "content/abilities/effects/index.json",
-      "records": 6149
+      "records": 6162
     },
     "Encounter": {
       "index": "content/encounters/definitions/index.json",
@@ -44,7 +44,7 @@
     },
     "Formula": {
       "index": "content/abilities/formulas/index.json",
-      "records": 6488
+      "records": 6501
     },
     "Item": {
       "index": "content/items/index.json",
@@ -52,7 +52,7 @@
     },
     "Loot": {
       "index": "content/loot/index.json",
-      "records": 1360
+      "records": 1361
     },
     "Mount": {
       "index": "content/cosmetics/mounts/index.json",
@@ -92,7 +92,7 @@
     },
     "Service.Trade": {
       "index": "content/services/trade/index.json",
-      "records": 329
+      "records": 342
     },
     "Service.Travel": {
       "index": "content/services/travel/index.json",
@@ -154,7 +154,7 @@
       "path": "content/abilities/definitions/abilities-07000-07499.json"
     },
     {
-      "path": "content/abilities/definitions/abilities-07500-07804.json"
+      "path": "content/abilities/definitions/abilities-07500-07817.json"
     },
     {
       "path": "content/abilities/definitions/index.json"
@@ -208,7 +208,7 @@
       "path": "content/abilities/effects/effects-05500-05999.json"
     },
     {
-      "path": "content/abilities/effects/effects-06000-06148.json"
+      "path": "content/abilities/effects/effects-06000-06161.json"
     },
     {
       "path": "content/abilities/effects/index.json"
@@ -253,7 +253,10 @@
       "path": "content/abilities/formulas/formulas-05500-05999.json"
     },
     {
-      "path": "content/abilities/formulas/formulas-06000-06487.json"
+      "path": "content/abilities/formulas/formulas-06000-06499.json"
+    },
+    {
+      "path": "content/abilities/formulas/formulas-06500-06500.json"
     },
     {
       "path": "content/abilities/formulas/index.json"
@@ -655,7 +658,7 @@
       "path": "content/loot/loot-00500-00999.json"
     },
     {
-      "path": "content/loot/loot-01000-01359.json"
+      "path": "content/loot/loot-01000-01360.json"
     },
     {
       "path": "content/npcs/definitions/index.json"
@@ -772,7 +775,7 @@
       "path": "content/services/trade/trade-00000-00323.json"
     },
     {
-      "path": "content/services/trade/trade-00324-00328.json"
+      "path": "content/services/trade/trade-00324-00341.json"
     },
     {
       "path": "content/services/travel/index.json"
@@ -957,10 +960,10 @@
             "dependencies": "tools/content-schema/spell-authoring/spell-dependencies.schema.json",
             "manifest": "tools/content-schema/monster-authoring/monster-import-readiness.schema.json"
           },
-          "sha256": "2f63e3bcf1cfe52d7c5855e2e6ff2738874a63af21d4fa10fe692a046695237d",
+          "sha256": "b450ab0df3160dd404c50a5e8692427f16613cbf5939f302d8223714f2e7363d",
           "source_selection": {
             "path": "content/abilities/definitions/player-spell-selection.json",
-            "sha256": "8e219cdf4513a60e89e730f967b3f2527fb031f379304018ec0d6fc66f14aebf"
+            "sha256": "d98da7bf6763fbace5bf43c83ab3506abe6b36d4157b1545540696e5321f54fb"
           }
         },
         {
@@ -972,7 +975,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/abilities/items"
           },
-          "sha256": "7ba8b708baeaf7365f7c134383f6a6d76d9a13bc18291f42b168afc1a66a031a"
+          "sha256": "28e18573157f48097c2f92dab6ea30cea79ef128d88c6921c8db3432300604fa"
         },
         {
           "creates_canonical_identities": false,
@@ -1011,7 +1014,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "57633dbf46dd8364c25ee7cf756cd458db0b950ecc8c6a432060e06e306a59c3"
+          "sha256": "fcea1de7dfb5632a590fdf8e54aee929c8e745e5e0fb70ce0747e770af41d7af"
         },
         {
           "creates_canonical_identities": false,
@@ -1049,7 +1052,7 @@
             "kind": "source_validator",
             "path": "tools/content-schema/native-gameplay/test_presentation_bindings.py"
           },
-          "sha256": "4029008dac19c92d9bcc1fbe8806100b8b80c392b7426cb59ed73b8b90273931"
+          "sha256": "0d93e43d475c721ea2360e1f5b74265c67d81cf3507e3259384fea23ec43e0ba"
         }
       ],
       "Effect": [
@@ -1062,7 +1065,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/effects/items"
           },
-          "sha256": "061cc1d7fe1b1d0e186719f68ec84185d070ff31ffb77c64330c79aea12594d0"
+          "sha256": "347dc5646099471a748eb7ab56f1edd092ae4882a798ec842900c24bf41c616d"
         }
       ],
       "Formula": [
@@ -1075,7 +1078,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/formulas/items"
           },
-          "sha256": "236fb0e10f0ff6d3bed9307ad6245423b7afed4fcb00b663c96db35a955cadb7"
+          "sha256": "08d6f7d5b7d33d0fe015cf270484e72472479762f3da29727bad00d337829456"
         }
       ],
       "Item": [
@@ -1090,7 +1093,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "4b4fda5a6dcf6e787f1791561db48660e47fe4eff3a3f371a6a4e0eb33058fc1"
+          "sha256": "f0b0fc3882d207a1f4ebe35a68c344e4653c17f1e8b6db5fc8e0b60f5a170435"
         },
         {
           "creates_canonical_identities": false,
@@ -1103,7 +1106,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "ca61fd85ba5082ccc4829d9f5451eeb95834e95181b0bde59384c4456f0e44ea"
+          "sha256": "e8137623fbfeaa17d8e8c0c4a184d60164438357fc02991ad3721e9cb4887b39"
         }
       ],
       "Presentation": [

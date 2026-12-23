@@ -1150,8 +1150,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 3500,
-                "minimum": 2500
+                "maximum": 4300,
+                "minimum": 1200
               }
             },
             "target": {
@@ -2089,7 +2089,6 @@
                       "kind": "Executable"
                     }
                   ],
-                  "impact_cue": "canary.sound:effect/2034",
                   "kind": "Spell",
                   "needs_direction": false,
                   "needs_target": true,
@@ -2245,8 +2244,8 @@
                       "key": "oteryn:ability.creature.bloated_man_maggot.attack-3",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 200000,
-                    "interval_ms": 2500
+                    "chance_ppm": 150000,
+                    "interval_ms": 2000
                   },
                   {
                     "ability": {
@@ -2254,7 +2253,7 @@
                       "key": "oteryn:ability.creature.bloated_man_maggot.attack-4",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 200000,
+                    "chance_ppm": 150000,
                     "interval_ms": 2000
                   },
                   {
@@ -2490,10 +2489,7 @@
             "data": {
               "kind": "Effect",
               "profile": {
-                "damage_type": "physical",
-                "mitigated_by": [
-                  "Armor"
-                ],
+                "damage_type": "death",
                 "presentation": {
                   "impact_asset_binding": "canary.appearance:effect/ghostly_bite"
                 }
@@ -2576,8 +2572,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1700,
-                "minimum": 1400
+                "maximum": 1800,
+                "minimum": 1100
               }
             },
             "target": {
@@ -2591,8 +2587,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1900,
-                "minimum": 1400
+                "maximum": 1650,
+                "minimum": 1100
               }
             },
             "target": {
@@ -2606,8 +2602,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1550,
-                "minimum": 1400
+                "maximum": 1650,
+                "minimum": 1100
               }
             },
             "target": {
@@ -2885,8 +2881,8 @@
                   "key": "oteryn:ability.creature.bloated_man_maggot.attack-3",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 200000,
-                "interval_ms": 2500
+                "chance_ppm": 150000,
+                "interval_ms": 2000
               },
               {
                 "ability": {
@@ -2894,7 +2890,7 @@
                   "key": "oteryn:ability.creature.bloated_man_maggot.attack-4",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 200000,
+                "chance_ppm": 150000,
                 "interval_ms": 2000
               },
               {
@@ -4900,7 +4896,7 @@
                       "revision": "definition-r1"
                     },
                     "chance_ppm": 200000,
-                    "interval_ms": 2500
+                    "interval_ms": 1500
                   },
                   {
                     "ability": {
@@ -5505,7 +5501,7 @@
                   "revision": "definition-r1"
                 },
                 "chance_ppm": 200000,
-                "interval_ms": 2500
+                "interval_ms": 1500
               },
               {
                 "ability": {
@@ -7458,7 +7454,7 @@
               "profile": {
                 "formula": "Range",
                 "maximum": 1750,
-                "minimum": 1400
+                "minimum": 1100
               }
             },
             "target": {
@@ -7472,8 +7468,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1600,
-                "minimum": 1000
+                "maximum": 1700,
+                "minimum": 1100
               }
             },
             "target": {
@@ -9517,7 +9513,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1600,
+                "maximum": 1800,
                 "minimum": 1500
               }
             },
@@ -10549,7 +10545,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1100,
+                "maximum": 1200,
                 "minimum": 0
               }
             },
@@ -17666,6 +17662,39 @@
               "profile": {
                 "details": {
                   "area": {
+                    "length_tiles": 6,
+                    "shape": "Beam",
+                    "spread_tiles": 0
+                  },
+                  "effects": [
+                    {
+                      "effect": {
+                        "family": "Effect",
+                        "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+                        "revision": "definition-r1"
+                      },
+                      "kind": "Executable"
+                    }
+                  ],
+                  "kind": "Spell",
+                  "needs_direction": true,
+                  "needs_target": false,
+                  "range_tiles": 0
+                }
+              }
+            },
+            "target": {
+              "family": "Ability",
+              "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Ability",
+              "profile": {
+                "details": {
+                  "area": {
                     "north": [
                       "......x......",
                       "....xxxxx....",
@@ -17922,6 +17951,15 @@
                     },
                     "chance_ppm": 150000,
                     "interval_ms": 2000
+                  },
+                  {
+                    "ability": {
+                      "family": "Ability",
+                      "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
+                      "revision": "definition-r1"
+                    },
+                    "chance_ppm": 250000,
+                    "interval_ms": 2000
                   }
                 ],
                 "movement": {
@@ -18002,6 +18040,11 @@
                   {
                     "family": "Ability",
                     "key": "oteryn:ability.creature.elder_bloodjaw.attack-6",
+                    "revision": "definition-r1"
+                  },
+                  {
+                    "family": "Ability",
+                    "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
                     "revision": "definition-r1"
                   },
                   {
@@ -18122,6 +18165,22 @@
             "data": {
               "kind": "Effect",
               "profile": {
+                "damage_type": "life_drain",
+                "presentation": {
+                  "impact_asset_binding": "canary.appearance:effect/drawblood"
+                }
+              }
+            },
+            "target": {
+              "family": "Effect",
+              "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Effect",
+              "profile": {
                 "damage_type": "death",
                 "presentation": {
                   "impact_asset_binding": "canary.appearance:effect/smallclouds"
@@ -18152,8 +18211,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 490,
-                "minimum": 0
+                "maximum": 690,
+                "minimum": 300
               }
             },
             "target": {
@@ -18182,8 +18241,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 135,
-                "minimum": 65
+                "maximum": 2500,
+                "minimum": 2100
               }
             },
             "target": {
@@ -18212,6 +18271,21 @@
             "target": {
               "family": "Formula",
               "key": "oteryn:formula.creature.elder_bloodjaw.attack-6-1",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Formula",
+              "profile": {
+                "formula": "Range",
+                "maximum": 2000,
+                "minimum": 1500
+              }
+            },
+            "target": {
+              "family": "Formula",
+              "key": "oteryn:formula.creature.elder_bloodjaw.corrected-life-wave-1",
               "revision": "definition-r1"
             }
           }
@@ -18276,6 +18350,21 @@
             "identity": {
               "family": "Ability",
               "key": "oteryn:ability.creature.elder_bloodjaw.attack-6",
+              "revision": "definition-r1"
+            },
+            "kind": "Ability"
+          },
+          {
+            "effects": [
+              {
+                "family": "Effect",
+                "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+                "revision": "definition-r1"
+              }
+            ],
+            "identity": {
+              "family": "Ability",
+              "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
               "revision": "definition-r1"
             },
             "kind": "Ability"
@@ -18374,6 +18463,21 @@
             "effect_family": "Damage",
             "formula": {
               "family": "Formula",
+              "key": "oteryn:formula.creature.elder_bloodjaw.corrected-life-wave-1",
+              "revision": "definition-r1"
+            },
+            "identity": {
+              "family": "Effect",
+              "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+              "revision": "definition-r1"
+            },
+            "kind": "Effect"
+          },
+          {
+            "client_projection": "ServerOnly",
+            "effect_family": "Damage",
+            "formula": {
+              "family": "Formula",
               "key": "oteryn:formula.creature.caster-magnitude",
               "revision": "definition-r1"
             },
@@ -18420,6 +18524,14 @@
             "identity": {
               "family": "Formula",
               "key": "oteryn:formula.creature.elder_bloodjaw.attack-6-1",
+              "revision": "definition-r1"
+            },
+            "kind": "Formula"
+          },
+          {
+            "identity": {
+              "family": "Formula",
+              "key": "oteryn:formula.creature.elder_bloodjaw.corrected-life-wave-1",
               "revision": "definition-r1"
             },
             "kind": "Formula"
@@ -18487,6 +18599,15 @@
                   "revision": "definition-r1"
                 },
                 "chance_ppm": 150000,
+                "interval_ms": 2000
+              },
+              {
+                "ability": {
+                  "family": "Ability",
+                  "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
+                  "revision": "definition-r1"
+                },
+                "chance_ppm": 250000,
                 "interval_ms": 2000
               }
             ],
@@ -18573,6 +18694,11 @@
               {
                 "family": "Ability",
                 "key": "oteryn:ability.creature.elder_bloodjaw.attack-6",
+                "revision": "definition-r1"
+              },
+              {
+                "family": "Ability",
+                "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
                 "revision": "definition-r1"
               },
               {
@@ -20883,7 +21009,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1150,
+                "maximum": 950,
                 "minimum": 0
               }
             },
@@ -20898,8 +21024,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1900,
-                "minimum": 1800
+                "maximum": 1400,
+                "minimum": 900
               }
             },
             "target": {
@@ -20913,8 +21039,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1700,
-                "minimum": 1700
+                "maximum": 1500,
+                "minimum": 900
               }
             },
             "target": {
@@ -20928,8 +21054,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1300,
-                "minimum": 1100
+                "maximum": 1700,
+                "minimum": 900
               }
             },
             "target": {
@@ -22375,8 +22501,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1500,
-                "minimum": 800
+                "maximum": 5600,
+                "minimum": 400
               }
             },
             "target": {
@@ -23261,7 +23387,7 @@
                     "paralyze"
                   ],
                   "critical_chance_ppm": 0,
-                  "defense": 65,
+                  "defense": 60,
                   "display_name": "Mushroom",
                   "flags": {
                     "attackable": true,
@@ -23581,7 +23707,7 @@
                 "paralyze"
               ],
               "critical_chance_ppm": 0,
-              "defense": 65,
+              "defense": 60,
               "display_name": "Mushroom",
               "flags": {
                 "attackable": true,
@@ -25420,8 +25546,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1600,
-                "minimum": 1500
+                "maximum": 1800,
+                "minimum": 800
               }
             },
             "target": {
@@ -25450,7 +25576,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1550,
+                "maximum": 1750,
                 "minimum": 1400
               }
             },
@@ -28050,7 +28176,7 @@
                     "damage_type": "death",
                     "percent": {
                       "denominator": 1,
-                      "numerator": 50
+                      "numerator": 60
                     }
                   },
                   {
@@ -28772,7 +28898,7 @@
                 "damage_type": "death",
                 "percent": {
                   "denominator": 1,
-                  "numerator": 50
+                  "numerator": 60
                 }
               },
               {
@@ -28989,9 +29115,8 @@
               "profile": {
                 "details": {
                   "area": {
-                    "length_tiles": 8,
-                    "shape": "Beam",
-                    "spread_tiles": 3
+                    "radius_tiles": 4,
+                    "shape": "Circle"
                   },
                   "effects": [
                     {
@@ -29004,7 +29129,7 @@
                     }
                   ],
                   "kind": "Spell",
-                  "needs_direction": true,
+                  "needs_direction": false,
                   "needs_target": false,
                   "range_tiles": 0
                 }
@@ -29013,6 +29138,38 @@
             "target": {
               "family": "Ability",
               "key": "oteryn:ability.creature.sopping_corpus.attack-6",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Ability",
+              "profile": {
+                "details": {
+                  "area": {
+                    "radius_tiles": 4,
+                    "shape": "Circle"
+                  },
+                  "effects": [
+                    {
+                      "effect": {
+                        "family": "Effect",
+                        "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
+                        "revision": "definition-r1"
+                      },
+                      "kind": "Executable"
+                    }
+                  ],
+                  "kind": "Spell",
+                  "needs_direction": false,
+                  "needs_target": false,
+                  "range_tiles": 0
+                }
+              }
+            },
+            "target": {
+              "family": "Ability",
+              "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
               "revision": "definition-r1"
             }
           },
@@ -29177,7 +29334,7 @@
                       "key": "oteryn:ability.creature.sopping_corpus.attack-6",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 200000,
+                    "chance_ppm": 150000,
                     "interval_ms": 2000
                   },
                   {
@@ -29192,6 +29349,15 @@
                       "maximum": 1200,
                       "minimum": 1000
                     }
+                  },
+                  {
+                    "ability": {
+                      "family": "Ability",
+                      "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
+                      "revision": "definition-r1"
+                    },
+                    "chance_ppm": 150000,
+                    "interval_ms": 2000
                   }
                 ],
                 "movement": {
@@ -29273,6 +29439,11 @@
                   {
                     "family": "Ability",
                     "key": "oteryn:ability.creature.sopping_corpus.attack-6",
+                    "revision": "definition-r1"
+                  },
+                  {
+                    "family": "Ability",
+                    "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
                     "revision": "definition-r1"
                   },
                   {
@@ -29391,7 +29562,7 @@
                     "damage_type": "holy",
                     "percent": {
                       "denominator": 1,
-                      "numerator": 5
+                      "numerator": -5
                     }
                   },
                   {
@@ -29514,13 +29685,29 @@
               "profile": {
                 "damage_type": "earth",
                 "presentation": {
-                  "impact_asset_binding": "canary.appearance:effect/poisonarea"
+                  "impact_asset_binding": "canary.appearance:effect/mortarea"
                 }
               }
             },
             "target": {
               "family": "Effect",
               "key": "oteryn:effect.creature.sopping_corpus.attack-6",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Effect",
+              "profile": {
+                "damage_type": "death",
+                "presentation": {
+                  "impact_asset_binding": "canary.appearance:effect/hitarea"
+                }
+              }
+            },
+            "target": {
+              "family": "Effect",
+              "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
               "revision": "definition-r1"
             }
           },
@@ -29649,13 +29836,28 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
+                "maximum": 1600,
+                "minimum": 1400
+              }
+            },
+            "target": {
+              "family": "Formula",
+              "key": "oteryn:formula.creature.sopping_corpus.attack-6-1",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Formula",
+              "profile": {
+                "formula": "Range",
                 "maximum": 1500,
                 "minimum": 1200
               }
             },
             "target": {
               "family": "Formula",
-              "key": "oteryn:formula.creature.sopping_corpus.attack-6-1",
+              "key": "oteryn:formula.creature.sopping_corpus.corrected-death-ring-1",
               "revision": "definition-r1"
             }
           }
@@ -29747,6 +29949,21 @@
             "identity": {
               "family": "Ability",
               "key": "oteryn:ability.creature.sopping_corpus.attack-6",
+              "revision": "definition-r1"
+            },
+            "kind": "Ability"
+          },
+          {
+            "effects": [
+              {
+                "family": "Effect",
+                "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
+                "revision": "definition-r1"
+              }
+            ],
+            "identity": {
+              "family": "Ability",
+              "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
               "revision": "definition-r1"
             },
             "kind": "Ability"
@@ -29909,6 +30126,21 @@
             "effect_family": "Damage",
             "formula": {
               "family": "Formula",
+              "key": "oteryn:formula.creature.sopping_corpus.corrected-death-ring-1",
+              "revision": "definition-r1"
+            },
+            "identity": {
+              "family": "Effect",
+              "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
+              "revision": "definition-r1"
+            },
+            "kind": "Effect"
+          },
+          {
+            "client_projection": "ServerOnly",
+            "effect_family": "Damage",
+            "formula": {
+              "family": "Formula",
               "key": "oteryn:formula.creature.caster-magnitude",
               "revision": "definition-r1"
             },
@@ -29989,6 +30221,14 @@
               "revision": "definition-r1"
             },
             "kind": "Formula"
+          },
+          {
+            "identity": {
+              "family": "Formula",
+              "key": "oteryn:formula.creature.sopping_corpus.corrected-death-ring-1",
+              "revision": "definition-r1"
+            },
+            "kind": "Formula"
           }
         ]
       },
@@ -30061,7 +30301,7 @@
                   "key": "oteryn:ability.creature.sopping_corpus.attack-6",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 200000,
+                "chance_ppm": 150000,
                 "interval_ms": 2000
               },
               {
@@ -30076,6 +30316,15 @@
                   "maximum": 1200,
                   "minimum": 1000
                 }
+              },
+              {
+                "ability": {
+                  "family": "Ability",
+                  "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
+                  "revision": "definition-r1"
+                },
+                "chance_ppm": 150000,
+                "interval_ms": 2000
               }
             ],
             "movement": {
@@ -30162,6 +30411,11 @@
               {
                 "family": "Ability",
                 "key": "oteryn:ability.creature.sopping_corpus.attack-6",
+                "revision": "definition-r1"
+              },
+              {
+                "family": "Ability",
+                "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
                 "revision": "definition-r1"
               },
               {
@@ -30280,7 +30534,7 @@
                 "damage_type": "holy",
                 "percent": {
                   "denominator": 1,
-                  "numerator": 5
+                  "numerator": -5
                 }
               },
               {
@@ -31195,8 +31449,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1500,
-                "minimum": 800
+                "maximum": 5300,
+                "minimum": 900
               }
             },
             "target": {
@@ -32531,7 +32785,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1200,
+                "maximum": 1400,
                 "minimum": 1200
               }
             },
@@ -33624,8 +33878,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1650,
-                "minimum": 1400
+                "maximum": 1850,
+                "minimum": 1100
               }
             },
             "target": {
@@ -33639,7 +33893,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1500,
+                "maximum": 1700,
                 "minimum": 1100
               }
             },
@@ -33654,7 +33908,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1700,
+                "maximum": 1900,
                 "minimum": 1400
               }
             },
@@ -34482,5 +34736,5 @@
       }
     }
   ],
-  "source_definitions_sha256": "7845a938897e25a2afecc21311a3076067061daebd1e2cfe782c64389b65016e"
+  "source_definitions_sha256": "80532927118d9dc734d575ea79d9904c9a3af78ebce3dcd4abb60058152f810d"
 }

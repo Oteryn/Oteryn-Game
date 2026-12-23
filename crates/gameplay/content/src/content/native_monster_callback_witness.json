@@ -49237,7 +49237,7 @@
     }
   ],
   "schema": "OTERYN_NATIVE_MONSTER_CALLBACKS/v1",
-  "source_definitions_sha256": "7845a938897e25a2afecc21311a3076067061daebd1e2cfe782c64389b65016e",
+  "source_definitions_sha256": "80532927118d9dc734d575ea79d9904c9a3af78ebce3dcd4abb60058152f810d",
   "source_events": [
     {
       "name": "YalahariHealth",

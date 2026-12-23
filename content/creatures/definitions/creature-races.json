@@ -991,7 +991,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "fire",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/quests/no_rest_for_the_wicked/bosses/arbaziloth.lua",
         "repository": "opentibiabr/canary",
@@ -2721,7 +2721,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "fire",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/demons/brinebrute_inferniarch.lua",
         "repository": "opentibiabr/canary",
@@ -2777,7 +2777,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "fire",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/demons/broodrider_inferniarch.lua",
         "repository": "opentibiabr/canary",
@@ -3604,7 +3604,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "undead",
+      "race": "chocolate",
       "source": {
         "path": "data-otservbr-global/monster/slimes/chocolate_blob.lua",
         "repository": "opentibiabr/canary",
@@ -10632,7 +10632,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "fire",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/demons/gorger_inferniarch.lua",
         "repository": "opentibiabr/canary",
@@ -11676,7 +11676,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "fire",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/demons/hellhunter_inferniarch.lua",
         "repository": "opentibiabr/canary",
@@ -11910,7 +11910,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "undead",
+      "race": "candy",
       "source": {
         "path": "data-otservbr-global/monster/elementals/honey_elemental.lua",
         "repository": "opentibiabr/canary",
@@ -14668,7 +14668,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "venom",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/quests/grave_danger/magnor_mournbringer.lua",
         "repository": "opentibiabr/canary",
@@ -17090,7 +17090,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "undead",
+      "race": "venom",
       "source": {
         "path": "data-otservbr-global/monster/quests/rotten_blood/mushroom.lua",
         "repository": "opentibiabr/canary",
@@ -17282,7 +17282,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "venom",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/quests/grave_danger/nargol_the_impaler.lua",
         "repository": "opentibiabr/canary",
@@ -20588,7 +20588,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "venom",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/quests/grave_danger/rewar_the_bloody.lua",
         "repository": "opentibiabr/canary",
@@ -20602,7 +20602,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "venom",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/quests/grave_danger/rewar_the_bloody_inv.lua",
         "repository": "opentibiabr/canary",
@@ -22080,7 +22080,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "fire",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/demons/sineater_inferniarch.lua",
         "repository": "opentibiabr/canary",
@@ -22848,7 +22848,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "fire",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/demons/spellreaper_inferniarch.lua",
         "repository": "opentibiabr/canary",
@@ -23634,7 +23634,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "blood",
+      "race": "candy",
       "source": {
         "path": "data-otservbr-global/monster/bosses/sugar_daddy.lua",
         "repository": "opentibiabr/canary",
@@ -23648,7 +23648,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "blood",
+      "race": "candy",
       "source": {
         "path": "data-otservbr-global/monster/bosses/sugar_mommy.lua",
         "repository": "opentibiabr/canary",
@@ -24748,7 +24748,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "undead",
+      "race": "fire",
       "source": {
         "path": "data-otservbr-global/monster/quests/primal_ordeal_quest/the_end_of_days.lua",
         "repository": "opentibiabr/canary",
@@ -25374,7 +25374,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "blood",
+      "race": "venom",
       "source": {
         "path": "data-otservbr-global/monster/quests/primal_ordeal_quest/the_primal_menace.lua",
         "repository": "opentibiabr/canary",
@@ -25416,7 +25416,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "venom",
+      "race": "undead",
       "source": {
         "path": "data-otservbr-global/monster/quests/grave_danger/the_red_knight.lua",
         "repository": "opentibiabr/canary",
@@ -25454,7 +25454,7 @@
         "revision": "definition-r1"
       },
       "disposition": "explicit",
-      "race": "venom",
+      "race": "blood",
       "source": {
         "path": "data-otservbr-global/monster/bosses/the_rootkraken.lua",
         "repository": "opentibiabr/canary",

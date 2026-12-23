@@ -1829,6 +1829,27 @@
                       }
                     },
                     {
+                      "damage_type": "energy",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": -20
+                      }
+                    },
+                    {
+                      "damage_type": "fire",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 100
+                      }
+                    },
+                    {
+                      "damage_type": "holy",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 0
+                      }
+                    },
+                    {
                       "damage_type": "ice",
                       "percent": {
                         "denominator": 1,
@@ -2552,6 +2573,27 @@
                   "percent": {
                     "denominator": 1,
                     "numerator": 100
+                  }
+                },
+                {
+                  "damage_type": "energy",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": -20
+                  }
+                },
+                {
+                  "damage_type": "fire",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 100
+                  }
+                },
+                {
+                  "damage_type": "holy",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 0
                   }
                 },
                 {
@@ -3568,7 +3610,7 @@
     }
   ],
   "schema": "OTERYN_W01_PREPARE_DEATH/v1",
-  "source_definitions_sha256": "7845a938897e25a2afecc21311a3076067061daebd1e2cfe782c64389b65016e",
+  "source_definitions_sha256": "80532927118d9dc734d575ea79d9904c9a3af78ebce3dcd4abb60058152f810d",
   "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
   "sources": {
     "data-otservbr-global/monster/raids/hirintror.lua": "9aa9aa3b82f03a0318d068e664ade1993a9e83940dd0cea25459d0179be5b1ea",
