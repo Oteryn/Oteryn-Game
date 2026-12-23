@@ -1,0 +1,255 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/dragon-slayer-dragon",
+      "creature": "oteryn:creature.dragon",
+      "quest": "oteryn:quest.authored.dragon_slayer_outfits_quest",
+      "track": "oteryn:quest-progress/chosen-trial/dragon_slayer/dragons",
+      "gate": "oteryn:quest-progress/chosen-trial/dragon_slayer/phase",
+      "maximum": 20
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/dragon-slayer-lord",
+      "creature": "oteryn:creature.dragon_lord",
+      "quest": "oteryn:quest.authored.dragon_slayer_outfits_quest",
+      "track": "oteryn:quest-progress/chosen-trial/dragon_slayer/dragon_lords",
+      "gate": "oteryn:quest-progress/chosen-trial/dragon_slayer/phase",
+      "maximum": 20
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/cave-explorer",
+      "creature": "oteryn:creature.crystal_spider",
+      "quest": "oteryn:quest.cave_explorer_outfits_quest",
+      "track": "oteryn:quest-progress/chosen-trial/cave_explorer/kills",
+      "gate": "oteryn:quest-progress/chosen-trial/cave_explorer/phase",
+      "maximum": 20
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/fire-fighter",
+      "creature": "oteryn:creature.lava_lurker",
+      "quest": "oteryn:quest.fire_fighter_outfits_quest",
+      "track": "oteryn:quest-progress/chosen-trial/fire_fighter/kills",
+      "gate": "oteryn:quest-progress/chosen-trial/fire_fighter/phase",
+      "maximum": 10
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/chosen-source/adventures_of_galthen_quest/s5",
+      "creature": "oteryn:creature.ahau",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "track": "oteryn:quest-progress/chosen-source/adventures_of_galthen_quest/s5",
+      "gate": "oteryn:quest-progress/chosen-source/adventures_of_galthen_quest/s4",
+      "maximum": 1,
+      "authored_stage": true
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/chosen-source/adventures_of_galthen_quest/s8",
+      "creature": "oteryn:creature.mitmah_vanguard",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "track": "oteryn:quest-progress/chosen-source/adventures_of_galthen_quest/s8",
+      "gate": "oteryn:quest-progress/chosen-source/adventures_of_galthen_quest/s7",
+      "maximum": 1,
+      "authored_stage": true
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/first-dragon-selected",
+      "creature": "oteryn:creature.the_first_dragon",
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "track": "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5",
+      "gate": "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s4",
+      "maximum": 1,
+      "note": "Chosen recipe quests-00200-00299.json record23 s4/s5/s6 deliberately omits the full source phases. Crystal201189f creaturescripts_death_first_dragon.lua:21-30 establishes the authoritative death; selected access completion joins that receipt."
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/bigfoot-exterminators-wiggler",
+      "creature": "oteryn:creature.wiggler",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/exterminated_count",
+      "gate": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_exterminators",
+      "maximum": 10,
+      "note": "Crystal 201189f, bigfoot_burden/creaturescripts_wiggler_kill.lua:1-12."
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/dangerous-depths-subterranean-deepworm",
+      "creature": "oteryn:creature.deepworm",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/organisms",
+      "gate": "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/subterranean",
+      "maximum": 50,
+      "organisms_task": true,
+      "note": "Crystal 201189f, dangerous_depth/creaturescripts_lost_exile_task.lua:47-66 and monster/vermins/deepworm.lua:16-18."
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/dangerous-depths-subterranean-diremaw",
+      "creature": "oteryn:creature.diremaw",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/organisms",
+      "gate": "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/subterranean",
+      "maximum": 50,
+      "organisms_task": true,
+      "note": "Crystal 201189f, dangerous_depth/creaturescripts_lost_exile_task.lua:47-66 and monster/vermins/diremaw.lua:16-18."
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/spike-lower-kill",
+      "creature": "oteryn:creature.drillworm",
+      "quest": "oteryn:quest.spike_task",
+      "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_kill_main",
+      "gate": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_kill_active",
+      "maximum": 7,
+      "death_area": {
+        "minimum": [
+          32120,
+          32470,
+          13
+        ],
+        "maximum": [
+          32345,
+          32710,
+          15
+        ]
+      },
+      "note": "Crystal 201189f, spike_tasks/creaturescripts_lower_spike_kill.lua:1-18."
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/spike-middle-kill",
+      "creature": "oteryn:creature.crystalcrusher",
+      "quest": "oteryn:quest.spike_task",
+      "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_kill_main",
+      "gate": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_kill_active",
+      "maximum": 7,
+      "death_area": {
+        "minimum": [
+          32100,
+          32470,
+          11
+        ],
+        "maximum": [
+          32380,
+          32725,
+          12
+        ]
+      },
+      "note": "Crystal 201189f, spike_tasks/creaturescripts_middle_spike_kill.lua:1-18."
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/spike-upper-kill",
+      "creature": "oteryn:creature.demon_skeleton",
+      "quest": "oteryn:quest.spike_task",
+      "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_kill_main",
+      "gate": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_kill_active",
+      "maximum": 7,
+      "death_area": {
+        "minimum": [
+          32008,
+          32522,
+          8
+        ],
+        "maximum": [
+          32365,
+          32759,
+          10
+        ]
+      },
+      "note": "Crystal 201189f, spike_tasks/creaturescripts_upper_spike_kill.lua:1-18."
+    },
+    {
+      "kind": "fugue",
+      "transition": "oteryn:quest-transition/native-kills/fugue",
+      "creature": "oteryn:creature.fugue",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+      "gate": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+      "maximum": 3,
+      "note": "Crystal 201189f, creaturescripts_fugue_kill.lua:4-9. Uses the existing most-damage principal and observed source PartySnapshot."
+    },
+    {
+      "kind": "great_dragon_hunt",
+      "transition": "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon",
+      "creature": "oteryn:creature.dragon",
+      "quest": "oteryn:quest.adventurers_guild",
+      "track": "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/dragon_counter",
+      "gate": "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/warrior_skeleton",
+      "maximum": 2147483647,
+      "credits_party": true,
+      "note": "Crystal 201189f8: dragons/dragon.lua:17, dragons/dragon_lord.lua:17 and the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua:1-27."
+    },
+    {
+      "kind": "great_dragon_hunt",
+      "transition": "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon_lord",
+      "creature": "oteryn:creature.dragon_lord",
+      "quest": "oteryn:quest.adventurers_guild",
+      "track": "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/dragon_counter",
+      "gate": "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/warrior_skeleton",
+      "maximum": 2147483647,
+      "credits_party": true
+    },
+    {
+      "kind": "phase_settlement",
+      "transition": "oteryn:quest-transition/native-kills/cults-essence",
+      "creature": "oteryn:creature.essence_of_malice",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
+      "gate": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
+      "maximum": 2,
+      "settles_from": [
+        0,
+        1
+      ]
+    },
+    {
+      "kind": "phase_settlement",
+      "transition": "oteryn:quest-transition/native-kills/dream-courts-faceless-bane",
+      "creature": "oteryn:creature.faceless_bane",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "track": "oteryn:quest-progress/crystalserver/quest/u12_00/the_dream_courts/haunted_house/questline",
+      "gate": "oteryn:quest-progress/crystalserver/quest/u12_00/the_dream_courts/haunted_house/questline",
+      "maximum": 5,
+      "settles_from": [
+        4,
+        4
+      ],
+      "note": "Dream Courts advances the donor pre-boss stage by one."
+    },
+    {
+      "kind": "phase_settlement",
+      "transition": "oteryn:quest-transition/native-kills/dream-courts-nightmare-beast",
+      "creature": "oteryn:creature.the_nightmare_beast",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+      "gate": "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+      "maximum": 3,
+      "settles_from": [
+        2,
+        2
+      ],
+      "note": "Dream Courts advances the donor pre-boss stage by one."
+    },
+    {
+      "kind": "phase_settlement",
+      "transition": "oteryn:quest-transition/native-kills/drume",
+      "creature": "oteryn:creature.drume",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+      "gate": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+      "maximum": 5,
+      "settles_from": [
+        4,
+        4
+      ],
+      "note": "Crystal 201189f, creaturescripts_bosses_mission_cults.lua:4,48-52: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua"
+    }
+  ]
+}

@@ -9,6 +9,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     build_authored_bindings::generate_r4_entries(
         &root,
         &out,
-        &["npc-callbacks", "../dialogues/quests"],
+        &["npc-callbacks", "../dialogues/quests", "../npcs/talk"],
     )
 }

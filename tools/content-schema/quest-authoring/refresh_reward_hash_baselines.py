@@ -8,7 +8,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[3]
 TARGET = ROOT / 'crates/gameplay/quests/src/quest/reward_callbacks.rs'
 OUTFIT = 'oteryn:quest.outfit_and_addon_quests'
-PUBLISHED = TARGET.with_name('published_quest_pins.rs')
+PINS = ROOT / 'content/quests/published-pins'
 
 
 def definition_hashes(*arguments):
@@ -18,30 +18,33 @@ def definition_hashes(*arguments):
     ], cwd=ROOT, text=True))
 
 
+def pin_rows():
+    return [row for path in sorted(PINS.glob('r4_*.json'))
+            for row in json.loads(path.read_text(encoding='utf-8'))['rows']]
+
+
 def refresh_published_successor(quest, check):
-    source = PUBLISHED.read_text()
-    start = source.index('const GAMEPLAY_PREDECESSORS:')
-    end = source.index('\n];', start)
-    predecessor, = re.findall(
-        rf'"{re.escape(quest)}",\s*hash\(b"([0-9a-f]{{64}})"\)',
-        source[start:end],
-    )
+    rows = pin_rows()
+    predecessor, = [row['current'] for row in rows
+                    if row['kind'] == 'gameplay' and row['quest'] == quest]
     current = definition_hashes(quest)[quest]
     if not re.fullmatch('[0-9a-f]{64}', current) or current == predecessor:
         raise ValueError(f'{quest} has no changed canonical definition')
-    start = source.index('const CONTENT_TRAIN_SUCCESSORS:')
-    end = source.index('\n];', start)
-    entry = (
-        f'\n    (\n        "{quest}",\n'
-        f'        hash(b"{predecessor}"),\n        hash(b"{current}"),\n    ),'
-    )
-    successors = source[start:end]
-    if entry not in successors:
-        if check or f'"{quest}",' in successors:
+    successors = [(row['unit'], row['train']) for row in rows
+                  if row['kind'] == 'content_train_successor' and row['quest'] == quest]
+    if (predecessor, current) not in successors:
+        if check or successors:
             raise ValueError(f'missing or conflicting published successor for {quest}')
-        PUBLISHED.write_text(source[:end] + entry + source[end:])
+        target = PINS / 'r4_published.json'
+        document = json.loads(target.read_text(encoding='utf-8'))
+        entry = {'kind': 'content_train_successor', 'quest': quest,
+                 'unit': predecessor, 'train': current}
+        kinds = [row['kind'] for row in document['rows']]
+        after = len(kinds) - kinds[::-1].index('content_train_successor')
+        document['rows'].insert(after, entry)
+        target.write_text(json.dumps(document, indent=2, ensure_ascii=False) + '\n',
+                          encoding='utf-8')
     print(f'published quest successor: {quest} {predecessor} -> {current}')
-
 
 
 def main():
