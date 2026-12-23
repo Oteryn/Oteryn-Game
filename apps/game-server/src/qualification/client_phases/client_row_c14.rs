@@ -18,10 +18,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     }
 }
 
-async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
-    let path = path.canonicalize()?;
-
-    let mut client = connect_character(clients, 0xc1, 0).await?;
+async fn query_display(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<(Vec<u8>, skill_display::SkillDisplay)> {
     let reply = client
         .session_mut()
         .gated_command(
@@ -35,6 +34,24 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
     }
     let display = skill_display::SkillDisplay::decode(&reply.payload)
         .ok_or("C14 skill-display payload was malformed")?;
+    Ok((reply.payload, display))
+}
+
+async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
+    let path = path.canonicalize()?;
+
+    let mut client = connect_character(clients, 0xc1, 0).await?;
+    let (mut payload, mut display) = query_display(&mut client).await?;
+    // The full row that trains this character can run in another shard.
+    if display.experience == 0 {
+        super::character_prep::declare_seeded(
+            "C14.client",
+            "level-100-build",
+            "capture non-empty skill progression",
+        );
+        client = provisioning::provision_fixture(client, clients, 0, 100).await?;
+        (payload, display) = query_display(&mut client).await?;
+    }
     let catalog = client
         .session_mut()
         .spell_catalog()?
@@ -58,7 +75,7 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
         ));
     }
 
-    std::fs::write(path.join("c14-skill-display.bin"), &reply.payload)?;
+    std::fs::write(path.join("c14-skill-display.bin"), &payload)?;
     std::fs::write(path.join("c14-spell-catalog.bin"), catalog_payload)?;
     std::fs::write(
         path.join("c14-expected.txt"),
