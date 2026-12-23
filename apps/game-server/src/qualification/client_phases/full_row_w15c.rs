@@ -505,7 +505,7 @@ async fn sail_to_port_hope(
         .into());
     }
     let quote = say(client, captain, "port hope").await?;
-    let expected = format!("Do you seek a passage to port_hope for {FARE} gold?");
+    let expected = format!("Do you seek a passage to Port Hope for {FARE} gold?");
     if quote.as_slice() != [expected] {
         return Err(
             format!("step=travel-quote observed={quote:?} expected=port-hope-{FARE}").into(),
