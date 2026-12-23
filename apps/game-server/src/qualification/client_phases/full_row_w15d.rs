@@ -84,25 +84,9 @@ async fn quest_line(
 ) -> TestResult<journal::QuestLine> {
     let command = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index })
         .map_err(|error| format!("quest line command: {error:?}"))?;
-    // A busy server refuses a journal query as retryable `busy`; the session layer drops that
-    // body (`gated_command`), so a read-only query sees an empty Rejected reply.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let result = loop {
-        let result = journal::send(client.session_mut(), &command).await?;
-        if result.status != CommandStatus::Rejected
-            || !result.payload.is_empty()
-            || tokio::time::Instant::now() >= deadline
-        {
-            break result;
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
+    let result = journal::send(client.session_mut(), &command).await?;
     if result.status != CommandStatus::Accepted {
-        return Err(format!(
-            "quest line reply status={:?} payload={:?}",
-            result.status, result.payload
-        )
-        .into());
+        return Err(format!("quest line reply status={:?}", result.status).into());
     }
     let delta = client
         .session_mut()
