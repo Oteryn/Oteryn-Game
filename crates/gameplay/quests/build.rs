@@ -16,6 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "journals",
             "kill-counters",
             "kill-objectives",
+            "mechanic-tables",
             "native-counterparts",
             "native-death-bindings",
             "native-reward-callbacks",

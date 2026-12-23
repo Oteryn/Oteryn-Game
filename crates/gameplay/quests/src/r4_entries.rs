@@ -23,6 +23,7 @@ entries!(R4_DEFINITION_PREDECESSORS, "definition_predecessors");
 entries!(R4_JOURNALS, "journals");
 entries!(R4_KILL_COUNTERS, "kill_counters");
 entries!(R4_KILL_OBJECTIVES, "kill_objectives");
+entries!(R4_MECHANIC_TABLES, "mechanic_tables");
 entries!(R4_NATIVE_COUNTERPARTS, "native_counterparts");
 entries!(R4_NATIVE_DEATH_BINDINGS, "native_death_bindings");
 entries!(R4_NATIVE_REWARD_CALLBACKS, "native_reward_callbacks");
@@ -166,6 +167,7 @@ fn embedded_entries_equal_their_directories() -> Result<(), String> {
         ("journals", R4_JOURNALS),
         ("kill-counters", R4_KILL_COUNTERS),
         ("kill-objectives", R4_KILL_OBJECTIVES),
+        ("mechanic-tables", R4_MECHANIC_TABLES),
         ("native-counterparts", R4_NATIVE_COUNTERPARTS),
         ("native-death-bindings", R4_NATIVE_DEATH_BINDINGS),
         ("native-reward-callbacks", R4_NATIVE_REWARD_CALLBACKS),

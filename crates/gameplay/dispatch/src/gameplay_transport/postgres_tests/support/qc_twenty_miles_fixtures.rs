@@ -790,8 +790,10 @@ pub(super) async fn exercise(
     awaken_fire_feathered(owner, h).await?;
     say!(1, "guardian-skulls-laid", ["mission", "yes"], false);
     stage(h, 2).await?;
-    let energies = oteryn_gameplay_quests::quest::fire_feathered_native::TRACKS
-        .map(|key| (key.to_owned(), 1));
+    let energies = oteryn_gameplay_quests::quest::fire_feathered_native::tracks()
+        .into_iter()
+        .map(|key| (key.to_owned(), 1))
+        .collect::<Vec<_>>();
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h, owner, admitted, &energies, 120,
     ).await?;

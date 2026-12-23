@@ -91,7 +91,7 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
-    if !quest::NPCS.contains(&context.2.as_str()) {
+    if !quest::npcs().contains(&context.2.as_str()) {
         return None;
     }
     let tracks = {

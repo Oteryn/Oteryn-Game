@@ -110,7 +110,11 @@ fn icon_counts(effects: &[RottenAreaEffect], icon: RottenAreaIcon) -> Vec<u8> {
 
 #[test]
 fn rotten_area_minions_are_the_fifteen_crystal_callers_and_taint_maps_to_the_donor_icon_table() {
-    assert!(ROTTEN_AREA_MINIONS.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(
+        rotten_area_minions()
+            .windows(2)
+            .all(|pair| pair[0] < pair[1])
+    );
     assert!(is_rotten_area_minion("oteryn:creature.converter"));
     assert!(!is_rotten_area_minion("oteryn:creature.bakragore"));
     assert_eq!(hazard_icon_level(0), None);

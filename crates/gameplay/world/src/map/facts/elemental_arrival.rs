@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn elemental_arrival_observes_all_eight_native_cells_from_one_snapshot() -> Result<(), String> {
-        let recipe = &rules::RECIPES[0];
+        let recipe = &rules::recipes()[0];
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
             ("oteryn:item.tibia.i7738", 0),
             ("oteryn:item.tibia.i2126", 1),

@@ -1,0 +1,348 @@
+//! The rows that the native quest mechanics read, from
+//! `content/quests/mechanic-tables/r4_<name>.json`. Each mechanic keeps its rules in its own module.
+use super::{
+    KEY_PREFIX, carried_step, elemental_arrival, elemental_spheres, fire_feathered_native,
+    koshei_amulet, lions_rock, rotten_blood, rottin_walls, shared_switches, source_world_objects,
+    threatened_dreams, valid_quest_key,
+};
+use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
+use serde::{Deserialize, Deserializer};
+use std::{collections::BTreeSet, sync::OnceLock};
+
+/// A text that lives as long as the process. The alias keeps serde from borrowing it from the
+/// document, so a field of this type names `leaked` or `leaked_option`.
+pub(super) type Key = &'static str;
+
+fn leak(text: String) -> Key {
+    Box::leak(text.into_boxed_str())
+}
+
+fn leak_rows<T: 'static>(rows: Vec<T>) -> &'static [T] {
+    rows.leak()
+}
+
+pub(super) fn leaked<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Key, D::Error> {
+    String::deserialize(deserializer).map(leak)
+}
+
+pub(super) fn leaked_option<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Key>, D::Error> {
+    leaked(deserializer).map(Some)
+}
+
+pub(super) fn leaked_rows<'de, D: Deserializer<'de>, T: Deserialize<'de> + 'static>(
+    deserializer: D,
+) -> Result<&'static [T], D::Error> {
+    Vec::deserialize(deserializer).map(leak_rows)
+}
+
+/// The key lists that a mechanic asks for by name.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum List {
+    /// The creatures whose think applies the Rotten Blood area icons, sorted.
+    RottenAreaMinions,
+    /// Tracks that the published Rottin Wood definition did not have.
+    RottinLaterTracks,
+    /// The speakers of the Threatened Dreams dialogue.
+    ThreatenedDreamsNpcs,
+    /// Transitions that the authored Threatened Dreams journey shares with the native dialogue.
+    ThreatenedDreamsShared,
+    /// Threatened Dreams tracks without a row read as -1.
+    ThreatenedDreamsUnset,
+}
+
+impl List {
+    const ALL: [Self; 5] = [
+        Self::RottenAreaMinions,
+        Self::RottinLaterTracks,
+        Self::ThreatenedDreamsNpcs,
+        Self::ThreatenedDreamsShared,
+        Self::ThreatenedDreamsUnset,
+    ];
+
+    fn family(self) -> &'static str {
+        match self {
+            Self::RottenAreaMinions => "creature.",
+            Self::RottinLaterTracks | Self::ThreatenedDreamsUnset => "quest-progress/",
+            Self::ThreatenedDreamsNpcs => "npc.",
+            Self::ThreatenedDreamsShared => "quest-transition/",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyList {
+    list: List,
+    keys: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Row {
+    CarriedStep(carried_step::Recipe),
+    FireFeatheredOrb(fire_feathered_native::Orb),
+    KeyList(KeyList),
+    KosheiStatue(koshei_amulet::Statue),
+    LightVessel(threatened_dreams::LightVessel),
+    LionObject(source_world_objects::LionObject),
+    LionTrial(lions_rock::Trial),
+    OverlordAltar(elemental_spheres::Altar),
+    ReadyObject(source_world_objects::ReadyObject),
+    RottenEssence(rotten_blood::EssenceSource),
+    RottenFlame(rotten_blood::flames::FlameSource),
+    RottinWall(rottin_walls::Wall),
+    SharedGate(shared_switches::Gate),
+    SharedSwitch(shared_switches::Recipe),
+}
+
+/// The validated rows by kind, each in the order of the files and their rows.
+pub(super) struct Table {
+    pub(super) altar_recipes: Vec<elemental_arrival::Recipe>,
+    pub(super) altar_rules: Vec<elemental_spheres::SummonRule>,
+    pub(super) carried_steps: Vec<carried_step::Recipe>,
+    pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
+    pub(super) koshei_statues: Vec<koshei_amulet::Statue>,
+    pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
+    pub(super) lion_objects: Vec<source_world_objects::LionObject>,
+    pub(super) lion_trials: Vec<lions_rock::Trial>,
+    pub(super) ready_objects: Vec<source_world_objects::ReadyObject>,
+    pub(super) rotten_essences: Vec<rotten_blood::EssenceSource>,
+    pub(super) rotten_flames: Vec<rotten_blood::flames::FlameSource>,
+    pub(super) rottin_walls: Vec<rottin_walls::Wall>,
+    pub(super) shared_gates: Vec<shared_switches::Gate>,
+    pub(super) shared_switches: Vec<shared_switches::Recipe>,
+    lists: Vec<(List, Vec<Key>)>,
+}
+
+impl Table {
+    const fn empty() -> Self {
+        Self {
+            altar_recipes: Vec::new(),
+            altar_rules: Vec::new(),
+            carried_steps: Vec::new(),
+            fire_feathered_orbs: Vec::new(),
+            koshei_statues: Vec::new(),
+            light_vessels: Vec::new(),
+            lion_objects: Vec::new(),
+            lion_trials: Vec::new(),
+            ready_objects: Vec::new(),
+            rotten_essences: Vec::new(),
+            rotten_flames: Vec::new(),
+            rottin_walls: Vec::new(),
+            shared_gates: Vec::new(),
+            shared_switches: Vec::new(),
+            lists: Vec::new(),
+        }
+    }
+
+    pub(super) fn list(&self, wanted: List) -> &[Key] {
+        self.lists
+            .iter()
+            .find(|(list, _)| *list == wanted)
+            .map(|(_, keys)| keys.as_slice())
+            .unwrap_or_default()
+    }
+
+    fn insert(&mut self, row: Row) -> Result<(), String> {
+        row.check_keys()?;
+        match row {
+            Row::CarriedStep(row) => self.carried_steps.push(row),
+            Row::FireFeatheredOrb(row) => self.fire_feathered_orbs.push(row),
+            Row::KeyList(row) => {
+                if self.lists.iter().any(|(list, _)| *list == row.list) {
+                    return Err(format!("duplicate list {:?}", row.list));
+                }
+                let keys: Vec<Key> = row.keys.into_iter().map(leak).collect();
+                let mut seen = BTreeSet::new();
+                if let Some(key) = keys.iter().find(|key| !seen.insert(**key)) {
+                    return Err(format!("duplicate key {key}"));
+                }
+                self.lists.push((row.list, keys));
+            }
+            Row::KosheiStatue(row) => self.koshei_statues.push(row),
+            Row::LightVessel(row) => self.light_vessels.push(row),
+            Row::LionObject(row) => self.lion_objects.push(row),
+            Row::LionTrial(row) => self.lion_trials.push(row),
+            Row::OverlordAltar(row) => {
+                self.altar_recipes.push(elemental_arrival::Recipe {
+                    altar: row.altar,
+                    corpse: row.corpse,
+                    charged: row.charged,
+                    creature: row.creature,
+                    summon: row.spawn,
+                    positions: row.positions,
+                });
+                let item = |id: u16| leak(format!("oteryn:item.tibia.i{id}"));
+                self.altar_rules.push(elemental_spheres::SummonRule {
+                    key: row.key,
+                    altar: item(row.altar),
+                    corpse: item(row.corpse),
+                    charged: item(row.charged),
+                    creature: row.creature,
+                    spawn: row.spawn,
+                    positions: row.positions,
+                });
+            }
+            Row::ReadyObject(row) => self.ready_objects.push(row),
+            Row::RottenEssence(row) => self.rotten_essences.push(row),
+            Row::RottenFlame(row) => self.rotten_flames.push(row),
+            Row::RottinWall(row) => self.rottin_walls.push(row),
+            Row::SharedGate(row) => self.shared_gates.push(row),
+            Row::SharedSwitch(row) => self.shared_switches.push(row),
+        }
+        Ok(())
+    }
+
+    /// A mechanic that addresses its rows by number needs exactly that many, and every kind and
+    /// list needs a row.
+    fn check_complete(&self) -> Result<(), String> {
+        for (kind, rows, wanted) in [
+            (
+                "fire_feathered_orb",
+                self.fire_feathered_orbs.len(),
+                Some(3),
+            ),
+            ("lion_trial", self.lion_trials.len(), Some(3)),
+            ("rotten_essence", self.rotten_essences.len(), Some(4)),
+            ("rotten_flame", self.rotten_flames.len(), Some(4)),
+            ("carried_step", self.carried_steps.len(), None),
+            ("koshei_statue", self.koshei_statues.len(), None),
+            ("light_vessel", self.light_vessels.len(), None),
+            ("lion_object", self.lion_objects.len(), None),
+            ("overlord_altar", self.altar_rules.len(), None),
+            ("ready_object", self.ready_objects.len(), None),
+            ("rottin_wall", self.rottin_walls.len(), None),
+            ("shared_gate", self.shared_gates.len(), None),
+            ("shared_switch", self.shared_switches.len(), None),
+        ] {
+            if wanted.map_or(rows == 0, |wanted| rows != wanted) {
+                return Err(format!("{rows} rows of kind {kind}"));
+            }
+        }
+        if let Some(list) = List::ALL
+            .into_iter()
+            .find(|list| self.list(*list).is_empty())
+        {
+            return Err(format!("missing list {list:?}"));
+        }
+        if let Some(flame) = self.rotten_flames.iter().find(|flame| {
+            !self
+                .rotten_essences
+                .iter()
+                .any(|essence| essence.track == flame.storage)
+        }) {
+            return Err(format!("flame without an essence {}", flame.key));
+        }
+        Ok(())
+    }
+}
+
+impl Row {
+    fn check_keys(&self) -> Result<(), String> {
+        const CALLBACK: &str = "quest-callback/";
+        const ITEM: &str = "item.tibia.i";
+        const PROGRESS: &str = "quest-progress/";
+        match self {
+            Self::CarriedStep(row) => check_all([(row.key, CALLBACK), (row.item, ITEM)]),
+            Self::FireFeatheredOrb(row) => check_all([
+                (row.key, CALLBACK),
+                (row.track, PROGRESS),
+                (row.input, ITEM),
+            ]),
+            Self::KeyList(row) => row
+                .keys
+                .iter()
+                .try_for_each(|key| check_key(key, row.list.family())),
+            Self::KosheiStatue(_) | Self::LionObject(_) | Self::RottinWall(_) => Ok(()),
+            Self::LightVessel(row) => {
+                check_all([(row.empty, ITEM), (row.filled, ITEM)])?;
+                row.fillings.iter().try_for_each(|filling| {
+                    check_all([(filling.callback, CALLBACK), (filling.replacement, ITEM)])
+                })
+            }
+            Self::LionTrial(row) => {
+                check_all([(row.key, CALLBACK), (row.flag, PROGRESS), (row.item, ITEM)])
+            }
+            Self::OverlordAltar(row) => {
+                check_all([(row.key, "item-arrival/"), (row.creature, "creature.")])
+            }
+            Self::ReadyObject(row) => check_key(row.callback, CALLBACK),
+            Self::RottenEssence(row) => check_all([
+                (row.item, ITEM),
+                (row.track, PROGRESS),
+                (row.transition, "quest-transition/"),
+            ]),
+            Self::RottenFlame(row) => check_all([(row.key, CALLBACK), (row.storage, PROGRESS)]),
+            Self::SharedGate(row) => {
+                check_all([
+                    (row.quest, "quest."),
+                    (row.key, CALLBACK),
+                    (row.counter_recipe, CALLBACK),
+                ])?;
+                if let Some(track) = row.personal_completion {
+                    check_key(track, PROGRESS)?;
+                }
+                row.progress
+                    .map_or(Ok(()), |progress| check_key(progress.track, "quest-track/"))
+            }
+            Self::SharedSwitch(row) => {
+                check_all([(row.key, CALLBACK), (row.group, "world-counter/")])
+            }
+        }
+    }
+}
+
+fn check_all<const N: usize>(keys: [(&str, &str); N]) -> Result<(), String> {
+    keys.into_iter()
+        .try_for_each(|(key, family)| check_key(key, family))
+}
+
+fn check_key(key: &str, family: &str) -> Result<(), String> {
+    let tail = key.strip_prefix(KEY_PREFIX);
+    if tail.is_some_and(|tail| tail.starts_with(family)) && valid_quest_key(key) {
+        Ok(())
+    } else {
+        Err(format!("invalid key {key}"))
+    }
+}
+
+fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
+    let mut table = Table::empty();
+    for document in documents {
+        let rows = parse_rows::<Row>(std::slice::from_ref(document))?;
+        for (number, (name, row)) in rows.into_iter().enumerate() {
+            table
+                .insert(row)
+                .map_err(|error| format!("{name}: {error} at row {}", number + 1))?;
+        }
+    }
+    Ok(table)
+}
+
+fn loaded() -> &'static Result<Table, String> {
+    static TABLE: OnceLock<Result<Table, String>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let table = parse(R4_MECHANIC_TABLES)?;
+        table
+            .check_complete()
+            .map_err(|error| format!("mechanic-tables: {error}"))?;
+        Ok(table)
+    })
+}
+
+/// The lookups cannot report an invalid document, so the loader refuses it first.
+pub(super) fn check() -> Result<(), String> {
+    loaded().as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+pub(super) fn get() -> &'static Table {
+    static EMPTY: Table = Table::empty();
+    loaded().as_ref().unwrap_or(&EMPTY)
+}
+
+#[cfg(test)]
+#[path = "mechanic_tables_tests.rs"]
+mod tests;

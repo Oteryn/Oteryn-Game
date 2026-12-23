@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "koshei_statue",
+      "position": {
+        "x": 33276,
+        "y": 32444,
+        "floor": -8
+      },
+      "appearance": 2062
+    },
+    {
+      "kind": "koshei_statue",
+      "position": {
+        "x": 33278,
+        "y": 32450,
+        "floor": -8
+      },
+      "appearance": 2062
+    },
+    {
+      "kind": "koshei_statue",
+      "position": {
+        "x": 33281,
+        "y": 32442,
+        "floor": -8
+      },
+      "appearance": 2063
+    },
+    {
+      "kind": "koshei_statue",
+      "position": {
+        "x": 33284,
+        "y": 32450,
+        "floor": -8
+      },
+      "appearance": 2062
+    },
+    {
+      "kind": "koshei_statue",
+      "position": {
+        "x": 33286,
+        "y": 32444,
+        "floor": -8
+      },
+      "appearance": 2063
+    }
+  ]
+}

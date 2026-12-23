@@ -1,5 +1,7 @@
 //! Crystal 201189f8, action_boss.lua:4-8; storages.lua:934 (RewardDoor=41351).
-use super::world_callbacks::Callback;
+use super::mechanic_tables;
+use super::world_callbacks::{Callback, Position};
+use serde::Deserialize;
 
 pub const KEY: &str = "oteryn:quest-callback/koshei-amulet";
 pub const SUNDIAL: &str = "oteryn:quest-callback/koshei-sundial";
@@ -24,24 +26,27 @@ pub fn callback() -> Result<Callback, String> {
     }]}).to_string())?.pop().ok_or_else(|| "missing Koshei callback".into())
 }
 
+/// A catacomb statue and the appearance that the sundial needs it to have.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Statue {
+    position: Position,
+    appearance: u16,
+}
+
 /// The retained catacombs have the closed coffin and five unturned statues.
 pub(super) fn catacomb_access() -> Result<Vec<Callback>, String> {
     let donor = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua:1-40";
-    let statues = [
-        (33276, 32444, 2062),
-        (33278, 32450, 2062),
-        (33281, 32442, 2063),
-        (33284, 32450, 2062),
-        (33286, 32444, 2063),
-    ];
+    let statues = &mechanic_tables::get().koshei_statues;
     let mut callbacks = Vec::new();
-    for (x, y, _) in statues {
+    for Statue { position, .. } in statues {
+        let Position { x, y, .. } = position;
         callbacks.push(serde_json::json!({
             "key": format!("oteryn:quest-callback/koshei-statue-{x}-{y}"),
             "quest": "oteryn:quest.koshei_the_deathless_quest",
             "trigger": "use",
             "selector": {"native": {
-                "position": {"x": x, "y": y, "floor": -8}, "ordinal": 1, "appearance": 2063
+                "position": position, "ordinal": 1, "appearance": 2063
             }},
             "lever": [2063, 2062],
             "reversible": true,
@@ -52,12 +57,11 @@ pub(super) fn catacomb_access() -> Result<Vec<Callback>, String> {
     }
     let coffin = serde_json::json!({"x": 33273, "y": 32458, "floor": -8});
     let mut world_requirements: Vec<_> = statues
-        .map(|(x, y, appearance)| {
-            serde_json::json!({
-                "position": {"x": x, "y": y, "floor": -8}, "appearance": appearance
-            })
+        .iter()
+        .map(|statue| {
+            serde_json::json!({"position": statue.position, "appearance": statue.appearance})
         })
-        .into();
+        .collect();
     world_requirements.push(serde_json::json!({"position": coffin, "appearance": 162}));
     callbacks.push(serde_json::json!({
         "key": SUNDIAL,

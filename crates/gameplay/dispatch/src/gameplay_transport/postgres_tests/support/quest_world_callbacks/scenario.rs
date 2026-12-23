@@ -4256,7 +4256,7 @@ fn scenario_case(
             .await?;
         } else if carried_step {
             if name.contains("-present-") {
-                let recipe = oteryn_gameplay_quests::quest::carried_step::RECIPES
+                let recipe = oteryn_gameplay_quests::quest::carried_step::recipes()
                     .iter()
                     .find(|r| Some(r.unique) == callback.selector.unique)
                     .ok_or("source key recipe")?;
