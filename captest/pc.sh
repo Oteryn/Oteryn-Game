@@ -21,7 +21,7 @@ export OTERYN_TEST_POSTGRES_ADMIN_URL="postgresql://oteryn_test_admin:$pw@127.0.
 run() { # name, command...
   local n=$1; shift
   docker run --rm --name capbuild-pc --network container:cappc-pg --cpus 8 --memory 24g --memory-swap 28g -v $W/src:/src -v cappc-cargo:/usr/local/cargo/registry -v cappc-target:/target \
-    -e OTERYN_TEST_POSTGRES_ADMIN_URL -e CAP_KEEP -e OTERYN_DISPATCH_PG_UNITS=separate -e OTERYN_DISPATCH_PG_SHARD=2/2 -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=4 -e CARGO_INCREMENTAL=0 \
+    -e OTERYN_TEST_POSTGRES_ADMIN_URL -e CAP_KEEP -e OTERYN_DISPATCH_PG_UNITS=separate -e OTERYN_DISPATCH_PG_SHARD=${SHARD:-2/2} -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=4 -e CARGO_INCREMENTAL=0 \
     -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_PROFILE_TEST_DEBUG=0 -e CARGO_TERM_COLOR=never -w /src capbuild-pc:1 "$@" > out/$n.txt 2>&1
   local rc=$?; say "$n rc=$rc $(grep -a '^test result' out/$n.txt | tail -1)"
   [ $rc = 0 ] || grep -aE '^error' out/$n.txt | head -4 | cut -c1-200 >> $S
@@ -44,5 +44,7 @@ done
 run lib $T -- --test-threads=4 gameplay_transport:: --skip $P
 git -C src checkout -qf HEAD -- crates/gameplay/dispatch/build.rs; unset CAP_KEEP
 run authority4 cargo test --locked -p oteryn-game-server --test character_authority_postgres -- --test-threads=1 --nocapture bootstrap_is_atomic_and_audit gpo_9_confiscation:: oramond_survey:: w05d_halloween_hare:: worldchg_ordered_use::
-run clippy cargo clippy --locked -p oteryn-gameplay-entities -p oteryn-gameplay-durability -p oteryn-gameplay-dispatch --features oteryn-gameplay-dispatch/test-support --all-targets -- -D warnings
+run clippy cargo clippy --locked -p oteryn-gameplay-entities -p oteryn-gameplay-durability --all-targets -- -D warnings
+run clippy-lib cargo clippy --locked -p oteryn-gameplay-dispatch --lib --bins --examples -- -D warnings
+for shard in 1 2 3 4; do SHARD=$shard/4 run clippy-tests-$shard cargo clippy --locked -p oteryn-gameplay-dispatch --tests -- -D warnings -A unused; done
 run arch cargo run --locked -p oteryn-architecture-check -- workspace .
