@@ -190,7 +190,10 @@ pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
         );
         return;
     }
-    panel.revision = response.result.revision;
+    // Account results carry revision 0; the VIP list keeps its own.
+    if response.result.revision != 0 {
+        panel.revision = response.result.revision;
+    }
     if !response.result.view.is_empty() {
         let view = serde_json::from_str::<serde_json::Value>(&response.result.view).ok();
         if let Some(main) = view

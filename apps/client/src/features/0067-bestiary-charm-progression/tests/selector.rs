@@ -252,3 +252,41 @@ fn cancelled_selector_does_not_consume_progression_reply() -> Result<(), Box<dyn
     }
     Ok(())
 }
+
+#[test]
+fn one_refused_name_read_is_retried_once() -> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut receiver, outbox) = play_channel();
+    {
+        let mut m = crate::play::mailbox::lock(&link.mailbox);
+        let p = &mut m.properties.charm_progression;
+        p.selected = true;
+        p.reply = Some(w::CharmProgressionReply {
+            outcome: w::CharmProgressionOutcome::Query,
+            fee_gold: 0,
+            bestiary: vec![w::bestiary::BestiaryRaceProgress {
+                race: NonZeroU32::new(1).ok_or("race")?,
+                kill_count: 1,
+                kill_thresholds: [1, 2, 3],
+            }],
+            charms: Default::default(),
+        });
+    }
+    for attempt in 1..=2 {
+        link.charm_race_names_request();
+        let PlayCommand::Feature(names) = receiver.try_recv()? else {
+            return Err("creature names".into());
+        };
+        outbox.properties_result(
+            &names,
+            &GatedCommandResult {
+                command_id: attempt,
+                server_sequence: attempt,
+                status: CommandStatus::Rejected,
+                payload: vec![],
+            },
+        );
+    }
+    link.charm_race_names_request();
+    assert!(receiver.try_recv().is_err(), "a refusal was retried forever");
+    Ok(())
+}

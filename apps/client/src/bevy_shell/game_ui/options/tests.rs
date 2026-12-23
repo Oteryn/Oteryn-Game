@@ -415,8 +415,6 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
         let mut app = app(Page::Hud, Some(path.clone()))?;
         for (id, value) in [
             ("hud.resource_values", false),
-            ("hud.resource_soul", false),
-            ("hud.resource_stamina", false),
             ("hud.resource_conditions", false),
             ("hud.resource_rest", false),
             ("hud.resource_combo", true),
@@ -437,10 +435,11 @@ fn hud_resource_toggles_edit_apply_and_save_each_display() -> TestResult {
         assert_eq!(
             stored.resource_hud,
             crate::play::ResourceHudOptions {
-                combo: true,
+                // Greyed out: the saved value is kept.
+                combo: false,
                 values: false,
-                soul: false,
-                stamina: false,
+                soul: true,
+                stamina: true,
                 conditions: false,
                 rest: false,
             }
@@ -752,5 +751,71 @@ fn main_status_preferences_round_trip_independently() -> TestResult {
     let saved = serde_json::to_value(crate::play::SettingsState::new(Some(path)).preferences)?;
     assert_eq!(saved["status_bar_visible"], false);
     assert_eq!(saved["status_panel_visible"], false);
+    Ok(())
+}
+
+#[test]
+fn options_without_a_display_are_disabled_and_keep_their_saved_value() -> TestResult {
+    let mut app = app(Page::Hud, None)?;
+    for id in [
+        "hud.status_compact",
+        "hud.resource_soul",
+        "hud.resource_stamina",
+        "hud.resource_combo",
+    ] {
+        let row = super::metadata::find(Page::Hud, id).ok_or(id)?;
+        let owner = app.world().non_send::<HostOwner>();
+        let draft = owner.preferences_draft().ok_or("draft")?;
+        assert!(!row.enabled(draft), "{id}");
+        assert!(row.label.contains("not available yet"), "{id}");
+        let before = (draft.compact_status, draft.resource_hud.clone());
+        let checkbox = app
+            .world_mut()
+            .spawn(Control::Check(id))
+            .observe(toggle)
+            .id();
+        app.world_mut().trigger(ValueChange {
+            source: checkbox,
+            value: id == "hud.status_compact",
+            is_final: true,
+        });
+        let owner = app.world().non_send::<HostOwner>();
+        let draft = owner.preferences_draft().ok_or("draft")?;
+        assert_eq!(
+            (draft.compact_status, draft.resource_hud.clone()),
+            before,
+            "{id}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn boxes_without_effect_are_greyed_out() -> TestResult {
+    let app = app(Page::ActionBars, None)?;
+    let owner = app.world().non_send::<HostOwner>();
+    let mut draft = owner.preferences_draft().ok_or("draft")?.clone();
+    draft.action_bar.three_rows = true;
+    draft.health_circle = false;
+    for id in [
+        "action_bars.bottom_2",
+        "action_bars.bottom_3",
+        "action_bars.left_2",
+        "action_bars.left_3",
+        "action_bars.right_2",
+        "action_bars.right_3",
+    ] {
+        let row = super::metadata::find(Page::ActionBars, id).ok_or(id)?;
+        assert!(!row.enabled(&draft), "{id}");
+    }
+    for id in [
+        "hud.health_arc",
+        "hud.mana_arc",
+        "hud.experience_arc",
+        "hud.skill_arc",
+    ] {
+        let row = super::metadata::find(Page::Hud, id).ok_or(id)?;
+        assert!(!row.enabled(&draft), "{id}");
+    }
     Ok(())
 }

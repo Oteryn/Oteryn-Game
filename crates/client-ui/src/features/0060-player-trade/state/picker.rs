@@ -40,8 +40,21 @@ pub fn rows(items: &TradeItems) -> Vec<(&'static str, ItemEntry)> {
     rows
 }
 
+/// The partner of the offered, countered or accepted trade.
+pub fn active_partner(panel: &PlayerTradePanel) -> Option<EntityRef> {
+    panel
+        .state
+        .as_ref()
+        .filter(|state| matches!(state.phase, 1..=3))?
+        .partner
+}
+
 pub fn select_partner(panel: &mut PlayerTradePanel, partner: EntityRef) -> bool {
     if !panel.selected || panel.pending || panel.items.pending {
+        return false;
+    }
+    if active_partner(panel).is_some_and(|active| active != partner) {
+        panel.feedback = Some(tr!("Finish or cancel the current trade first"));
         return false;
     }
     panel.partner = Some(partner);
@@ -51,7 +64,10 @@ pub fn select_partner(panel: &mut PlayerTradePanel, partner: EntityRef) -> bool 
 }
 
 pub fn select_item(panel: &mut PlayerTradePanel, row: usize) -> bool {
-    let Some(partner) = panel.partner.or_else(|| panel.state.as_ref()?.partner) else {
+    let Some(partner) = active_partner(panel)
+        .or(panel.partner)
+        .or_else(|| panel.state.as_ref()?.partner)
+    else {
         panel.feedback = Some(tr!("Choose Trade with from a player's world context menu"));
         return false;
     };
@@ -160,6 +176,28 @@ mod tests {
         assert!(select_item(&mut panel, 0));
         assert_eq!(panel.offer, Some((partner(), 1)));
         assert!(!select_item(&mut panel, 99));
+    }
+
+    #[test]
+    fn an_active_trade_partner_wins_over_an_earlier_choice() {
+        let other = EntityRef {
+            identity: [5; 16],
+            generation: 1,
+        };
+        let mut panel = PlayerTradePanel {
+            selected: true,
+            partner: Some(other),
+            state: Some(player_trade::State {
+                partner: Some(partner()),
+                phase: 1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        panel.items.inventory.entries.push(item());
+        assert!(!select_partner(&mut panel, other));
+        assert!(select_item(&mut panel, 0));
+        assert_eq!(panel.offer, Some((partner(), 1)));
     }
 
     #[test]

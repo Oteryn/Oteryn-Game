@@ -429,15 +429,35 @@ fn primary_click(
     }
 }
 
-fn primary_release(mut event: On<PointerRelease>, mut commands: Commands) {
+/// A pointer press focuses the button. Without this, the next Space or Enter meant for
+/// something else would activate it again (a second cast, potion or rune).
+fn drop_pointer_focus(button: Entity, focus: Option<ResMut<bevy::input_focus::InputFocus>>) {
+    if let Some(mut focus) = focus
+        && focus.get() == Some(button)
+    {
+        focus.clear();
+    }
+}
+
+fn primary_release(
+    mut event: On<PointerRelease>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+    mut commands: Commands,
+) {
     event.propagate(false);
+    drop_pointer_focus(event.entity, focus);
     if event.button == PointerButton::Primary {
         commands.entity(event.entity).remove::<Pressed>();
     }
 }
 
-fn primary_drag_end(mut event: On<PointerDragEnd>, mut commands: Commands) {
+fn primary_drag_end(
+    mut event: On<PointerDragEnd>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+    mut commands: Commands,
+) {
     event.propagate(false);
+    drop_pointer_focus(event.entity, focus);
     if event.button == PointerButton::Primary {
         commands.entity(event.entity).remove::<Pressed>();
     }

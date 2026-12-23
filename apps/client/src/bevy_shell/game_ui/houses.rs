@@ -219,8 +219,9 @@ fn project(
         projected.as_ref().is_some_and(|panel| {
             state.activity_revision == panel.activity_revision
                 && (same_house || !matches!(index, 2 | 4 | 6 | 7))
-                // Even a refusal restores the requested row before any snapshot is loaded.
-                && !(acl_read_finished && index == 2)
+                // Even a refusal restores the requested row before any snapshot is loaded,
+                // and a confirmation typed while it was loading confirms nothing.
+                && !(acl_read_finished && matches!(index, 2 | 6))
                 && !(unselect && index == 2)
                 && !((unselect || dropped) && matches!(index, 4 | 6 | 7))
                 && !(acl_loaded && matches!(index, 4 | 6))

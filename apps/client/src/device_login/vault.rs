@@ -1,5 +1,7 @@
 //! OS credential-vault boundary. Ordinary files contain only locks and selection metadata.
 use std::sync::Arc;
+/// Read error for a stored blob of an impossible size: no retry can make it usable.
+pub(super) const INVALID_BLOB: &str = "Invalid OS vault blob";
 pub trait Vault: Send + Sync {
     fn available(&self) -> bool;
     fn read(&self) -> Result<Option<Vec<u8>>, String>;

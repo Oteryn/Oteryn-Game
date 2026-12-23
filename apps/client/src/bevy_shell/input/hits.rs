@@ -76,20 +76,20 @@ impl WorldPointerHits<'_, '_> {
             return false;
         };
         if !matches {
-            // Touch input may include several positions before picking publishes the last.
-            // Resolve the initial position against the actual rendered UI stack.
-            if matches!(id, PointerId::Touch(_))
+            // Mouse and touch input may include several positions before picking publishes
+            // the last. Resolve the earlier one against the actual rendered UI stack.
+            if matches!(id, PointerId::Mouse | PointerId::Touch(_))
                 && let Some(stack) = &self.stack
             {
-                let Some(nodes) = stack
+                // bevy_ui puts every root and `GlobalZIndex` node in its own partition; like
+                // picking, walk them all front to back up to the first node that blocks.
+                let mut hit = false;
+                for entity in stack
                     .partition
                     .iter()
-                    .map(|range| &stack.uinodes[range.clone()])
-                    .find(|nodes| nodes.contains(&world))
-                else {
-                    return false;
-                };
-                for entity in nodes.iter().rev() {
+                    .rev()
+                    .flat_map(|range| stack.uinodes[range.clone()].iter().rev())
+                {
                     let Ok((node, transform, visibility, clip, pickable)) =
                         self.geometry.get(*entity)
                     else {
@@ -99,13 +99,20 @@ impl WorldPointerHits<'_, '_> {
                         || node.size() == Vec2::ZERO
                         || !node.contains_point(*transform, physical)
                         || clip.is_some_and(|clip| !clip.contains_point(physical))
-                        || pickable.is_some_and(|p| !p.is_hoverable && !p.should_block_lower)
                     {
                         continue;
                     }
-                    return self.owned_by_world(*entity, world)
-                        && pickable.is_none_or(|p| p.is_hoverable);
+                    if pickable.is_none_or(|p| p.is_hoverable) {
+                        if !self.owned_by_world(*entity, world) {
+                            return false;
+                        }
+                        hit = true;
+                    }
+                    if pickable.is_none_or(|p| p.should_block_lower) {
+                        break;
+                    }
                 }
+                return hit;
             }
             return false;
         }

@@ -384,3 +384,29 @@ fn accepted_daily_reward_query_refusal_shows_unavailable() -> Result<(), Box<dyn
     assert!(panel_text(&panel).contains("Daily reward content is unavailable"));
     Ok(())
 }
+
+#[test]
+fn reward_history_prints_the_cycle_day_and_the_details_request_keeps_a_refusal() {
+    let mut panel = DailyRewardPanel {
+        selected: true,
+        feedback: Some("The server refused the daily reward action"),
+        ..Default::default()
+    };
+    assert!(request_details(&mut panel).is_some());
+    assert_eq!(
+        panel.feedback,
+        Some("The server refused the daily reward action")
+    );
+    let mut details = daily_reward::details::Details::empty(1);
+    details.history[0] = Some(daily_reward::details::Receipt {
+        epoch: 1,
+        reset_day: 20_000,
+        lane_day: 9,
+        streak: 9,
+        jokers_spent: 0,
+        own_character: true,
+    });
+    panel.details = Some(details);
+    let text = details_text(&panel);
+    assert!(text.contains(": day 2, streak 9"), "{text}");
+}

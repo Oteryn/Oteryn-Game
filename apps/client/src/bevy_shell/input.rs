@@ -124,10 +124,11 @@ pub(super) fn route(
             let world_owned =
                 physical.is_some_and(|point| ui.hits.allows_world_start(ui.regions.world, point));
             let blocked = !input.adapter.focused() || modal || consumed;
+            let keyboard_lost = !input.adapter.focused() || modal;
             match event {
                 NormalizedInputEvent::PointerMoved { position, motion } => {
                     if consumed || !world_owned {
-                        owner.route_input(&[NormalizedInputEvent::DeviceLost], true);
+                        owner.lose_pointer(keyboard_lost);
                         continue;
                     }
                     if let Some(position) = map_pointer(&owner, *ui.viewport, position) {
@@ -136,7 +137,7 @@ pub(super) fn route(
                             !input.adapter.focused() || !ui.guard.allows(ui.regions.world),
                         );
                     } else {
-                        owner.route_input(&[NormalizedInputEvent::DeviceLost], true);
+                        owner.lose_pointer(keyboard_lost);
                     }
                 }
                 event @ (NormalizedInputEvent::MouseButton { .. }
@@ -145,7 +146,7 @@ pub(super) fn route(
                     // Reproject the retained physical cursor before the button reaches picking.
                     let raw_position = input.physical_pointer;
                     if consumed || !world_owned {
-                        owner.route_input(&[NormalizedInputEvent::DeviceLost], true);
+                        owner.lose_pointer(keyboard_lost);
                     } else if let Some(position) = raw_position
                         .and_then(|position| map_pointer(&owner, *ui.viewport, position))
                         && let Ok(zero) = PointerDelta::new(0)
@@ -172,7 +173,7 @@ pub(super) fn route(
                             !input.adapter.focused() || !ui.guard.allows(ui.regions.world),
                         );
                     } else {
-                        owner.route_input(&[NormalizedInputEvent::DeviceLost], true);
+                        owner.lose_pointer(keyboard_lost);
                     }
                     capture.after_press(
                         &owner,

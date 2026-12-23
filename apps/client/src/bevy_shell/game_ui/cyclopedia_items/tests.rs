@@ -596,6 +596,14 @@ fn item_equipment_filters_match_confirmed_attributes_and_player_stats() -> TestR
     assert!(selectable(&mut app));
     click(&mut app, Action::Vocation)?;
     assert!(!selectable(&mut app));
+    // A level-up leaves the retained level stale, so turning the filter on rereads it.
+    while receiver.try_recv().is_ok() {}
+    click(&mut app, Action::Level)?;
+    assert!(
+        std::iter::from_fn(|| receiver.try_recv().ok())
+            .any(|sent| matches!(sent, PlayCommand::Feature(c) if c.capability == 199)),
+        "a later level-up is never reread"
+    );
     Ok(())
 }
 
@@ -719,3 +727,6 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
     assert!(matches!(receiver.try_recv()?, PlayCommand::NpcShop(_)));
     Ok(())
 }
+
+#[path = "input_message_tests.rs"]
+mod input_message_tests;

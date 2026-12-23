@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 pub(in crate::play) mod feature_decoders;
 mod initialize;
 mod ordered;
-mod refused;
 mod registry;
+pub(in crate::play) mod unsent;
 mod worker;
 
 #[cfg(test)]
@@ -547,6 +547,17 @@ impl ExchangeRegistry {
     }
 }
 
+#[cfg(all(test, bevy_shell))]
+impl crate::play::PlayLink {
+    /// Moves the start of a pending logout into the past.
+    pub(crate) fn age_logout(&self, age: std::time::Duration) {
+        if let Some(at) = std::time::Instant::now().checked_sub(age) {
+            let mailbox = lock(&self.mailbox);
+            mailbox.exchanges.gate.activate_logout_fence(at);
+        }
+    }
+}
+
 impl Mailbox {
     pub(in crate::play) fn receipt_progress(&self) -> ExchangeProgress {
         self.exchanges.gate.new_exchange()
@@ -668,13 +679,13 @@ impl Mailbox {
     }
 
     pub(in crate::play) fn receive_logout(
-        &self,
+        &mut self,
         commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     ) -> Result<PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
         loop {
             match commands.try_recv()? {
                 PlayCommand::Logout => return Ok(PlayCommand::Logout),
-                command => command.discard(),
+                command => self.settle_unsent(command, unsent::Fate::NotSent),
             }
         }
     }

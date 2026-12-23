@@ -5,12 +5,20 @@ use std::sync::Mutex;
 struct MemoryVault {
     bytes: Mutex<Option<Vec<u8>>>,
     fail: std::sync::atomic::AtomicBool,
+    unreadable: std::sync::atomic::AtomicBool,
+    invalid: std::sync::atomic::AtomicBool,
 }
 impl vault::Vault for MemoryVault {
     fn available(&self) -> bool {
         true
     }
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
+        if self.unreadable.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("vault unreadable".into());
+        }
+        if self.invalid.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(vault::INVALID_BLOB.into());
+        }
         Ok(self.bytes.lock().map_err(|_| "vault")?.clone())
     }
     fn write(&self, b: &[u8]) -> Result<(), String> {
@@ -456,6 +464,149 @@ fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
     })
 }
 
+#[cfg(not(windows))]
+#[derive(Clone, Copy, PartialEq)]
+enum QuickCase {
+    Restored,
+    ChannelGone,
+    CharacterGone,
+    OptionOff,
+    TypedWorld,
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_restores_the_saved_world_and_channel() -> TestResult {
+    quick_login_topology(QuickCase::Restored)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_shows_the_chooser_when_the_saved_channel_or_character_is_gone() -> TestResult {
+    quick_login_topology(QuickCase::ChannelGone)?;
+    quick_login_topology(QuickCase::CharacterGone)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_off_keeps_both_choosers() -> TestResult {
+    quick_login_topology(QuickCase::OptionOff)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn quick_login_lets_a_typed_world_win_over_the_saved_one() -> TestResult {
+    quick_login_topology(QuickCase::TypedWorld)
+}
+
+#[cfg(not(windows))]
+fn quick_login_topology(case: QuickCase) -> TestResult {
+    on_large_stack(move || {
+        use crate::character_selection::{SelectionAction, TopologySelection};
+        use crate::native_entry::test_support::{
+            Stack, authorize_selection, channel_node::CHANNEL_B,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let stack = Stack::start_two_channels()?;
+        let mut config = stack.config();
+        tokio::runtime::Runtime::new()?.block_on(async {
+            let roster = changed_response(&credential('A'), false)?;
+            let mut responses = vec![(200, roster)];
+            if case == QuickCase::CharacterGone {
+                responses.push((200, changed_response(&credential('I'), false)?));
+            }
+            responses.push((200, changed_response(&credential('E'), true)?));
+            let server = Server::start(responses).await?;
+            let root = tempfile::tempdir()?;
+            let vault = Arc::new(MemoryVault::default());
+            vault::Vault::write(vault.as_ref(), &enrollment_response()?)
+                .map_err(std::io::Error::other)?;
+            let character = config.character_id.clone();
+            let saved_character = if case == QuickCase::CharacterGone {
+                "01890a5d-ac96-774b-bcce-b302099a8000"
+            } else {
+                character.as_str()
+            };
+            let saved_channel = if case == QuickCase::ChannelGone {
+                "01890a5d-ac96-774b-bcce-b302099a8001"
+            } else {
+                CHANNEL_B
+            };
+            std::fs::write(
+                root.path().join("last-character.json"),
+                serde_json::to_vec(&serde_json::json!({
+                    "character": saved_character,
+                    "world": &config.world_ref,
+                    "channel": saved_channel,
+                }))?,
+            )?;
+            let first = TopologySelection {
+                world_id: config.world_ref.clone(),
+                channel_id: config.channel_ref.clone(),
+            };
+            let topologies = Arc::new(AtomicUsize::new(0));
+            let characters = Arc::new(AtomicUsize::new(0));
+            let shown = topologies.clone();
+            let pick = first.clone();
+            config.select_topology = Some(Arc::new(move |_, _, _, _| {
+                shown.fetch_add(1, Ordering::SeqCst);
+                Some(pick.clone())
+            }));
+            let shown = characters.clone();
+            let chosen = character.clone();
+            config.select_character = Arc::new(move |_, _, _| {
+                shown.fetch_add(1, Ordering::SeqCst);
+                SelectionAction::Play {
+                    character_id: chosen.clone(),
+                    channel_id: None,
+                }
+            });
+            config.character_id = String::new();
+            let world = config.world_ref.clone();
+            if case == QuickCase::TypedWorld {
+                config.world_ref = "another-world".into();
+            }
+            config.device_sessions = Arc::new(manager(vault, root.path().into()));
+            config.session_options = Some(MiscellaneousPreferences {
+                quick_login: case != QuickCase::OptionOff,
+                ..options()
+            });
+            config.preference_path = None;
+
+            let result = authorize_selection(&server.client, &config).await?;
+            let restored = case == QuickCase::Restored;
+            let channel = if restored {
+                CHANNEL_B.into()
+            } else {
+                first.channel_id
+            };
+            assert_eq!(result, (character, Some(channel.clone())));
+            let saved = config
+                .device_sessions
+                .saved_topology(MiscellaneousPreferences {
+                    quick_login: true,
+                    ..options()
+                });
+            assert_eq!(
+                saved.map(|saved| (saved.world_id, saved.channel_id)),
+                Some((world, channel))
+            );
+            let presented = usize::from(!restored);
+            assert_eq!(topologies.load(Ordering::SeqCst), presented);
+            // A typed World shows the topology chooser; the last character is still quick.
+            let character_chooser = if case == QuickCase::TypedWorld {
+                0
+            } else {
+                presented
+            };
+            assert_eq!(characters.load(Ordering::SeqCst), character_chooser);
+            server.finish().await?;
+            Ok(())
+        })
+    })
+}
+
 impl DeviceLogin {
     pub(crate) async fn hold_session_for_reentry_test(&self) -> impl Sized {
         self.state.clone().lock_owned().await
@@ -697,4 +848,103 @@ async fn cancel_blocked_rotation() -> TestResult {
             .any(|request| request.contains(family.expose()))
     );
     restored.finish().await
+}
+
+/// A remembered login that the Platform fails opens the browser and keeps no more of the item.
+#[cfg(not(windows))]
+#[test]
+fn a_failed_remembered_login_falls_back_to_the_browser() -> TestResult {
+    on_large_stack(move || {
+        use crate::native_entry::test_support::{Stack, authorize_selection};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let stack = Stack::start_two_channels()?;
+        let mut config = stack.config();
+        tokio::runtime::Runtime::new()?.block_on(async {
+            // The roster read fails, and so does the revocation that follows it.
+            let server = Server::start(vec![(500, Vec::new()), (500, Vec::new())]).await?;
+            let root = tempfile::tempdir()?;
+            let vault = Arc::new(MemoryVault::default());
+            vault::Vault::write(vault.as_ref(), &enrollment_response()?)
+                .map_err(std::io::Error::other)?;
+            config.device_sessions = Arc::new(manager(vault, root.path().into()));
+            config.session_options = Some(options());
+            config.preference_path = None;
+            let opened = Arc::new(AtomicUsize::new(0));
+            let shown = opened.clone();
+            config.open_browser = Arc::new(move |_| {
+                shown.fetch_add(1, Ordering::SeqCst);
+                false
+            });
+            assert!(authorize_selection(&server.client, &config).await.is_err());
+            assert_eq!(opened.load(Ordering::SeqCst), 1);
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })?;
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
+fn an_unreadable_vault_keeps_the_stored_session() -> TestResult {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let root = tempfile::tempdir()?;
+        let vault = Arc::new(MemoryVault::default());
+        vault::Vault::write(vault.as_ref(), &enrollment_response()?)
+            .map_err(std::io::Error::other)?;
+        vault
+            .unreadable
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let server = Server::start(vec![]).await?;
+        let login = manager(vault.clone(), root.path().into());
+        drop(
+            login
+                .begin(&server.client, options(), CancellationToken::new())
+                .await?,
+        );
+        assert!(vault.bytes.lock().map_err(|_| "vault")?.is_some());
+        server.finish().await
+    })
+}
+
+#[test]
+fn the_last_entry_is_remembered_without_a_device_attempt() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let login = manager(Arc::new(MemoryVault::default()), root.path().into());
+    let pair = crate::character_selection::TopologySelection {
+        world_id: "world".into(),
+        channel_id: "channel".into(),
+    };
+    login.remember_entry("character", &pair);
+    let saved = login.saved_topology(MiscellaneousPreferences {
+        quick_login: true,
+        ..options()
+    });
+    assert_eq!(
+        saved.map(|saved| (saved.world_id, saved.channel_id)),
+        Some((pair.world_id, pair.channel_id))
+    );
+    Ok(())
+}
+
+#[test]
+fn an_impossible_vault_blob_is_cleared() -> TestResult {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let root = tempfile::tempdir()?;
+        let vault = Arc::new(MemoryVault::default());
+        vault::Vault::write(vault.as_ref(), b"oversized stand-in")
+            .map_err(std::io::Error::other)?;
+        vault
+            .invalid
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let server = Server::start(vec![]).await?;
+        let login = manager(vault.clone(), root.path().into());
+        drop(
+            login
+                .begin(&server.client, options(), CancellationToken::new())
+                .await?,
+        );
+        assert!(vault.bytes.lock().map_err(|_| "vault")?.is_none());
+        server.finish().await
+    })
 }

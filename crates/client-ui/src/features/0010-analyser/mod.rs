@@ -52,3 +52,6 @@ mod kill_tracker_tests;
 #[cfg(test)]
 #[path = "tests/party_import.rs"]
 mod party_import_tests;
+#[cfg(test)]
+#[path = "tests/report_text.rs"]
+mod report_text_tests;

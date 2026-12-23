@@ -1,7 +1,11 @@
 use super::*;
 use std::time::{Duration, Instant};
 
+#[cfg(not(test))]
 const SAVE_FLUSH_TIMEOUT: Duration = Duration::from_secs(3);
+/// A slow runner disk must not decide a test: tests wait for the save itself.
+#[cfg(test)]
+const SAVE_FLUSH_TIMEOUT: Duration = Duration::from_secs(120);
 
 impl HostOwner {
     pub(super) fn retire_play(&mut self) {

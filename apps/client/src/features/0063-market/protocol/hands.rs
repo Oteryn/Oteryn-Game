@@ -12,6 +12,7 @@ impl crate::play::PlayLink {
         }
         let panel = &mut mailbox.market;
         panel.hand_filter = (panel.hand_filter != Some(hand)).then_some(hand);
+        panel.hand_failed.clear();
         true
     }
 
@@ -28,12 +29,13 @@ impl crate::play::PlayLink {
         panel
             .hand_positions
             .retain(|id, _| panel.details.items.iter().any(|w| w.definition == *id));
-        let Some(ware) = panel
-            .details
-            .items
-            .iter()
-            .find(|w| !panel.hand_positions.contains_key(&w.definition))
-        else {
+        panel
+            .hand_failed
+            .retain(|id| panel.details.items.iter().any(|w| w.definition == *id));
+        let Some(ware) = panel.details.items.iter().find(|w| {
+            !panel.hand_positions.contains_key(&w.definition)
+                && !panel.hand_failed.contains(&w.definition)
+        }) else {
             return;
         };
         let Ok(payload) =
@@ -74,25 +76,25 @@ impl Outbox {
             return;
         }
         panel.hand_pending = None;
-        let position = (result.status == oteryn_session::CommandStatus::Accepted)
+        let Some(item) = (result.status == oteryn_session::CommandStatus::Accepted)
             .then(|| inspection::decode_reply(&result.payload).ok())
             .flatten()
             .and_then(|reply| {
-                let [item] = reply.items.as_slice() else {
-                    return None;
-                };
-                if reply.status != 1 || item.definition_ref != definition {
-                    return None;
-                }
-                let (_, position) = item
-                    .attributes
-                    .iter()
-                    .find(|(label, _)| label == "Body Position")?;
-                match position.as_str() {
-                    "weapon hand" => Some(1),
-                    "both hands" => Some(2),
-                    _ => None,
-                }
+                let [item] = <[_; 1]>::try_from(reply.items).ok()?;
+                (reply.status == 1 && item.definition_ref == definition).then_some(item)
+            })
+        else {
+            panel.hand_failed.insert(definition);
+            return;
+        };
+        let position = item
+            .attributes
+            .iter()
+            .find(|(label, _)| label == "Body Position")
+            .and_then(|(_, position)| match position.as_str() {
+                "weapon hand" => Some(1),
+                "both hands" => Some(2),
+                _ => None,
             });
         panel.hand_positions.insert(definition, position);
     }

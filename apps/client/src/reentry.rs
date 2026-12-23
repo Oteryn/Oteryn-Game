@@ -45,6 +45,8 @@ pub struct Reentry {
     bulletin: Option<String>,
     client: ClientBootstrap,
     state: EntryState,
+    /// The last attempt failed: the next one shows the choosers instead of quick login.
+    entry_failed: bool,
     attempt_cancellation: Option<CancellationToken>,
     browser_delivery: Arc<crate::native_entry::BrowserEpoch>,
     progress: Option<tokio::sync::watch::Receiver<Option<AdmissionWait>>>,
@@ -54,11 +56,15 @@ pub struct Reentry {
     pending: Option<Receiver<Result<AdmittedSession, GameplayEntryError>>>,
     revocations: Vec<device::Revocation>,
     admitted_target: Option<crate::character_selection::TopologySelection>,
+    /// The character of the last admission: a Channel switch keeps it.
+    admitted_character: Option<String>,
     training_completion: Option<Box<dyn Fn() -> bool + Send>>,
     #[cfg(bevy_shell)]
     training_roster: Vec<crate::character_selection::CharacterRow>,
     #[cfg(bevy_shell)]
     training_preselect: String,
+    #[cfg(bevy_shell)]
+    world_names: Vec<(String, String)>,
 }
 
 impl Reentry {
@@ -83,6 +89,7 @@ impl Reentry {
             bulletin: None,
             client,
             state: EntryState::Offline,
+            entry_failed: false,
             attempt_cancellation: None,
             browser_delivery: Arc::default(),
             progress: None,
@@ -92,10 +99,13 @@ impl Reentry {
             pending: None,
             training_completion: None,
             admitted_target: None,
+            admitted_character: None,
             #[cfg(bevy_shell)]
             training_roster: Vec::new(),
             #[cfg(bevy_shell)]
             training_preselect: String::new(),
+            #[cfg(bevy_shell)]
+            world_names: Vec::new(),
             revocations: Vec::new(),
         }
     }
@@ -163,6 +173,11 @@ impl Reentry {
             .native_login
             .clone()
             .map(|config| Self::prepare_attempt(config, require_character_picker));
+        if std::mem::take(&mut self.entry_failed)
+            && let Some(config) = &mut config
+        {
+            config.require_character_picker = true;
+        }
         let cancellation = self.client.runtime.cancellation();
         let attempt_cancellation = CancellationToken::new();
         self.attempt_cancellation = Some(attempt_cancellation.clone());
@@ -218,11 +233,19 @@ impl Reentry {
     }
 
     /// chsw (capability 512): the fresh admission of a Channel switch, into `channel_id` of the
-    /// same World for `character_id`, without the character picker.
+    /// same World for `character_id`, without the character picker. A character other than the
+    /// admitted one is refused before any request leaves the client.
     pub fn request_switch(&mut self, character_id: String, channel_id: String) -> bool {
         let Some(config) = self.client.native_login.as_mut() else {
             return false;
         };
+        if self
+            .admitted_character
+            .as_ref()
+            .is_some_and(|admitted| *admitted != character_id)
+        {
+            return self.refuse_entry();
+        }
         config.switch_world = self
             .admitted_target
             .as_ref()
@@ -234,6 +257,17 @@ impl Reentry {
             config.switch_world = None;
         }
         started
+    }
+
+    /// An attempt that ends as a refusal at the next poll, without any network work.
+    fn refuse_entry(&mut self) -> bool {
+        if !self.state.begin() {
+            return false;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let _ = sender.send(Err(GameplayEntryError::Rejected(PublicClass::RetryLogin)));
+        self.pending = Some(receiver);
+        true
     }
 
     /// Emits only changed countdown text, so a slow form cannot accumulate frame-rate updates.
@@ -343,14 +377,17 @@ impl Reentry {
             {
                 self.training_preselect = admitted.character_id().to_owned();
                 self.training_roster = admitted.roster.clone();
+                self.world_names = admitted.worlds.clone();
             }
             let target = crate::character_selection::TopologySelection {
                 world_id: admitted.world_id().to_owned(),
                 channel_id: admitted.channel_id().to_owned(),
             };
+            let character = admitted.character_id().to_owned();
             let details = project(&admitted);
             let (view, link) = self.client.start_play(admitted)?;
             self.admitted_target = Some(target);
+            self.admitted_character = Some(character);
             #[cfg(bevy_shell)]
             if self.world_info_text().is_none()
                 && let Some(updates) = self.world_info.take()
@@ -374,6 +411,7 @@ impl Reentry {
             std::mem::take(&mut self.browser_delivery).close();
             cancel.cancel();
         }
+        self.entry_failed = result.is_err();
         self.state.finish(result.is_ok());
         Some(result)
     }
@@ -381,6 +419,11 @@ impl Reentry {
     #[cfg(bevy_shell)]
     pub(crate) fn training_roster(&self) -> (&[crate::character_selection::CharacterRow], &str) {
         (&self.training_roster, &self.training_preselect)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn world_names(&self) -> &[(String, String)] {
+        &self.world_names
     }
 
     #[cfg(bevy_shell)]

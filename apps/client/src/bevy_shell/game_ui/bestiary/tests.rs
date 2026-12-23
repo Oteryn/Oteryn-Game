@@ -1,4 +1,6 @@
 use super::*;
+#[path = "rebuild_cases.rs"]
+mod rebuild_cases;
 #[path = "tracker_snapshot.rs"]
 mod tracker_snapshot;
 use crate::{

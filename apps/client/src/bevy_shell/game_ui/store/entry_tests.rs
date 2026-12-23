@@ -5,6 +5,9 @@ use crate::{
 };
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 
+#[path = "crv10_tests.rs"]
+mod crv10_tests;
+
 fn link(app: &App) -> Result<&PlayLink, Box<dyn std::error::Error>> {
     Ok(&app
         .world()
@@ -178,6 +181,23 @@ fn checkout_refresh(
 ) -> Result<ServerMechanicCommand, Box<dyn std::error::Error>> {
     use std::time::{Duration, Instant};
 
+    finish_checkout(link)?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match rx.try_recv() {
+            Ok(PlayCommand::ServerMechanic(command)) => return Ok(command),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty) if Instant::now() < deadline => {
+                std::thread::yield_now();
+            }
+            other => return Err(format!("expected checkout Store refresh, got {other:?}").into()),
+        }
+    }
+}
+
+/// Completes a coin checkout; its Store refresh follows from the worker thread.
+fn finish_checkout(link: &PlayLink) -> ResultTest {
+    use std::time::Duration;
+
     let mut config = crate::NativeLoginConfig::from_env(|name| match name {
         "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" | "OTERYN_OAUTH_CLIENT_ID" => {
             Some("invalid".into())
@@ -191,16 +211,7 @@ fn checkout_refresh(
     assert!(link.open_coin_checkout());
     ready.recv_timeout(Duration::from_secs(5))?;
     release.send(())?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match rx.try_recv() {
-            Ok(PlayCommand::ServerMechanic(command)) => return Ok(command),
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty) if Instant::now() < deadline => {
-                std::thread::yield_now();
-            }
-            other => return Err(format!("expected checkout Store refresh, got {other:?}").into()),
-        }
-    }
+    Ok(())
 }
 
 fn open_from_prey(app: &mut App, rx: &mut Receiver, outbox: &Outbox) -> ResultTest {

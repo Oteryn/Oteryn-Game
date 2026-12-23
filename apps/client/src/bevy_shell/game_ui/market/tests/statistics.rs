@@ -158,6 +158,15 @@ fn production_market_charts_flat_prices_and_preserves_empty_sides() -> TestResul
         .map(|(_, node)| node.left)
         .collect();
     assert_eq!(markers, vec![percent(100.)]);
+    // A single-price range at the ceiling must be pulled back inside the clipped track.
+    let ranges: Vec<(Val, Val)> = app
+        .world_mut()
+        .query::<(&Name, &Node)>()
+        .iter(app.world())
+        .filter(|(name, _)| name.as_str() == "market.price.range")
+        .map(|(_, node)| (node.left, node.margin.left))
+        .collect();
+    assert_eq!(ranges, vec![(percent(100.), px(-2.))]);
     assert!(
         app.world_mut()
             .query::<&Text>()

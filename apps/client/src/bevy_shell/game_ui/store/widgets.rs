@@ -106,20 +106,15 @@ pub(super) fn render(
         button(commands, skin, controls, key, Kind::Cancel, "Cancel", true);
         return root;
     }
-    if let Some(quote) = &panel.catalogue {
-        label(
-            commands,
-            skin,
-            root,
-            &format!("Coin balance: {}", quote.total_coins),
-        );
-    } else if let Some(page) = &panel.browser.page {
-        label(
-            commands,
-            skin,
-            root,
-            &format!("Coin balance: {}", page.total),
-        );
+    // The quote of a locked purchase stays frozen, so its balance can be older than the page's.
+    let balance = panel
+        .browser
+        .page
+        .as_ref()
+        .map(|page| page.total)
+        .or_else(|| panel.catalogue.as_ref().map(|quote| quote.total_coins));
+    if let Some(balance) = balance {
+        label(commands, skin, root, &format!("Coin balance: {balance}"));
     } else {
         label(commands, skin, root, "Coin balance not received");
     }
@@ -141,7 +136,7 @@ pub(super) fn render(
             &format!("Cosmetic Tokens (this character): {tokens}"),
         );
     }
-    let ready = panel.selected && !panel.pending && panel.gift.pending.is_none();
+    let ready = idle(panel);
     if panel.confirmed_purchase.is_some() {
         button(
             commands,
@@ -217,6 +212,11 @@ pub(super) fn render(
                 &state.fields[4],
                 ready && panel.confirmed_purchase.is_none(),
             );
+            if store::is_name_change(panel) {
+                browse::buy(commands, skin, body, key, panel, &state.fields);
+            } else if ready {
+                label(commands, skin, body, "No products on this page");
+            }
         }
         Page::History => {
             label(
@@ -233,7 +233,7 @@ pub(super) fn render(
                 key,
                 Kind::History(false),
                 "Refresh",
-                snapshot.history.selected && !snapshot.history.pending,
+                ready && snapshot.history.selected && !snapshot.history.pending,
             );
             button(
                 commands,
@@ -242,7 +242,8 @@ pub(super) fn render(
                 key,
                 Kind::History(true),
                 "Next page",
-                !snapshot.history.pending
+                ready
+                    && !snapshot.history.pending
                     && snapshot
                         .history
                         .page
@@ -289,7 +290,9 @@ pub(super) fn render(
     if panel.pending || panel.gift.pending.is_some() {
         label(commands, skin, root, "Waiting for the server…");
     }
-    if let Some(result) = &panel.purchase {
+    if let Some(result) = &panel.purchase
+        && !state.notice_ended
+    {
         label(commands, skin, root, store::purchase_notice(result.code));
     }
     if let Some(feedback) = &panel.feedback {
@@ -338,7 +341,7 @@ fn gift(
     if !panel.gift.receipt.is_empty() {
         label(commands, skin, root, &panel.gift.receipt);
     }
-    let ready = panel.selected && panel.gift.pending.is_none();
+    let ready = idle(panel);
     let controls = row(commands, root);
     for (control, title, enabled) in [
         (

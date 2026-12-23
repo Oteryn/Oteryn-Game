@@ -146,6 +146,7 @@ pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     let kind = purchase_kind(&payload);
     let command = encoded(panel, kind, Ok(payload))?;
     panel.confirmed_purchase = Some(command.payload.clone());
+    panel.purchase_unsent = true;
     Some(command)
 }
 
@@ -191,6 +192,7 @@ pub fn request(
     }
     panel.pending = true;
     panel.pending_action = command.command_type;
+    panel.background = false;
     if matches!(
         command.command_type,
         COMMAND_TYPE_STORE_PURCHASE
@@ -207,6 +209,19 @@ pub fn request(
         store::decode_inbox_query(&command.payload)
     };
     panel.feedback = None;
+    panel.retained_feedback = None;
+    Some(command)
+}
+/// A request the player did not ask for: it keeps the message that is already shown.
+pub fn background(
+    panel: &mut StorePanel,
+    command: ServerMechanicCommand,
+) -> Option<ServerMechanicCommand> {
+    let feedback = panel.feedback.clone();
+    let command = request(panel, command)?;
+    panel.background = true;
+    panel.feedback.clone_from(&feedback);
+    panel.retained_feedback = feedback;
     Some(command)
 }
 pub(super) fn store_refusal(result: &ServerMechanicResponse) -> Option<RefusalDetail> {
@@ -231,6 +246,17 @@ pub fn apply_result_with_modal_input(
     result: &ServerMechanicResponse,
     modal_input: bool,
 ) {
+    let retained = panel.retained_feedback.take();
+    apply_reply(panel, result, modal_input);
+    if let Some(retained) = retained {
+        panel.feedback = Some(match panel.feedback.take() {
+            Some(notice) if notice != retained => format!("{retained}\n{notice}"),
+            _ => retained,
+        });
+    }
+}
+
+fn apply_reply(panel: &mut StorePanel, result: &ServerMechanicResponse, modal_input: bool) {
     if super::extensions::apply(panel, result) {
         if panel.pending_action == store::COMMAND_TYPE_NAME_INPUT
             && store_refusal(result) == Some(RefusalDetail::InvalidRequest)
@@ -261,6 +287,7 @@ pub fn apply_result_with_modal_input(
         .map(|purchase| purchase.code);
         match code {
             Ok(StorePurchaseCode::PaidAwaitingDelivery) => {
+                panel.balance_refresh = true;
                 panel.feedback = Some(
                     super::view::purchase_notice(StorePurchaseCode::PaidAwaitingDelivery).into(),
                 );
@@ -425,10 +452,12 @@ pub fn apply_result_with_modal_input(
         }
         _ => store::decode_purchase_result(&result.payload).map(|v| {
             panel.confirmed_purchase = None;
-            if panel.pending_action == store::cosmetic_tokens::PURCHASE
-                && v.code == StorePurchaseCode::Accepted
-            {
-                panel.token_balance_refresh = true;
+            if v.code == StorePurchaseCode::Accepted {
+                if panel.pending_action == store::cosmetic_tokens::PURCHASE {
+                    panel.token_balance_refresh = true;
+                } else {
+                    panel.balance_refresh = true;
+                }
             }
             panel.purchase = Some(v);
         }),

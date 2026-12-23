@@ -150,6 +150,14 @@ impl PlayLink {
             value,
         )
     }
+    /// Sets the kill goal of one creature race, or removes it without a target.
+    pub fn analyser_kill_goal(&self, race: &str, target: Option<&str>) -> bool {
+        oteryn_client_ui::analyser::kills::goal(
+            &mut crate::play::mailbox::lock(&self.mailbox).analyser,
+            race,
+            target,
+        )
+    }
     pub fn analyser_item_price(&self, item: &str, price: &str) -> bool {
         oteryn_client_ui::analyser::set_item_price(
             &mut crate::play::mailbox::lock(&self.mailbox).analyser,

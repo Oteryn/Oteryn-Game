@@ -40,6 +40,24 @@ pub(super) fn resolve<'a>(
     (channels.next().is_some() && channels.next().is_none()).then_some(world)
 }
 
+/// Every World the directory names, for screens that show another World's name.
+#[cfg(bevy_shell)]
+pub(super) fn world_names(directory: &DirectorySnapshot) -> Vec<(String, String)> {
+    let mut worlds: Vec<_> = directory
+        .worlds
+        .iter()
+        .map(|world| {
+            (
+                world.world_ref.as_str().to_owned(),
+                world.display_name.as_str().to_owned(),
+            )
+        })
+        .filter(|(_, name)| !name.trim().is_empty())
+        .collect();
+    worlds.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    worlds
+}
+
 pub(super) async fn choose(
     directory: &DirectorySnapshot,
     config: &NativeLoginConfig,
@@ -82,7 +100,19 @@ pub(super) async fn choose(
         return Err(GameplayEntryError::DirectoryEmpty);
     }
     let Some(present) = &config.select_topology else {
-        if config.world_ref.is_empty() || config.channel_ref.is_empty() {
+        // A World with one Channel needs no OTERYN_CHANNEL.
+        let channel_id = if config.channel_ref.is_empty() {
+            worlds
+                .iter()
+                .find(|world| world.id == config.world_ref)
+                .and_then(|world| match world.channels.as_slice() {
+                    [only] => Some(only.id.clone()),
+                    _ => None,
+                })
+        } else {
+            Some(config.channel_ref.clone())
+        };
+        let Some(channel_id) = channel_id.filter(|_| !config.world_ref.is_empty()) else {
             for world in worlds {
                 for channel in world.channels {
                     eprintln!(
@@ -95,10 +125,10 @@ pub(super) async fn choose(
                 }
             }
             return Err(GameplayEntryError::TopologySelectionRequired);
-        }
+        };
         let selection = TopologySelection {
             world_id: config.world_ref.clone(),
-            channel_id: config.channel_ref.clone(),
+            channel_id,
         };
         return resolve(directory, &selection)
             .map(|_| selection)
