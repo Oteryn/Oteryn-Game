@@ -7,11 +7,17 @@
 //! a checkout's own is waiting, the checkout is refused, so a returned holder goes to the
 //! owner refused first. A served owner keeps its place across related passes until its operation
 //! ends or reaches its absolute deadline. A dependency wait can temporarily yield the reservation.
+//! The place is an order, not a claim on an idle connection: once the holder has been idle for
+//! [`IDLE_RESERVATION`], an owner between its passes no longer keeps it, and after twice that
+//! time nobody does: whoever asks first takes it, and the older owner stays ahead of every later
+//! one at the next return. The first interval lets an operation of several passes reach its next
+//! checkout; the second lets the oldest refused owner, which looks once per interval, go first.
 //! Tickets are keyed by the owning task, or by an explicit scope for independent futures polled
 //! in one task. Root tasks spawned on an owner's behalf inherit its key. A future driven outside
 //! any task by its thread's `block_on` is keyed by that thread.
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 use tokio::{sync::Notify, time::Instant};
 
 mod metrics;
@@ -124,6 +130,9 @@ pub(super) enum Turn {
     Free,
 }
 
+/// How long a returned holder stays idle for an older owner that does not take it.
+pub(super) const IDLE_RESERVATION: Duration = Duration::from_millis(10);
+
 /// Maximum retry tickets retained by one root; excess owners keep using plain backoff.
 const MAX_HOLDER_WAITERS: usize = 1024;
 
@@ -133,6 +142,8 @@ pub(super) const HOLDER_QUEUE_ALLOCATION_BYTES: usize = MAX_HOLDER_WAITERS
 pub(super) struct HolderQueue {
     next_ticket: u64,
     waiters: Vec<Waiter>,
+    /// When the holder was last returned to idle; `None` while it is checked out.
+    idle_since: Option<Instant>,
 }
 
 impl Default for HolderQueue {
@@ -140,6 +151,7 @@ impl Default for HolderQueue {
         Self {
             next_ticket: 0,
             waiters: Vec::with_capacity(MAX_HOLDER_WAITERS),
+            idle_since: None,
         }
     }
 }
@@ -155,11 +167,29 @@ impl HolderQueue {
         }
     }
 
+    /// The holder is idle again: its oldest owner has [`IDLE_RESERVATION`] to take it.
+    pub(super) fn returned(&mut self, now: Instant) {
+        self.idle_since = Some(now);
+        self.wake_oldest(now);
+    }
+
+    /// The holder is checked out, by an owner with or without a ticket.
+    pub(super) fn taken(&mut self) {
+        self.idle_since = None;
+    }
+
     pub(super) fn reservation(&self, owner: OwnerKey, now: Instant) -> Option<(OwnerKey, Instant)> {
+        let idle = self
+            .idle_since
+            .map_or(Duration::ZERO, |since| now.duration_since(since));
+        let keeps = |waiter: &Waiter| {
+            waiter.waiting(now)
+                && (idle < IDLE_RESERVATION || (idle < IDLE_RESERVATION * 2 && waiter.refused(now)))
+        };
         let mine = self.find(owner);
         self.waiters.iter().find_map(|waiter| {
             let older = mine.is_none_or(|mine| waiter.ticket < mine.ticket);
-            (older && waiter.waiting(now)).then_some((waiter.owner, waiter.last_refused?))
+            (older && keeps(waiter)).then_some((waiter.owner, waiter.last_refused?))
         })
     }
 
@@ -497,7 +527,8 @@ mod tests {
             assert!(queue.enqueue(first, now, now + OPERATION_WINDOW));
             assert!(queue.enqueue(second, now, now + OPERATION_WINDOW * 2));
             queue.served(first);
-            // Between its passes, however far apart, later owners wait for its next one.
+            // While the holder has not been returned, later owners wait for its next pass,
+            // however far away it is.
             let later = now + OPERATION_WINDOW / 2;
             assert_eq!(queue.turn(second, later), Turn::Kept);
             // Its own retry keeps the backoff of a step that failed for another reason.
@@ -511,6 +542,40 @@ mod tests {
             assert_eq!(queue.turn(second, Instant::now()), Turn::Mine);
             queue.remove(first);
             assert_eq!(queue.turn(second, later), Turn::Mine);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn an_idle_holder_is_kept_for_an_absent_owner_only_briefly() -> TestResult {
+        run(async || {
+            let (first, second, later) = owners().await?;
+            let mut queue = HolderQueue::default();
+            let now = Instant::now();
+            assert!(queue.enqueue(first, now, now + OPERATION_WINDOW));
+            assert!(queue.enqueue(second, now, now + OPERATION_WINDOW));
+            queue.taken();
+            queue.served(first);
+            queue.returned(now);
+            // The next pass of the same operation comes at once: it keeps its place.
+            let next_pass = now + IDLE_RESERVATION / 2;
+            assert_eq!(queue.turn(second, next_pass), Turn::Kept);
+            assert_eq!(queue.turn(later, next_pass), Turn::Kept);
+            // It does other work instead: the holder does not idle until its deadline.
+            let elsewhere = now + IDLE_RESERVATION;
+            assert_eq!(queue.turn(second, elsewhere), Turn::Mine);
+            // The refused owner is next in line; a later one waits until it had time to look.
+            assert_eq!(queue.turn(later, elsewhere), Turn::Kept);
+            assert_eq!(queue.turn(later, now + IDLE_RESERVATION * 2), Turn::Free);
+            queue.taken();
+            queue.served(second);
+            // Back and refused, it is ahead of every later owner at the next return.
+            queue.refused(first, elsewhere);
+            queue.refused(later, elsewhere);
+            queue.returned(elsewhere);
+            assert_eq!(queue.turn(first, elsewhere), Turn::Mine);
+            assert_eq!(queue.turn(second, elsewhere), Turn::Kept);
+            assert_eq!(queue.turn(later, elsewhere), Turn::Kept);
             Ok(())
         })
     }

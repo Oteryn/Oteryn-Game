@@ -133,15 +133,20 @@ pub(super) async fn exercise(
                     1
                 );
                 assert_eq!(source.required, if task == 1 { 300 } else { 150 });
-                if part == Part::Journey && repetition > 0 {
-                    // A repeat resets the same character's counter, and the
-                    // second and third rounds earn every kill credit live.
+                let kills = if part == Part::Journey && repetition > 0 {
+                    // A repeat resets the same character's counter. SecondRound and
+                    // ThirdRound earn the whole repeat hunts live; here the last kill
+                    // is live, so that the journey fits its time limit.
                     assert_eq!(
                         value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
                         0
                     );
-                }
-                let kills = u32::try_from(source.required)?;
+                    let earlier = source.required - 1;
+                    seed_prior_hunt(h, owner, admitted, task, repetition, earlier).await?;
+                    1
+                } else {
+                    u32::try_from(source.required)?
+                };
                 let hunt_xp = experience(h).await?;
                 hunt_with_decay(
                     owner,
@@ -189,7 +194,9 @@ pub(super) async fn exercise(
             if part == Part::Journey && repetition == 0 {
                 journal_at(owner, admitted, journal, hunt_phase).await?;
             }
-            if repetition == 0 || part == Part::Journey {
+            // A repeat turn-in re-arms a reported boss, so the completion journal needs
+            // the boss hunted and reported after every round.
+            if repetition == 0 || matches!(part, Part::HydraCompletion | Part::Journey) {
                 defeat_boss(owner, admitted, h, authority, boss, &mut command, verify).await?;
                 if part == Part::Journey && repetition == 0 {
                     journal_at(owner, admitted, journal, hunt_phase + 1).await?;

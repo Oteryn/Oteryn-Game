@@ -15,6 +15,7 @@ pub mod paid_projection;
 pub mod phosphorus_world;
 mod portable_output;
 mod selected_tool;
+mod skinning;
 mod tool_reads;
 mod vampire_coffin;
 pub(crate) use selected_tool::SelectedQuestTool;
@@ -157,16 +158,18 @@ impl super::DurabilityRoot {
         use super::character_authority::assert_recovery_fence;
         use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
         use super::db::{begin_semantic_transaction, lock_admission_relations};
-        let callback = oteryn_gameplay_quests::quest::world_callbacks::load_for(&catalogue)
-            .map_err(|_| CharacterProgressionError::InvalidInput)?
-            .into_iter()
-            .find(|callback| {
-                callback.key == callback_key
-                    && (callback.is_read_only()
-                        || callback.effects.scene.is_some()
-                        || callback.effects.ground_scene.is_some())
-            })
-            .ok_or(CharacterProgressionError::InvalidInput)?;
+        let callback =
+            oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
+                .map_err(|_| CharacterProgressionError::InvalidInput)?
+                .iter()
+                .find(|callback| {
+                    callback.key == callback_key
+                        && (callback.is_read_only()
+                            || callback.effects.scene.is_some()
+                            || callback.effects.ground_scene.is_some())
+                })
+                .cloned()
+                .ok_or(CharacterProgressionError::InvalidInput)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -1285,6 +1288,20 @@ async fn consume_inputs(
         {
             return Ok(false);
         }
+        if let Some(target) = callback.skinning_target()
+            && !skinning::apply(
+                tx,
+                fence,
+                command,
+                context,
+                native,
+                target,
+                required.target_replacement,
+            )
+            .await?
+        {
+            return Ok(false);
+        }
         for material in &required.ingredients {
             let row = sqlx::query(
                 "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
@@ -1446,7 +1463,7 @@ async fn consume_inputs(
                      SELECT transaction_id FROM game_item_fluid_splashes \
                      WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
                      AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
-                     AND octet_length(placement)=40 AND fluid_subtype=$4 \
+                     AND octet_length(placement)=40 AND splash_item_id=2886 AND fluid_subtype=$4 \
                      AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
                      AND expires_at>clock_timestamp()",
                 )

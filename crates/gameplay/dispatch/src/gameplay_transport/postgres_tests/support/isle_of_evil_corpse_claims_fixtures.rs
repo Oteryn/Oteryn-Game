@@ -35,9 +35,19 @@ pub(super) async fn exercise(
     let fence = owner.current_quest_fence(admitted.game_session_id).await
         .map_err(|()| "quest fence")?.ok_or("quest fence")?;
     let mission = format!("{PREFIX}mission07");
+    // A seeded track has no receipt, so the track guard must be off; the root moves to 2 first.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query(include_str!(
+        "../../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(fence.character_id.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).bind(&mission).bind(QUEST)
-        .execute(&h.pool).await?;
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let callbacks = reward_callbacks::load()?;
     let claims: Vec<_> = callbacks.iter().filter(|callback| {
@@ -48,9 +58,29 @@ pub(super) async fn exercise(
         let race = callback.creature_target.as_deref().ok_or("native race")?;
         let command_id = 20_000 + u64::try_from(index)? * 10;
         super::questpc7_goblin_fixtures::stalker_death(owner, admitted, race, at, command_id).await?;
-        let corpse = owner.runtime.lock().await.visible_corpses().into_iter()
-            .find(|corpse| corpse.position == super::quest_world_callbacks_fixtures::local(at))
-            .ok_or("fresh corpse on its death tile")?;
+        // These bodies hold no items, so the map shows the Ground item itself.
+        let body = owner.active_generation.and_then(|generation| generation.native_gameplay())
+            .ok_or("native generation")?.reward_table().row(race)
+            .map_err(super::fixture::debug)?.corpse_item.clone().ok_or("race corpse")?;
+        let corpse: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(i.item_instance_id) FROM game_item_mint_receipts r JOIN game_item_instances i USING(item_instance_id) JOIN game_item_ground_locations g USING(item_instance_id) WHERE r.loot_purpose_key='CORPSE_MATERIALIZATION' AND i.definition_production_key=$1")
+            .bind(&body.production_key).fetch_one(&h.pool).await?;
+        let corpse: [u8; 16] = corpse.try_into().map_err(|_| "corpse id")?;
+        let item_fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "corpse fence")?
+            .ok_or("corpse fence")?
+            .item_fence();
+        let ground = owner
+            .root
+            .read_ground_action_source(owner.character, item_fence, corpse)
+            .await?
+            .ok_or("fresh corpse on the Ground")?;
+        assert_eq!(
+            ground.position(),
+            super::quest_world_callbacks_fixtures::local(at),
+            "fresh corpse on its death tile"
+        );
         let intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
@@ -62,7 +92,7 @@ pub(super) async fn exercise(
                 .map_err(|()| "current claim fence")?.map(|fence| fence.item_fence());
             let result = owner.use_map_item(actor, *admitted, UseCommand {
                 game_session_id: admitted.game_session_id, command_id: command_id + offset, item_fence,
-            }, ItemKey::Entity(corpse.identity), intent.clone()).await
+            }, ItemKey::Instance(corpse), intent.clone()).await
                 .map_err(|()| "direct corpse use")?.ok_or("bound corpse callback")?;
             assert_eq!(result.disposition, expected);
         }

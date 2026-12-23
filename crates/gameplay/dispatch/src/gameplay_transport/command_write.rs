@@ -147,6 +147,18 @@ pub(crate) fn record_use_error(error: &crate::durability::DurabilityError) -> bo
     }
 }
 
+/// A cancelled statement of a read proves nothing about its receipt. Let the caller's
+/// retry budget repeat it like a holder that was not ready. Only for read-only passes.
+pub(super) fn repeat_cancelled_read(
+    error: crate::durability::DurabilityError,
+) -> crate::durability::DurabilityError {
+    use crate::durability::{DurabilityError as E, SqlxFailureClass};
+    match error {
+        E::Database(SqlxFailureClass::RetryableStatement) => E::RootNotReady,
+        error => error,
+    }
+}
+
 pub(crate) fn record_read_failed() {
     #[cfg(test)]
     let _ = CURSOR_READ_REFUSED.try_with(|seen| seen.set(true));

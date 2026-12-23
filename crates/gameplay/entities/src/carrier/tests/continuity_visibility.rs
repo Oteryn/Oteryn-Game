@@ -157,8 +157,8 @@ fn visible_entities_are_the_pinned_players_and_live_creatures() {
     // Dead: never shown.
     runtime.admit_test_creature(at(4)).expect("creature");
     let pinned = runtime.pinned_position_context();
-    for slot in runtime.carrier.slots.iter_mut() {
-        match slot {
+    for index in 0..runtime.carrier.slots.len() {
+        match &mut runtime.carrier.slots[index] {
             Slot::Occupied {
                 position: Some(version),
                 ..
@@ -173,7 +173,7 @@ fn visible_entities_are_the_pinned_players_and_live_creatures() {
             health,
             position: Some(version),
             ..
-        } = slot
+        } = &mut runtime.carrier.slots[index]
             && version.position.x == 4
         {
             *health = 0;

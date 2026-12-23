@@ -285,6 +285,9 @@ async fn with_client<T>(
         );
         Ok(result)
     };
+    // Each connection owns its place for the durability holder, as in the listener. The clients
+    // of this journey share one task: without it, one client's lane refuses the other's wait.
+    let serving = crate::durability::DurabilityRoot::with_holder_owner(serving);
     let ((), result) = tokio::try_join!(Box::pin(serving), Box::pin(driving))?;
     Ok(result)
 }

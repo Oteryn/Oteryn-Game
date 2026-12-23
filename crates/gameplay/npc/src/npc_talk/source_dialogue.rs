@@ -32,14 +32,24 @@ pub(super) struct FocusReply {
     pub(super) female_only: bool,
 }
 
-pub(super) fn catalogue() -> &'static BTreeMap<String, Dialogue> {
-    static CATALOGUE: OnceLock<BTreeMap<String, Dialogue>> = OnceLock::new();
-    CATALOGUE.get_or_init(|| serde_json::from_str(SOURCE).unwrap_or_default())
+type Rows<T> = BTreeMap<String, T>;
+
+fn parse<T: serde::de::DeserializeOwned>(name: &str, text: &str) -> Result<Rows<T>, String> {
+    serde_json::from_str(text).map_err(|error| format!("{name}: {error}"))
+}
+
+/// The embedded rows; the boot refuses an invalid document.
+pub(super) fn catalogue() -> Result<&'static Rows<Dialogue>, &'static str> {
+    static CATALOGUE: OnceLock<Result<Rows<Dialogue>, String>> = OnceLock::new();
+    CATALOGUE
+        .get_or_init(|| parse("source_dialogue.json", SOURCE))
+        .as_ref()
+        .map_err(String::as_str)
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SourceTravelDecline {
+pub(super) struct SourceTravelDecline {
     routes: Vec<String>,
     reply: Vec<String>,
     #[serde(default)]
@@ -52,12 +62,18 @@ struct SourceTravelDecline {
     _source: String,
 }
 
+/// The embedded decline rows; the boot refuses an invalid document.
+pub(super) fn declines() -> Result<&'static Rows<SourceTravelDecline>, &'static str> {
+    static DECLINES: OnceLock<Result<Rows<SourceTravelDecline>, String>> = OnceLock::new();
+    DECLINES
+        .get_or_init(|| parse("travel_declines.json", TRAVEL_DECLINES))
+        .as_ref()
+        .map_err(String::as_str)
+}
+
 /// Source replies for routes without a published decline keyword.
 pub(super) fn travel_decline(npc: &str, route: &str) -> Option<super::TravelDecline> {
-    static DECLINES: OnceLock<BTreeMap<String, SourceTravelDecline>> = OnceLock::new();
-    let source = DECLINES
-        .get_or_init(|| serde_json::from_str(TRAVEL_DECLINES).unwrap_or_default())
-        .get(npc)?;
+    let source = declines().ok()?.get(npc)?;
     source
         .routes
         .iter()
@@ -68,4 +84,27 @@ pub(super) fn travel_decline(npc: &str, route: &str) -> Option<super::TravelDecl
             fallback: source.fallback,
             reset_topic: source.reset_topic,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_documents_are_refused_by_name() {
+        for text in ["{", r#"{"npc": {"unknown": 1}}"#] {
+            for (name, error) in [
+                (
+                    "source_dialogue.json",
+                    parse::<Dialogue>("source_dialogue.json", text).err(),
+                ),
+                (
+                    "travel_declines.json",
+                    parse::<SourceTravelDecline>("travel_declines.json", text).err(),
+                ),
+            ] {
+                assert!(error.is_some_and(|error| error.starts_with(name)), "{name}");
+            }
+        }
+    }
 }

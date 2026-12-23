@@ -4,7 +4,7 @@ use super::{
     fixture::{debug, id},
     qc_pinned_world,
     quest_world_callbacks_fixtures::{callback, local},
-    questpc8_authored_programmes_fixtures::{object_target, step, use_target},
+    questpc8_authored_programmes_fixtures::{self, object_target, use_target},
 };
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::GameSessionId;
@@ -61,6 +61,26 @@ pub(super) fn world(native: &NativeGameplayState, name: &str) -> TestResult<Bund
         .chain([source(name)?])
         .collect();
     qc_pinned_world::crop(native, start(name)?, &positions)
+}
+
+/// STEP acknowledges the tile before its callback runs, so settle the callback as well.
+async fn step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: u64,
+    direction: StepDirection,
+) -> TestResult {
+    questpc8_authored_programmes_fixtures::step(owner, admitted, command, direction).await?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    assert!(
+        crate::gameplay_transport::within_operation(
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+            owner.settle_step_publications(actor, admitted.game_session_id),
+        )
+        .await?,
+        "command={command} publication must settle"
+    );
+    Ok(())
 }
 
 pub(super) async fn exercise(
@@ -169,7 +189,12 @@ fn assert_walls(
     assert!(
         walls
             .iter()
-            .all(|wall| map.facts.base_hidden(*wall) == open)
+            .all(|wall| map.facts.base_hidden(*wall) == open),
+        "walls expected hidden={open}, hidden={:?}",
+        walls
+            .iter()
+            .map(|wall| map.facts.base_hidden(*wall))
+            .collect::<Vec<_>>()
     );
     Ok(())
 }

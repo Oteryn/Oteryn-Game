@@ -161,8 +161,9 @@ fn exercise(
         assert_eq!(step.disposition, StepDisposition::Moved);
         let (x, y, floor) = landing;
         let expiry = COMMIT_US + REFERENCE_LOCK_US;
-        // spells.cpp:433-442 refuses an aggressive spell in a protection zone before it reads
-        // the pacification, and the same-floor teleport lands in the fixture's zone (5, 1, 8).
+        // Crystal 201189f8 spells.cpp:433-442 reads the pacification of the transition before
+        // the protection zone, so the zone refuses an aggressive spell only after the lock ends.
+        // The same-floor teleport lands in the fixture's zone (5, 1, 8).
         let protected = landing == (5, 1, 8);
         {
             let runtime = owner.runtime.lock().await;
@@ -201,14 +202,7 @@ fn exercise(
                 .cast_spell_completion(actor, session, 1, aim(1)?)
                 .await
                 .ok_or("strike result")?;
-            assert_eq!(
-                strike.disposition,
-                if protected {
-                    SpellCastDisposition::Rejected
-                } else {
-                    SpellCastDisposition::CoolingDown
-                }
-            );
+            assert_eq!(strike.disposition, SpellCastDisposition::CoolingDown);
             assert_eq!(strike.vitals, None);
             assert_eq!(owner.observe_vitals(actor, session).await, Some(before));
             let heal = owner.cast_spell(actor, session, 2, aim(2)?).await;
@@ -221,11 +215,17 @@ fn exercise(
             assert_eq!(after.1.mana, before.1.mana - 6);
             owner.states.test_owner_time.store(expiry + 1, Relaxed);
         }
-        assert_eq!(
+        // The protection-zone gate is the dispatcher's: the bare owner has no tile facts.
+        let third = if protected {
             owner
-                .cast_spell(actor, session, 3, aim(1)?)
+                .cast_spell_completion(actor, session, 3, aim(1)?)
                 .await
-                .disposition,
+                .ok_or("protected strike result")?
+        } else {
+            owner.cast_spell(actor, session, 3, aim(1)?).await
+        };
+        assert_eq!(
+            third.disposition,
             if protected {
                 SpellCastDisposition::Rejected
             } else {

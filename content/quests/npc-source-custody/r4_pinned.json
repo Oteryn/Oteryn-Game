@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "quest": "oteryn:quest.marlin_trophy_quest",
+      "revision": "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d",
+      "files": [
+        {
+          "path": "data-global/npc/pemaret.lua",
+          "sha256": "7860edb917cf36e43f2f675b9a2f9b8bbbc0821051ef20e4a9443cf04649489c"
+        }
+      ],
+      "refusal": "Pemaret source custody"
+    },
+    {
+      "quest": "oteryn:quest.draconia_quest",
+      "program": "oteryn:quest-npc-program.draconia",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "files": [
+        {
+          "path": "data-global/npc/an_old_dragon_lord.lua",
+          "sha256": "85016cc08856f49d94c507f43bc84f54801d3a2844946ae391015a0d8c84a052"
+        }
+      ],
+      "refusal": "Draconia source custody"
+    },
+    {
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "program": "oteryn:quest-npc-program.m41_kilmaresh_finale",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "files": [
+        {
+          "path": "data-global/npc/alyxo.lua",
+          "sha256": "86f3cf5aa793d5ccffd14bdf35bda841bb00f8c3ce3352826b088f4f25c4b008"
+        }
+      ],
+      "refusal": "M41 Alyxo source custody"
+    },
+    {
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "program": "oteryn:quest-npc-program.first-dragon-calendar",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "files": [
+        {
+          "path": "data-global/npc/tamoril.lua",
+          "sha256": "d5d55a74c2bb9ade413c23442924b46ee6e5b05c9daf73ed8259e67f04576969"
+        },
+        {
+          "path": "data-global/npc/gelidrazahs_thirst.lua",
+          "sha256": "e376c7ae56eaef9dcc7ffb63904dea469ae39fbfe2e821f739cdfb4edbfc5de8"
+        }
+      ],
+      "refusal": "First Dragon NPC source custody"
+    }
+  ]
+}

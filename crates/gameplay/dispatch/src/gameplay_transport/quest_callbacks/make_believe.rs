@@ -44,7 +44,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else { return };
         let sailors: Vec<_> = {
             let runtime = self.runtime.lock().await;
-            let Ok(census) = runtime.positioned_actor_census() else {
+            let Ok(census) = runtime.positioned_player_census() else {
                 return;
             };
             census
@@ -53,7 +53,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if at.position() != SHIP_HOLD {
                         return None;
                     }
-                    let session = session?;
                     let departed = self.make_believe_departure(session)?;
                     Some((actor, session, departed))
                 })

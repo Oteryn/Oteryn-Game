@@ -21,10 +21,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(());
         }
-        let revision = self
-            .root
-            .read_current_character(self.character, character)
+        let revision = super::AdmissionRetryBudget::for_root(&destination, self.root)
+            .retry_command_guard(async || {
+                match self
+                    .root
+                    .read_current_character(self.character, character)
+                    .await
+                {
+                    Err(
+                        crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                            error,
+                        ),
+                    ) => Err(error),
+                    current => Ok(current),
+                }
+            })
             .await
+            .ok()?
             .ok()?
             .revision;
         self.states
@@ -443,18 +456,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let door = self.door.lock().await;
         let reserved = |cell| self.states.quest_callbacks.source_boss_reserves_position(cell);
         let entry_start_allowed = !reserved(runtime.respawn_position());
-        initialize_first_entry_at(runtime, actor, session, input, entry_start_allowed, |cell| {
-            !reserved(cell)
-                && respawn_cell_admissible(
-                    self.movement_cells().index(),
-                    self.movement_cells().scope(),
-                    self.world_id,
-                    pinned_digest,
-                    door.blocking_cells(),
-                    cell,
-                )
-                && !(stored && house_cell(self.movement_cells(), cell))
-        })
+        let walkable = |cell| {
+            respawn_cell_admissible(
+                self.movement_cells().index(),
+                self.movement_cells().scope(),
+                self.world_id,
+                pinned_digest,
+                door.blocking_cells(),
+                cell,
+            )
+        };
+        let entry =
+            initialize_first_entry_at(runtime, actor, session, input, entry_start_allowed, |cell| {
+                !reserved(cell)
+                    && walkable(cell)
+                    && !(stored && house_cell(self.movement_cells(), cell))
+            })?;
+        if let (AdmissionPosition::Stored(row), FirstEntryPosition::Initialized(placed)) =
+            (decided, &entry)
+        {
+            let saved = position_of(row.record.cell);
+            let placed = placed.position();
+            if (placed.x, placed.y, placed.floor) != (saved.x, saved.y, saved.floor) {
+                // The Character logs in somewhere else than they left: name the failed check.
+                operator_event(&format!(
+                    "stored_position_replaced selected={} house={} reserved={} walkable={}",
+                    matches!(input, FirstEntryInput::Recorded(_)),
+                    house_cell(cells, saved),
+                    reserved(saved),
+                    walkable(saved),
+                ));
+            }
+        }
+        Ok(entry)
     }
 
     /// §3.3 steps 3 and 4, once no pending respawn is left to consume: track `session` with the

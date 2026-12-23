@@ -216,7 +216,7 @@ async fn exercise_basin(
 ) -> TestResult {
     use crate::gameplay_transport::{
         connection::{FreshAdmissionAuthority, UseCommand},
-        item_move::{LoopMove, LoopMoveResult, LoopTarget},
+        item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget},
         item_view::ItemKey,
     };
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
@@ -345,10 +345,15 @@ async fn exercise_basin(
                 owner.move_loop_item(deps.actor, command, request).await,
                 LoopMoveResult::Committed
             );
-            assert_eq!(
-                owner.move_loop_item(deps.actor, command, request).await,
-                LoopMoveResult::Committed
-            );
+            // The split stack stays carried, so its intent resolves again. The whole coin now lies
+            // on the basin: a raw second move is another command and must not move it again. Its
+            // retry is the receipt read below, as on the wire (item_move.rs).
+            let again = owner.move_loop_item(deps.actor, command, request).await;
+            if count.is_some() {
+                assert_eq!(again, LoopMoveResult::Committed);
+            } else {
+                assert_eq!(again, LoopMoveResult::Refused(LoopMoveRefusal::Rejected));
+            }
         }
         assert_eq!(
             owner.committed_loop_move(deps.actor, command).await,

@@ -404,6 +404,7 @@ pub(super) fn retain_source_route_predecessors(catalogue: &mut QuestStateCatalog
 }
 
 // Published by the production loader on main at 95e63dc1c, before Dread Lord.
+#[cfg(test)]
 pub(super) const BROTHERHOOD_BEFORE_DREAD_LORD: DefinitionHash =
     hash(b"4269816e523e2daa58821cadf770d45b98da24e8d149800499f151904dee2905");
 
@@ -720,7 +721,7 @@ pub(super) fn retain_quest_slice_predecessors(catalogue: &mut QuestStateCatalogu
 }
 
 // Strip only the Firewalker journey additions when reconstructing railway-era saves.
-fn beregar_before_journey(catalogue: &QuestStateCatalogue, before_railway: bool) -> DefinitionHash {
+fn beregar_before_journey(catalogue: &QuestStateCatalogue) -> DefinitionHash {
     const QUEST: &str = "oteryn:quest.the_hidden_city_of_beregar_quest";
     let tracks = catalogue
         .tracks
@@ -746,17 +747,10 @@ fn beregar_before_journey(catalogue: &QuestStateCatalogue, before_railway: bool)
             transition.quest == QUEST
                 && !key.starts_with("oteryn:quest-callback/beregar/")
                 && key.as_str() != "oteryn:quest-transition/native-kills/beregar/pythius"
-                && !(before_railway
-                    && key.starts_with("oteryn:quest-callback/batch3/the_hidden_city_of_beregar/"))
         })
         .map(|(key, transition)| (key.clone(), transition.clone()))
         .collect();
     super::definition_hash(QUEST, &tracks, &transitions)
-}
-
-#[cfg(test)]
-pub(super) fn beregar_before_railway(catalogue: &QuestStateCatalogue) -> DefinitionHash {
-    beregar_before_journey(catalogue, true)
 }
 
 fn retain(
@@ -788,7 +782,7 @@ fn retain(
             && catalogue
                 .transition("oteryn:quest-transition/native-kills/beregar/pythius")
                 .is_some()
-            && beregar_before_journey(catalogue, false) == current;
+            && beregar_before_journey(catalogue) == current;
         if is_successor(quest, current, active)
             || beregar_extension
             || (quest == TIBIA_TALES
@@ -1722,7 +1716,7 @@ mod tests {
             // `retain` accepts the railway unit pin of the Beregar quest by its definition
             // before the Pythius journey.
             let beregar_railway = quest == "oteryn:quest.the_hidden_city_of_beregar_quest"
-                && beregar_before_journey(catalogue, false) == current;
+                && beregar_before_journey(catalogue) == current;
             if authored_gameplay_predecessors()
                 .any(|(owner, pin, _)| owner == quest && pin == current)
             {
@@ -1781,17 +1775,6 @@ mod tests {
                     // q115 train 5 registers the three-chamber save with the track
                     // initials of its snapshot (authored_bindings.rs).
                     asura_three_chamber_defaults()?
-                } else if pin == BEWITCHED_BEFORE_INGREDIENTS {
-                    // q115 train 5 registers the save before the ingredient stages with
-                    // the initials of every other Bewitched track (authored_bindings.rs).
-                    catalogue
-                        .declared_tracks()
-                        .filter(|track| {
-                            track.quest == quest
-                                && !super::super::bewitched::ingredient_track(&track.key)
-                        })
-                        .map(|track| (track.key.clone(), track.initial))
-                        .collect()
                 } else {
                     Default::default()
                 };

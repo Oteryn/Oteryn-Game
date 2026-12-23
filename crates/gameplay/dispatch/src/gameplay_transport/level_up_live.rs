@@ -140,6 +140,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        // Damage parked by a lost field receipt installs over exactly the state it captured.
+        // Replacing that state first would leave the receipt, and the lane, unresolvable.
+        let Some(_lane) = self.spell_lane.try_acquire_unparked() else {
+            return;
+        };
         let Some(state) = states.get(&runtime, actor, session) else {
             return;
         };

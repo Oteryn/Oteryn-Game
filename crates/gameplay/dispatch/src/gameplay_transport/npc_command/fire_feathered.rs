@@ -35,7 +35,8 @@ pub(super) fn prepare(
             ) {
                 return None;
             }
-            let returned = quest::TRACKS
+            let energies = quest::tracks();
+            let returned = energies
                 .iter()
                 .filter(|track| tracks.get(**track) == Some(&1))
                 .count();
@@ -43,7 +44,7 @@ pub(super) fn prepare(
             if returned == 0 && !matches!(text.as_str(), "orbs" | "energies") {
                 return None;
             }
-            let complete = returned == quest::TRACKS.len();
+            let complete = returned == energies.len();
             let reply = if complete {
                 "You have returned the three orb energies. The Fire-Feathered Sea Serpent's task is complete."
             } else {

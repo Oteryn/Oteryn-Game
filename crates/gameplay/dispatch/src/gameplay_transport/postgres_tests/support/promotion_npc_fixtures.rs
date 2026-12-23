@@ -195,6 +195,8 @@ fn run_promotion(npc_stem: &'static str, check: Check) -> TestResult {
             .ok_or("active fence")?
             .item_fence();
         if check == Check::Capacity {
+            // Serving refreshes the PvP locks, which needs the admitted Character lease.
+            dependencies.bind_lease(fence).await?;
             let publication =
                 Box::pin(publish_promotion_capacity(&owner, &dependencies, npc, fence)).await;
             assert!(

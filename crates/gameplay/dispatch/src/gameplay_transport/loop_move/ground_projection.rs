@@ -225,7 +225,7 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
-    loop_ground_with_policy(admission, base, index, false).await
+    loop_ground_with_policy(admission, base, index, GroundRead::Unlocked).await
 }
 
 /// A writer that owns the Channel lane must decline or retry outside the lane.
@@ -235,8 +235,28 @@ pub(super) async fn loop_ground_in_lane(
     base: &Arc<WorldBase>,
     index: &ItemDefinitionIndex,
 ) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
+    lane_ground(admission, base, index, GroundRead::Lane).await
+}
+
+/// The live map poll's read. It wrote nothing before, and repeats a read that lost a lock race
+/// as it repeats one that a busy holder refused.
+pub(super) async fn poll_ground_in_lane(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    base: &Arc<WorldBase>,
+    index: &ItemDefinitionIndex,
+) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
+    lane_ground(admission, base, index, GroundRead::LanePoll).await
+}
+
+async fn lane_ground(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: &ItemDefinitionIndex,
+    read: GroundRead,
+) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
     let read = super::without_holder_wait(async {
-        Ok(loop_ground_with_policy(admission, base, Some(index), true).await)
+        Ok(loop_ground_with_policy(admission, base, Some(index), read).await)
     })
     .await;
     match read {
@@ -258,12 +278,32 @@ pub(super) enum LaneGroundError {
     Unavailable,
 }
 
+/// Who reads the projection, and so which refusals it can repeat.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroundRead {
+    /// No lane is held: the read waits for a busy holder itself.
+    Unlocked,
+    /// A command under the Channel lane: a busy holder is retried outside the lane. A lost lock
+    /// race keeps the command's own retry route.
+    Lane,
+    /// The live map poll under the Channel lane: both are retried outside the lane.
+    LanePoll,
+}
+
 async fn loop_ground_with_policy(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
-    lane_held: bool,
+    read: GroundRead,
 ) -> Option<Arc<LoopGroundOverlay>> {
+    let lane_held = read != GroundRead::Unlocked;
+    let refusal = |error: &crate::durability::DurabilityError| {
+        if read == GroundRead::LanePoll {
+            super::repeatable_read_refusal(error)
+        } else {
+            super::checkout_outcome(error)
+        }
+    };
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
         (
@@ -283,19 +323,6 @@ async fn loop_ground_with_policy(
     }) {
         return Some(cached);
     }
-    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
-        && !parchment::reconcile(
-            admission,
-            (
-                scope,
-                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
-            ),
-        )
-        .await
-    {
-        return None;
-    }
-    let index = index?;
     let retry_busy = |busy| {
         if let Some(busy) = busy
             && lane_held
@@ -306,7 +333,31 @@ async fn loop_ground_with_policy(
             busy
         }
     };
-    let items = projection_read(
+    let mint_busy = |error: &crate::durability::map_item_mint::MapItemMintError| {
+        retry_busy(match error {
+            crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
+                refusal(error)
+            }
+            _ => None,
+        })
+    };
+    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+        && !parchment::reconcile(
+            admission,
+            (
+                scope,
+                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
+            ),
+            // A busy holder is not an unserved map: retry the read, or the lane-held attempt.
+            &mint_busy,
+        )
+        .await
+    {
+        return None;
+    }
+    let index = index?;
+    let items = foreground_projection_read(
+        admission.root,
         || async {
             let read = async || {
                 if synchronize_sculpture {
@@ -336,7 +387,7 @@ async fn loop_ground_with_policy(
                 result
             }
         },
-        |error| retry_busy(super::checkout_outcome(error)),
+        |error| retry_busy(refusal(error)),
     )
     .await?;
     let (taken, seal_reset_at) = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -344,7 +395,8 @@ async fn loop_ground_with_policy(
         channel_id,
     } = scope
     {
-        projection_read(
+        foreground_projection_read(
+            admission.root,
             || async {
                 // Anchor the database's remaining time to this attempt before
                 // building the overlay or waiting on the projection reply.
@@ -361,14 +413,7 @@ async fn loop_ground_with_policy(
                     .await?;
                 Ok((taken, reset_in.and_then(|delay| read_at.checked_add(delay))))
             },
-            |error| {
-                retry_busy(match error {
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
-                        super::checkout_outcome(error)
-                    }
-                    _ => None,
-                })
-            },
+            &mint_busy,
         )
         .await?
     } else {

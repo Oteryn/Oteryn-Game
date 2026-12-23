@@ -1,7 +1,42 @@
 //! Source world-object lifecycle bindings. OTS_HYPOTHESIS_ONLY, retained donor corpus.
+use super::mechanic_tables::{self, Key, leaked};
 use super::world_callbacks::{
     Callback, CallbackEffectSet, NativeSelector, Position, Selector, Storage, Trigger,
 };
+use serde::Deserialize;
+
+/// The appearance that the source object of a callback needs before it may project.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReadyObject {
+    #[serde(deserialize_with = "leaked")]
+    pub(super) callback: Key,
+    appearance: u16,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum LionGroup {
+    Amphora,
+    Flower,
+}
+
+/// A native placement of Lion's Rock.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LionObject {
+    group: LionGroup,
+    position: Position,
+    ordinal: u8,
+    appearance: u16,
+}
+
+fn lion_objects(group: LionGroup) -> impl Iterator<Item = &'static LionObject> {
+    mechanic_tables::get()
+        .lion_objects
+        .iter()
+        .filter(move |object| object.group == group)
+}
 
 pub const UNEASY_CRYSTAL: &str = "oteryn:quest-callback/uneasy-alliance-crystal";
 
@@ -86,47 +121,37 @@ pub fn source_is_ready(callback: &Callback, appearance: u16) -> bool {
     if callback.has_fenced_regrowth_reward() {
         return appearance == 21388;
     }
-    (match callback.key.as_str() {
-        UNEASY_CRYSTAL => appearance == 10186,
-        // Crystal 201189f movement_fire_bug_teleport.lua:9-14.
-        "oteryn:quest-callback/dreamers-challenge-fire-bug-entry" => appearance == 1949,
-        super::dreamer_fire_bug::IGNITE => appearance == 3134,
-        "oteryn:quest-callback/questpc7-goblin-sign-1"
-        | "oteryn:quest-callback/questpc7-goblin-sign-2"
-        | "oteryn:quest-callback/questpc7-goblin-sign-3" => appearance == 17679,
-        "oteryn:quest-callback/questpc7-goblin-trunk-1"
-        | "oteryn:quest-callback/questpc7-goblin-trunk-2"
-        | "oteryn:quest-callback/questpc7-goblin-trunk-3"
-        | "oteryn:quest-callback/questpc7-goblin-trunk-1-last"
-        | "oteryn:quest-callback/questpc7-goblin-trunk-2-last"
-        | "oteryn:quest-callback/questpc7-goblin-trunk-3-last" => appearance == 17677,
-        _ => true,
-    }) && (!callback
-        .item_on_target
-        .as_ref()
-        .is_some_and(|item| item.selected_instance)
-        || (callback.effects.transform.is_none()
-            && callback
-                .item_on_target
-                .as_ref()
-                .is_none_or(|item| item.target_replacement.is_none()))
-        || callback
-            .selector
-            .native
+    // Crystal 201189f movement_fire_bug_teleport.lua:9-14 for the Dreamer's Challenge entry.
+    (mechanic_tables::get()
+        .ready_objects
+        .iter()
+        .find(|object| object.callback == callback.key)
+        .is_none_or(|object| object.appearance == appearance))
+        && (!callback
+            .item_on_target
             .as_ref()
-            .map(|binding| binding.appearance)
-            .or(callback.selector.appearance)
-            .is_none_or(|expected| expected == appearance))
+            .is_some_and(|item| item.selected_instance)
+            || (callback.effects.transform.is_none()
+                && callback
+                    .item_on_target
+                    .as_ref()
+                    .is_none_or(|item| item.target_replacement.is_none()))
+            || callback
+                .selector
+                .native
+                .as_ref()
+                .map(|binding| binding.appearance)
+                .or(callback.selector.appearance)
+                .is_none_or(|expected| expected == appearance))
 }
 
 /// Crystal 201189f movements_lions_rock.lua:54-108, OTS_HYPOTHESIS_ONLY.
 pub(crate) fn lions_amphora() -> Vec<Callback> {
     use super::reward_callbacks::ItemReward;
     use super::world_callbacks::TargetTransform;
-    [(33118, 32246, 520), (33119, 32246, 521), (33120, 32246, 522),
-        (33118, 32247, 523), (33120, 32247, 525), (33118, 32248, 526),
-        (33119, 32248, 527), (33120, 32248, 528)]
-        .into_iter().enumerate().map(|(index, (x, y, appearance))| {
+    lion_objects(LionGroup::Amphora)
+        .enumerate().map(|(index, object)| {
+            let LionObject { position, ordinal, appearance, .. } = *object;
             let mut callback = uneasy_crystal();
             callback.key = format!("oteryn:quest-callback/m44-lions-amphora-{index}");
             callback.quest = "oteryn:quest.tibia_tales".into();
@@ -135,7 +160,7 @@ pub(crate) fn lions_amphora() -> Vec<Callback> {
             callback.selector = Selector { target_definition: None,
         position_aliases: Vec::new(),
         ordinal: None,
-                native: Some(NativeSelector { position: Position { x, y, floor: -9 }, ordinal: 0, appearance }),
+                native: Some(NativeSelector { position, ordinal, appearance }),
                 position: None, unique: None, action: None, appearance: Some(appearance),
             };
             callback.effects = CallbackEffectSet::default();
@@ -164,14 +189,11 @@ pub(crate) fn lions_amphora() -> Vec<Callback> {
 /// Crystal 201189f actions_lions_rock.lua:86-104, OTS_HYPOTHESIS_ONLY.
 pub(crate) fn lions_flowers() -> Vec<Callback> {
     use super::reward_callbacks::ItemReward;
-    [
-        (33138, 32352, -5, 1), (33140, 32352, -5, 1),
-        (33137, 32355, -5, 1), (33139, 32363, -5, 2),
-        (33154, 32359, -5, 1), (33153, 32361, -5, 3),
-        // (33133,32359,-6) and (33157,32364,-6) are already owned by the
-        // authored content/quests/world-callbacks/m07-lion-offerings.json
-        // lion-flower-west/east; a second owner makes their USE ambiguous.
-    ].into_iter().enumerate().map(|(index, (x,y,floor,ordinal))| {
+    // (33133,32359,-6) and (33157,32364,-6) are already owned by the
+    // authored content/quests/world-callbacks/m07-lion-offerings.json
+    // lion-flower-west/east; a second owner makes their USE ambiguous.
+    lion_objects(LionGroup::Flower).enumerate().map(|(index, object)| {
+        let LionObject { position, ordinal, appearance, .. } = *object;
         let mut callback = uneasy_crystal();
         callback.key = format!("oteryn:quest-callback/m44-lions-flower-{index}");
         callback.quest = "oteryn:quest.tibia_tales".into();
@@ -179,8 +201,8 @@ pub(crate) fn lions_flowers() -> Vec<Callback> {
         callback.selector = Selector { target_definition: None,
         position_aliases: Vec::new(),
         ordinal: None,
-            native: Some(NativeSelector { position: Position { x,y,floor }, ordinal, appearance: 21388 }),
-            position: None, unique: None, action: None, appearance: Some(21388),
+            native: Some(NativeSelector { position, ordinal, appearance }),
+            position: None, unique: None, action: None, appearance: Some(appearance),
         };
         callback.effects = CallbackEffectSet::default();
         callback.effects.transform = Some(21935);

@@ -14,7 +14,7 @@ use oteryn_protocol_oteryn::charm::{
     CharmUnlockStageIntent, CharmView, MAX_CHARM_BALANCE, MAX_CHARM_STAGE_COST, MAX_CHARMS,
     encode_charm_assign_result, encode_charm_unlock_stage_result, encode_charm_view,
 };
-use oteryn_protocol_oteryn::charm_progression::CharmRemoveDisposition;
+use oteryn_protocol_oteryn::charm_progression::{CharmProgressionOutcome, CharmRemoveDisposition};
 
 use super::{
     CharmCommandIdentity, CharmCommandReply, CharmPortUnavailable, CharmProgressionPort,
@@ -114,7 +114,7 @@ impl CharmConnectionContent {
         self
     }
 
-    fn request(&self) -> CharmProgressionReadRequest {
+    pub(in super::super) fn request(&self) -> CharmProgressionReadRequest {
         CharmProgressionReadRequest {
             catalogue_revision: self.revision.clone(),
             catalogue: self.catalogue.clone(),
@@ -630,11 +630,17 @@ impl<'a, 'f, 's, F: CharmFacts + Clone> NativeCharmProgressionPort<'a, 'f, 's, F
     }
 }
 
+/// A busy holder and an unknown commit have no verdict yet: both leave the disposition open.
 fn without_busy<T>(
     result: Result<T, CharmStateError>,
 ) -> Result<Result<T, CharmStateError>, DurabilityError> {
     match result {
-        Err(CharmStateError::Unavailable(error)) if error.is_holder_unavailable() => Err(error),
+        Err(CharmStateError::Unavailable(error))
+            if error.is_holder_unavailable()
+                || matches!(error, DurabilityError::CommitOutcomeUnknown) =>
+        {
+            Err(error)
+        }
         other => Ok(other),
     }
 }
@@ -670,6 +676,42 @@ impl<F: CharmFacts + Clone> CharmProgressionPort for NativeCharmProgressionPort<
         self.assign_checked(occurrence, intent)
             .await
             .unwrap_or(CharmAssignDisposition::Rejected)
+    }
+}
+
+/// The wire outcome of a retained receipt, with the fee it paid.
+#[allow(
+    dead_code,
+    reason = "the game-server Charm suite path-loads this module without the command route"
+)]
+pub(in super::super) fn receipt_outcome(
+    receipt: CommittedCharmCommand,
+) -> (CharmProgressionOutcome, u64) {
+    let category = receipt.category;
+    match receipt.effect {
+        CharmCommandEffect::Unlocked { .. } => (
+            CharmProgressionOutcome::Unlock(unlock_disposition(
+                Ok(CharmCommandOutcome::AlreadyCommitted(receipt)),
+                category,
+            )),
+            0,
+        ),
+        CharmCommandEffect::Assigned { .. } => (
+            CharmProgressionOutcome::Assign(assign_disposition(Ok(
+                CharmCommandOutcome::AlreadyCommitted(receipt),
+            ))),
+            0,
+        ),
+        CharmCommandEffect::Removed { .. } => {
+            let (disposition, fee) =
+                remove_disposition(Ok(CharmCommandOutcome::AlreadyCommitted(receipt)));
+            (CharmProgressionOutcome::Remove(disposition), fee)
+        }
+        CharmCommandEffect::Reset { .. } => {
+            let (disposition, fee) =
+                remove_disposition(Ok(CharmCommandOutcome::AlreadyCommitted(receipt)));
+            (CharmProgressionOutcome::ResetAll(disposition), fee)
+        }
     }
 }
 

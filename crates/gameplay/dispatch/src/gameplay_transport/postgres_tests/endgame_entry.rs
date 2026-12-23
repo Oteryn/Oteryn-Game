@@ -539,6 +539,8 @@ fn qualified_catalogue_scenario(require_primal: bool) -> TestResult {
             .await?;
             let mut expected: Vec<String> =
                 templates.iter().map(|t| t.boss_key().to_owned()).collect();
+            // Migration 4102 seeds the world-lever room; boot publication does not own it.
+            expected.push("oteryn:boss.phosphorus".to_owned());
             expected.sort();
             assert_eq!(
                 actual, expected,

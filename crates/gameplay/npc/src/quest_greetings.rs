@@ -83,13 +83,21 @@ fn parse(text: &str) -> Option<Vec<Greeting>> {
     Some(data.npcs)
 }
 
-pub fn get(npc: &str) -> Option<&'static Greeting> {
+fn data() -> Option<&'static [Greeting]> {
     static DATA: LazyLock<Option<Vec<Greeting>>> = LazyLock::new(|| {
         parse(include_str!(
             "../../../../content/dialogues/quests-2/npc-greetings.json"
         ))
     });
-    DATA.as_ref()?.iter().find(|entry| entry.npc == npc)
+    DATA.as_deref()
+}
+
+pub(crate) fn check() -> Result<(), &'static str> {
+    data().map(|_| ()).ok_or("npc-greetings.json is invalid")
+}
+
+pub fn get(npc: &str) -> Option<&'static Greeting> {
+    data()?.iter().find(|entry| entry.npc == npc)
 }
 
 const ARITO_TASK: &str = "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task";
@@ -161,6 +169,13 @@ pub fn render_player_name(text: &str, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_malformed_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(parse("{").is_none());
+        assert!(parse("{}").is_none());
+    }
 
     #[test]
     fn source_player_name_tag_uses_the_admitted_name_only() {

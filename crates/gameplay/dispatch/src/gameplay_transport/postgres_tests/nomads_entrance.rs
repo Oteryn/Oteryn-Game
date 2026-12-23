@@ -212,6 +212,22 @@ fn scenario(drop_scimitar: bool) -> TestResult {
                 .map_err(|()| "fence")?
                 .ok_or("fence")?;
             admitted.item_fence = Some(fence.item_fence());
+            // An item move proves the Character lease that a live join binds.
+            owner
+                .runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    admitted.game_session_id,
+                    crate::foundation::CharacterLease::new(
+                        crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                            .map_err(debug)?,
+                        fence.character_lease_generation,
+                    )
+                    .map_err(debug)?,
+                )
+                .map_err(debug)?;
             sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
             sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -237,6 +253,18 @@ fn scenario(drop_scimitar: bool) -> TestResult {
                 .iter()
                 .find(|state| state.preserve)
                 .ok_or("Arito stage")?;
+            // The seeded stage was written at Character revision two, so the root and its
+            // progression stand there too. The pour then writes the track at revision three.
+            for statement in [
+                "UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+                "UPDATE game_character_progression_state SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+            ] {
+                let raised = sqlx::query(statement)
+                    .bind(id(41).as_slice())
+                    .execute(&mut *tx)
+                    .await?;
+                assert_eq!(raised.rows_affected(), 1);
+            }
             sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,2)")
                 .bind(id(41).as_slice()).bind(&stage.track).bind(&callback.quest)
                 .bind(stage.minimum).execute(&mut *tx).await?;

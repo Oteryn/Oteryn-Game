@@ -125,7 +125,10 @@ fn run(case: Case, name: &'static str) -> TestResult {
 }
 
 mod cases {
-    use super::{Case, support::Peer};
+    use super::{
+        Case,
+        support::{Peer, as_command},
+    };
     use crate::bestiary_postgres_harness::{Harness, TestResult, debug};
     use crate::gameplay_transport::{
         ComposedFreshAdmission,
@@ -211,8 +214,7 @@ mod cases {
         // Only the Team Finder lapse cases of the shared fixture expire Premium.
         _expire_applicant: impl FnOnce(),
     ) -> TestResult {
-        leader.snapshot().await?;
-        applicant.snapshot().await?;
+        // The shared scenario has already read every peer's initial snapshot.
         leader
             .action(
                 team_finder::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
@@ -274,16 +276,20 @@ mod cases {
 
         let mut view = SessionTeamFinderView::default();
         let query_payload = wire::encode_query(query).map_err(debug)?;
-        let (accepted, result) = owner
-            .team_finder_members_command(
-                leader.admitted,
-                900,
-                COMMAND_TYPE_TEAM_FINDER_QUERY,
-                &query_payload,
-                &mut view,
-            )
-            .await
-            .ok_or("owner query unsettled")?;
+        // The live peers share the holder with these direct owner calls.
+        let (accepted, result) = as_command(owner, async || {
+            owner
+                .team_finder_members_command(
+                    leader.admitted,
+                    900,
+                    COMMAND_TYPE_TEAM_FINDER_QUERY,
+                    &query_payload,
+                    &mut view,
+                )
+                .await
+        })
+        .await?
+        .ok_or("owner query unsettled")?;
         assert!(accepted);
         assert_eq!(
             applicant_handle(wire::decode_result(&result).map_err(debug)?)?,
@@ -394,15 +400,18 @@ mod cases {
         })
         .map_err(debug)?;
         assert_eq!(
-            owner
-                .team_finder_members_command(
-                    other.admitted,
-                    2,
-                    COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION,
-                    &request,
-                    &mut contender_view,
-                )
-                .await,
+            as_command(owner, async || {
+                owner
+                    .team_finder_members_command(
+                        other.admitted,
+                        2,
+                        COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION,
+                        &request,
+                        &mut contender_view,
+                    )
+                    .await
+            })
+            .await?,
             Some((true, Vec::new())),
         );
         let query = TeamFinderQuery::Applicants { after: None };
@@ -484,15 +493,18 @@ mod cases {
         let mut empty_view = SessionTeamFinderView::default();
         for (id, payload, accepted) in [(first_id, first, true), (second_id, second, false)] {
             assert_eq!(
-                owner
-                    .team_finder_members_command(
-                        leader_session,
-                        id,
-                        COMMAND_TYPE_TEAM_FINDER_LEADER_ACTION,
-                        &payload,
-                        &mut empty_view,
-                    )
-                    .await,
+                as_command(owner, async || {
+                    owner
+                        .team_finder_members_command(
+                            leader_session,
+                            id,
+                            COMMAND_TYPE_TEAM_FINDER_LEADER_ACTION,
+                            &payload,
+                            &mut empty_view,
+                        )
+                        .await
+                })
+                .await?,
                 Some((accepted, Vec::new()))
             );
         }
@@ -519,16 +531,19 @@ mod cases {
         browse: &[u8],
         id: u64,
     ) -> TestResult<BrowseListing> {
-        let (accepted, reply) = owner
-            .team_finder_members_command(
-                contender.admitted,
-                id,
-                COMMAND_TYPE_TEAM_FINDER_QUERY,
-                browse,
-                view,
-            )
-            .await
-            .ok_or("contender Browse unsettled")?;
+        let (accepted, reply) = as_command(owner, async || {
+            owner
+                .team_finder_members_command(
+                    contender.admitted,
+                    id,
+                    COMMAND_TYPE_TEAM_FINDER_QUERY,
+                    browse,
+                    view,
+                )
+                .await
+        })
+        .await?
+        .ok_or("contender Browse unsettled")?;
         assert!(accepted);
         let TeamFinderResult::Browse { mut listings, next } =
             wire::decode_result(&reply).map_err(debug)?

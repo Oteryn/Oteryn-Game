@@ -96,7 +96,7 @@ impl ChannelRuntimeV1 {
             });
         }
         // Publish only after every definition, ceiling and deadline was checked.
-        self.carrier.spawns = realized;
+        self.carrier.spawns = realized.into();
         self.spawn_schedule = schedule;
         self.spawn_deadlines = deadlines;
         self.spawn_scan_cursor = spawn::SpawnPoint {

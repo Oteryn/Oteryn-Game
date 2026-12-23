@@ -138,6 +138,8 @@ pub(super) struct Join<'a> {
     pub(super) require_session_binding: bool,
     pub(super) deadline: Option<tokio::time::Instant>,
     pub(super) repaired_io: Option<spell_repair::RepairedIo>,
+    /// The probes of this socket, kept current for the scope that follows.
+    pub(super) liveness: &'a mut Liveness,
 }
 
 async fn emit_party_notices<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
@@ -203,6 +205,51 @@ where
     ))
 }
 
+/// Prepares the House services, again when the busy holder ended one of their reads before the
+/// join deadline (the appearance read has a shorter window of its own). The reads publish
+/// nothing and `staged` takes only a complete preparation. Any other failure is final.
+async fn prepare_services<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    staged: &mut AdmittedSession,
+) -> Result<
+    (
+        house_hireling::State,
+        Vec<crate::gameplay_transport::item_view::ItemViewSnapshotDomain>,
+    ),
+    ServeEnd,
+> {
+    use crate::gameplay_transport::AdmissionRetryBudget;
+    let budget = authority
+        .admission_durability_root()
+        .map(AdmissionRetryBudget::for_initial_read);
+    loop {
+        let mut attempt = *staged;
+        let (prepared, refused) = crate::durability::observe_checkout_refusal(Box::pin(
+            house_hireling::State::prepare(authority, actor, &mut attempt),
+        ))
+        .await;
+        let end = match prepared {
+            Ok(ready) => {
+                *staged = attempt;
+                return Ok(ready);
+            }
+            Err(end) => end,
+        };
+        let repeat = match budget.as_ref().filter(|_| refused.is_some()) {
+            Some(budget) => {
+                budget
+                    .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                    .await
+            }
+            None => false,
+        };
+        if !repeat {
+            return Err(end);
+        }
+    }
+}
+
 pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     mut admitted: AdmittedSession,
@@ -217,12 +264,21 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         require_session_binding,
         deadline: join_deadline,
         repaired_io,
+        liveness,
     } = join;
     let generation = admitted.continuity.connection_generation;
     let selected = admitted.continuity.selected_capabilities;
     let mut staged = admitted;
     let mut snapshot_started = false;
+    // Names the read that refused the join; the client is told only the code.
+    let mut stage = "scope_ack";
     let bootstrap = async {
+        // Each read below waits for a busy holder on its own, within the join deadline, but
+        // gives its queue place up when it ends. One place over all of them keeps owners
+        // refused later from passing between two reads and spending the whole join window.
+        let place = authority.admission_durability_root().and_then(|root| {
+            root.holder_waiter_by(Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW)
+        });
         let (_, projection) = authority
             .house_scope_ack(staged)
             .await
@@ -234,8 +290,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
         let actor = staged.runtime_actor.ok_or(ServeEnd::Disconnected)?;
+        stage = "services";
         let (mut services, mut item_domains) =
-            house_hireling::State::prepare(authority, actor, &mut staged).await?;
+            prepare_services(authority, actor, &mut staged).await?;
         if selected.domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY) {
             // The House has no legacy Channel door overlay. The join still needs
             // a complete empty domain unless the negotiated map replaces it.
@@ -250,6 +307,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             );
             staged.continuity.overlay_revision = 0;
         }
+        stage = "cooldowns";
         super::cooldowns::snapshot(
             authority,
             &staged,
@@ -257,7 +315,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &mut item_domains,
         )
         .await?;
+        stage = "cyclopedia_tracker";
         cyclopedia_tracker::snapshot(authority, staged, &mut item_domains).await?;
+        stage = "quick_loot";
         crate::gameplay_transport::quick_loot::append_filter_snapshot(
             authority,
             staged,
@@ -265,6 +325,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await
         .map_err(|()| ServeEnd::Disconnected)?;
+        drop(place);
+        stage = "snapshot";
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
             revision: 1,
@@ -293,10 +355,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &domains,
         )
         .map_err(|_| ServeEnd::Disconnected)?;
+        stage = "snapshot_fence";
         let fence = authority
             .join_snapshot_fence(actor, staged)
             .await
             .ok_or(ServeEnd::Disconnected)?;
+        stage = "snapshot_write";
         write_join_snapshot(stream, fence, &snapshot, &mut snapshot_started, policy)
             .await
             .ok_or(ServeEnd::Disconnected)?
@@ -335,6 +399,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             ready
         }
         Some(Err(_)) | None if join_deadline.is_some() && !snapshot_started => {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=join_preparation_refused reason_code={} cause=house_{stage}",
+                FoundationProtocolError::SessionJoinUnavailable.code(),
+            ));
             return Err(Box::new(
                 join_unavailable_by(stream, admitted, generation, join_deadline).await,
             ));
@@ -353,13 +421,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     )
     .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
     let mut podium = None::<PodiumWalk>;
-    let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
+    let (frames, mut cadence) = repaired_io.unwrap_or_else(|| {
         let mut cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + policy.interval,
             policy.interval,
         );
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        (FrameReader::default(), Liveness::new(policy), cadence)
+        (FrameReader::default(), cadence)
     });
     let mut queue = house_hireling::step::Queue::with_frames(frames)
         .bound_to(admitted, require_session_binding);
@@ -587,6 +655,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 house_hireling::step::Event::Input(input) => input,
             };
             let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
+            if liveness.answers_previous_scope(&envelope) {
+                continue;
+            }
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
                     FoundationProtocolError::StaleConnectionGeneration,
@@ -768,6 +839,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     }
             };
             admission.execution_deadline = Some(deadline);
+            // Only the input guard of a House transfer outlasts the ordinary window: it waits with
+            // the shared input permit alone. A later step can hold the spell lane while it waits.
+            let is_transfer = command.command_type == COMMAND_TYPE_HOUSE_TRANSFER && park.is_none();
+            let guard_deadline = if is_transfer {
+                dispatched_at + crate::durability::ROOT_RECOVERY_WINDOW
+            } else {
+                deadline
+            };
             let receipt_result = replayed.is_some();
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await.inspect_err(|_| {
@@ -866,7 +945,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let guarded = if owner_classifies_commit {
                     Ok(crate::durability::with_holder_deadline(deadline, guards).await)
                 } else {
-                    crate::gameplay_transport::within_operation(deadline, guards).await
+                    crate::gameplay_transport::within_operation(guard_deadline, guards).await
                 };
                 guard = match guarded
                 {
@@ -874,7 +953,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         let result = result.map_err(|end| {
                             super::command::retain_guard_refusal(&mut commands, &admitted, command, write, end)
                         })?;
-                        if !owner_classifies_commit && Instant::now() >= deadline {
+                        // A busy holder that used the whole window keeps its busy refusal, as on a
+                        // Channel; only item moves and podium reads still treat it as expired.
+                        let holder_busy = matches!(result, GuardOutcome::HolderBusy)
+                            && !is_item_move
+                            && !podium_read;
+                        if !owner_classifies_commit && !holder_busy && Instant::now() >= guard_deadline {
                             GuardOutcome::Deadline
                         } else {
                             result
@@ -926,8 +1010,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 return Err(ServeEnd::Disconnected);
             }
+            let training_deadline = if is_transfer {
+                deadline.max(Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
+            } else {
+                deadline
+            };
             if replay.is_none() && permit.is_some() && !crate::gameplay_transport::within_operation(
-                deadline,
+                training_deadline,
                 Box::pin(super::command::training_ready(authority, admitted, command)),
             ).await.unwrap_or(false) {
                 drop(permit.take());

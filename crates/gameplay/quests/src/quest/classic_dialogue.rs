@@ -54,18 +54,25 @@ fn parse(text: &str) -> Result<Document, String> {
     Ok(document)
 }
 
+fn document() -> &'static Result<Document, String> {
+    static CONTENT: OnceLock<Result<Document, String>> = OnceLock::new();
+    CONTENT.get_or_init(|| {
+        parse(include_str!(
+            "../../../../../content/dialogues/classic-quest-branches.json"
+        ))
+    })
+}
+
+pub(super) fn check() -> Result<(), String> {
+    document().as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
 /// The only selectable replies are literal source branches in the generated table.
 #[must_use]
 pub fn reply(npc: &str, key: &str) -> Option<&'static [String]> {
-    static CONTENT: OnceLock<Option<Document>> = OnceLock::new();
-    CONTENT
-        .get_or_init(|| {
-            parse(include_str!(
-                "../../../../../content/dialogues/classic-quest-branches.json"
-            ))
-            .ok()
-        })
-        .as_ref()?
+    document()
+        .as_ref()
+        .ok()?
         .npcs
         .iter()
         .find(|entry| entry.npc == npc)?
@@ -146,6 +153,13 @@ mod tests {
     use super::*;
     use crate::quest::{QuestRefusal, loader};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_malformed_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(parse("{").is_err());
+        assert!(parse(r#"{"schema": 2, "npcs": []}"#).is_err());
+    }
 
     #[test]
     fn rottin_start_resets_only_its_three_source_tracks_atomically() -> Result<(), String> {

@@ -728,6 +728,14 @@ impl LoopGroundCache {
         }
     }
 
+    /// Whether the current projection shows that `item` is no corpse on this Ground.
+    /// False without a current projection: the caller then reads Ground custody.
+    pub(super) fn excludes_corpse(&self, item: &[u8; 16]) -> bool {
+        self.cached()
+            .1
+            .is_some_and(|ground| !ground.ground_corpses.contains(item))
+    }
+
     pub(super) fn epoch(&self) -> Option<u64> {
         self.state.lock().ok().map(|state| state.epoch)
     }
@@ -807,6 +815,21 @@ impl LoopGroundCache {
         }
     }
 }
+/// [`projection_read`] for a player's view: background passes yield the holder to it while it
+/// waits, as they do for every other foreground owner.
+pub(super) async fn foreground_projection_read<T, E, F, Fut>(
+    root: &crate::durability::DurabilityRoot,
+    read: F,
+    busy: impl Fn(&E) -> Option<super::HolderBusy>,
+) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    let _foreground = root.foreground_demand().ok();
+    projection_read(read, busy).await
+}
+
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.

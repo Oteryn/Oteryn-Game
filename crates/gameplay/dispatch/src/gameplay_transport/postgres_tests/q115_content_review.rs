@@ -103,6 +103,9 @@ fn q115_rookie_lost_items_recover_through_npc_dispatch() -> TestResult {
             match name {
                 "book" => tracks.extend([("library_chest", 1), ("library_door", 1)]),
                 "bone" => tracks.push(("sarcophagus", 1)),
+                // The wasp mission follows the finished catapult mission; without
+                // it Vascalir still offers to start the questline on "yes".
+                "poison" => tracks.push(("mission02", 5)),
                 _ => {}
             }
             npc(name, &tracks, speaker, words, item, (stage.0, after), xp)?;
@@ -219,8 +222,9 @@ fn npc(
             .await
         };
         let before = experience().await?;
+        let mut replies = Vec::new();
         for (i, word) in std::iter::once(&"hi").chain(words).enumerate() {
-            super::qengine_rewards_fixtures::talk(
+            let outcome = super::qengine_rewards_fixtures::talk_outcome(
                 &mut owner,
                 &mut admitted,
                 npc,
@@ -228,9 +232,18 @@ fn npc(
                 word,
             )
             .await?;
+            replies.push((
+                *word,
+                outcome.disposition,
+                outcome.conversation.map(|conversation| conversation.lines),
+            ));
         }
         if let Some((item, count)) = item {
-            assert_eq!(quantity(&h, item).await?, count, "{name} reward {item}");
+            assert_eq!(
+                quantity(&h, item).await?,
+                count,
+                "{name} reward {item}: {replies:?}"
+            );
         }
         assert_eq!(
             super::classic_quests_fixtures::progress(
@@ -489,6 +502,15 @@ fn dragon(case: DragonCase) -> TestResult {
         owner.movement_cells = (&cells).into();
         owner.quest_catalogue = Some(catalog);
         prepare_items(&h, &owner, &mut admitted).await?;
+        // A World-admitted callback commits only against the channel's recorded activation
+        // (quest_world_callback.rs `context_facts_are_current`).
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame.as_slice()).execute(&h.pool).await?;
         deps.initialize(&owner).await;
         let relocate = async |at: &NativeSelector| -> TestResult {
             super::qengine_kill_stories_fixtures::move_actor(
@@ -585,7 +607,7 @@ fn dragon(case: DragonCase) -> TestResult {
                     (102, expiry, UseDisposition::Committed),
                     (103, expiry + 366 * 86_400, UseDisposition::Rejected),
                 ] {
-                    h.root.set_test_quest_clock(date).map_err(debug)?;
+                    let _clock = h.root.scoped_test_quest_clock(date).map_err(debug)?;
                     assert_eq!(
                         use_chest(&owner, &admitted, ordinal, primary).await?,
                         expected,
@@ -630,6 +652,8 @@ async fn use_chest(
         .await
         .map_err(|()| "fence")?
         .ok_or("fence")?;
+    // Each USE here is its own player action, past the 200 ms World action cooldown.
+    *owner.states.world_gate.lock().map_err(debug)? = Default::default();
     let outcome = owner
         .use_object(
             admitted.runtime_actor.ok_or("actor")?,

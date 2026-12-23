@@ -495,6 +495,54 @@ pub(super) async fn exercise(
     Ok(())
 }
 
+/// Why the owner did not record a consumed Makeshift token: the stored consume rows and the
+/// writer's own answer for the base transition.
+async fn makeshift_refusal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult<String> {
+    use crate::durability::quest_state::{QuestCause, QuestTransitionRequest};
+    use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_quests::quest::reward_callbacks::MAKESHIFT_BASE_USE;
+
+    let rows: Vec<(String, bool, String, String, bool)> = sqlx::query_as(
+        "SELECT recipe, consume_source, effects::text, command_id::text,
+                game_makeshift_item_quest_proven(character_id, game_session_id, command_id, $1)
+         FROM game_item_consume_transform_records
+         WHERE recipe LIKE 'oteryn:item-cosmetic.i2765%' ORDER BY occurred_at",
+    )
+    .bind(MAKESHIFT_BASE_USE)
+    .fetch_all(&h.pool)
+    .await?;
+    let Some(command) = rows.iter().find(|row| row.4) else {
+        return Ok(format!("no proven base consume in {rows:?}"));
+    };
+    let fence = owner.observed_quest_fence(admitted.game_session_id).await;
+    let Ok(Some(fence)) = fence else {
+        return Ok(format!("no quest fence: {fence:?}"));
+    };
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    let answer = slot
+        .commit_quest_transition_with_admission(
+            owner.root,
+            owner.character,
+            owner.holder,
+            fence,
+            QuestTransitionRequest {
+                transition_key: MAKESHIFT_BASE_USE.into(),
+                cause: QuestCause::Use(CommandRef::new(
+                    admitted.game_session_id,
+                    CommandId::new(command.3.parse()?).map_err(debug)?,
+                )),
+            },
+            Arc::clone(owner.quest_catalogue.as_ref().ok_or("catalogue")?),
+            &owner.premium_coordinator,
+        )
+        .await;
+    Ok(format!("writer answered {answer:?} for {rows:?}"))
+}
+
 async fn makeshift(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -537,15 +585,37 @@ async fn makeshift(
         assert_eq!(quantity(h, item).await?, 0);
         assert_eq!(progress().await?, (item != 27655).then_some((2, false)));
         owner.quest_catalogue = catalogue;
+        // `true` is the admission refresh: only it (and the retry cadence) reads the
+        // Makeshift consume receipts.
         owner
-            .refresh_quest_session(admitted.game_session_id, false)
+            .refresh_quest_session(admitted.game_session_id, true)
             .await;
+        let expected = Some(if addons == 3 { (3, true) } else { (2, false) });
+        // A refresh that met a busy holder leaves `retry_at`; the owner cadence then asks again.
+        for _ in 0..4 {
+            let retry = owner
+                .states
+                .quest_sessions
+                .lock()
+                .map_err(|_| "sessions")?
+                .get(&admitted.game_session_id)
+                .is_some_and(|entry| entry.retry_at.is_some());
+            if progress().await? == expected || !retry {
+                break;
+            }
+            owner.root.await_ready().await?;
+            owner.recover_quest_session(admitted.game_session_id).await;
+        }
         mask(owner, admitted, OUTFIT, addons).await?;
         assert_eq!(achievement().await?, achievements);
-        assert_eq!(
-            progress().await?,
-            Some(if addons == 3 { (3, true) } else { (2, false) })
-        );
+        let recovered = progress().await?;
+        if recovered != expected {
+            let refusal = makeshift_refusal(owner, admitted, h).await?;
+            return Err(format!(
+                "Makeshift {item}: recovered {recovered:?}, expected {expected:?}; {refusal}"
+            )
+            .into());
+        }
     }
     material(owner, admitted, 27657, 1, &mut ordinal).await?;
     use_native(owner, admitted, 27657, UseDisposition::Committed).await?;

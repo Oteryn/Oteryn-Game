@@ -21,11 +21,11 @@ fn winterlight_reward_week_projects_only_during_the_committed_window() -> TestRe
                 .await?;
                 let fixture_clock = if during_reward_week {
                     "CREATE FUNCTION winterlight_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
-                     BEGIN NEW.activated_at=TIMESTAMPTZ '2026-01-10 06:00 Europe/Berlin';
+                     BEGIN NEW.activated_at=TIMESTAMPTZ '2026-01-10 10:00 Europe/Berlin';
                      NEW.reset_month='2026-01'; RETURN NEW; END $$"
                 } else {
                     "CREATE FUNCTION winterlight_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$
-                     BEGIN NEW.activated_at=TIMESTAMPTZ '2026-01-17 06:00 Europe/Berlin';
+                     BEGIN NEW.activated_at=TIMESTAMPTZ '2026-01-17 10:00 Europe/Berlin';
                      NEW.reset_month='2026-01'; RETURN NEW; END $$"
                 };
                 sqlx::query(fixture_clock).execute(&h.pool).await?;

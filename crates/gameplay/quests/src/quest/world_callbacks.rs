@@ -26,6 +26,8 @@ pub(super) const INQUISITION_WARDS: &str =
 pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-callbacks.json");
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
+/// Completes the authored Braindeath quest at the coffin whose bag the Beregar chest owns.
+pub const BRAINDEATH_COFFIN: &str = "oteryn:quest-callback/authored-braindeath-coffin";
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
 // Five 512-callback documents: the merged q115 train outgrew the four-document bound.
@@ -317,12 +319,12 @@ impl Disguise {
 pub fn active_disguise(
     tracks: &std::collections::BTreeMap<String, i64>,
 ) -> Result<Option<&'static Disguise>, String> {
-    static RULES: std::sync::OnceLock<Result<Vec<Disguise>, String>> = std::sync::OnceLock::new();
+    static RULES: std::sync::OnceLock<Result<Vec<&Disguise>, String>> = std::sync::OnceLock::new();
     let rules = RULES
         .get_or_init(|| {
-            let rules = load()?
-                .into_iter()
-                .filter_map(|callback| callback.disguise)
+            let rules = embedded_callbacks()?
+                .iter()
+                .filter_map(|callback| callback.disguise.as_ref())
                 .collect::<Vec<_>>();
             if rules.len() > 32 {
                 return Err("quest disguise bounds".into());
@@ -331,7 +333,7 @@ pub fn active_disguise(
         })
         .as_ref()
         .map_err(Clone::clone)?;
-    let mut active = rules.iter().filter(|rule| rule.active(tracks));
+    let mut active = rules.iter().copied().filter(|rule| rule.active(tracks));
     let first = active.next();
     if active.next().is_some() {
         return Err("ambiguous quest disguise".into());
@@ -590,25 +592,33 @@ impl CombatGate {
     }
 }
 
-/// The lethal turn and StepIn consult the same embedded callback definitions.
+/// The lethal turn and StepIn consult the same embedded callback definitions. The boot
+/// refuses invalid ones through `check`, so no gate is missing during play.
 pub fn combat_gates() -> &'static [(&'static str, &'static CombatGate)] {
     static GATES: OnceLock<Vec<(&str, &CombatGate)>> = OnceLock::new();
     GATES.get_or_init(|| {
-        embedded_callbacks().map_or_else(
-            |_| Vec::new(),
-            |callbacks| {
-                callbacks
-                    .iter()
-                    .filter_map(|callback| {
-                        Some((
-                            callback.key.as_str(),
-                            callback.effects.combat_gate.as_ref()?,
-                        ))
-                    })
-                    .collect()
-            },
-        )
+        embedded_callbacks()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|callback| {
+                Some((
+                    callback.key.as_str(),
+                    callback.effects.combat_gate.as_ref()?,
+                ))
+            })
+            .collect()
     })
+}
+
+/// The boot check of the embedded callbacks and the catalogues derived from them.
+pub(super) fn check() -> Result<(), String> {
+    embedded_callbacks()?;
+    combat_gates();
+    active_disguise(&BTreeMap::new())?;
+    escort::rules()?;
+    ground_add::rules().map_err(|error| format!("ancient-tomb-basins.json: {error}"))?;
+    light_period::shared_items()?;
+    Ok(())
 }
 
 /// Predicates on the committed movement and the current character's equipment.
@@ -796,6 +806,33 @@ pub struct Callback {
 }
 
 impl Callback {
+    /// Exact map placement sampled with a retained obsidian knife.
+    #[must_use]
+    pub fn skinning_target(&self) -> Option<NativeSelector> {
+        let tool = self.item_on_target.as_ref()?;
+        if self.trigger != Trigger::Use
+            || self.actor_kind != ActorKind::Player
+            || !self.requires_world_admission
+            || !self.has_personal_state()
+            || !tool.selected_instance
+            || !tool.reusable
+            || tool.count != 1
+            || tool.item != "oteryn:item.tibia.i5908"
+            || !tool.alternatives.is_empty()
+            || tool.target_remove
+        {
+            return None;
+        }
+        if let Some(native) = &self.selector.native {
+            return Some(native.clone());
+        }
+        Some(NativeSelector {
+            position: self.selector.position?,
+            ordinal: u8::try_from(self.selector.ordinal?).ok()?,
+            appearance: self.selector.appearance?,
+        })
+    }
+
     /// Crystal's return use changes only the switch; its opening timers keep running.
     pub fn chayenne_timed_lever(&self) -> bool {
         self.key == "oteryn:quest-callback/m07/realm-trial"
@@ -3179,6 +3216,12 @@ mod shared_event_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_malformed_world_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(load_callback_documents(&[("broken.json", "{")], &[]).is_err());
+    }
+
     #[test]
     fn r4a2_world_documents_extend_the_shared_registry() -> Result<(), String> {
         let shared = load_callback_documents(&[], &[])?;

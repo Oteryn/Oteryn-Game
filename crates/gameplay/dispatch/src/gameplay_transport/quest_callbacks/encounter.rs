@@ -2599,11 +2599,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
             return;
         };
+        // Crystal creaturescripts_zalamon_kill.lua:17-19 frees the arena when the last form dies.
+        let scope = runtime.encounter_owner_scope();
+        visits.live.retain(|visit| {
+            let Some(lease) = visit.lease.filter(|lease| lease.scope == scope) else {
+                return true;
+            };
+            visit
+                .room
+                .group_lease
+                .as_ref()
+                .is_none_or(|group| group.boss_forms.is_empty())
+                || states
+                    .encounter_phases
+                    .boss_forms_run(runtime, states, lease.source)
+        });
         self.tick_moonsnow(runtime, states, &mut visits, map);
         let now = self.owner_now().get();
         super::maior::tick(states, runtime, now);
         super::phosphorus::tick_owned(runtime, states, map, self.movement_cells(), now);
-        let scope = runtime.encounter_owner_scope();
         visits.returns.expedite(now, |pending| {
             pending.timer.scope == scope
                 && (pending.visit.timira_wave.is_some() || pending.visit.access.is_some())

@@ -1,3 +1,4 @@
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -419,13 +420,25 @@ pub(super) fn physical_callbacks(
         .collect())
 }
 
-pub(super) fn physical_start(target: Position) -> Position {
-    // Approach each native egg from its cave opening. The other adjacent
-    // positions contain cave walls in the source crop.
+/// The source web that closes a native egg's cave opening. The other adjacent
+/// positions contain cave walls in the source crop.
+fn egg_web(target: Position) -> Position {
     let (x, y) = match (target.floor, target.x, target.y) {
         (-12, 33173, 31869) => (target.x + 1, target.y),
         (-12, 33178, 31862) => (target.x, target.y + 1),
         (-12, 33178, 31873) => (target.x, target.y - 1),
+        _ => (target.x - 1, target.y),
+    };
+    Position { x, y, ..target }
+}
+
+pub(super) fn physical_start(target: Position) -> Position {
+    // On floor -12, stand on the ground outside the solid web, two steps from the egg.
+    let (x, y) = match (target.floor, target.x, target.y) {
+        (-12, 33173, 31869) => (target.x + 2, target.y),
+        (-12, 33178, 31862) => (target.x, target.y + 2),
+        (-12, 33178, 31873) => (target.x, target.y - 2),
+        (-12, _, _) => (target.x - 2, target.y),
         _ => (target.x - 1, target.y),
     };
     Position { x, y, ..target }
@@ -485,6 +498,33 @@ pub(super) fn physical_world(
     )
 }
 
+/// Put single items into the starter backpack that the scenario already granted.
+async fn carry(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    position: Position,
+    items: &[&str],
+) -> TestResult {
+    for (n, item) in (500..).zip(items) {
+        let fence =
+            super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
+                .await?;
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence.item_fence(),
+            &oteryn_gameplay_quests::quest::world_callbacks::Offering {
+                position,
+                item: (*item).to_owned(),
+                count: 1,
+            },
+            n,
+            true,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn spider_cult(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -492,8 +532,20 @@ async fn spider_cult(
     target: Position,
 ) -> TestResult {
     const WEAPON: u32 = 3271;
-    super::item_look_fixtures::seed_main_backpack(harness, &[("oteryn:item.tibia.i3271", 1)])
-        .await?;
+    // A destroyed egg spawns its spider from the runtime's installed native policies.
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native spider policy")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    carry(
+        owner,
+        admitted,
+        physical_start(target),
+        &["oteryn:item.tibia.i3271"],
+    )
+    .await?;
     let [daniel] = install(owner, admitted, ["oteryn:npc.daniel_steelsoul"]).await?;
     for (id, phrase) in [
         (1001, "hi"),
@@ -511,6 +563,33 @@ async fn spider_cult(
         let at = egg.selector.position.ok_or("egg placement")?;
         super::l6_native_signs_fixtures::relocate(owner, actor, session, physical_start(at))
             .await?;
+        let web = egg_web(at);
+        let web_key =
+            oteryn_world_bundle::bundle::placement_key(web.floor, web.x, web.y, 1).ok_or("web")?;
+        for _ in 0..160 {
+            assert_eq!(
+                use_tool_at(owner, admitted, web, 1, WEAPON).await?,
+                UseDisposition::Committed
+            );
+            if owner
+                .bundle_map()
+                .ok_or("map")?
+                .facts
+                .object_revision(web_key)
+                > 0
+            {
+                break;
+            }
+        }
+        assert_eq!(
+            owner
+                .bundle_map()
+                .ok_or("map")?
+                .facts
+                .object_revision(web_key),
+            1
+        );
+        super::l6_native_signs_fixtures::relocate(owner, actor, session, web).await?;
         let ordinal = u8::try_from(egg.selector.ordinal.ok_or("egg ordinal")?)?;
         let before = i64::try_from(index)? + 1;
         for _ in 0..160 {
@@ -563,15 +642,11 @@ async fn jack(
     let kits = physical_callbacks("jack-kit-")?;
     let mut items = kits
         .iter()
-        .map(|callback| {
-            Ok((
-                callback.item_on_target.as_ref().ok_or("kit")?.item.as_str(),
-                1,
-            ))
-        })
+        .map(|callback| Ok(callback.item_on_target.as_ref().ok_or("kit")?.item.as_str()))
         .collect::<TestResult<Vec<_>>>()?;
-    items.extend([("oteryn:item.tibia.i3456", 1), (items[0].0, 1)]);
-    super::item_look_fixtures::seed_main_backpack(harness, &items).await?;
+    let first_kit = *items.first().ok_or("kit")?;
+    items.extend(["oteryn:item.tibia.i3456", first_kit]);
+    carry(owner, admitted, physical_start(statue), &items).await?;
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         harness,
         owner,
@@ -583,6 +658,10 @@ async fn jack(
         115,
     )
     .await?;
+    // The seed writes the store only; Spectulus selects his line from the session's copy.
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     let [spectulus, jack, mother, sister] = super::classic_quests_fixtures::install_with_offsets(
         owner,
         admitted,

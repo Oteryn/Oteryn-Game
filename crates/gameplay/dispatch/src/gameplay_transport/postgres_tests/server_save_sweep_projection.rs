@@ -51,8 +51,13 @@ async fn qualify(h: &Harness) -> TestResult {
     let native = active.native_gameplay().ok_or("native Item policy")?;
     let index = native.item_index().ok_or("active Item definition index")?;
     // A different tile in this bundle is a House. Its presence must not make
-    // the qualified public drop's House status unknown.
-    let bundle = super::house_wire_bundle::house_bundle(world, channel)?;
+    // the qualified public drop's House status unknown. The drop's own ground
+    // is source-numbered: an unknown tile is never swept.
+    let bundle = super::house_wire_bundle::house_bundle_on_ground(
+        world,
+        channel,
+        Some("oteryn:terrain.tibia.i100"),
+    )?;
     let start = crate::content::NativeEntryStart {
         x: 2,
         y: 0,

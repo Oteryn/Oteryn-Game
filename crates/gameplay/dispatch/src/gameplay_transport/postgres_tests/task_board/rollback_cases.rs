@@ -130,6 +130,15 @@ pub(super) async fn talisman_upgrade_rollback(
     assert_eq!(before.bounty_points, 5);
     assert_eq!(before.talisman[0].level, 0);
     assert_eq!(before.talisman[0].next_cost, 5);
+    // The capacity case of this scenario retained its own two refused upgrades
+    // (`CapacityExceeded`). Only the attempt below must leave no receipt.
+    let upgrade_receipts = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_task_board_receipts WHERE character_id=encode($1,'hex')::uuid AND action ? 'UpgradeTalisman'",
+        )
+        .bind(id(41).to_vec())
+    };
+    let upgrades_before = upgrade_receipts().fetch_one(&harness.pool).await?;
     start_fault_witness(harness).await?;
     sqlx::raw_sql("CREATE FUNCTION task_board_test_fail_upgrade() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board upgrade rollback fault' USING ERRCODE='23514'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_fail_upgrade AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.action ? 'UpgradeTalisman' AND NEW.refusal = 'null'::jsonb) EXECUTE FUNCTION task_board_test_fail_upgrade();")
         .execute(&harness.pool).await?;
@@ -143,10 +152,11 @@ pub(super) async fn talisman_upgrade_rollback(
     )
     .bind(id(41).as_slice()).bind(task_board::BOUNTY_POINTS).fetch_one(&harness.pool).await?;
     assert_eq!(points, 5);
-    let upgrades: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_task_board_receipts WHERE character_id=encode($1,'hex')::uuid AND action ? 'UpgradeTalisman'",
-    ).bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
-    assert_eq!(upgrades, 0);
+    let upgrades: i64 = upgrade_receipts().fetch_one(&harness.pool).await?;
+    assert_eq!(
+        upgrades, upgrades_before,
+        "the rolled back upgrade leaves no receipt"
+    );
     let levels: i64 = sqlx::query_scalar(
         "SELECT COALESCE(sum(value),0)::bigint FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
     )

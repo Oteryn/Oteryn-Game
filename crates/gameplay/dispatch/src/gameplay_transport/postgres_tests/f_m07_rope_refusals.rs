@@ -937,7 +937,7 @@ async fn replay_client(
     use oteryn_dev_client::native_session as native;
     use oteryn_protocol_oteryn::{
         ClientCommandValue, CommandStatus, MessageType, ServerAcceptedValue, decode_state_delta,
-        decode_wire_envelope, encode_client_command, encode_server_accepted,
+        decode_wire_envelope, encode_client_command_for_session, encode_server_accepted,
         world_map::STATE_DOMAIN_WORLD_MAP_VIEW,
         world_object::{COMMAND_TYPE_USE_INTENT, encode_item_use_intent},
         world_spatial::{ActorPosition, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY},
@@ -963,13 +963,15 @@ async fn replay_client(
     })
     .map_err(debug)?;
     let payload = encode_item_use_intent(intent).map_err(debug)?;
-    let use_command = encode_client_command(
+    // The native client binds every ordinary command to its admitted GameSession.
+    let use_command = encode_client_command_for_session(
         admitted.continuity.connection_generation,
         &ClientCommandValue {
             command_id: admitted.continuity.next_command_id,
             command_type: COMMAND_TYPE_USE_INTENT,
             payload: &payload,
         },
+        admitted.game_session_id.as_bytes(),
     )
     .map_err(debug)?;
 

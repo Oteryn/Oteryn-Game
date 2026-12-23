@@ -337,12 +337,19 @@ fn beregar_railway_preserves_preexisting_quest_saves() -> Result<(), String> {
     let loaded = super::super::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let catalogue = loaded.catalogue();
-    let prior = super::super::published_quest_pins::beregar_before_railway(catalogue);
     let active = catalogue
         .definition_hash(quest)
         .ok_or("Beregar definition")?;
-    assert_ne!(prior, active);
-    assert!(super::super::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
+    // The published definitions before the railway, with it, and before the mug wait fix.
+    for pin in [
+        b"13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a",
+        b"70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397",
+        b"6ba94a7185882e44da42213cd0c4ada6630f9ca4060106776cedc0065cb63094",
+    ] {
+        let prior = super::super::published_quest_pins::hash(pin);
+        assert_ne!(prior, active);
+        assert!(super::super::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
+    }
     Ok(())
 }
 

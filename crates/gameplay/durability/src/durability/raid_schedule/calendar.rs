@@ -19,6 +19,7 @@ pub enum CalendarRaidCadence {
     PostSave,
 }
 
+#[derive(Debug, Clone, Copy)]
 pub(super) struct RaidCalendarClock {
     pub day: i64,
     pub civil_day: i64,

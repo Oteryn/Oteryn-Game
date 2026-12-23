@@ -87,6 +87,10 @@ pub(in crate::gameplay_transport::appearance_change) fn current_runtime_for_read
         && runtime.content_pin().server_artifact_digest() == content.source_digest()
 }
 
+/// Creatures this many columns and rows from the observer are still looked at: a screen and the
+/// steps an actor can take while the durable reads run.
+const APPEARANCE_REACH: u16 = 64;
+
 type ActorCensus = Vec<(ExactActorRef, Option<GameSessionId>)>;
 pub(super) fn census(
     runtime: &ChannelRuntimeV1,
@@ -108,12 +112,15 @@ pub(super) fn census(
             runtime.house_hireling_entities(observer, session).ok()?,
         ))
     } else {
+        // An entity beyond this reach has left the observer's screen, like one that despawned.
+        let centre = runtime.read_actor_position(observer).ok()?.position();
+        let players = runtime.positioned_melee_player_census().ok()?;
+        let near = runtime.visible_entities_near(centre, APPEARANCE_REACH);
         Some((
-            runtime
-                .positioned_melee_census()
-                .ok()?
+            players
                 .into_iter()
-                .map(|(actor, _, session)| (actor, session))
+                .map(|(actor, _, session)| (actor, Some(session)))
+                .chain(near.creatures.into_iter().map(|entry| (entry.actor, None)))
                 .collect(),
             Vec::new(),
         ))

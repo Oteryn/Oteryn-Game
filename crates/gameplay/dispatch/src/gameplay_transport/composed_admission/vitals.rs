@@ -336,19 +336,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (death, lethal)
         };
         if let Some(death) = death {
-            if let Some((revision, mut vitals)) = lethal {
-                if death_occurrence_selected {
-                    vitals.death_occurrence_id = self
-                        .lethal_vitals_occurrence(actor, game_session_id, death)
-                        .await
-                        .ok()?;
-                }
-                return Some((revision, vitals));
-            }
-            self.end_death_summons(actor, game_session_id, death)
-                .await?;
+            let turn = (lethal, death_occurrence_selected);
             return self
-                .respawn_after_death(actor, game_session_id, death)
+                .tick_player_death(actor, game_session_id, generation, death, turn)
                 .await;
         }
         self.refresh_level_up_vitals(actor, game_session_id).await;

@@ -40,7 +40,6 @@ pub(super) async fn exercise_braindeath(
     step(owner, admitted, 2, StepDirection::West).await?;
     step(owner, admitted, 3, StepDirection::East).await?;
     assert_eq!(progress(h, "stage").await?, 1);
-    assert_eq!(coffin(owner, admitted, 4).await?, UseDisposition::Rejected);
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -72,16 +71,26 @@ pub(super) async fn exercise_braindeath(
     assert_eq!(progress(h, "kills").await?, 1);
     let reward_target = coffin_target(owner)?;
     assert_eq!(
-        use_target(owner, admitted, 5, &reward_target).await?,
+        use_target(owner, admitted, 4, &reward_target).await?,
         UseDisposition::Committed
     );
     assert_eq!(progress(h, "stage").await?, 3);
+    let bags = "SELECT count(*) FROM game_item_instances
+         WHERE definition_production_key='oteryn:item.tibia.i2867' AND lifecycle=1";
+    assert_eq!(
+        use_target(owner, admitted, 4, &reward_target).await?,
+        UseDisposition::Committed
+    );
+    let taken: i64 = sqlx::query_scalar(bags).fetch_one(&h.pool).await?;
+    assert_eq!(taken, 0, "the quest step gives no item, replayed or not");
+    // Then the same coffin opens once as the Beregar chest.
+    assert_eq!(coffin(owner, admitted, 5).await?, UseDisposition::Committed);
     let quantity: i64 = sqlx::query_scalar("SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3035' AND lifecycle=1").fetch_one(&h.pool).await?;
     assert_eq!(quantity, 13);
     let potions: i64 = sqlx::query_scalar("SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i239' AND lifecycle=1").fetch_one(&h.pool).await?;
     assert_eq!(potions, 2);
-    let bags: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i2867' AND lifecycle=1").fetch_one(&h.pool).await?;
-    assert_eq!(bags, 1);
+    let taken: i64 = sqlx::query_scalar(bags).fetch_one(&h.pool).await?;
+    assert_eq!(taken, 1);
     let contents: Vec<(String, i64)> = sqlx::query_as(
         "SELECT child.definition_production_key, child.quantity::bigint
          FROM (
@@ -110,9 +119,10 @@ pub(super) async fn exercise_braindeath(
     let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances")
         .fetch_one(&h.pool)
         .await?;
+    assert_eq!(coffin(owner, admitted, 5).await?, UseDisposition::Committed);
     assert_eq!(
-        use_target(owner, admitted, 5, &reward_target).await?,
-        UseDisposition::Committed
+        coffin(owner, admitted, 6).await?,
+        UseDisposition::NothingToUse
     );
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances")
         .fetch_one(&h.pool)
@@ -245,7 +255,7 @@ in_season:bool,
     step(owner, admitted, 3, StepDirection::West).await?;
     step(owner, admitted, 4, StepDirection::East).await?;
     if !in_season {
-        assert_eq!(use_target(owner, admitted, 5, &target).await?, UseDisposition::Rejected);
+        assert_eq!(use_target(owner, admitted, 4, &target).await?, UseDisposition::Rejected);
         let progress: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/chosen/tinder-box/stage'")
             .fetch_one(&h.pool).await?;
         assert_eq!(progress, 0);
@@ -253,7 +263,7 @@ in_season:bool,
     }
 
     if repeat {
-        assert_eq!(use_target(owner, admitted, 5, &target).await?, UseDisposition::Rejected);
+        assert_eq!(use_target(owner, admitted, 4, &target).await?, UseDisposition::Rejected);
         h.root.advance_test_quest_clock(1)?;
     }
     let first_claim = if repeat { 6 } else { 5 };
@@ -331,6 +341,8 @@ pub(super) async fn exercise_tinder_ice(
     };
 
     h.root.set_test_quest_clock(1_775_001_600)?;
+    // The horn is played from its inventory handle on a map object.
+    super::qd_world_fixtures::select_talk_capabilities(owner, admitted, &[4, 6, 11, 15, 18])?;
     let key = callback.item_on_target.as_ref().ok_or("melting horn")?.item.as_str();
     let pos = callback.selector.position.ok_or("ice position")?;
     let ordinal = u8::try_from(callback.selector.ordinal.ok_or("ice ordinal")?)?;

@@ -27,6 +27,7 @@ pub fn report_holder_tag_summary() {
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
+pub(super) mod publisher_pass;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod read_pool;
@@ -99,8 +100,8 @@ impl Drop for HolderCheckout {
         {
             *current = None;
         }
-        if let Ok(queue) = self.queue.lock() {
-            queue.wake_oldest(TokioInstant::now());
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.returned(TokioInstant::now());
         }
         if self.disposition == PoolConnectionReturnDisposition::ReturnedToIdle {
             self.recovery.settle_writes(self.owner.id);
@@ -130,6 +131,25 @@ tokio::task_local! {
     static PASS_ISSUANCE_DEADLINE: Option<TokioInstant>;
     static HOLDER_CONTENTION: Option<Arc<AtomicBool>>;
     static CHECKOUT_REFUSED: Option<Arc<AtomicBool>>;
+    static HOLDER_USE: std::cell::Cell<HolderUse>;
+}
+
+/// What one command attempt did with the holder: how often it had it, how many commits it sent
+/// and how many of those ended a read, and whether its latest request for it was refused.
+#[derive(Clone, Copy, Default)]
+struct HolderUse {
+    acquired: u32,
+    commits: u32,
+    read_commits: u32,
+    refused_last: bool,
+}
+
+impl HolderUse {
+    /// Every pass of the attempt ended as a completed read, so it changed nothing durable.
+    /// A pass with any other end (an error, a rollback, a plain commit) is not proof.
+    fn only_read(self) -> bool {
+        self.acquired == self.read_commits && self.commits == self.read_commits
+    }
 }
 
 pub(super) use holder_queue::NoHolderWait;
@@ -153,7 +173,45 @@ pub async fn observe_checkout_refusal<F: Future>(
     )
 }
 
+/// Follow the holder requests of one command attempt, so its caller can ask
+/// [`checkout_refusal_ended_attempt`] why the attempt has no result.
+pub fn track_holder_use<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    HOLDER_USE.scope(std::cell::Cell::default(), Box::pin(future))
+}
+
+/// The refusal that ended a tracked attempt: its latest holder request was refused. An attempt
+/// that had the holder before may have issued a write, so it counts only when `read_only` or
+/// when every earlier pass is proven to have ended as a read.
+pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBusy> {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.refused_last && (read_only || used.only_read()))
+        .then_some(super::HolderBusy(()))
+}
+
+fn note_holder_use(acquired: bool) {
+    update_holder_use(|used| {
+        used.acquired = used.acquired.saturating_add(u32::from(acquired));
+        used.refused_last = !acquired;
+    });
+}
+
+fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
+    let _ = HOLDER_USE.try_with(|used| {
+        let mut next = used.get();
+        update(&mut next);
+        used.set(next);
+    });
+}
+
+/// Record a refused holder request without a root, for owners replaced by a test double.
+#[cfg(any(test, feature = "test-support"))]
+pub fn note_refused_checkout_for_test() {
+    note_holder_use(false);
+}
+
 fn note_checkout_refusal() {
+    note_holder_use(false);
     let _ = CHECKOUT_REFUSED.try_with(|refused| {
         if let Some(refused) = refused {
             refused.store(true, Ordering::Relaxed);
@@ -1715,6 +1773,24 @@ impl DurabilityRoot {
         }
     }
 
+    /// Runs one step of a longer background operation in its own fairness grant. The grant of
+    /// one operation ends a fixed time after its first pass, so on a slow store the late steps
+    /// of a long operation are refused on every repetition. For a step whose completion is
+    /// recorded, so that the next repetition goes on after it. A foreground caller is unchanged.
+    pub fn with_own_background_operation<F: Future>(
+        &self,
+        future: F,
+    ) -> impl Future<Output = F::Output> {
+        let future = Box::pin(future);
+        async move {
+            if holder_queue::is_background() {
+                foreground::own_operation(&self.holder_priority, future).await
+            } else {
+                future.await
+            }
+        }
+    }
+
     /// Runs one bounded scheduler unit and reports whether it consumed a grant.
     /// Schedulers use acquisition (including empty reads) to resume past completed
     /// units, while a refused unit retains its place. Do not wrap a sweep.
@@ -2094,17 +2170,21 @@ impl DurabilityRoot {
             note_checkout_refusal();
             return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
         }
-        if TokioInstant::now() >= deadline {
+        // An expired deadline refuses only a wait, so a holder that is idle now still serves.
+        if TokioInstant::now() >= deadline && !self.is_ready() {
             return Err(DurabilityError::RootNotReady);
         }
         self.request_ready();
         loop {
             let returned = self.holder_return_notification();
-            if TokioInstant::now() >= deadline || self.pool.is_closed() {
+            if self.pool.is_closed() {
                 return Err(DurabilityError::RootNotReady);
             }
             if self.is_ready() {
                 return Ok(());
+            }
+            if TokioInstant::now() >= deadline {
+                return Err(DurabilityError::RootNotReady);
             }
             if let Ok(schema) = self.recovery.incompatible.lock()
                 && let Some(schema) = *schema
@@ -2158,6 +2238,7 @@ impl DurabilityRoot {
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
+            note_holder_use(false);
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
@@ -2187,6 +2268,7 @@ impl DurabilityRoot {
                 holder
             })
         {
+            queue.taken();
             queue.served(owner);
             drop(queue);
             record_checkout(site, tracked.since, tracked.trace);
@@ -2220,6 +2302,7 @@ impl DurabilityRoot {
         let mut connection = connection?;
         #[cfg(any(test, feature = "test-support"))]
         let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
+        note_holder_use(true);
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
             generations: holder_generations(),
@@ -2352,8 +2435,8 @@ impl DurabilityRoot {
 
     /// Waits for the retry of a step that found the holder busy, for an owner holding a
     /// [`HolderWaiter`]. When the holder is idle and this owner is the oldest refused owner
-    /// still waiting, the retry starts at once; later owners are refused meanwhile, so it takes
-    /// the holder ahead of them however slow its path back to the checkout is. A holder checked
+    /// still waiting, the retry starts at once; later owners are refused for a short while, so it
+    /// takes the holder ahead of them on its way back to the checkout. A holder checked
     /// out, or kept idle for an older owner, is waited for; once it is free without being this
     /// owner's turn, the retry starts no earlier than `earliest`. An idle holder
     /// that this owner does not wait for, before any wait, means the step failed for another
@@ -2574,7 +2657,7 @@ impl DurabilityRoot {
         }
     }
 
-    fn pass_deadline(&self) -> Duration {
+    pub(super) fn pass_deadline(&self) -> Duration {
         Duration::from_millis(self.pass_deadline_millis.load(Ordering::Acquire))
     }
 
@@ -2649,6 +2732,10 @@ impl DurabilityRoot {
             recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: None,
+            },
             owner: PassOwner::new(caller, issued),
         }))
     }
@@ -2687,6 +2774,9 @@ impl DurabilityRoot {
                 holder
             })
             .map(|(holder, owner)| {
+                if let Ok(mut queue) = self.holder_queue.lock() {
+                    queue.taken();
+                }
                 record_checkout(caller, owner.since, owner.trace);
                 CheckoutOutcome::Acquired(holder)
             })
@@ -2781,6 +2871,10 @@ impl DurabilityRoot {
             recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: None,
+            },
             owner: PassOwner::new(caller, issued),
         }))
     }
@@ -2814,6 +2908,10 @@ impl DurabilityRoot {
             recovery: Arc::clone(&self.recovery),
             holder,
             deadline: bounded_pass_deadline(now, self.pass_deadline(), deadline),
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: Some(deadline),
+            },
             owner: PassOwner::new(caller, issued),
         })
     }
@@ -2845,8 +2943,71 @@ pub struct IssuedSemanticPass {
     recovery: Arc<HolderRecovery>,
     holder: PoolConnection<Postgres>,
     deadline: TokioInstant,
+    /// What a pass on this holder may take, so a second pass gets its own deadline.
+    budget: PassBudget,
     /// When the holder was checked out, and by which call site (NBDIAG-3, NBDIAG-4).
     owner: PassOwner,
+}
+
+#[derive(Clone, Copy)]
+struct PassBudget {
+    pass: Duration,
+    /// The explicit operation budget of [`DurabilityRoot::try_issue_semantic_pass_by`].
+    end: Option<TokioInstant>,
+}
+
+impl PassBudget {
+    fn deadline(self) -> TokioInstant {
+        let now = TokioInstant::now();
+        self.end.map_or(now + self.pass, |end| {
+            bounded_pass_deadline(now, self.pass, end)
+        })
+    }
+}
+
+/// The second and last pass on a holder kept by [`IssuedSemanticPass::run_then_keep`].
+/// It runs one operation or releases the holder; it cannot keep the holder again.
+#[must_use = "run the second operation or release the holder"]
+pub(super) struct FinalSemanticPass(IssuedSemanticPass);
+
+impl FinalSemanticPass {
+    pub(super) async fn run<T, F>(self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.0.run(operation).await
+    }
+
+    pub(super) async fn run_with_context<T, C, F>(
+        self,
+        context: &mut C,
+        operation: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.0.run_with_context(context, operation).await
+    }
+
+    /// Return the holder when the first operation already answered the command.
+    pub(super) async fn release(mut self) -> Result<(), DurabilityError> {
+        self.0.owner.finished = true;
+        self.0.return_result(Ok(())).await
+    }
 }
 
 /// A completed operation whose holder still needs an observed pool return.
@@ -2939,6 +3100,50 @@ impl IssuedSemanticPass {
             .await
             .finish()
             .await
+    }
+
+    /// This pass as the last one on its holder, for an owner that takes either.
+    pub(super) fn last(self) -> FinalSemanticPass {
+        FinalSemanticPass(self)
+    }
+
+    /// Commit a first operation and keep the holder for exactly one more pass.
+    ///
+    /// For work that commits a retry charge before the write it pays for: without
+    /// this, a waiter takes the holder between the two passes, the write is refused
+    /// and the charge is spent on an attempt that never started. Each pass has its
+    /// own full deadline, so a holder waiter now waits at most for both passes.
+    /// A refusal or an error of the first operation returns the holder as `run` does.
+    /// When the connection dies between the passes, the second one fails as
+    /// unavailable and the committed charge stays spent.
+    pub(super) async fn run_then_keep<T, E, C, F>(
+        self,
+        context: &mut C,
+        operation: F,
+    ) -> Result<Result<(T, FinalSemanticPass), E>, DurabilityError>
+    where
+        T: Send,
+        E: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            ) -> Pin<
+                Box<dyn Future<Output = Result<Result<T, E>, DurabilityError>> + Send + 'a>,
+            > + Send,
+    {
+        let SemanticPassReturn { mut pass, result } =
+            self.run_before_pool_return(context, operation).await;
+        match result {
+            Ok(Ok(value)) => {
+                pass.deadline = pass.budget.deadline();
+                pass.owner.finished = false;
+                Ok(Ok((value, FinalSemanticPass(pass))))
+            }
+            Ok(Err(refusal)) => pass.return_result(Ok(Err(refusal))).await,
+            Err(error) => pass.return_result(Err(error)).await,
+        }
     }
 
     /// Lets an owner release volatile guards before observing SQLx's return ping.
@@ -3374,6 +3579,7 @@ pub(super) async fn commit_semantic_read(
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
     commit_holder_transaction(transaction, deadline).await?;
+    update_holder_use(|used| used.read_commits = used.read_commits.saturating_add(1));
     Ok(())
 }
 
@@ -3606,6 +3812,7 @@ where
             DurabilityError::RootPassDeadlineExceeded,
         ));
     }
+    update_holder_use(|used| used.commits = used.commits.saturating_add(1));
     // Enter the potentially sent phase before polling the first COMMIT write.
     tokio::time::timeout_at(deadline, send())
         .await

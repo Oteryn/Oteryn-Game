@@ -1171,7 +1171,7 @@ pub(super) async fn exercise(
         ))
         .await;
     }
-    if name.starts_with("qengine-rewards-q115-") {
+    if name.starts_with("qengine-rewards-q115-") && name != "qengine-rewards-q115-inactive" {
         return pin_reward_fixture!(q115_ancient_aucar(owner, admitted, h, name)).await;
     }
     if matches!(

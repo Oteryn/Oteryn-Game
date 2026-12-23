@@ -9,7 +9,7 @@ use super::{
     AttackCase, ComposedFreshAdmission, ExactActorRef, Harness, TestResult, assert_distant,
     debug, player_health, run_case, saved_vitals,
 };
-use crate::durability::observe_checkout_refusal;
+use crate::durability::{DurabilityRoot, observe_checkout_refusal};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::presentation::PresentationEventKind;
 use oteryn_session::{Session, SessionEvent};
@@ -61,7 +61,9 @@ pub(super) async fn exercise(
                 .map_err(debug)?;
             }
             assert_distant(owner, monster, player).await?;
-            settle_monster_melee_at(owner, now).await?;
+            // The wire server shares this task. Its no-wait holder attempts must not forbid this
+            // independent creature turn to wait for the holder.
+            DurabilityRoot::with_holder_owner(settle_monster_melee_at(owner, now)).await?;
             assert_distant(owner, monster, player).await?;
             let health = player_health(owner, player, session).await?;
             if health < before {
@@ -97,7 +99,7 @@ pub(super) async fn exercise(
         let saved = saved_vitals(h).await?;
         assert_eq!(saved.0, Some(i64::from(health)));
 
-        settle_monster_melee_at(owner, now).await?;
+        DurabilityRoot::with_holder_owner(settle_monster_melee_at(owner, now)).await?;
         assert_eq!(player_health(owner, player, session).await?, health);
         assert_eq!(owner.observe_creature_visuals(0), visuals);
         // Process the first no-op reply's publication tail before the second reply.

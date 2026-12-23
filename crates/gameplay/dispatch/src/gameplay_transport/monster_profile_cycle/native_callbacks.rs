@@ -584,12 +584,12 @@ impl NativeCallbacks {
         room: &QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
         action: &crate::gameplay_transport::source_death::PreparedSourceDeathAction,
-    ) -> Result<bool, ()> {
+    ) -> Result<crate::gameplay_transport::source_death::SourceDeathPreparation, ()> {
         if !action.current_for(runtime) {
             return Err(());
         }
         let Ok(mut owner) = self.owner.try_lock() else {
-            return Ok(false);
+            return Ok(crate::gameplay_transport::source_death::SourceDeathPreparation::Busy);
         };
         owner.bind_current(runtime, room, native)?;
         owner.death_items.prepare(runtime, room, native, action)

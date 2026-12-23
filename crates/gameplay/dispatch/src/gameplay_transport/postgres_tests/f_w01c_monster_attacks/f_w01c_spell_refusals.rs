@@ -4,6 +4,7 @@ use super::super::srx3_native_source_cast_fixtures::drain_ready_monster_melee_at
 use super::super::{TestResult, prepare_current_session};
 use crate::foundation::{ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::monster_profile_cycle::with_native_ai_seed;
 use oteryn_gameplay_domain::domain::condition::{ConditionType, StatusKind};
 
 #[test]
@@ -115,7 +116,8 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
     for tick in 0..32 {
         let now = start + tick * 1_000_000;
         relocate_monster(&owner, monster, blocked_at).await?;
-        drain_ready_monster_melee_at(&owner, now).await?;
+        let seed = issuing_seed(&owner, monster, entry).await?;
+        with_native_ai_seed(seed, drain_ready_monster_melee_at(&owner, now)).await?;
         let states = owner.states.spell_states.lock().await;
         let report = states
             .monster_melee
@@ -151,7 +153,8 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
         let now = start + tick * 1_000_000;
         relocate_monster(&owner, monster, open_at).await?;
         let (before, _) = health(&owner, player, session).await?;
-        drain_ready_monster_melee_at(&owner, now).await?;
+        let seed = issuing_seed(&owner, monster, entry).await?;
+        with_native_ai_seed(seed, drain_ready_monster_melee_at(&owner, now)).await?;
         let changed = match case {
             SpellCase::BlockedArrow => {
                 let (after, _) = health(&owner, player, session).await?;
@@ -169,6 +172,56 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
         }
     }
     Err("the same spell never affected an eligible player".into())
+}
+
+/// The default seed is the content digest, so each content change draws other thinks. Pick a
+/// seed whose real draws issue `entry` at the next think. A step or a relocation of the
+/// monster spends one more occurrence on its movement melee retry, so the next think takes
+/// one of the three occurrences after the last report.
+async fn issuing_seed(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    monster: ExactActorRef,
+    entry: usize,
+) -> TestResult<[u8; 32]> {
+    use crate::ai_think::{
+        ThinkOccurrence,
+        profile_schedule::{ScheduleList, decision_occurrence},
+    };
+    use oteryn_simulation_determinism::{GameplayDecisionRoot, deterministic_decision_u64};
+    // The drunkenness entry has the lowest chance of the tested spells.
+    const CHANCE_PPM: u64 = 100_000;
+    let last = owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .monster_melee
+        .creature_ai
+        .last_report_for_test(monster)
+        .map_or(0, |report| report.sequence);
+    let next = [1, 2, 3].map(|step| {
+        decision_occurrence(ThinkOccurrence {
+            actor: monster,
+            sequence: last + step,
+        })
+    });
+    for candidate in 0..=u16::MAX {
+        let mut seed = [0; 32];
+        seed[..2].copy_from_slice(&candidate.to_be_bytes());
+        let root = GameplayDecisionRoot::from_bytes(seed);
+        if next.iter().all(|&occurrence| {
+            deterministic_decision_u64(
+                &root,
+                occurrence,
+                ScheduleList::Attack.purpose(),
+                entry as u64,
+            )
+            .is_ok_and(|draw| draw % 1_000_000 < CHANCE_PPM)
+        }) {
+            return Ok(seed);
+        }
+    }
+    Err("no seed issues the tested spell at the next think".into())
 }
 
 async fn set_drunk_immunity(

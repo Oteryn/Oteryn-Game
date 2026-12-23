@@ -169,20 +169,15 @@ pub(super) fn tick(
     if !qualified {
         return;
     }
-    let Ok(census) = runtime.positioned_melee_census() else {
+    let Ok(players) = runtime.positioned_melee_player_census() else {
         return;
     };
     let Ok(mut live) = owner.states.primal_menace.live.lock() else {
         return;
     };
-    for (actor, _, session) in &census {
-        if session.is_some() || live.iter().any(|(known, _)| known == actor) {
-            continue;
-        }
-        if runtime.companion_snapshot(*actor).is_ok_and(|s| {
-            s.state.policy.definition_key == rules::PRIMAL_MENACE_KEY && s.health > 0
-        }) {
-            live.push((*actor, Fight::default()));
+    for actor in runtime.live_creatures_with_key(|key| key == rules::PRIMAL_MENACE_KEY) {
+        if !live.iter().any(|(known, _)| *known == actor) {
+            live.push((actor, Fight::default()));
         }
     }
     live.retain_mut(|(boss, fight)| {
@@ -202,9 +197,9 @@ pub(super) fn tick(
                 .iter()
                 .filter_map(|share| {
                     let session = share.session?;
-                    let player = census.iter().find_map(|(actor, _, bound)| {
-                        (*bound == Some(session)).then_some(*actor)
-                    })?;
+                    let player = players
+                        .iter()
+                        .find_map(|(actor, _, bound)| (*bound == session).then_some(*actor))?;
                     runtime.hazard_level(player, session)
                 })
                 .collect();

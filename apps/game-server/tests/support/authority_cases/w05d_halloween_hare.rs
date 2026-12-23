@@ -10,7 +10,7 @@ use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
 };
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
-use oteryn_gameplay_encounter_rules::raid::{CatalogueSchedule, RaidCatalogue};
+use oteryn_gameplay_encounter_rules::raid::{CHECK_INTERVAL_MS, CatalogueSchedule, RaidCatalogue};
 
 #[test]
 fn w05d_hare_fires_once_after_house_bundle_reset_commits() -> fixture::TestResult {
@@ -117,13 +117,14 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             )
             .await?
     );
+    // Server Save is 10:00 Europe/Berlin (migration 4106).
     // Qualify a deterministic October save by replacing only the clock reads
     // in this disposable database. The actual reset owners write all epochs.
     sqlx::raw_sql(
         "DO $test$ DECLARE f regprocedure; instant text; body text; BEGIN
          FOR f, instant IN VALUES
-           ('game_world_reset_initialize(uuid,bytea,text,bytea,bytea,bytea,text,numeric)'::regprocedure, '2026-10-30 06:00:00 Europe/Berlin'),
-           ('game_world_reset_activate(uuid,numeric,bytea,bytea,text,bytea,bytea,bytea,uuid,numeric)'::regprocedure, '2026-10-31 06:00:05 Europe/Berlin')
+           ('game_world_reset_initialize(uuid,bytea,text,bytea,bytea,bytea,text,numeric)'::regprocedure, '2026-10-30 10:00:00 Europe/Berlin'),
+           ('game_world_reset_activate(uuid,numeric,bytea,bytea,text,bytea,bytea,bytea,uuid,numeric)'::regprocedure, '2026-10-31 10:00:05 Europe/Berlin')
          LOOP
            body := pg_get_functiondef(f);
            IF position('instant:=clock_timestamp();' IN body)=0 THEN RAISE EXCEPTION 'reset clock hook missing'; END IF;
@@ -177,7 +178,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     assert!(publish(map).fetch_one(&h.pool).await?);
 
     let committed_ms: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-31 06:00:05 Europe/Berlin') * 1000)::bigint",
+        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-31 10:00:05 Europe/Berlin') * 1000)::bigint",
     ).fetch_one(&h.pool).await?;
     let hare = catalogue.active().next().ok_or("active Hare schedule")?;
     let CatalogueSchedule::PostSave { window } = hare.schedule else {
@@ -207,7 +208,8 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         }],
     };
     assert!(
-        h.root.check_raid_schedules(&authority, &h.node, tick.clone())
+        h.root
+            .check_raid_schedules(&authority, &h.node, tick.clone())
             .await?
             .firings
             .is_empty(),
@@ -274,9 +276,19 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         "the native artifact digest cannot authorize a bundle raid",
     );
     tick.bundle_digest = bundle_digest;
+    // The first admitted check stores the World's schedule; its cadence makes
+    // the firing due exactly one interval later (`f_w05d_hare`).
+    assert!(
+        h.root.check_raid_schedules(&authority, &h.node, tick.clone())
+            .await?
+            .firings
+            .is_empty()
+    );
+    let fired_at = committed_ms + CHECK_INTERVAL_MS;
+    tick.now_ms = fired_at;
     let outcome = h.root.check_raid_schedules(&authority, &h.node, tick.clone()).await?;
     let [(firing, fired_key)] = outcome.firings.as_slice() else {
-        return Err("the first post-commit tick must admit exactly one Hare firing".into());
+        return Err("the first due check must admit exactly one Hare firing".into());
     };
     assert_eq!(fired_key.as_str(), key);
     // With a zero-delay wave the deadline is already due. A retry before
@@ -303,7 +315,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             channel,
             generation,
             selected.definition.clone(),
-            committed_ms,
+            fired_at,
         )
         .await?
         .ok_or("immediate Hare announcement")?;
@@ -317,7 +329,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
 
     assert_eq!(
         h.root
-            .acknowledge_raid_effect(&h.node, announcement.identity, vec![], committed_ms)
+            .acknowledge_raid_effect(&h.node, announcement.identity, vec![], fired_at)
             .await?,
         RaidWrite::Applied,
     );
@@ -329,7 +341,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             channel,
             generation,
             selected.definition.clone(),
-            committed_ms,
+            fired_at,
         )
         .await?
         .ok_or("immediate Hare wave")?;
@@ -354,7 +366,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                     identity: hare.identity,
                     placed: true
                 }],
-                committed_ms
+                fired_at
             )
             .await?,
         RaidWrite::Applied,
@@ -367,19 +379,19 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             channel,
             generation,
             selected.definition,
-            committed_ms,
+            fired_at,
         )
         .await?
         .ok_or("completed Hare wave")?;
     assert_eq!(end.action, CommittedRaidAction::Complete { cleanup: false });
     assert_eq!(
         h.root
-            .acknowledge_raid_effect(&h.node, end.identity, vec![], committed_ms)
+            .acknowledge_raid_effect(&h.node, end.identity, vec![], fired_at)
             .await?,
         RaidWrite::Applied,
     );
 
-    for ms in [committed_ms, committed_ms + 60_000] {
+    for ms in [fired_at, fired_at + CHECK_INTERVAL_MS] {
         tick.now_ms = ms;
         assert!(
             h.root.check_raid_schedules(&authority, &h.node, tick.clone())

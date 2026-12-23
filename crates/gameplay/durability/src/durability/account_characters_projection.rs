@@ -7,8 +7,9 @@ use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
+use super::db::publisher_pass::{publisher_failure, report_publisher_failure};
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
-use super::{CheckoutOutcome, DB_PASS_DEADLINE, DurabilityRoot};
+use super::{DB_PASS_DEADLINE, DurabilityRoot};
 use crate::native_admission_source::account_characters::{
     AccountSnapshot, Availability, CharacterSummary, MAX_CHARACTERS, ProjectionStore,
     WatermarkFacts,
@@ -68,7 +69,8 @@ impl DurabilityRoot {
     ) -> Result<Option<AccountSnapshot>> {
         let recovery = authority.record_for(self)?;
         let limit = i64::try_from(MAX_CHARACTERS + 1).unwrap_or(i64::MAX);
-        self.try_issue_semantic_pass()?
+        self.issue_publisher_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -132,7 +134,7 @@ impl DurabilityRoot {
             return Err(CharacterAuthorityError::Rejected);
         };
         let account = account_id.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_publisher_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             sqlx::query("DELETE FROM game_character_account_projection_outbox WHERE account_id = $1::uuid AND projection_epoch <= $2 AND projection_revision <= $3")
@@ -158,23 +160,7 @@ impl DurabilityRoot {
     ) -> Result<WatermarkFacts> {
         let recovery = authority.record_for(self)?;
         let pass = if wait_for_busy {
-            match self.checkout_semantic_pass().checkout_outcome() {
-                CheckoutOutcome::Acquired(pass) => pass,
-                CheckoutOutcome::Failed(error) => return Err(error.into()),
-                CheckoutOutcome::Busy(busy) => {
-                    // Wait behind earlier owners with no added foreground demand. Keep this
-                    // ticket through the one re-checkout, and never retry already issued SQL.
-                    let now = tokio::time::Instant::now();
-                    let deadline = now + Duration::from_secs(1);
-                    let Some(_ticket) = self.holder_waiter_by(deadline) else {
-                        return Err(super::DurabilityError::HolderBusy(busy).into());
-                    };
-                    if !self.wait_holder_turn(now, deadline).await {
-                        return Err(super::DurabilityError::HolderBusy(busy).into());
-                    }
-                    self.try_issue_semantic_pass_by(deadline)?
-                }
-            }
+            self.issue_publisher_pass().await?
         } else {
             self.try_issue_semantic_pass()?
         };
@@ -197,6 +183,16 @@ impl DurabilityRoot {
     }
 }
 
+fn failed(operation: &'static str, error: &CharacterAuthorityError) {
+    let reason = match error {
+        CharacterAuthorityError::Unavailable(error) => publisher_failure(error),
+        CharacterAuthorityError::Rejected => "rejected",
+        CharacterAuthorityError::Conflict => "conflict",
+        CharacterAuthorityError::NameUnavailable => "name_unavailable",
+    };
+    report_publisher_failure("account_characters", operation, reason);
+}
+
 /// The publisher's store over one reconciled Character authority.
 pub struct AccountCharactersStore<'r, 'a, 'f, 's> {
     pub root: &'r DurabilityRoot,
@@ -208,7 +204,7 @@ impl ProjectionStore for AccountCharactersStore<'_, '_, '_, '_> {
         self.root
             .next_account_characters_snapshot(self.authority)
             .await
-            .map_err(|_| ())
+            .map_err(|error| failed("next_snapshot", &error))
     }
     async fn clear(
         &mut self,
@@ -224,17 +220,13 @@ impl ProjectionStore for AccountCharactersStore<'_, '_, '_, '_> {
                 projection_revision,
             )
             .await
-            .map_err(|_| ())
+            .map_err(|error| failed("clear", &error))
     }
     async fn watermark_facts(&mut self) -> std::result::Result<WatermarkFacts, ()> {
-        // This publisher is polled alongside other node loops on the same task.
-        // Its read owns an independent ticket; the scope ends before any mTLS work.
-        DurabilityRoot::with_holder_owner(
-            self.root
-                .read_account_characters_watermark_facts(self.authority, true),
-        )
-        .await
-        .map_err(|_| ())
+        self.root
+            .read_account_characters_watermark_facts(self.authority, true)
+            .await
+            .map_err(|error| failed("watermark_facts", &error))
     }
 }
 

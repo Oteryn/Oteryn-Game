@@ -1,0 +1,560 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "carried_step",
+      "key": "oteryn:quest-callback/ancient-tombs-key-3950",
+      "unique": 3950,
+      "item": "oteryn:item.tibia.i3237",
+      "count": 1,
+      "success": {
+        "x": 33182,
+        "y": 32714,
+        "floor": -14
+      },
+      "missing": {
+        "x": 33231,
+        "y": 32705,
+        "floor": -8
+      },
+      "source_line": 3,
+      "forcefield": {
+        "x": 33174,
+        "y": 32694,
+        "floor": -14
+      }
+    },
+    {
+      "kind": "carried_step",
+      "key": "oteryn:quest-callback/ancient-tombs-key-3951",
+      "unique": 3951,
+      "item": "oteryn:item.tibia.i3238",
+      "count": 1,
+      "success": {
+        "x": 33174,
+        "y": 32934,
+        "floor": -15
+      },
+      "missing": {
+        "x": 33282,
+        "y": 32744,
+        "floor": -8
+      },
+      "source_line": 9,
+      "forcefield": {
+        "x": 33396,
+        "y": 32852,
+        "floor": -14
+      }
+    },
+    {
+      "kind": "carried_step",
+      "key": "oteryn:quest-callback/ancient-tombs-key-3952",
+      "unique": 3952,
+      "item": "oteryn:item.tibia.i3240",
+      "count": 1,
+      "success": {
+        "x": 33126,
+        "y": 32591,
+        "floor": -15
+      },
+      "missing": {
+        "x": 33250,
+        "y": 32832,
+        "floor": -8
+      },
+      "source_line": 15,
+      "forcefield": {
+        "x": 33191,
+        "y": 32959,
+        "floor": -15
+      }
+    },
+    {
+      "kind": "carried_step",
+      "key": "oteryn:quest-callback/ancient-tombs-key-3953",
+      "unique": 3953,
+      "item": "oteryn:item.tibia.i3239",
+      "count": 1,
+      "success": {
+        "x": 33145,
+        "y": 32665,
+        "floor": -15
+      },
+      "missing": {
+        "x": 33025,
+        "y": 32868,
+        "floor": -8
+      },
+      "source_line": 21,
+      "forcefield": {
+        "x": 33195,
+        "y": 33002,
+        "floor": -14
+      },
+      "native_exit": {
+        "position": {
+          "x": 33146,
+          "y": 32668,
+          "floor": -15
+        },
+        "raw_destination": {
+          "x": 33206,
+          "y": 32592,
+          "floor": -8
+        }
+      }
+    },
+    {
+      "kind": "carried_step",
+      "key": "oteryn:quest-callback/ancient-tombs-key-3954",
+      "unique": 3954,
+      "item": "oteryn:item.tibia.i3235",
+      "count": 1,
+      "success": {
+        "x": 33041,
+        "y": 32774,
+        "floor": -14
+      },
+      "missing": {
+        "x": 33133,
+        "y": 32642,
+        "floor": -8
+      },
+      "source_line": 27,
+      "forcefield": {
+        "x": 33073,
+        "y": 32781,
+        "floor": -14
+      }
+    },
+    {
+      "kind": "carried_step",
+      "key": "oteryn:quest-callback/ancient-tombs-key-3955",
+      "unique": 3955,
+      "item": "oteryn:item.tibia.i3241",
+      "count": 1,
+      "success": {
+        "x": 33349,
+        "y": 32827,
+        "floor": -14
+      },
+      "missing": {
+        "x": 33131,
+        "y": 32566,
+        "floor": -8
+      },
+      "source_line": 33,
+      "forcefield": {
+        "x": 33103,
+        "y": 32590,
+        "floor": -15
+      }
+    },
+    {
+      "kind": "carried_step",
+      "key": "oteryn:quest-callback/ancient-tombs-key-3956",
+      "unique": 3956,
+      "item": "oteryn:item.tibia.i3236",
+      "count": 1,
+      "success": {
+        "x": 33186,
+        "y": 33012,
+        "floor": -14
+      },
+      "missing": {
+        "x": 33206,
+        "y": 32592,
+        "floor": -8
+      },
+      "source_line": 39,
+      "forcefield": {
+        "x": 33116,
+        "y": 32656,
+        "floor": -15
+      },
+      "native_exit": {
+        "position": {
+          "x": 33187,
+          "y": 33015,
+          "floor": -14
+        },
+        "raw_destination": {
+          "x": 33250,
+          "y": 32832,
+          "floor": -8
+        }
+      }
+    },
+    {
+      "kind": "shared_switch",
+      "key": "oteryn:quest-callback/ancient-tombs-thalas-switch",
+      "group": "oteryn:world-counter/ancient-tombs/thalas",
+      "action": 12121,
+      "lifetime_millis": 1200000,
+      "source_line": 2,
+      "bindings": [
+        {
+          "position": {
+            "x": 33320,
+            "y": 32682,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33338,
+            "y": 32702,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33349,
+            "y": 32680,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33358,
+            "y": 32701,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33305,
+            "y": 32734,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33357,
+            "y": 32749,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33368,
+            "y": 32763,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33382,
+            "y": 32786,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      ]
+    },
+    {
+      "kind": "shared_switch",
+      "key": "oteryn:quest-callback/ancient-tombs-diprath-switch",
+      "group": "oteryn:world-counter/ancient-tombs/diprath",
+      "action": 12122,
+      "lifetime_millis": 1200000,
+      "source_line": 10,
+      "bindings": [
+        {
+          "position": {
+            "x": 33006,
+            "y": 32563,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33055,
+            "y": 32487,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33036,
+            "y": 32507,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33077,
+            "y": 32507,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33130,
+            "y": 32489,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33027,
+            "y": 32530,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33089,
+            "y": 32514,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33104,
+            "y": 32514,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33147,
+            "y": 32524,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33028,
+            "y": 32588,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33123,
+            "y": 32599,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      ]
+    },
+    {
+      "kind": "shared_switch",
+      "key": "oteryn:quest-callback/ancient-tombs-ashmunrah-switch",
+      "group": "oteryn:world-counter/ancient-tombs/ashmunrah",
+      "action": 12123,
+      "lifetime_millis": 1200000,
+      "source_line": 18,
+      "bindings": [
+        {
+          "position": {
+            "x": 33176,
+            "y": 32880,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33182,
+            "y": 32880,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33175,
+            "y": 32884,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33183,
+            "y": 32884,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33176,
+            "y": 32889,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        },
+        {
+          "position": {
+            "x": 33181,
+            "y": 32889,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      ]
+    },
+    {
+      "kind": "shared_gate",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "key": "oteryn:quest-callback/ancient-tombs-thalas-switch-gate",
+      "unique": 50135,
+      "counter_recipe": "oteryn:quest-callback/ancient-tombs-thalas-switch",
+      "required": 8,
+      "destination": {
+        "x": 33367,
+        "y": 32805,
+        "floor": -14
+      },
+      "effect": 11,
+      "source_file": "movements_enter_thalas_teleport_switches_done.lua",
+      "source_line": 7,
+      "bindings": [
+        {
+          "position": {
+            "x": 33381,
+            "y": 32786,
+            "floor": -14
+          },
+          "ordinal": 0,
+          "appearance": 415
+        }
+      ]
+    },
+    {
+      "kind": "shared_gate",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "key": "oteryn:quest-callback/ancient-tombs-diprath-switch-gate",
+      "unique": 50137,
+      "counter_recipe": "oteryn:quest-callback/ancient-tombs-diprath-switch",
+      "required": 7,
+      "destination": {
+        "x": 33083,
+        "y": 32568,
+        "floor": -14
+      },
+      "effect": 11,
+      "source_file": "movements_enter_diprath_teleport_switche_done.lua",
+      "source_line": 8,
+      "bindings": [
+        {
+          "position": {
+            "x": 33088,
+            "y": 32514,
+            "floor": -13
+          },
+          "ordinal": 0,
+          "appearance": 415
+        }
+      ]
+    },
+    {
+      "kind": "shared_gate",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "key": "oteryn:quest-callback/ancient-tombs-ashmunrah-switch-gate",
+      "unique": 50138,
+      "counter_recipe": "oteryn:quest-callback/ancient-tombs-ashmunrah-switch",
+      "required": 5,
+      "destination": {
+        "x": 33198,
+        "y": 32885,
+        "floor": -11
+      },
+      "effect": 11,
+      "source_file": "movements_enter_ashmunrah_teleport_switche_done.lua",
+      "source_line": 9,
+      "bindings": [
+        {
+          "position": {
+            "x": 33182,
+            "y": 32884,
+            "floor": -11
+          },
+          "ordinal": 0,
+          "appearance": 417
+        }
+      ]
+    },
+    {
+      "kind": "shared_gate",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "key": "oteryn:quest-callback/ancient-tombs-diprath-room",
+      "unique": 40083,
+      "counter_recipe": "oteryn:quest-callback/ancient-tombs-diprath-switch",
+      "required": 7,
+      "destination": {
+        "x": 33092,
+        "y": 32590,
+        "floor": -15
+      },
+      "effect": 11,
+      "source_file": "movements_enter_diprath_room.lua",
+      "source_line": 11,
+      "personal_completion": "oteryn:quest-progress/quest/u7_4/the_ancient_tombs/diprath_sign8",
+      "progress": {
+        "track": "oteryn:quest-track/ancient-tombs/diprath-treasure",
+        "minimum": -1,
+        "maximum": 9223372036854775807,
+        "target": 3
+      },
+      "bindings": [
+        {
+          "position": {
+            "x": 33093,
+            "y": 32589,
+            "floor": -15
+          },
+          "ordinal": 0,
+          "appearance": 423
+        }
+      ]
+    }
+  ]
+}

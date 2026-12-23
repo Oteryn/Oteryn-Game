@@ -50,10 +50,10 @@ pub(super) async fn exercise(
         super::classic_quests_fixtures::talk(owner, admitted, npc, 39802, "job").await?,
         ["My role here is Ferryman."]
     );
-    assert!(
-        super::classic_quests_fixtures::talk(owner, admitted, npc, 39803, "passage")
-            .await?
-            .is_empty()
+    // The Nimmersatt passage is Premium; this account is free, so the quote is refused.
+    assert_eq!(
+        super::classic_quests_fixtures::talk(owner, admitted, npc, 39803, "passage").await?,
+        ["I'm sorry, but you need a premium account in order to travel."]
     );
     let mut stale = npc;
     stale.generation = stale.generation.checked_add(1).ok_or("generation")?;

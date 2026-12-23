@@ -378,6 +378,10 @@ async fn refusal_cases(
         equipped
     );
 
+    // Only a removal reads the backpack, for its fee.
+    let removal = BossSlotRequest::Remove { slot: 1 }
+        .encode()
+        .ok_or("removal request")?;
     // Rename a column the backpack read requires in this disposable test database.
     sqlx::query("ALTER TABLE game_item_container_slots RENAME COLUMN item_instance_id TO unavailable_item_instance_id")
         .execute(&h.pool)
@@ -387,7 +391,7 @@ async fn refusal_cases(
             *admitted,
             admitted.continuity.next_command_id,
             COMMAND_TYPE_BOSSTIARY_SLOTS,
-            &[0],
+            &removal,
         )
         .await;
     sqlx::query("ALTER TABLE game_item_container_slots RENAME COLUMN unavailable_item_instance_id TO item_instance_id")

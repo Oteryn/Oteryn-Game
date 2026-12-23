@@ -234,6 +234,15 @@
             "kind": "add",
             "value": 5
           }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "item_on_target": {
@@ -284,6 +293,15 @@
           "effect": {
             "kind": "add",
             "value": 10
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ],
@@ -336,6 +354,15 @@
             "kind": "add",
             "value": 10
           }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "item_on_target": {
@@ -386,6 +413,15 @@
           "effect": {
             "kind": "add",
             "value": 15
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ],
@@ -438,6 +474,15 @@
             "kind": "add",
             "value": 15
           }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "item_on_target": {
@@ -488,6 +533,15 @@
           "effect": {
             "kind": "add",
             "value": 5
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ],
@@ -540,6 +594,15 @@
             "kind": "add",
             "value": 10
           }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "item_on_target": {
@@ -590,6 +653,15 @@
           "effect": {
             "kind": "add",
             "value": 15
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ],
@@ -642,6 +714,15 @@
             "kind": "add",
             "value": 10
           }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "item_on_target": {
@@ -692,6 +773,15 @@
           "effect": {
             "kind": "add",
             "value": 15
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ],
@@ -744,6 +834,15 @@
             "kind": "add",
             "value": 15
           }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "item_on_target": {
@@ -795,6 +894,15 @@
             "kind": "add",
             "value": 5
           }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
       ],
       "item_on_target": {
@@ -845,6 +953,15 @@
           "effect": {
             "kind": "add",
             "value": 1
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ],

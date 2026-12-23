@@ -29,14 +29,14 @@ pub(in crate::gameplay_transport::npc_command) fn needs_facts(
     let Some(catalogue) = admission.quest_catalogue.as_deref() else {
         return false;
     };
-    let callbacks = reward_callbacks::offered_for(catalogue).unwrap_or_default();
+    let callbacks = reward_callbacks::offered_rows(catalogue).unwrap_or_default();
     #[cfg(test)]
     let callbacks = admission
         .states
         .npc_conversations
         .fixture_callback_rows
         .get()
-        .unwrap_or(&callbacks);
+        .map_or(callbacks, |rows| rows.iter().collect());
     callbacks.iter().any(|callback| {
         callback.npc == context.2
             && matches_reward_keyword(callback, &text)

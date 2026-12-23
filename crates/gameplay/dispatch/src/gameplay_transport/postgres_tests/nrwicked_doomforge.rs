@@ -239,7 +239,7 @@ async fn container_moves_across_ground_changes(
     };
     seed_contention_move(h).await?;
     seed_character_backpack_id(
-        h,
+        &h.pool,
         *dropper_fence.character_id.as_bytes(),
         80,
         &[("oteryn:item.tibia.i3031", 1)],

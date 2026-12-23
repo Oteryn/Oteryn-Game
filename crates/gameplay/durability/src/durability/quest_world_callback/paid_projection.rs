@@ -3,6 +3,7 @@ use super::*;
 use crate::durability::character_last_position::{
     FinalLastPosition, LastPositionKey, LastPositionWrite, load_last_position, upsert_last_position,
 };
+use crate::durability::spell_item_transaction::SpellItemError;
 use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use oteryn_gameplay_quests::quest::world_callbacks::{NativeSelector, SceneEdit};
 use sqlx::types::Json;
@@ -171,7 +172,12 @@ impl super::super::DurabilityRoot {
                     let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
                     super::super::spell_item_transaction::assert_spell_item_scope_with_recovery(
                         &mut tx, permit, &recovery, &node, scope, generation,
-                    ).await.map_err(|_| DurabilityError::Unavailable)?;
+                    ).await.map_err(|error| match error {
+                        // Keep the class: startup repeats a read that ran out of time.
+                        SpellItemError::Durability(error) => error,
+                        SpellItemError::Database(error) => error.into(),
+                        _ => DurabilityError::Unavailable,
+                    })?;
                     let mut scenes = Vec::new();
                     let mut cursor: Option<String> = None;
                     loop {
@@ -226,7 +232,7 @@ mod tests {
         use oteryn_gameplay_quests::quest::{carried_step, world_callbacks};
 
         let callbacks = world_callbacks::load()?;
-        for recipe in carried_step::RECIPES {
+        for recipe in carried_step::recipes() {
             let callback = callbacks
                 .iter()
                 .find(|callback| callback.key == recipe.key)

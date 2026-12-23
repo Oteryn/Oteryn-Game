@@ -732,7 +732,8 @@ impl DurabilityRoot {
             // snapshot includes any predecessor transaction that just completed.
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-recovery-admission', 0))")
                 .execute(&mut *tx).await?;
-            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1 FOR UPDATE")
+            // The control role may lock this row only through the definer.
+            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_admin_lock_character_recovery_admission()")
                 .fetch_optional(&mut *tx).await?;
             let current = current.ok_or(DurabilityError::Unavailable)?.parse::<u64>().map_err(|_| DurabilityError::Unavailable)?;
             if current == record.recovery_generation {
@@ -742,7 +743,7 @@ impl DurabilityRoot {
                     return Ok(Err(CharacterAuthorityError::Conflict));
                 }
                 assert_predecessor_admission(&mut tx, &record).await?;
-                insert_recovery_admission(&mut tx, &record).await?;
+                insert_recovery_admission(&mut tx, &record, notice.as_deref()).await?;
             } else {
                 return Ok(Err(CharacterAuthorityError::Conflict));
             }
@@ -853,21 +854,41 @@ impl DurabilityRoot {
     }
 }
 
+/// A restore goes through the definer (migration 5222): it checks the predecessor
+/// again and writes the admission and its notice together. Without a notice this
+/// is the owner's direct write; no granted role holds that INSERT.
 async fn insert_recovery_admission(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CharacterRecoveryFenceV1,
+    notice: Option<&str>,
 ) -> std::result::Result<(), DurabilityError> {
     let predecessor_digest = predecessor_evidence(record);
-    sqlx::query("INSERT INTO game_character_recovery_admissions(authority_scope_id, recovery_generation, recovery_event_id, predecessor_generation, predecessor_digest, issued_at, issuer_identity, reconciled_at) VALUES ($1, $2::numeric, encode($3,'hex')::uuid, $4::numeric, $7, $5::numeric, $6, floor(extract(epoch FROM statement_timestamp())*1000)::bigint)")
+    let Some(notice) = notice else {
+        sqlx::query("INSERT INTO game_character_recovery_admissions(authority_scope_id, recovery_generation, recovery_event_id, predecessor_generation, predecessor_digest, issued_at, issuer_identity, reconciled_at) VALUES ($1, $2::numeric, encode($3,'hex')::uuid, $4::numeric, $7, $5::numeric, $6, floor(extract(epoch FROM statement_timestamp())*1000)::bigint)")
+            .bind(&record.authority_scope_id)
+            .bind(record.recovery_generation.to_string())
+            .bind(record.recovery_event_id.as_slice())
+            .bind(record.predecessor_generation.to_string())
+            .bind(record.issued_at.to_string())
+            .bind(&record.issuer_identity)
+            .bind(predecessor_digest)
+            .execute(&mut **tx).await?;
+        return Ok(());
+    };
+    let admitted: bool = sqlx::query_scalar("SELECT game_character_admit_successor_recovery($1, encode($2,'hex')::uuid, $3::numeric, $4, $5::numeric, $6, $7)")
         .bind(&record.authority_scope_id)
-        .bind(record.recovery_generation.to_string())
         .bind(record.recovery_event_id.as_slice())
         .bind(record.predecessor_generation.to_string())
+        .bind(predecessor_digest)
         .bind(record.issued_at.to_string())
         .bind(&record.issuer_identity)
-        .bind(predecessor_digest)
-        .execute(&mut **tx).await?;
-    Ok(())
+        .bind(notice)
+        .fetch_one(&mut **tx).await?;
+    if admitted {
+        Ok(())
+    } else {
+        Err(DurabilityError::Unavailable)
+    }
 }
 
 /// Match the local seal to the current admission and hold it through an offline write.

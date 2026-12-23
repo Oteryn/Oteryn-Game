@@ -173,7 +173,14 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             super::prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
-            let deps = super::Dependencies::new()?;
+            // The player and both NPCs hold one actor slot each.
+            let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+            let deps = super::Dependencies::with_content_and_capacity(
+                super::ChannelContentPin::test(world_id),
+                crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
+                crate::spell::cast::v1_spell_book().map_err(debug)?,
+                3,
+            )?;
             let (controller, _) =
                 super::death_ml_loss_composed_fixtures::production_generation_with_pin(
                     deps.admitted.world_id, "content-1",
@@ -191,6 +198,9 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18])
                 .map(|capabilities| admitted.continuity.selected_capabilities = capabilities)
                 .ok_or("NPC capabilities")?;
+            owner.runtime.lock().await
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
             owner.admit_progression_session(&mut admitted).await;
             let [fernlor_actor, lai_actor] = super::classic_quests_fixtures::install(
                 &owner, &admitted, [&fernlor.npc, &lai.npc],

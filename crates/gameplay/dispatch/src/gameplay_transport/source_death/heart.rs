@@ -71,9 +71,9 @@ impl HeartAction {
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &mut ChannelRuntimeV1,
         begin: &SourceCreatureDeathSeal,
-    ) -> Result<Self, ()> {
+    ) -> Result<Self, SourceDeathHold> {
         if begin.definition_key() != "oteryn:creature.outburst" || !begin.current_for(runtime) {
-            return Err(());
+            return Err(SourceDeathHold(None));
         }
         let active = owner.active_generation.ok_or(())?;
         let room = owner.effective_rooms().gate_monster_ai().ok_or(())?;
@@ -83,7 +83,7 @@ impl HeartAction {
                 runtime.content_pin(),
                 PinnedActivitySourceRoom::CallbackOutburst,
             )
-            .ok_or(())?;
+            .ok_or(SourceDeathHold(Some("source_context_absent")))?;
         let (x, y, floor) = context
             .source_frame()
             .physical_position([32225, 31285, 14])
@@ -114,7 +114,7 @@ impl HeartAction {
             .transpose()?;
         let rule = oteryn_gameplay_quests::quest::source_deaths::rule(TRANSITION).ok_or(())?;
         if rule.creature != begin.definition_key() || owner.quest_catalogue.is_none() {
-            return Err(());
+            return Err(SourceDeathHold(None));
         }
         // A NULL health synchronization commits the real lethal receipt without a
         // reward producer. Project that same receipt before requesting per-player
@@ -124,7 +124,7 @@ impl HeartAction {
             .committed_lethal_receipt(begin.actor())
             .map_err(|_| ())?;
         if lethal.statistics_death_key().map_err(|_| ())? != begin.death_key() {
-            return Err(());
+            return Err(SourceDeathHold(None));
         }
         runtime
             .borrow_combat_death()

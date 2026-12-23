@@ -88,22 +88,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
-        let replay = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                true,
-            )
+        // The probe only reads a past receipt. Repeat an interrupted read before any
+        // consumption or unlock is prepared; a failure here has issued nothing. Each
+        // attempt takes the lane again, so nobody waits for it behind a busy holder.
+        let (permit, replay) = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("cosmetic_use_receipt", || async {
+                let permit = self
+                    .optional_spell_lane_permit()
+                    .await
+                    .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                let replay = self
+                    .root
+                    .consume_transform_detailed(
+                        &permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        native,
+                        &content,
+                        true,
+                    )
+                    .await
+                    .map_err(super::command_write::repeat_cancelled_read)?;
+                Ok((permit, replay))
+            })
             .await
-            .map_err(|_| ())?;
+            .map_err(|_| super::command_write::record_read_failed())?;
         if let Some(receipt) = replay.as_ref()
             && receipt.effects.get("cosmetic").is_some()
         {
@@ -590,6 +602,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         views: Option<&super::item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
         let QuestItemCommand { actor, command } = request;
+        use crate::durability::character_progression::CharacterProgressionError;
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
         };
@@ -617,17 +630,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?;
-            if let Some(matches) = self
-                .root
-                .reconcile_quest_carried_use(
-                    self.character,
-                    item_fence.character_id,
-                    command_ref,
-                    encoded.clone(),
-                )
+            // The same receipt read as `use_carried_quest_item`: it precedes every write of
+            // this owner and meets the holder the previous owner is still returning.
+            let receipt = super::AdmissionRetryBudget::for_command(self.root)
+                .retry_durability("carried_quest_selected_receipt", || async {
+                    match self
+                        .root
+                        .reconcile_quest_carried_use(
+                            self.character,
+                            item_fence.character_id,
+                            command_ref,
+                            encoded.clone(),
+                        )
+                        .await
+                    {
+                        Err(CharacterProgressionError::Unavailable(error)) => {
+                            Err(super::command_write::repeat_cancelled_read(error))
+                        }
+                        result => Ok(result),
+                    }
+                })
                 .await
-                .map_err(|_| ())?
-            {
+                .map_err(|_| super::command_write::record_read_failed())?
+                .map_err(|_| ())?;
+            if let Some(matches) = receipt {
                 if matches {
                     self.resume_carried_quest_creature(command_ref, actor)
                         .await?;
@@ -1040,7 +1066,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };
-        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
+        let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
             .filter(|callback| callback.corpse_transform().is_none())
@@ -1289,10 +1315,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             }
         };
-        let Some(corpse) = corpse else {
-            return Ok(None);
+        // A body without contents is never bound (`kill_reward`, `source_plain_body`):
+        // the map view shows its Ground item, so that durable item names it.
+        let (body, production_key, revision_ref, plain_ground) = match (corpse, target) {
+            (Some(corpse), _) => (
+                corpse.item.item_instance_id,
+                corpse.item.production_key,
+                corpse.item.revision_ref,
+                None,
+            ),
+            (None, ItemKey::Instance(item)) if !self.states.loop_ground.excludes_corpse(&item) => {
+                let retry = super::AdmissionRetryBudget::for_command(self.root);
+                let Some(ground) = retry
+                    .retry_command_guard(async || {
+                        self.root
+                            .read_ground_action_source(self.character, item_fence, item)
+                            .await
+                    })
+                    .await
+                    .map_err(|_| ())?
+                else {
+                    return Ok(None);
+                };
+                let definition = ground.definition().clone();
+                (
+                    item,
+                    definition.production_key,
+                    definition.revision_ref,
+                    Some(ground),
+                )
+            }
+            _ => return Ok(None),
         };
-        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
+        let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
         let mut matching = callbacks
             .iter()
             .filter(|callback| {
@@ -1300,8 +1355,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && callback.creature_target.as_deref().is_some_and(|race| {
                         native.reward_table().row(race).ok().is_some_and(|row| {
                             row.corpse_item.as_ref().is_some_and(|definition| {
-                                definition.production_key == corpse.item.production_key
-                                    && definition.revision_ref == corpse.item.revision_ref
+                                definition.production_key == production_key
+                                    && definition.revision_ref == revision_ref
                             })
                         })
                     })
@@ -1347,12 +1402,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             callback
         };
-        let Some(ground) = self
-            .root
-            .read_ground_action_source(self.character, item_fence, corpse.item.item_instance_id)
-            .await
-            .map_err(|_| ())?
-        else {
+        let ground = match plain_ground {
+            Some(ground) => Some(ground),
+            None => self
+                .root
+                .read_ground_action_source(self.character, item_fence, body)
+                .await
+                .map_err(|_| ())?,
+        };
+        let Some(ground) = ground else {
             return Ok(outcome(UseDisposition::StaleState));
         };
         let Some(permit) = self.optional_spell_lane_permit().await else {

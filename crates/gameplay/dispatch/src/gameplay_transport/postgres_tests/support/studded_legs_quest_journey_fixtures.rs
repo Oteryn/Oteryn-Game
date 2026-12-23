@@ -232,6 +232,7 @@ async fn play(h: &Harness) -> TestResult {
     owner.quest_catalogue = Some(catalogue);
     owner.quest_log_content = Some(QuestLogLines::new(log).ok_or("quest log bounds")?);
     owner.premium_coordinator = Some(&premium);
+    owner.test_step_wait_receipts = Some(true);
 
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);

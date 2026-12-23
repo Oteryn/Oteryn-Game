@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "rotten_essence",
+      "item": "oteryn:item.tibia.i43501",
+      "track": "oteryn:quest-progress/storage/52280",
+      "transition": "oteryn:quest-transition/rotten-blood/essence-murcion"
+    },
+    {
+      "kind": "rotten_essence",
+      "item": "oteryn:item.tibia.i43502",
+      "track": "oteryn:quest-progress/storage/52282",
+      "transition": "oteryn:quest-transition/rotten-blood/essence-chagorz"
+    },
+    {
+      "kind": "rotten_essence",
+      "item": "oteryn:item.tibia.i43503",
+      "track": "oteryn:quest-progress/storage/52281",
+      "transition": "oteryn:quest-transition/rotten-blood/essence-ichgahal"
+    },
+    {
+      "kind": "rotten_essence",
+      "item": "oteryn:item.tibia.i43504",
+      "track": "oteryn:quest-progress/storage/52283",
+      "transition": "oteryn:quest-transition/rotten-blood/essence-vemiath"
+    },
+    {
+      "kind": "rotten_flame",
+      "key": "oteryn:quest-callback/rotten-blood/prepare-murcion",
+      "flavor": "Murcion",
+      "storage": "oteryn:quest-progress/storage/52280",
+      "inactive": 43983,
+      "active": 43984,
+      "flame": [
+        33085,
+        32398,
+        15
+      ],
+      "pillar": [
+        33081,
+        32398,
+        15
+      ]
+    },
+    {
+      "kind": "rotten_flame",
+      "key": "oteryn:quest-callback/rotten-blood/prepare-ichgahal",
+      "flavor": "Ichgahal",
+      "storage": "oteryn:quest-progress/storage/52281",
+      "inactive": 43497,
+      "active": 43498,
+      "flame": [
+        33076,
+        32389,
+        15
+      ],
+      "pillar": [
+        33076,
+        32395,
+        15
+      ]
+    },
+    {
+      "kind": "rotten_flame",
+      "key": "oteryn:quest-callback/rotten-blood/prepare-chagorz",
+      "flavor": "Chagorz",
+      "storage": "oteryn:quest-progress/storage/52282",
+      "inactive": 43987,
+      "active": 43988,
+      "flame": [
+        33067,
+        32398,
+        15
+      ],
+      "pillar": [
+        33071,
+        32398,
+        15
+      ]
+    },
+    {
+      "kind": "rotten_flame",
+      "key": "oteryn:quest-callback/rotten-blood/prepare-vemiath",
+      "flavor": "Vemiath",
+      "storage": "oteryn:quest-progress/storage/52283",
+      "inactive": 43985,
+      "active": 43986,
+      "flame": [
+        33076,
+        32407,
+        15
+      ],
+      "pillar": [
+        33076,
+        32401,
+        15
+      ]
+    },
+    {
+      "kind": "key_list",
+      "list": "rotten_area_minions",
+      "keys": [
+        "oteryn:creature.bloated_man_maggot",
+        "oteryn:creature.converter",
+        "oteryn:creature.darklight_construct",
+        "oteryn:creature.darklight_emitter",
+        "oteryn:creature.darklight_matter",
+        "oteryn:creature.darklight_source",
+        "oteryn:creature.darklight_striker",
+        "oteryn:creature.meandering_mushroom",
+        "oteryn:creature.mycobiontic_beetle",
+        "oteryn:creature.oozing_carcass",
+        "oteryn:creature.rotten_man_maggot",
+        "oteryn:creature.sopping_carcass",
+        "oteryn:creature.sopping_corpus",
+        "oteryn:creature.walking_pillar",
+        "oteryn:creature.wandering_pillar"
+      ]
+    }
+  ]
+}

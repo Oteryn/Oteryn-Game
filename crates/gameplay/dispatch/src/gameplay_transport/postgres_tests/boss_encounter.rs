@@ -695,17 +695,30 @@ async fn refuse_live_instance_scope(
         .await;
         // The live session refresh may detect the changed scope before this
         // write. A closed peer is the only permitted send error; either order
-        // must end in EOF without a command result below.
+        // must refuse the command without disclosing a row below.
         if let Err(error) = sent {
             assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
         }
-        // A stale current-session fence terminates the connection before the
-        // command can disclose rows. Only clean EOF is a successful refusal.
-        let error = read_frame(&mut client)
-            .await
-            .err()
-            .ok_or("stale scope emitted a frame")?;
-        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+        // The session joined as an ordinary one, so no activity input guard reads
+        // the changed scope first. The command's own durable fence refuses it like
+        // every other stale fence: Rejected, without a row. A connection that the
+        // refresh closed first is a clean EOF.
+        let frame = match read_frame(&mut client).await {
+            Err(error) => {
+                assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+                return Ok(());
+            }
+            Ok(frame) => frame,
+        };
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            let kind = envelope.message_type();
+            return Err(format!("stale scope emitted a frame: {kind:?}").into());
+        }
+        let refused = decode_command_result(envelope.payload()).map_err(debug)?;
+        assert_eq!(refused.command_id, admitted.continuity.next_command_id);
+        assert_eq!(refused.status, CommandStatus::Rejected);
+        assert!(refused.payload.is_empty(), "a stale scope discloses no row");
         Ok(())
     };
     let (ended, result): (_, TestResult) = tokio::time::timeout(

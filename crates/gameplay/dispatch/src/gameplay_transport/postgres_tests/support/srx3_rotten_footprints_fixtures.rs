@@ -61,9 +61,15 @@ pub(super) async fn exercise(
             );
             // The physical STEP can complete while its onMove Item write is
             // still queued. Drive the retained publication without replaying STEP.
+            let settled = view.settle_step_publications(actor, session).await;
+            let movement = view
+                .runtime
+                .lock()
+                .await
+                .rotten_movement_diagnostics_for_test(actor);
             assert!(
-                view.settle_step_publications(actor, session).await,
-                "footprint STEP publication must settle"
+                settled,
+                "footprint STEP publication must settle: {movement:?}"
             );
         })
         .await

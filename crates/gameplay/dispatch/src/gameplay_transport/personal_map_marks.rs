@@ -76,7 +76,7 @@ macro_rules! composed_methods {
             self.active_generation
                 .and_then(|active| active.native_gameplay())
                 .is_some()
-                && oteryn_gameplay_quests::quest::reward_callbacks::load()
+                && oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()
                     .is_ok_and(|rows| rows.iter().any(|row| row.map_mark.is_some()))
         }
         async fn personal_map_marks_query(

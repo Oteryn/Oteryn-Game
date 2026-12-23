@@ -184,7 +184,26 @@ fn scenario() -> TestResult {
                 let (outcome, _) = owner
                     .ordinary_paced_step(actor, session, StepDirection::East, None, None)
                     .await;
-                let landed = outcome.moved_to.ok_or("citizen step")?.actor_position;
+                assert!(outcome.moved_to.is_some(), "citizen step");
+                // STEP acknowledges the portal tile before its pending publication commits
+                // the citizenship teleport.
+                let deadline =
+                    tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                assert!(
+                    crate::gameplay_transport::within_operation(
+                        deadline,
+                        owner.settle_step_publications(actor, session)
+                    )
+                    .await?,
+                    "citizen step publication must settle"
+                );
+                let landed = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position();
                 assert_eq!(
                     (landed.x, landed.y, landed.floor),
                     (8, 11, 7),

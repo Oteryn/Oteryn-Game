@@ -510,9 +510,11 @@ impl DurabilityRoot {
         let frozen = candidate.frozen.clone();
         let charge = frozen.clone();
         let charge_recovery = recovery.clone();
-        let replay = self
+        // The holder stays checked out for the write the charge pays for: a queued
+        // waiter in between would leave the unit spent on nothing.
+        let (replay, pass) = self
             .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &charge_recovery).await?;
@@ -534,10 +536,11 @@ impl DurabilityRoot {
             })
             .await??;
         if let Some(receipt) = replay {
+            pass.release().await?;
             return Ok(HouseItemOutcome::AlreadyCommitted(receipt));
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        pass.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;cause_lock(&mut tx,frozen.request.command).await?;
             match receipt(&mut tx,frozen.request.command,&frozen.binding).await? {
                 Ok(Some(r))=>{tx.commit(deadline).await?;return Ok(Ok(HouseItemOutcome::AlreadyCommitted(r)));},Err(e)=>return Ok(Err(e)),_=>{}

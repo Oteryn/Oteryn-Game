@@ -29,6 +29,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if map.facts.base_entry(at, target.ordinal, *id)?.appearance_id != 7818 {
             return None;
         }
+        // A character outside this year's world event may still work the mould for the quest.
+        if let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await
+            && matches!(
+                self.root
+                    .vintage_cellar_admitted(fence, self.reset_epoch)
+                    .await,
+                Ok(false)
+            )
+        {
+            return None;
+        }
         let outcome = async {
             let permit = self.spell_lane_permit().await.ok()?;
             let session = command.game_session_id;

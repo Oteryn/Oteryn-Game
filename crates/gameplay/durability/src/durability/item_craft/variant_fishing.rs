@@ -30,7 +30,13 @@ pub(super) async fn admit(
     native: &NativeGameplayState,
 ) -> Result<bool, DurabilityError> {
     let mutation = &gathering.mutation;
-    let Some(site) = u16::try_from(mutation.before).ok().and_then(site_for_appearance) else {
+    // Only the site's own water belongs to this owner. Authored spent desert water has the
+    // spent appearance too; `desert_fishing_admitted` has already gated its sandfish cast.
+    let Some(site) = u16::try_from(mutation.before)
+        .ok()
+        .and_then(site_for_appearance)
+        .filter(|site| mutation.before == u32::from(site.water))
+    else {
         return Ok(gathering.fishing_credit.is_none());
     };
     let Ok(placement) = <&[u8; 40]>::try_from(mutation.placement.as_slice()) else {

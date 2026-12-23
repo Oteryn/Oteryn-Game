@@ -381,6 +381,8 @@ async fn reach_coffin(
         .ok_or("coffin session")?;
     admitted.item_fence = Some(fence.item_fence());
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    // A step refreshes combat locks, which need the runtime actor's Character lease.
+    super::bind_admitted_lease(&deps.runtime, deps.actor, fence.item_fence()).await?;
     owner.admit_progression_session(&mut admitted).await;
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(

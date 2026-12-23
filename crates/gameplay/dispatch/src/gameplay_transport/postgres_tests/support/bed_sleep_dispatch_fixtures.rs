@@ -214,6 +214,23 @@ pub(super) async fn guildhall(h: &super::fixture::Harness, house: &str, rank: i1
     .await?;
     assert_eq!(anchored.rows_affected(), 1, "registered House anchor");
     property.commit().await?;
+    if rank > 2 {
+        // A member is a guest: the closed entrance door also needs its door list.
+        let mut door = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *door)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
+             VALUES(encode($1,'hex')::uuid,$2,'door:32309:32804:-7',encode($3,'hex')::uuid)",
+        )
+        .bind(id(42).as_slice())
+        .bind(house)
+        .bind(id(41).as_slice())
+        .execute(&mut *door)
+        .await?;
+        door.commit().await?;
+    }
     Ok(())
 }
 
@@ -237,11 +254,12 @@ pub(super) async fn guildhall_sleep(
         .await
         .map_err(debug)?;
     tx.rollback().await?;
-    assert_eq!(outsider, (1, HouseAccess::NotInvited));
+    // The guild takeover is an ownership successor, so the generation is 2 (migration 0228).
+    assert_eq!(outsider, (2, HouseAccess::NotInvited));
     assert_eq!(
         access,
         (
-            1,
+            2,
             if rank == 1 {
                 HouseAccess::Owner
             } else {

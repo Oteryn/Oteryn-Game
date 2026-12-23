@@ -46,7 +46,7 @@ fn charos_survey_journey(count_dialogue: bool) -> TestResult {
             } else {
                 "measuring_tibia"
             };
-            let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+            let h = Harness::create_appearance(admin, tag).await?;
             prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h

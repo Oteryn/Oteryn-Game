@@ -150,6 +150,7 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                 );
                 deps.bind_lease(admitted.item_fence.ok_or("initial session fence")?).await?;
                 owner.states.command_ingress.admit(admitted.game_session_id);
+                // The listener and the connection box control loss and resume; so does this driver.
                 for generation in [2, 3] {
                     let token =
                         super::house_transfer_fixtures::RecoverySource::token(generation as u8)?;
@@ -169,7 +170,7 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                             crate::gameplay_transport::control_loss::LOSS_PUBLICATION_BARRIER
                                 .scope(
                                     barrier.clone(),
-                                    owner.lose_control(admitted, Duration::ZERO, None),
+                                    Box::pin(owner.lose_control(admitted, Duration::ZERO, None)),
                                 );
                         let resume = async {
                             barrier.0.notified().await;
@@ -190,7 +191,7 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                             );
                             if expire_before_publication {
                                 let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-                                let still_waiting = crate::durability::with_holder_deadline(deadline, owner.resume(
+                                let still_waiting = crate::durability::with_holder_deadline(deadline, Box::pin(owner.resume(
                                     ResumeAttempt {
                                         game_session_id: attempt.game_session_id,
                                         recovery_material: attempt.recovery_material,
@@ -198,11 +199,11 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                                         last_applied_server_sequence: attempt.last_applied_server_sequence,
                                         supported_capabilities: attempt.supported_capabilities,
                                     },
-                                ));
+                                )));
                                 let result = tokio::time::timeout_at(deadline + Duration::from_millis(250), still_waiting).await?;
                                 assert!(matches!(result, Err(crate::gameplay_transport::connection::AdmissionRefusal::Unavailable)));
                                 barrier.1.notify_one();
-                                return resume_with_protection_start(owner.resume(attempt), trace)
+                                return resume_with_protection_start(Box::pin(owner.resume(attempt)), trace)
                                     .await
                                     .map_err(debug);
                             }
@@ -214,7 +215,7 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                                 crate::durability::DurabilityRoot::with_holder_owner(
                                     crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
                                         Arc::clone(&registered),
-                                        owner.resume(attempt),
+                                        Box::pin(owner.resume(attempt)),
                                     ),
                                 ),
                                 trace,
@@ -243,10 +244,10 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                         resumed?
                     } else {
                         assert_eq!(
-                            owner.lose_control(admitted, Duration::ZERO, None).await,
+                            Box::pin(owner.lose_control(admitted, Duration::ZERO, None)).await,
                             ControlLossResult::Recorded
                         );
-                        resume_with_protection_start(owner.resume(attempt), trace)
+                        resume_with_protection_start(Box::pin(owner.resume(attempt)), trace)
                             .await
                             .map_err(debug)?
                     };

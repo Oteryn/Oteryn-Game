@@ -3314,7 +3314,7 @@ async fn bootstrap_one(
         security_deadline,
         bootstrap_account_security(Some(root), security_deadline, async || {
             evidence
-                .refresh_account(root, proof, &account)
+                .refresh_account_until(root, proof, &account, security_deadline)
                 .await
                 .inspect_err(|error| last_error = Some(*error))
         }),
@@ -4962,6 +4962,9 @@ async fn boot_and_serve(
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
     boot_report::start(Step::Reset);
+    if let Err(refusal) = world_reset::check_schedules() {
+        return boot_report::complete_detailed(Step::Reset, Err(refusal));
+    }
     let Some(reset_recovery) = first(
         world_reset::recover_retiring(
             root,
@@ -5002,6 +5005,7 @@ async fn boot_and_serve(
         qualified_room,
         movement_cells,
         bundle,
+        house_catalogue,
         combat_room,
         spells,
         imported_charms,
@@ -5390,7 +5394,7 @@ async fn boot_and_serve(
             material,
             &assignment,
             reset_epoch,
-            bundle.as_ref(),
+            house_catalogue.as_ref(),
         )
         .await;
         // Successful capture is no reason to end serving; keep the original
@@ -5398,7 +5402,7 @@ async fn boot_and_serve(
         std::future::pending::<()>().await;
     };
     let auctions = async {
-        if let Some(bundle) = bundle.as_ref() {
+        if let Some(houses) = house_catalogue.as_ref() {
             house_auctions::HouseAuctions {
                 root,
                 authority,
@@ -5408,11 +5412,11 @@ async fn boot_and_serve(
                     scope: RuntimeScopeRefV1::channel(material.world, material.channel),
                     generation,
                     reset_epoch,
-                    map_revision: bundle.map_revision(),
+                    map_revision: houses.map_revision(),
                     content_digest: qualified_room.compiled().server_digest(),
                 },
             }
-            .run(bundle, &shutdown)
+            .run(houses, &shutdown)
             .await;
         }
         std::future::pending::<()>().await;

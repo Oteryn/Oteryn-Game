@@ -42,6 +42,7 @@ use oteryn_protocol_oteryn::{
     encode_liveness_ack,
 };
 use oteryn_simulation_determinism::SemanticTimeMicros;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
@@ -383,8 +384,19 @@ async fn scenario(admin: String, field: Field, action: FieldAction) -> TestResul
         ).bind(product).fetch_one(&harness.pool).await?)
     };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let connection_paused = AtomicBool::new(false);
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+        let end = {
+            let mut connection =
+                std::pin::pin!(serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS));
+            std::future::poll_fn(|context| {
+                if connection_paused.load(Relaxed) {
+                    return std::task::Poll::Pending;
+                }
+                connection.as_mut().poll(context)
+            })
+            .await
+        };
         drop(server);
         assert!(
             matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
@@ -464,9 +476,34 @@ async fn scenario(admin: String, field: Field, action: FieldAction) -> TestResul
                 },
             };
             if action == FieldAction::ContendedPush {
-                let (lane_available, disposition) =
+                // The connection's own cadence also takes the lane, then waits for the scope
+                // locks of the blocked read. Hold it between two of its owner turns, so the
+                // lane shows what the push itself keeps.
+                loop {
+                    // This task also polls the connection. While a cadence turn holds the lane
+                    // over its own holder pass, the wait is refused instead of queued.
+                    let ready = match owner.root.await_ready().await {
+                        Ok(()) => true,
+                        Err(crate::durability::DurabilityError::HolderBusy(_)) => false,
+                        Err(error) => return Err(error.into()),
+                    };
+                    let between_turns = ready
+                        && owner.spell_lane.try_acquire().is_some()
+                        && owner.runtime.try_lock().is_ok()
+                        && owner.states.spell_states.try_lock().is_ok();
+                    if between_turns {
+                        connection_paused.store(true, Relaxed);
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                let pushed =
                     push_with_blocked_ground_read(&harness, &owner, admitted, intent, product)
-                        .await?;
+                        .await;
+                connection_paused.store(false, Relaxed);
+                // The gate keeps no waker: let the joined connection be polled again.
+                tokio::task::yield_now().await;
+                let (lane_available, disposition) = pushed?;
                 assert!(
                     lane_available,
                     "another owner can enter the lane during the SQL tile read"

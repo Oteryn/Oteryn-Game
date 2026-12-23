@@ -149,6 +149,17 @@ async fn exercise(h: &Harness) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    // The historical fixture root has no sex; the sex change order needs one. The authority
+    // opens first: its creation check binds the stored sex to the creation receipt.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query("UPDATE game_character_roots SET sex=2 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(CHARACTER).as_slice())
+        .execute(&mut *seed)
+        .await?;
+    seed.commit().await?;
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (generation, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         world_id,

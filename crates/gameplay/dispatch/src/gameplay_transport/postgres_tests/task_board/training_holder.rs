@@ -116,7 +116,11 @@ pub(super) async fn exercise(
         owner.attack_target(actor, session, 1, Some(rat)).await,
         AttackIntentDisposition::Ok
     );
-    owner.refresh_attack_weapon(actor, session).await;
+    // A swing accepts its weapon read for one attack interval (2 s), and no read runs while
+    // the holder is out: date the read at the first swing below.
+    owner
+        .refresh_attack_weapon_at(actor, session, now.checked_add(3_000_000).map_err(debug)?)
+        .await;
     let busy = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let attempt = owner.run_training_checkpoint_attempt(actor, session);
     let combat = async {
@@ -132,7 +136,10 @@ pub(super) async fn exercise(
                 break;
             }
         }
-        assert!(!owner.runtime.lock().await.contains_live_creature(rat_actor));
+        assert!(
+            !owner.runtime.lock().await.contains_live_creature(rat_actor),
+            "the rat survived the drain swings"
+        );
         assert_eq!(
             owner.drain_kill_rewards(session).await,
             DrainOutcome::Deferred

@@ -303,12 +303,20 @@ pub(super) fn run_scenario() -> TestResult {
             right.shutdown().await?;
             Ok::<_, Box<dyn std::error::Error>>((a, b, add, entry))
         };
-        let (_, outcome) = tokio::time::timeout(
+        let ((first_ended, _), outcome) = tokio::time::timeout(
             Duration::from_secs(60),
             fixture::join_two(fixture::join_two(left_serving, right_serving), driving),
         )
         .await?;
         let (next, _, add, entry) = outcome?;
+        let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(resumed) =
+            first_ended
+        else {
+            return Err(format!("VIP owner connection ended {first_ended:?}").into());
+        };
+        assert_eq!(resumed.continuity.next_command_id, next);
+        // The Channel keeps the first connection's command stream across the root restart.
+        let first_states = std::sync::Arc::clone(&owner.states);
         let second =
             DurabilityRoot::connect_test_runtime(h.pool.connect_options().to_url_lossy().as_str())?;
         assert!(second.maintain_ready_once().await?);
@@ -421,8 +429,11 @@ pub(super) fn run_scenario() -> TestResult {
         outcome?;
         drop(owner);
         // Discard the conflict's retained rejection before testing reload independently.
-        let owner = deps.owner(&h, &authority);
-        let resumed = admitted;
+        let mut owner = deps.owner(&h, &authority);
+        // Every command of the first connection is journaled, queries included; the
+        // reload continues after them instead of reusing their identities. A command id
+        // above 1 is served only by the stream that issued it, never by an empty one.
+        owner.states = first_states;
         let (mut server, mut client) = tokio::io::duplex(128 * 1024);
         let serving = serve_admitted(&mut server, resumed, &owner, IDLE_LIVENESS);
         let driving = async {

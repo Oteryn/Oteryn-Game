@@ -3964,6 +3964,7 @@ mod tests {
         // 208 original primary keys minus five already in SRX-1 and two held lamp forms.
         // W4 adds i48397 and i48402. Cradle adds i2184 alongside the retained i42075.
         // Seasonal raids add i349 and the four Undead Jester corpse forms i18238-i18241.
+        // The Chyllfroest melting horn adds its output i20355.
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -3983,6 +3984,7 @@ mod tests {
                 + 201
                 + 3
                 + 5
+                + 1
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

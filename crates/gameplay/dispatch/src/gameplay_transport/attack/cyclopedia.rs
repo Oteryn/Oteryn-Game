@@ -128,6 +128,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?,
             equipment,
         };
+        // Taking the lane waits for the spell state. A periodic refresh does not: its swing
+        // must not stand still behind another owner for this page.
+        if expected_fence.is_none() && self.states.spell_states.try_lock().is_err() {
+            return Err(());
+        }
         let _permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let augments;
         {

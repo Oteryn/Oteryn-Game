@@ -13,7 +13,118 @@ pub(super) fn black_skull_vitals(death: &CommittedCharacterDeath) -> Option<Last
     }
 }
 
+/// Where one attempt to consume an admitted respawn stopped.
+struct RespawnRefusal {
+    stage: &'static str,
+    cause: &'static str,
+    /// The holder or the lane was busy before this step wrote anything.
+    busy: bool,
+}
+
+impl RespawnRefusal {
+    const fn busy(stage: &'static str) -> Self {
+        Self {
+            stage,
+            cause: "unavailable",
+            busy: true,
+        }
+    }
+
+    const fn refused(stage: &'static str, cause: &'static str) -> Self {
+        Self {
+            stage,
+            cause,
+            busy: false,
+        }
+    }
+
+    fn of(
+        stage: &'static str,
+        error: &crate::durability::character_progression::CharacterProgressionError,
+        cause: &'static str,
+    ) -> Self {
+        if progression_pass_refused(error) {
+            Self::busy(stage)
+        } else {
+            Self::refused(stage, cause)
+        }
+    }
+}
+
+/// What earlier attempts of the same admission already completed for its pending respawn.
+#[derive(Default)]
+struct RespawnProgress {
+    items: Option<(
+        crate::durability::character_death::PlayerDeathOccurrence,
+        CommittedCharacterDeath,
+    )>,
+    placed: Option<crate::durability::character_death::PlayerDeathOccurrence>,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// One cadence turn of a dead player: its lethal vitals, or its settlement and respawn.
+    ///
+    /// A turn needs the holder for about ten passes in a row, each a single checkout. A refused
+    /// one ended the turn, and the next cadence began at the first pass again, last in the
+    /// holder queue, so on a busy node the death never settled. The turn is now repeated here,
+    /// where the spell lane and the revision slot are free, and keeps one queue place for all
+    /// its passes. A repeat is what the next cadence would do: it replays the same occurrence,
+    /// whose receipt lets the loss commit only once.
+    pub(super) async fn tick_player_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+        death: actor_spell::PlayerDeath,
+        turn: (Option<(u64, actor_spell::ActorVitals)>, bool),
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        loop {
+            let (outcome, refused) = crate::durability::observe_checkout_refusal(Box::pin(
+                self.root.with_own_background_operation(
+                    self.player_death_turn(actor, session, death, turn),
+                ),
+            ))
+            .await;
+            if outcome.is_some()
+                || refused.is_none()
+                || !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return outcome;
+            }
+            // The wait held nothing: the actor can have left, or its connection been replaced.
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            if !super::super::resting_area::current_vitals_owner(
+                &runtime, &states, actor, session, generation,
+            ) || states.player_death(&runtime, actor, session) != Some(death)
+            {
+                return None;
+            }
+        }
+    }
+
+    async fn player_death_turn(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        death: actor_spell::PlayerDeath,
+        (lethal, occurrence_selected): (Option<(u64, actor_spell::ActorVitals)>, bool),
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        if let Some((revision, mut vitals)) = lethal {
+            if occurrence_selected {
+                vitals.death_occurrence_id = self
+                    .lethal_vitals_occurrence(actor, session, death)
+                    .await
+                    .ok()?;
+            }
+            return Some((revision, vitals));
+        }
+        self.end_death_summons(actor, session, death).await?;
+        self.respawn_after_death(actor, session, death).await
+    }
+
     /// Resolves the lethal delta's identity. An absent ID means a definitive
     /// non-durable death. An error leaves the revision pending for another tick.
     pub(super) async fn lethal_vitals_occurrence(
@@ -49,7 +160,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<()> {
         // FAMILIARS0 §7: end the owner's familiar through the fenced lifecycle
         // writer before settlement. A refused removal retries the same death.
-        self.end_familiars_at_owner_death(actor, session, death.occurrence)
+        self.root
+            .with_own_background_operation(self.end_familiars_at_owner_death(
+                actor,
+                session,
+                death.occurrence,
+            ))
             .await
             .ok()?;
         // CREATURE-AI-0 §8.4: remove the other owned summons without killing them.
@@ -124,14 +240,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(receipt) = receipt.get() else {
                     return false;
                 };
-                self.place_and_consume_settled_respawn_for(
-                    actor,
-                    session,
-                    death.occurrence,
-                    None,
-                    black_skull_vitals(receipt),
-                )
-                .await
+                self.root
+                    .with_own_background_operation(self.place_and_consume_settled_respawn_for(
+                        actor,
+                        session,
+                        death.occurrence,
+                        None,
+                        black_skull_vitals(receipt),
+                    ))
+                    .await
             },
             async {
                 let now = self.owner_now();
@@ -188,14 +305,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let receipt_slot = &mut receipt;
         let settled =
             settle_session_death(&self.states.progression_sessions, session, |progression| {
+                // One grant of the cadence is too short for a whole death on a slow store: its
+                // late steps would be refused at every tick and the player would stay dead.
+                // Each step commits (or replays) by itself, so each gets its own grant.
                 Box::pin(async move {
                     if !self
-                        .flush_training_before_death(actor, session, death, releasing)
+                        .root
+                        .with_own_background_operation(
+                            self.flush_training_before_death(actor, session, death, releasing),
+                        )
                         .await
                     {
                         return DeathCommit::Unavailable;
                     }
-                    let (commit, committed) = self.commit_death(session, &progression, death).await;
+                    let (commit, committed) = self
+                        .root
+                        .with_own_background_operation(self.commit_death(
+                            session,
+                            &progression,
+                            death,
+                        ))
+                        .await;
                     *receipt_slot = committed;
                     commit
                 })
@@ -224,7 +354,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return (SessionDeath::Retry, receipt);
                 };
-                let Ok(effects) = self.read_admission_effects(session).await else {
+                let Ok(effects) = self
+                    .root
+                    .with_own_background_operation(self.read_admission_effects(session))
+                    .await
+                else {
                     return (SessionDeath::Retry, receipt);
                 };
                 self.states
@@ -576,39 +710,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         decided: Option<&last_position::AdmissionPosition>,
     ) -> bool {
+        let fence = match self.current_quest_fence_within(budget, session).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return refuse_arrival("respawn_fence", "session_ended"),
+            Err(()) => return refuse_arrival("respawn_fence", "unavailable"),
+        };
+        let mut progress = RespawnProgress::default();
+        loop {
+            let refusal = match self
+                .admitted_respawn_attempt(session, actor, decided, fence, &mut progress)
+                .await
+            {
+                Ok(()) => return true,
+                Err(refusal) => refusal,
+            };
+            // NODEBOOT-1: a busy holder is waited for here, where the attempt has released the
+            // spell lane and the revision slot. A lane permit forbids that wait, so a retry
+            // under it refused the join at once.
+            if !refusal.busy
+                || !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return refuse_arrival(refusal.stage, refusal.cause);
+            }
+        }
+    }
+
+    /// One attempt of [`Self::consume_admitted_respawn`] under the lane and the revision slot.
+    async fn admitted_respawn_attempt(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        decided: Option<&last_position::AdmissionPosition>,
+        fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
+        progress: &mut RespawnProgress,
+    ) -> Result<(), RespawnRefusal> {
+        use crate::durability::character_authority::CharacterAuthorityError;
         // Death settlement also holds the spell lane before its revision slot.
         let Some(permit) = self.optional_spell_lane_permit().await else {
-            return false;
-        };
-        // NODEBOOT-1: the reads before the placement are retried on a busy holder.
-        let Ok(Some(fence)) = self.current_quest_fence_within(budget, session).await else {
-            return false;
+            return Err(RespawnRefusal::busy("respawn_lane"));
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let Ok(expected_character_revision) = budget
-            .retry_unavailable(async || {
-                slot.cursor(self.root, self.character)
-                    .await
-                    .map_err(|_| AdmissionRefusal::Unavailable)
-            })
-            .await
-        else {
-            return false;
+        let expected_character_revision = match slot.cursor(self.root, self.character).await {
+            Ok(revision) => revision,
+            Err(CharacterAuthorityError::Unavailable(error)) if error.is_holder_unavailable() => {
+                return Err(RespawnRefusal::busy("respawn_revision"));
+            }
+            Err(_) => return Err(RespawnRefusal::refused("respawn_revision", "unavailable")),
         };
         let fence = crate::durability::character_progression::CurrentCharacterGameplayFence {
             expected_character_revision,
             ..fence
         };
-        let pending = match budget
-            .retry_unavailable(async || {
-                self.root
-                    .pending_respawn(self.character, self.holder, fence)
-                    .await
-                    .map_err(|error| {
-                        operator_event(&format!("pending_respawn_read_failed reason={error}"));
-                        AdmissionRefusal::Unavailable
-                    })
-            })
+        let pending = match self
+            .root
+            .pending_respawn(self.character, self.holder, fence)
             .await
         {
             Ok(Some(pending)) => pending,
@@ -617,44 +774,64 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // the first-entry step was placed by. An entry without a successful read, or one
                 // placed for a respawn that is gone, keeps the admission not playable.
                 drop(slot);
-                return decided
-                    .is_some_and(|decided| self.track_restored(session, actor, decided, fence));
+                let Some(decided) = decided else {
+                    return Err(RespawnRefusal::refused("respawn_position", "undecided"));
+                };
+                return if self.track_restored(session, actor, decided, fence) {
+                    Ok(())
+                } else {
+                    Err(RespawnRefusal::refused("respawn_position", "respawn_gone"))
+                };
             }
-            Err(_) => return false,
+            Err(error) => {
+                operator_event(&format!("pending_respawn_read_failed reason={error}"));
+                return Err(RespawnRefusal::of("respawn_read", &error, "unavailable"));
+            }
         };
         // A reconnect can arrive after the receipt committed but before its item operations.
-        let Ok(death) = self
-            .resume_player_death_items(&permit, fence, pending.occurrence)
-            .await
-        else {
-            return false;
+        let resumed = progress
+            .items
+            .take()
+            .filter(|(occurrence, _)| *occurrence == pending.occurrence);
+        let death = match resumed {
+            Some((_, death)) => death,
+            None => self
+                .resume_player_death_items(&permit, fence, pending.occurrence)
+                .await
+                .map_err(|error| RespawnRefusal::of("respawn_items", &error, "unresolved"))?,
         };
+        let vitals = black_skull_vitals(&death);
+        progress.items = Some((pending.occurrence, death));
         let placed_at_entry = matches!(
             decided,
             Some(last_position::AdmissionPosition::Respawn(placed))
                 if placed.occurrence == pending.occurrence
-        );
+        ) || progress.placed == Some(pending.occurrence);
         if !placed_at_entry
             && !self
                 .place_admitted_respawn(session, actor, &pending.respawn_position)
                 .await
         {
             operator_event("pending_respawn_placement_failed");
-            return false;
+            return Err(RespawnRefusal::refused("respawn_placement", "refused"));
         }
+        progress.placed = Some(pending.occurrence);
         // CHAR-POSITION-0 §3.3: the consumption upserts the placed cell as the last position, in
         // the same transaction, under the new lease's key.
         // A placed actor whose cell cannot be read back (stale or gone) consumes nothing: the
         // obligation stays for the next admission rather than be consumed without its cell.
         let Some(mut placed) = self.respawn_last_position(actor).await else {
             operator_event("pending_respawn_placed_cell_unavailable");
-            return false;
+            return Err(RespawnRefusal::refused(
+                "respawn_placement",
+                "cell_unavailable",
+            ));
         };
-        if let Some(vitals) = black_skull_vitals(&death) {
+        if let Some(vitals) = vitals {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             let Some(state) = states.get_mut(&runtime, actor, session) else {
-                return false;
+                return Err(RespawnRefusal::refused("respawn_actor", "not_current"));
             };
             state.restore_saved_vitals(vitals.health(), vitals.mana());
             placed.record.vitals = Some(vitals);
@@ -669,6 +846,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 placed,
             )
             .await;
+        if consumed.as_ref().is_err_and(progression_pass_refused) {
+            return Err(RespawnRefusal::busy("respawn_consumption"));
+        }
         if matches!(&consumed, Ok(Some(consumed)) if consumed.occurrence == pending.occurrence) {
             self.track_respawned(session, actor, &placed, fence);
         }
@@ -677,7 +857,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "pending_respawn_consumption_failed reason={error}"
             ));
         }
-        admitted_respawn_consumed(pending.occurrence, consumed)
+        if admitted_respawn_consumed(pending.occurrence, consumed) {
+            Ok(())
+        } else {
+            Err(RespawnRefusal::refused(
+                "respawn_consumption",
+                "not_consumed",
+            ))
+        }
     }
 
     /// DEATH-2b: place the admitted actor for its pending respawn, in one Channel owner turn: at

@@ -81,26 +81,28 @@ impl ChannelRuntimeV1 {
         house: HouseActorState,
     ) -> Result<Option<ExactActorRef>, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
-        let mut matching = self
-            .carrier
-            .slots
-            .iter()
-            .enumerate()
-            .filter_map(|(index, slot)| match slot {
-                Slot::Occupied {
-                    generation,
-                    game_session_id: Some(session),
-                    committed: true,
-                    ..
-                } if *session == source => Some((index, *generation)),
-                _ => None,
-            });
-        let Some((index, generation)) = matching.next() else {
-            return Ok(None);
+        let (index, generation) = {
+            let mut matching = self
+                .carrier
+                .slots
+                .player_slots()
+                .filter_map(|(index, slot)| match slot {
+                    Slot::Occupied {
+                        generation,
+                        game_session_id: Some(session),
+                        committed: true,
+                        ..
+                    } if *session == source => Some((index, *generation)),
+                    _ => None,
+                });
+            let Some(found) = matching.next() else {
+                return Ok(None);
+            };
+            if matching.next().is_some() {
+                return Err(CarrierError::WrongScope);
+            }
+            found
         };
-        if matching.next().is_some() {
-            return Err(CarrierError::WrongScope);
-        }
         let local = index
             .checked_add(1)
             .and_then(|index| u32::try_from(index).ok())

@@ -139,11 +139,13 @@ fn initial_equipped_inventory_uses_one_holder_postgres() -> TestResult {
                 let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(read()));
                 let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
                 assert!(first.is_pending() && !h.root.is_ready());
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("reserve the next checkout for a different owner")?;
-                assert_eq!(reading.await, Some(expected));
-                drop(queued);
+                let read = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root,
+                    std::future::ready(()),
+                    reading,
+                )
+                .await;
+                assert_eq!(read, Some(expected));
             }
             drop(owner);
             drop(authority);

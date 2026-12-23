@@ -514,6 +514,9 @@ async fn scenario(admin: String) -> TestResult {
             "the source entry participant is not protected from monsters"
         );
     }
+    // The step dropped its unused field read, which returns the holder from a spawned task.
+    // The simulated ticks below never wait, so each would find the holder busy and skip.
+    destination.root.await_ready().await.map_err(debug)?;
     for tick in 0..=8 {
         destination
             .drain_monster_melee_at(

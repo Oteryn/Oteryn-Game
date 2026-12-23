@@ -10,7 +10,13 @@ async fn call(
     let (status, result) =
         super::super::cyclopedia_fixtures::support::exchange(owner, session, id, gift::COMMAND, &bytes)
             .await?;
-    assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+    assert_eq!(
+        status,
+        oteryn_protocol_oteryn::CommandStatus::Accepted,
+        "gift command id={id} action={} amount={}",
+        r.action,
+        r.amount
+    );
     Ok(serde_json::from_str(
         &gift::decode_reply(&result).map_err(debug)?,
     )?)

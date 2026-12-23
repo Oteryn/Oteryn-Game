@@ -28,16 +28,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| DurabilityError::Unavailable)?;
         let mut plans = Vec::new();
         let mut ordered_turns = Vec::new();
+        let mut empty_turns = 0_u64;
         let mut source_players = Vec::new();
 
         // The periodic owner refuses encounter-hooked and spell-reserved actors.
         // Exclude them before asking the map for candidate cells.
-        let mut creatures = runtime.visible_entities().creatures;
-        let hooks = runtime.encounter_hooks();
-        creatures.retain(|visible| {
-            !runtime.actor_spell_reserved(visible.actor)
-                && !hooks.is_some_and(|hooks| hooks.contains(visible.actor))
-        });
+        let creatures = runtime.creature_periodic_census(now);
         let candidates = map
             .creature_field_candidates(runtime, &creatures)
             .await
@@ -54,15 +50,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| DurabilityError::Unavailable)?;
         }
         for (visible, candidate) in creatures.into_iter().zip(candidates) {
+            if !candidate {
+                // Nothing on this creature or its cell can change in this pass.
+                empty_turns += u64::from(visible.accepts_time);
+                continue;
+            }
             let Ok(snapshot) = runtime.companion_snapshot(visible.actor) else {
                 continue;
             };
-            if !candidate {
-                if snapshot.state.conditions.accepts_time(now) {
-                    ordered_turns.push((visible.actor, false));
-                }
-                continue;
-            }
             let read = map
                 .read_items(runtime, visible.position)
                 .await
@@ -195,7 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     source_players.push(source);
                 }
             }
-            ordered_turns.push((visible.actor, true));
+            ordered_turns.push((std::mem::take(&mut empty_turns), visible.actor));
             plans.push((entry, facts));
         }
         if let Some(active) = self.active_generation {
@@ -221,12 +216,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut plans = plans.into_iter();
         // Preserve the shared ordinal at the point each original turn staged it.
         // Reserving all empty turns together would shift the intervening damage stamps.
-        for (actor, candidate) in ordered_turns {
-            let (entry, facts) = if candidate {
-                plans.next().ok_or(DurabilityError::Unavailable)?
-            } else {
-                (None, TickFacts::default())
-            };
+        for (empty_before, actor) in ordered_turns {
+            runtime
+                .pass_empty_creature_periodic_turns(empty_before)
+                .map_err(|_| DurabilityError::Unavailable)?;
+            let (entry, facts) = plans.next().ok_or(DurabilityError::Unavailable)?;
             runtime
                 .commit_creature_field_entry(actor, now, entry.as_ref())
                 .map_err(|_| DurabilityError::Unavailable)?;
@@ -234,28 +228,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(observation) = native_health_names.observe(runtime, actor) else {
                 continue;
             };
-            if candidate {
-                let receipt = states
-                    .tick_source_creature_conditions_with_health_observations(
-                        runtime,
-                        actor,
-                        facts,
-                        at,
-                        observation.as_slice(),
-                    )
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                attack.record_committed_creature_periodic_hits(
+            let receipt = states
+                .tick_source_creature_conditions_with_health_observations(
                     runtime,
-                    states,
-                    &receipt,
-                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
-                );
-            } else {
-                runtime
-                    .advance_empty_creature_periodic_turn(actor, now, observation.as_ref())
-                    .map_err(|_| DurabilityError::Unavailable)?;
-            }
+                    actor,
+                    facts,
+                    at,
+                    observation.as_slice(),
+                )
+                .map_err(|_| DurabilityError::Unavailable)?;
+            attack.record_committed_creature_periodic_hits(
+                runtime,
+                states,
+                &receipt,
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+            );
         }
+        runtime
+            .pass_empty_creature_periodic_turns(empty_turns)
+            .map_err(|_| DurabilityError::Unavailable)?;
         Ok(())
     }
 }

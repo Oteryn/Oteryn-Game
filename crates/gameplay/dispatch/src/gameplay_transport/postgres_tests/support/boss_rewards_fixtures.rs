@@ -245,6 +245,25 @@ fn scenario(case: Case) -> TestResult {
             )
             .map_err(|error| format!("W03 fixture actor position: {error:?}"))?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
+        if matches!(case, Case::ShippedLootOutlier(_)) {
+            // A shipped boss may carry native death events (Gaz'haragoth, Shulgrax).
+            // The kill settlement finishes that source death first, and its owner
+            // turn reads the combat room every bundle World serves.
+            deps.combat_room = Some(
+                pin.qualified_room()
+                    .bundle_view(
+                        cells.clone(),
+                        pin.frame_binding().digest(),
+                        pin.qualified_room().map_revision_digest(),
+                        crate::content::NativeEntryStart {
+                            x: 7,
+                            y: 0,
+                            floor: 7,
+                        },
+                    )
+                    .ok_or("W03 fixture combat room")?,
+            );
+        }
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();

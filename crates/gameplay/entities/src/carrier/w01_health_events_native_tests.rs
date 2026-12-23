@@ -63,6 +63,8 @@ fn run_source(
             assert!(runtime.source_registered_creature_census().map_err(debug)?.iter().any(|(candidate,_)|*candidate==guard));
             Some(guard)
         } else {None};
+        let events=runtime.native_health_event_census().map_err(debug)?.into_iter().map(|(candidate,_)|candidate).collect::<Vec<_>>();
+        assert_eq!(events,[actor],"only the creature that owns a native health event is selected, never its spectator");
         if completed_guard {
             let guard=guard.ok_or("real registered guard")?;
             let mut receipt=runtime.borrow_combat_death().committed_lethal_receipt(guard).map_err(debug)?;

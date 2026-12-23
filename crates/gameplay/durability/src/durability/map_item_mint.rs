@@ -69,8 +69,8 @@ use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
-    lock_admission_relations,
+    FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
+    commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_mint::uuid_text;
 use super::item_mint_audit::{
@@ -483,43 +483,59 @@ impl DurabilityRoot {
         })
     }
 
-    /// Durably charge one DUR03-RL-08 work unit to the reservation in its own
-    /// committed transaction before the pass does any work.
-    pub(super) async fn charge_map_item_mint_work_unit(
+    /// Durably charge one DUR03-RL-08 work unit to each reservation in one
+    /// committed transaction before the pass they pay for does any work. A refused
+    /// unit charges none of them.
+    /// The holder stays checked out for the one pass the unit pays for, so a queued
+    /// waiter cannot take it in between and leave the unit spent on nothing.
+    pub(super) async fn charge_map_item_mint_work_units(
         &self,
         recovery: CharacterRecoveryFenceV1,
-        candidate: &mut MapItemMintCandidate,
-    ) -> Result<()> {
-        if candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX {
+        candidates: &mut [&mut MapItemMintCandidate],
+    ) -> Result<FinalSemanticPass> {
+        if candidates
+            .iter()
+            .any(|candidate| candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX)
+        {
             return Err(MapItemMintError::CapacityExceeded);
         }
-        let command = candidate.request.command;
-        let transaction_id = candidate.transaction_id;
+        let mints: Vec<_> = candidates
+            .iter()
+            .map(|candidate| (candidate.request.command, candidate.transaction_id))
+            .collect();
         let charged = self
             .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let used = match charge_work_unit(&mut tx, command, transaction_id).await? {
-                        Ok(used) => used,
-                        Err(error) => return Ok(Err(error)),
-                    };
+                    let mut charged = Vec::with_capacity(mints.len());
+                    for (ordinal, (command, transaction_id)) in mints.into_iter().enumerate() {
+                        match charge_work_unit(&mut tx, command, transaction_id).await? {
+                            Ok(used) => charged.push(used),
+                            Err(error) => return Ok(Err((ordinal, error))),
+                        }
+                    }
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(used))
+                    Ok(Ok(charged))
                 })
             })
             .await?;
         match charged {
-            Ok(used) => {
-                candidate.work_units_used = used;
-                Ok(())
+            Ok((charged, pass)) => {
+                for (candidate, used) in candidates.iter_mut().zip(charged) {
+                    candidate.work_units_used = used;
+                }
+                Ok(pass)
             }
-            Err(MapItemMintError::CapacityExceeded) => {
-                candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
-                Err(MapItemMintError::CapacityExceeded)
+            Err((ordinal, error)) => {
+                if matches!(error, MapItemMintError::CapacityExceeded)
+                    && let Some(candidate) = candidates.get_mut(ordinal)
+                {
+                    candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
+                }
+                Err(error)
             }
-            Err(error) => Err(error),
         }
     }
 
@@ -576,13 +592,14 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| MapItemMintError::AuthorityRejected)?;
-        self.charge_map_item_mint_work_unit(recovery.clone(), candidate)
+        let pass = self
+            .charge_map_item_mint_work_units(recovery.clone(), &mut [&mut *candidate])
             .await?;
         let frozen = FrozenMint::of(candidate);
         let node = node.clone();
         let mut context = permit;
 
-        self.try_issue_semantic_pass()?
+        pass
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;

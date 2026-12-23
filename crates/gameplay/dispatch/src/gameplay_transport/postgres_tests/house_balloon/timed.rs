@@ -192,11 +192,24 @@ pub(super) async fn scenario(
     let mut map = crate::gameplay_transport::world_map::SessionMapView::default();
     let mut items =
         crate::gameplay_transport::item_view::SessionItemView::resume(Default::default());
-    owner
-        .observe_house_item_map(admitted, &mut map, &mut items)
-        .await
-        .ok_or("House observation")?
-        .map_err(debug)?;
+    // The House join runs both reads while other work holds the only holder.
+    busy_for_a_moment(
+        owner.root,
+        crate::gameplay_transport::equipment_move::observe_house_character_equipment(
+            owner,
+            actor,
+            admitted.game_session_id,
+        ),
+    )
+    .await?
+    .ok_or("House equipment under a busy holder")?;
+    busy_for_a_moment(
+        owner.root,
+        owner.observe_house_item_map(admitted, &mut map, &mut items),
+    )
+    .await?
+    .ok_or("House observation under a busy holder")?
+    .map_err(debug)?;
     for (offset, (number, _, _)) in CYCLE.into_iter().enumerate() {
         let item = id(u8::try_from(150 + offset)?);
         let observed: i64 = sqlx::query_scalar("SELECT observed_ms FROM game_house_timed_decoration_expiries WHERE item_instance_id=encode($1,'hex')::uuid ORDER BY observed_ms DESC LIMIT 1")
@@ -462,4 +475,18 @@ pub(super) async fn wrap_scenario(
         "W18 POSTGRES_CASE_COMPLETED wrap cancels active aqueduct timer, unwrap resets full duration, replay preserves"
     );
     Ok(())
+}
+
+/// Runs `read` while the single holder stays checked out for its first 50 ms.
+async fn busy_for_a_moment<T>(
+    root: &crate::durability::DurabilityRoot,
+    read: impl std::future::Future<Output = T>,
+) -> Result<T, Box<dyn std::error::Error>> {
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?;
+    let (value, released) = tokio::join!(read, async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await
+    });
+    released?;
+    Ok(value)
 }

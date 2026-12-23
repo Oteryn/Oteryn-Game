@@ -1982,24 +1982,18 @@ async fn lethal_wire(
                     && entity.kind == crate::gameplay_transport::world_spatial::VisibleKind::PendingDeath
             }), "the exact Rat must stay in the frame while its corpse is unminted");
         }
-        assert_eq!(
-            owner.drain_kill_rewards(admitted.game_session_id).await,
-            crate::gameplay_transport::kill_reward::DrainOutcome::Drained
-        );
-        let selected = admitted.continuity.selected_capabilities;
-        // The production presentation outbox drains in order. A later sound
-        // marks that the reader has passed any duplicate in that outbox.
-        const END_CUE: u16 = 1;
+        // The combat cadence of the served connection drains the same queue. A drain that meets
+        // its head in flight is deferred and tried again, as that cadence does.
+        while owner.drain_kill_rewards(admitted.game_session_id).await
+            != crate::gameplay_transport::kill_reward::DrainOutcome::Drained
         {
-            let runtime = owner.runtime.lock().await;
-            owner.states.spell_states.lock().await.sounds.record(
-                &runtime,
-                admitted.runtime_actor.ok_or("caster")?,
-                position,
-                END_CUE,
-                0,
-            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
+        let selected = admitted.continuity.selected_capabilities;
+        // The production presentation outbox drains in order. A sound recorded after the
+        // removal marks that the reader has passed any duplicate in that outbox. Recorded
+        // earlier, it could take the sequence between the damage and the removal.
+        const END_CUE: u16 = 1;
         let mut damage_sequence = None;
         let mut removed = false;
         let mut passed_outbox = false;
@@ -2065,6 +2059,16 @@ async fn lethal_wire(
                         "the corpse must enter in the removal delta"
                     );
                     removed = true;
+                    {
+                        let runtime = owner.runtime.lock().await;
+                        owner.states.spell_states.lock().await.sounds.record(
+                            &runtime,
+                            admitted.runtime_actor.ok_or("caster")?,
+                            position,
+                            END_CUE,
+                            0,
+                        );
+                    }
                 }
             }
             if removed && passed_outbox {

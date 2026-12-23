@@ -185,6 +185,22 @@ pub(super) fn scenario(
     scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)))
 }
 
+/// Every direct shrine imbuement needs the Forgotten Knowledge tomes (IMBUE-FORGE0 §3).
+pub(super) async fn seed_shrine_knowledge(pool: &sqlx::PgPool, character: &[u8]) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,1,greatest(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(character)
+        .bind("oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes")
+        .bind("oteryn:quest.forgotten_knowledge_quest")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) fn world_object_use(shrine: bool, success_chance: bool) -> TestResult {
     scenario_with_world_object_use(shrine, None, false, false, None, Some(success_chance))
 }
@@ -446,6 +462,7 @@ fn scenario_with_world_object_use(
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
+        seed_shrine_knowledge(&harness.pool, &id(41)).await?;
         if let Some(success_chance) = world_object_use {
             let pos = crate::map::overlay::TilePos {
                 x: 7,

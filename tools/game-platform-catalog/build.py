@@ -29,6 +29,7 @@ BUILD_INPUTS = (
     "docs/contracts",
     "docs/agents/evidence/OTV2-20261003-equip-abilities-v1.json",
     "docs/agents/evidence/OTV2-20261031-item-market-crystal-parity-v1.json",
+    "imports/canary/w4-content.json",
     "imports/crystalserver/bindings",
     "imports/crystalserver/grimvale-full-moon-maps.json",
     "imports/crystalserver/ordinary-corpses",

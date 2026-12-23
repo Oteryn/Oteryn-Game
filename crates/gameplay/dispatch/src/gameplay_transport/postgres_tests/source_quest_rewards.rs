@@ -56,7 +56,12 @@ fn execute(title: &str) -> TestResult {
         .name("source-quest-rewards".into())
         .stack_size(256 << 20)
         .spawn(move || {
-            for chest in &quest.chests {
+            // UID 6284 (Firewalker Boots) is owned by the World callback
+            // beregar/firewalker-boots, which needs pythius_defeated=1 and shadows
+            // the source RewardClaim placement. UID 6284 is used through that
+            // callback by quest_catalogue_chests_qchk4_beregar_use_replay_and_refusal
+            // (seeded prerequisite) and by the Beregar full journey (earned).
+            for chest in quest.chests.iter().filter(|chest| chest.unique != 6284) {
                 scenario(chest, &quest.chests).map_err(|error| error.to_string())?;
             }
             Ok::<(), String>(())

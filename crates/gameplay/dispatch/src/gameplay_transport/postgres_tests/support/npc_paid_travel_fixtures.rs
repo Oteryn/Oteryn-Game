@@ -214,6 +214,51 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
     scenario_with_tour_pin(reward_fixture, false)
 }
 
+/// Characters 41 and 60 celebrated their wedding one minute ago.
+pub(super) async fn seed_wedding(h: &Harness) -> TestResult {
+    let actor = sqlx::types::Uuid::from_bytes(id(41));
+    let partner = sqlx::types::Uuid::from_bytes(id(60));
+    let receipt = sqlx::types::Uuid::from_bytes(id(140));
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_character_marriage_receipts(
+        purchase_occurrence_id, character_id, account_id, command_session_id, command_id, request_binding,
+        npc_key, npc_identity, npc_generation, original_character_revision, committed_character_revision,
+        level_before, level_after, experience_before, experience_after, profile_revision, ruleset_revision,
+        content_revision, simulation_revision, evidence_revision, declaration_revision, policy_revision,
+        reward_revision, committed_at, partner_id, operation, wire_binding, actor_before,
+        actor_after, partner_before, partner_after, reply, world_id)
+        SELECT $3, s.character_id, r.account_id, $4, 1, sha256(uuid_send($3)),
+        'oteryn:npc.lynda', uuid_send($3), 1, s.character_revision, s.character_revision + 1,
+        s.level, s.level, s.total_experience, s.total_experience, s.profile_revision, s.ruleset_revision,
+        s.content_revision, s.simulation_revision, s.evidence_revision, s.declaration_revision, s.policy_revision,
+        s.reward_revision, floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint - 60000, $2,
+        4, sha256(uuid_send($3)), game_marriage_after('null', $1, $2, 3, $3),
+        game_marriage_after(game_marriage_after('null', $1, $2, 3, $3), $1, $2, 2, $3),
+        game_marriage_after('null', $2, $1, 3, $3),
+        game_marriage_after(game_marriage_after('null', $2, $1, 3, $3), $2, $1, 2, $3),
+        'You are now married. Take your engraved wedding ring.', r.world_id
+        FROM game_character_progression_state s JOIN game_character_roots r USING(character_id)
+        WHERE s.character_id=$1")
+        .bind(actor).bind(partner).bind(receipt).bind(sqlx::types::Uuid::from_bytes(id(50)))
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_marriages
+        SELECT character_id, partner_id, 2, 2, $3 FROM (VALUES ($1::uuid,$2::uuid),($2,$1)) AS pair(character_id,partner_id)")
+        .bind(actor).bind(partner).bind(receipt).execute(&mut *tx).await?;
+    // The receipt is a link of the Character revision chain, so the root moves with it
+    // (npc_marriage.rs). Otherwise the next real writer reuses its revision and is refused.
+    for root in [
+        "UPDATE game_character_roots SET character_revision=character_revision+1 WHERE character_id=$1",
+        "UPDATE game_character_progression_state SET character_revision=character_revision+1 WHERE character_id=$1",
+    ] {
+        sqlx::query(root).bind(actor).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) -> TestResult {
     scenario_with_client(reward_fixture, foreign_pin, None)
 }
@@ -1183,6 +1228,26 @@ pub(super) fn scenario_with_client(
                     .fetch_one(&h.pool)
                     .await?;
             let request = if *captain == "eremo" { "pemaret" } else { destination };
+            if *captain == "ferryman_kamil" {
+                // Meluna admits newlyweds only (npc_marriage::eligible_for_honeymoon).
+                let refused = talk(&owner, &dependencies, npc, 5_000, request).await?;
+                assert_eq!(line(&refused), "Sorry, not possible.");
+                assert_eq!(gold(&h).await?, before);
+                seed_wedding(&h).await?;
+                // The wedding moved the root outside the slot; the next writer reloads it.
+                let character = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(|_| "S10T wedding fence")?
+                    .ok_or("S10T wedding session")?
+                    .character_id;
+                owner
+                    .revision_sequencer
+                    .acquire(character)
+                    .await
+                    .observe_home_town();
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+            }
             let decline_text = match *captain {
                 "brodrosch" | "kendra" => Some("No thanks"),
                 "eremo" => Some("maybe later"),

@@ -329,7 +329,8 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                     assert!(matching.next().is_none(), "one boss form per death");
                     target
                 };
-                kill(&owner, &admitted, target, form, 100 + u64::try_from(index)?).await?;
+                let command = 100 + u64::try_from(index)?;
+                kill(&owner, &admitted, target, form, command, index == 0).await?;
             }
             assert_eq!(
                 owner
@@ -396,10 +397,11 @@ async fn kill(
     target: ExactActorRef,
     creature: &str,
     command: u64,
+    reflected: bool,
 ) -> TestResult {
     let queue = owner.states.attack.lock().await.kills().clone();
     let mut runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let lease = runtime
         .bound_attacker_lease(actor, admitted.game_session_id)
@@ -425,6 +427,30 @@ async fn kill(
             },
         )
         .map_err(debug)?;
+    let lethal = crate::combat::CapturedRewardPrincipal {
+        character: lease.character_id(),
+        lease_generation: lease.generation(),
+        session: admitted.game_session_id,
+        actor,
+    };
+    if reflected {
+        // A reflected hit leaves its kill to a later pass. The dead form still holds the arena.
+        states
+            .equipment_reflection_kills
+            .push((target, lethal, observed.get()));
+        drop(states);
+        drop(runtime);
+        owner.drain_quest_encounter_deadlines().await;
+        runtime = owner.runtime.lock().await;
+        states = owner.states.spell_states.lock().await;
+        crate::gameplay_transport::encounter_phases::tick(&mut runtime, &states, observed.get());
+        assert_eq!(
+            owner.switch_encounter_lock(&runtime, actor, admitted.game_session_id),
+            Some(SwitchLock::Event),
+            "the arena was freed before the reflected kill was recorded",
+        );
+        states.equipment_reflection_kills.clear();
+    }
     for _ in 0..2 {
         crate::gameplay_transport::kill_reward::record_creature_kill(
             &mut runtime,
@@ -436,12 +462,7 @@ async fn kill(
                 charms: None,
             },
             target,
-            crate::combat::CapturedRewardPrincipal {
-                character: lease.character_id(),
-                lease_generation: lease.generation(),
-                session: admitted.game_session_id,
-                actor,
-            },
+            lethal,
             now,
             Some(observed),
         );

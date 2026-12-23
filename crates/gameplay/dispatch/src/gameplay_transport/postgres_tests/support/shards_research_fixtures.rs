@@ -1704,9 +1704,10 @@ async fn equip_reef_helmet_and_dive(
             encode_step_intent(StepDirection::North),
         )
         .await?;
+        // The refused StepIn enters the vortex and returns to fromPosition in the same STEP.
         assert_eq!(
             decode_step_result(&reply).map_err(debug)?,
-            StepDisposition::Blocked
+            StepDisposition::Moved
         );
         Ok(())
     }
@@ -2133,10 +2134,15 @@ pub(super) async fn uncover_three_secret_chambers(
 }
 
 async fn use_secret_bloom(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     chamber: &SecretChamber,
 ) -> TestResult<UseDisposition> {
+    // The previous USE holds the item cooldown, as in `use_target`.
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("secret bloom clock")?;
     let command = admitted.continuity.next_command_id;
     let at = chamber.flower;
     let (reply, _) = super::pressure_plate_sewer_fixtures::use_visible_map_item(

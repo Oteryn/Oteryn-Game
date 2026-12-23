@@ -27,6 +27,7 @@ INGREDIENTS = [
 FIREWOOD = 11982
 QUEST = "oteryn:quest.authored.bewitched"
 FAVOUR = "oteryn:quest-progress/bewitched/favour"
+CONTRIBUTED = "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution"
 SOURCE = "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
 ROUNDS = "content/encounters/world-quests/bewitched-rounds.json"
 REWARDS = "content/quests/npc-callbacks/bewitched.json"
@@ -47,6 +48,11 @@ def contribution(item, points, selector):
             "track": FAVOUR,
             "from": {"kind": "any"},
             "effect": {"kind": "add", "value": points},
+        }, {
+            # The ward admits its Bane Bringer for a day after a contribution.
+            "track": CONTRIBUTED,
+            "from": {"kind": "any"},
+            "effect": {"kind": "set_now"},
         }],
         "item_on_target": {
             "item": f"oteryn:item.tibia.i{item}",
