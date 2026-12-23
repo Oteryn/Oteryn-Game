@@ -79,7 +79,11 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(190), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(190),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await;
     row.finish(match result {
         Ok(result) => result,
         Err(_) => Err(
@@ -104,7 +108,19 @@ async fn exchange(
 }
 
 async fn query(client: &mut DevClientSession) -> TestResult<RaidScheduleState> {
-    let reply = exchange(client, &[]).await?;
+    // A busy server refuses this read as retryable `busy`; the session layer drops that body
+    // (`gated_command`), so the query sees an empty Rejected reply.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let reply = loop {
+        let reply = exchange(client, &[]).await?;
+        if reply.status != CommandStatus::Rejected
+            || !reply.payload.is_empty()
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if reply.status != CommandStatus::Accepted {
         return Err(
             format!("raid query observed={reply:?} server-needed=accepted-schedule-query").into(),
@@ -152,7 +168,8 @@ fn take_raid_notice(
                 | ServerMessage::Advance(_)
                 | ServerMessage::StatusText(_)
                 | ServerMessage::BossDefeated(_)
-                | ServerMessage::PartyLoot(_) | ServerMessage::LeaderMonsterKilled { .. } => None,
+                | ServerMessage::PartyLoot(_)
+                | ServerMessage::LeaderMonsterKilled { .. } => None,
             },
             _ => None,
         })
