@@ -418,7 +418,7 @@ fn underwater_route(world: &BundleWorld, start: TilePos) -> Option<Vec<StepDirec
 }
 
 // Dry ground east of the authored water at (32965, 32452, 8).
-const UNDERWATER_START: TilePos = TilePos {
+pub(super) const UNDERWATER_START: TilePos = TilePos {
     x: 32966,
     y: 32452,
     floor: -8,
