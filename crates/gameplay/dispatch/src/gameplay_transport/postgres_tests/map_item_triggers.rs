@@ -45,6 +45,15 @@ fn parchment_removal_accepts_the_exact_mint_inherited_by_the_successor() -> Test
 }
 
 #[test]
+fn a_live_map_poll_keeps_its_view_while_the_parchment_read_finds_a_busy_holder() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_scene(Scene::BusyMapPoll)
+}
+
+#[test]
 fn scarab_coin_basin_atomically_consumes_the_drop_and_routes_the_flame_player() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -86,6 +95,7 @@ enum Scene {
         lost_publication: bool,
     },
     InheritedParchment,
+    BusyMapPoll,
     CoalBasin {
         occupant: bool,
         landing_blocked: bool,
@@ -96,7 +106,10 @@ fn run_scene(scene: Scene) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         // The seal goes into the backpack, so pickup preflight needs the actual
         // durable level to derive carry capacity. A Ground-only move does not.
-        let initialized = matches!(scene, Scene::Parchment { .. } | Scene::InheritedParchment);
+        let initialized = matches!(
+            scene,
+            Scene::Parchment { .. } | Scene::InheritedParchment | Scene::BusyMapPoll
+        );
         let h = Harness::create_with_admission_seed(admin, "map_item_trigger", initialized, false)
             .await?;
         prepare_current_session(&h).await?;
@@ -115,7 +128,7 @@ fn run_scene(scene: Scene) -> TestResult {
         let generation = controller.active().ok_or("content generation")?;
         let native = generation.native_gameplay().ok_or("native content")?;
         let (origin, world) = match scene {
-            Scene::Parchment { .. } | Scene::InheritedParchment => {
+            Scene::Parchment { .. } | Scene::InheritedParchment | Scene::BusyMapPoll => {
                 let origin = MovementLocalPosition {
                     x: 33062,
                     y: 31625,
@@ -305,6 +318,7 @@ fn run_scene(scene: Scene) -> TestResult {
             Scene::InheritedParchment => {
                 exercise_inherited_parchment(&owner, &h, deps.actor, admitted, &world).await?
             }
+            Scene::BusyMapPoll => exercise_busy_map_poll(&owner, deps.actor).await?,
             Scene::CoalBasin {
                 occupant,
                 landing_blocked,
@@ -325,6 +339,57 @@ fn run_scene(scene: Scene) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+/// Every invalidated Ground projection of this world reads the parchment wave first. A holder
+/// that stays busy past the command window defers a live poll; it never ends the map view.
+async fn exercise_busy_map_poll(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{
+        COMMAND_HOLDER_WINDOW,
+        item_view::SessionItemView,
+        world_map::{MapUpdate, SessionMapView},
+    };
+    let mut view = SessionMapView::default();
+    let mut items = SessionItemView::resume(Default::default()).with_map_view();
+    let first = owner
+        .observe_world_map(actor, &mut view, &mut items)
+        .await
+        .ok_or("initial map")?
+        .map_err(debug)?;
+    assert!(matches!(first, Some(MapUpdate::Snapshot(_))));
+    let revision = view.revision();
+
+    owner.states.loop_ground.invalidate();
+    owner.root.await_ready().await?;
+    let mut holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
+    let deferred = tokio::time::timeout(
+        5 * COMMAND_HOLDER_WINDOW,
+        DurabilityRoot::with_holder_owner(owner.observe_world_map(actor, &mut view, &mut items)),
+    )
+    .await?;
+    assert!(
+        matches!(deferred, Some(Ok(None))),
+        "a busy holder must defer the live poll, got {deferred:?}"
+    );
+    assert_eq!(view.revision(), revision);
+    let returned = holder
+        .return_to_pool_observed_until(std::time::Instant::now() + COMMAND_HOLDER_WINDOW)
+        .await;
+    assert!(matches!(
+        returned,
+        sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
+    ));
+    let recovered = owner.observe_world_map(actor, &mut view, &mut items).await;
+    assert!(
+        matches!(recovered, Some(Ok(_))),
+        "the next poll reads the map again, got {recovered:?}"
+    );
+    eprintln!("BUSY_MAP_POLL_EXECUTED");
+    Ok(())
 }
 
 async fn exercise_parchment(

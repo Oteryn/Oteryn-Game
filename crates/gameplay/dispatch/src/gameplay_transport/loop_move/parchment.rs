@@ -31,34 +31,36 @@ pub(super) async fn publish(
     if current != (fence.runtime_scope, fence.scope_ownership_generation) {
         return false;
     }
-    reconcile(admission, current).await
+    reconcile(admission, current).await.unwrap_or(false)
 }
 
+/// `Err` when a busy holder refused the read: nothing was read or changed, and the caller may
+/// try again. `Ok(false)` when the scope or the stored wave cannot be served.
 pub(super) async fn reconcile(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     owner: (
         crate::foundation::RuntimeScopeRefV1,
         crate::foundation::ScopeOwnershipGeneration,
     ),
-) -> bool {
+) -> Result<bool, super::super::HolderBusy> {
     let Some(map) = admission.bundle_map() else {
-        return true;
+        return Ok(true);
     };
     if map
         .facts
         .base_text(oteryn_gameplay_items::map_pickup::PARCHMENT_SEAL_PLACEMENT)
         .is_none()
     {
-        return true;
+        return Ok(true);
     }
     let digest = {
         let runtime = admission.runtime.lock().await;
         if runtime.owner_fence().is_err() || runtime.encounter_owner_scope() != owner {
-            return false;
+            return Ok(false);
         }
         runtime.content_pin().server_artifact_digest()
     };
-    let Ok(removal) = admission
+    let removal = match admission
         .root
         .read_parchment_wave(
             admission.holder,
@@ -69,39 +71,43 @@ pub(super) async fn reconcile(
             admission.reset_epoch,
         )
         .await
-    else {
-        return false;
+    {
+        Ok(removal) => removal,
+        Err(crate::durability::map_item_mint::MapItemMintError::Unavailable(error)) => {
+            return super::super::checkout_outcome(&error).map_or(Ok(false), Err);
+        }
+        Err(_) => return Ok(false),
     };
     let Some(removal) = removal else {
-        return true;
+        return Ok(true);
     };
     let mut runtime = admission.runtime.lock().await;
     if runtime.owner_fence().is_err() || runtime.encounter_owner_scope() != owner {
-        return false;
+        return Ok(false);
     }
     let Ok(mut cache) = admission.states.loop_ground.state.lock() else {
-        return false;
+        return Ok(false);
     };
     if cache.published_parchment_removal == Some(removal) {
-        return true;
+        return Ok(true);
     }
     let Some(native) = admission
         .active_generation
         .and_then(|active| active.native_gameplay())
     else {
-        return false;
+        return Ok(false);
     };
     if native.source_digest() != runtime.content_pin().server_artifact_digest()
         || native.install_companion_policies(&mut runtime).is_err()
     {
-        return false;
+        return Ok(false);
     }
     let Ok(policy) = runtime.companion_policy(DEMON) else {
-        return false;
+        return Ok(false);
     };
     let health = policy.maximum_health;
     let Ok(occupants) = runtime.positioned_melee_census() else {
-        return false;
+        return Ok(false);
     };
     for (x, y) in SPAWNS {
         let cell = TilePos { x, y, floor: -15 };
@@ -132,5 +138,5 @@ pub(super) async fn reconcile(
         }
     }
     cache.published_parchment_removal = Some(removal);
-    true
+    Ok(true)
 }

@@ -283,17 +283,22 @@ async fn loop_ground_with_policy(
     }) {
         return Some(cached);
     }
-    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
-        && !parchment::reconcile(
-            admission,
-            (
-                scope,
-                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
-            ),
-        )
-        .await
-    {
-        return None;
+    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
+        let owner = (
+            scope,
+            crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
+        );
+        match parchment::reconcile(admission, owner).await {
+            Ok(true) => {}
+            Ok(false) => return None,
+            Err(busy) => {
+                // As the reads below: under the lane the caller retries a busy holder.
+                if lane_held {
+                    super::flag_busy(busy);
+                }
+                return None;
+            }
+        }
     }
     let index = index?;
     let retry_busy = |busy| {
