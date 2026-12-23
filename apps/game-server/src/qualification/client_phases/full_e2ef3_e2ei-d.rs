@@ -195,22 +195,28 @@ async fn rejoin(
     let before = client.join_snapshot().game_session_id;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(75);
     verdict::Harness::global().bounded_wait(deadline, "relog-after-combat");
-    loop {
-        use oteryn_protocol_oteryn::logout::LogoutResult;
-        let (result, logout, attempts, busy_timed_out) = logout_once(client).await?;
-        match result {
-            Some(LogoutResult::Accepted) => break,
-            Some(LogoutResult::InFight { .. }) if tokio::time::Instant::now() < deadline => {
-                client.service_liveness(Duration::from_millis(250)).await?;
-                client.take_events();
-            }
-            _ => {
-                return Err(format!(
-                    "logout={logout} attempts={attempts} busy_timed_out={busy_timed_out}"
-                )
-                .into());
+    // An earlier row can lose its session: an accepted logout, then a refused login. There is
+    // nothing left to log out, so the player only logs in again.
+    if client.session_mut().is_usable() {
+        loop {
+            use oteryn_protocol_oteryn::logout::LogoutResult;
+            let (result, logout, attempts, busy_timed_out) = logout_once(client).await?;
+            match result {
+                Some(LogoutResult::Accepted) => break,
+                Some(LogoutResult::InFight { .. }) if tokio::time::Instant::now() < deadline => {
+                    client.service_liveness(Duration::from_millis(250)).await?;
+                    client.take_events();
+                }
+                _ => {
+                    return Err(format!(
+                        "logout={logout} attempts={attempts} busy_timed_out={busy_timed_out}"
+                    )
+                    .into());
+                }
             }
         }
+    } else {
+        evidence("E2EF3_OBSERVATION rejoin=session-lost action=fresh-login");
     }
     let position = if let Some(at) = stage {
         let position = full_e2ef3_e2ei_b::position(at);
