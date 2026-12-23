@@ -103,7 +103,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/mitmah_vanguard.lua"
   },
   {
    "profiles": [
@@ -208,7 +208,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua"
   },
   {
    "profiles": [
@@ -313,7 +313,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua"
   },
   {
    "profiles": [
@@ -418,7 +418,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua"
   },
   {
    "profiles": [
@@ -523,7 +523,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/fey/dryad.lua"
   },
   {
    "profiles": [
@@ -628,7 +628,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua"
   },
   {
    "profiles": [
@@ -639,7 +639,8 @@
        "details": {
         "area": {
          "length_tiles": 6,
-         "shape": "Beam"
+         "shape": "Beam",
+         "spread_tiles": 0
         },
         "effects": [
          {
@@ -733,7 +734,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/elder_bloodjaw.lua"
   },
   {
    "profiles": [
@@ -838,7 +839,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua"
   },
   {
    "profiles": [
@@ -847,26 +848,31 @@
       "kind": "Ability",
       "profile": {
        "details": {
+        "area": {
+         "length_tiles": 5,
+         "shape": "Beam",
+         "spread_tiles": 0
+        },
         "effects": [
          {
           "effect": {
            "family": "Effect",
-           "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+           "key": "oteryn:effect.creature.pirat_bombardier.corrected-energy-beam",
            "revision": "definition-r1"
           },
           "kind": "Executable"
          }
         ],
         "kind": "Spell",
-        "needs_direction": false,
+        "needs_direction": true,
         "needs_target": false,
-        "range_tiles": 7
+        "range_tiles": 0
        }
       }
      },
      "target": {
       "family": "Ability",
-      "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+      "key": "oteryn:ability.creature.pirat_bombardier.corrected-energy-beam",
       "revision": "definition-r1"
      }
     },
@@ -874,12 +880,12 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "mana_drain"
+       "damage_type": "energy"
       }
      },
      "target": {
       "family": "Effect",
-      "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+      "key": "oteryn:effect.creature.pirat_bombardier.corrected-energy-beam",
       "revision": "definition-r1"
      }
     },
@@ -888,13 +894,13 @@
       "kind": "Formula",
       "profile": {
        "formula": "Range",
-       "maximum": 35,
-       "minimum": 10
+       "maximum": 160,
+       "minimum": 80
       }
      },
      "target": {
       "family": "Formula",
-      "key": "oteryn:formula.creature.gazer_spectre.corrected-mana-drain-1",
+      "key": "oteryn:formula.creature.pirat_bombardier.corrected-energy-beam-1",
       "revision": "definition-r1"
      }
     }
@@ -904,13 +910,13 @@
      "effects": [
       {
        "family": "Effect",
-       "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+       "key": "oteryn:effect.creature.pirat_bombardier.corrected-energy-beam",
        "revision": "definition-r1"
       }
      ],
      "identity": {
       "family": "Ability",
-      "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+      "key": "oteryn:ability.creature.pirat_bombardier.corrected-energy-beam",
       "revision": "definition-r1"
      },
      "kind": "Ability"
@@ -920,12 +926,12 @@
      "effect_family": "Damage",
      "formula": {
       "family": "Formula",
-      "key": "oteryn:formula.creature.gazer_spectre.corrected-mana-drain-1",
+      "key": "oteryn:formula.creature.pirat_bombardier.corrected-energy-beam-1",
       "revision": "definition-r1"
      },
      "identity": {
       "family": "Effect",
-      "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+      "key": "oteryn:effect.creature.pirat_bombardier.corrected-energy-beam",
       "revision": "definition-r1"
      },
      "kind": "Effect"
@@ -933,13 +939,331 @@
     {
      "identity": {
       "family": "Formula",
-      "key": "oteryn:formula.creature.gazer_spectre.corrected-mana-drain-1",
+      "key": "oteryn:formula.creature.pirat_bombardier.corrected-energy-beam-1",
       "revision": "definition-r1"
      },
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/pirat_bombardier.lua"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "length_tiles": 5,
+         "shape": "Beam",
+         "spread_tiles": 0
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.pirat_mate.corrected-energy-beam",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": true,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.pirat_mate.corrected-energy-beam",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "energy"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.pirat_mate.corrected-energy-beam",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 210,
+       "minimum": 150
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.pirat_mate.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.pirat_mate.corrected-energy-beam",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.pirat_mate.corrected-energy-beam",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.pirat_mate.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.pirat_mate.corrected-energy-beam",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.pirat_mate.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/pirat_mate.lua"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "length_tiles": 5,
+         "shape": "Beam",
+         "spread_tiles": 0
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.maxxenius.corrected-energy-beam",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": true,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.maxxenius.corrected-energy-beam",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "energy"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.maxxenius.corrected-energy-beam",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 1200,
+       "minimum": 500
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.maxxenius.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.maxxenius.corrected-energy-beam",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.maxxenius.corrected-energy-beam",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.maxxenius.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.maxxenius.corrected-energy-beam",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.maxxenius.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/the_dream_courts/bosses/maxxenius.lua"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "length_tiles": 5,
+         "shape": "Beam",
+         "spread_tiles": 0
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.mooh_tah_master.corrected-energy-beam",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": true,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.mooh_tah_master.corrected-energy-beam",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "energy"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.mooh_tah_master.corrected-energy-beam",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 500,
+       "minimum": 0
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.mooh_tah_master.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.mooh_tah_master.corrected-energy-beam",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.mooh_tah_master.corrected-energy-beam",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.mooh_tah_master.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.mooh_tah_master.corrected-energy-beam",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.mooh_tah_master.corrected-energy-beam-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/the_new_frontier/mooh'tah_master.lua"
   },
   {
    "profiles": [
@@ -950,7 +1274,8 @@
        "details": {
         "area": {
          "length_tiles": 8,
-         "shape": "Beam"
+         "shape": "Beam",
+         "spread_tiles": 0
         },
         "effects": [
          {
@@ -1044,7 +1369,7 @@
      "kind": "Formula"
     }
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct"
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/undeads/iks_yapunac.lua"
   }
  ],
  "append": [
@@ -1052,7 +1377,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/mitmah_vanguard.lua",
    "target": [
     "Creature",
     "oteryn:creature.mitmah_vanguard"
@@ -1067,7 +1392,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/mitmah_vanguard.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.mitmah_vanguard"
@@ -1086,7 +1411,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Creature",
     "oteryn:creature.honey_elemental"
@@ -1101,7 +1426,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.honey_elemental"
@@ -1120,7 +1445,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Creature",
     "oteryn:creature.honey_elemental"
@@ -1135,7 +1460,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.honey_elemental"
@@ -1154,7 +1479,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Creature",
     "oteryn:creature.honey_elemental"
@@ -1169,7 +1494,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.honey_elemental"
@@ -1188,7 +1513,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/fey/dryad.lua",
    "target": [
     "Creature",
     "oteryn:creature.dryad"
@@ -1203,7 +1528,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/fey/dryad.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.dryad"
@@ -1222,7 +1547,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Creature",
     "oteryn:creature.candy_horror"
@@ -1237,7 +1562,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.candy_horror"
@@ -1256,7 +1581,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/elder_bloodjaw.lua",
    "target": [
     "Creature",
     "oteryn:creature.elder_bloodjaw"
@@ -1271,7 +1596,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/elder_bloodjaw.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.elder_bloodjaw"
@@ -1290,7 +1615,7 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua",
    "target": [
     "Creature",
     "oteryn:creature.sopping_corpus"
@@ -1305,7 +1630,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sopping_corpus"
@@ -1324,14 +1649,14 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/pirat_bombardier.lua",
    "target": [
     "Creature",
-    "oteryn:creature.gazer_spectre"
+    "oteryn:creature.pirat_bombardier"
    ],
    "value": {
     "family": "Ability",
-    "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+    "key": "oteryn:ability.creature.pirat_bombardier.corrected-energy-beam",
     "revision": "definition-r1"
    }
   },
@@ -1339,15 +1664,15 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/pirat_bombardier.lua",
    "target": [
     "Behavior",
-    "oteryn:behavior.creature.gazer_spectre"
+    "oteryn:behavior.creature.pirat_bombardier"
    ],
    "value": {
     "ability": {
      "family": "Ability",
-     "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+     "key": "oteryn:ability.creature.pirat_bombardier.corrected-energy-beam",
      "revision": "definition-r1"
     },
     "chance_ppm": 100000,
@@ -1358,7 +1683,109 @@
    "path": [
     "abilities"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/pirat_mate.lua",
+   "target": [
+    "Creature",
+    "oteryn:creature.pirat_mate"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.pirat_mate.corrected-energy-beam",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/pirat_mate.lua",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.pirat_mate"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.pirat_mate.corrected-energy-beam",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 100000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/the_dream_courts/bosses/maxxenius.lua",
+   "target": [
+    "Creature",
+    "oteryn:creature.maxxenius"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.maxxenius.corrected-energy-beam",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/the_dream_courts/bosses/maxxenius.lua",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.maxxenius"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.maxxenius.corrected-energy-beam",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 100000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/the_new_frontier/mooh'tah_master.lua",
+   "target": [
+    "Creature",
+    "oteryn:creature.mooh_tah_master"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.mooh_tah_master.corrected-energy-beam",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/the_new_frontier/mooh'tah_master.lua",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.mooh_tah_master"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.mooh_tah_master.corrected-energy-beam",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 100000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/undeads/iks_yapunac.lua",
    "target": [
     "Creature",
     "oteryn:creature.iks_yapunac"
@@ -1373,7 +1800,7 @@
    "path": [
     "attacks"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/undeads/iks_yapunac.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.iks_yapunac"
@@ -1738,7 +2165,7 @@
    "after": [
     [
      1,
-     129,
+     147,
      899544
     ]
    ],
@@ -1756,7 +2183,7 @@
    ],
    "creature": "oteryn:creature.quara_pincher_scout",
    "item": "oteryn:item.tibia.i3031",
-   "source": "TibiaWiki Loot Statistics:quara_pincher_scout 47164/52431 kills"
+   "source": "TibiaWiki Loot Statistics:quara_pincher_scout 47164/52431 killsmax: wiki max (55160 kills)"
   },
   {
    "after": [
@@ -2031,7 +2458,7 @@
    "before": [],
    "creature": "oteryn:creature.dire_penguin",
    "item": "oteryn:item.tibia.i3322",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dire_penguin 0/55 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:dire_penguin 0/55 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2088,7 +2515,7 @@
    ],
    "creature": "oteryn:creature.bibby_bloodbath",
    "item": "oteryn:item.tibia.i817",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:bibby_bloodbath 15/666 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:bibby_bloodbath 15/666 kills"
   },
   {
    "after": [
@@ -2107,7 +2534,7 @@
    ],
    "creature": "oteryn:creature.big_boss_trolliver",
    "item": "oteryn:item.tibia.i3336",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:big_boss_trolliver 6/22 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:big_boss_trolliver 6/22 kills"
   },
   {
    "after": [
@@ -2126,7 +2553,7 @@
    ],
    "creature": "oteryn:creature.big_boss_trolliver",
    "item": "oteryn:item.tibia.i3277",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:big_boss_trolliver 2/22 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:big_boss_trolliver 2/22 kills"
   },
   {
    "after": [
@@ -2182,7 +2609,7 @@
    "before": [],
    "creature": "oteryn:creature.brain_head",
    "item": "oteryn:item.tibia.i32578",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:brain_head 0/128 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:brain_head 0/128 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2195,7 +2622,7 @@
    "before": [],
    "creature": "oteryn:creature.brain_head",
    "item": "oteryn:item.tibia.i32705",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:brain_head 0/128 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:brain_head 0/128 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2233,7 +2660,7 @@
    ],
    "creature": "oteryn:creature.bullwark",
    "item": "oteryn:item.tibia.i5911",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:bullwark 9/168 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:bullwark 9/168 kills"
   },
   {
    "after": [
@@ -2252,7 +2679,7 @@
    ],
    "creature": "oteryn:creature.bullwark",
    "item": "oteryn:item.tibia.i21219",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:bullwark 3/168 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:bullwark 3/168 kills"
   },
   {
    "after": [
@@ -2265,7 +2692,7 @@
    "before": [],
    "creature": "oteryn:creature.custodian",
    "item": "oteryn:item.tibia.i30396",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:custodian 1/271 kills; max: larger of wiki 1 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:custodian 1/271 kills; max: larger of wiki 1 and Crystal 1"
   },
   {
    "after": [
@@ -2278,7 +2705,7 @@
    "before": [],
    "creature": "oteryn:creature.dharalion",
    "item": "oteryn:item.tibia.i2902",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2291,7 +2718,7 @@
    "before": [],
    "creature": "oteryn:creature.dharalion",
    "item": "oteryn:item.tibia.i2917",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2304,7 +2731,7 @@
    "before": [],
    "creature": "oteryn:creature.dharalion",
    "item": "oteryn:item.tibia.i5805",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2342,13 +2769,13 @@
    ],
    "creature": "oteryn:creature.gaffir",
    "item": "oteryn:item.tibia.i3030",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gaffir 80/595 kills; max: wiki max (595 kills)"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:gaffir 80/595 kills; max: wiki max (595 kills)"
   },
   {
    "after": [
     [
      1,
-     2,
+     1,
      9000
     ]
    ],
@@ -2366,7 +2793,7 @@
    ],
    "creature": "oteryn:creature.gaffir",
    "item": "oteryn:item.tibia.i31678",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gaffir 1/595 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:gaffir 1/595 killsmax: wiki max (595 kills)"
   },
   {
    "after": [
@@ -2379,7 +2806,7 @@
    "before": [],
    "creature": "oteryn:creature.general_murius",
    "item": "oteryn:item.tibia.i3409",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2392,7 +2819,7 @@
    "before": [],
    "creature": "oteryn:creature.general_murius",
    "item": "oteryn:item.tibia.i3358",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2405,7 +2832,7 @@
    "before": [],
    "creature": "oteryn:creature.general_murius",
    "item": "oteryn:item.tibia.i3377",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2418,7 +2845,7 @@
    "before": [],
    "creature": "oteryn:creature.general_murius",
    "item": "oteryn:item.tibia.i3073",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2437,7 +2864,7 @@
    ],
    "creature": "oteryn:creature.grandfather_tridian",
    "item": "oteryn:item.tibia.i3031",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 7/12 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:grandfather_tridian 7/12 kills"
   },
   {
    "after": [
@@ -2456,7 +2883,7 @@
    ],
    "creature": "oteryn:creature.grandfather_tridian",
    "item": "oteryn:item.tibia.i5801",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 1/12 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:grandfather_tridian 1/12 kills"
   },
   {
    "after": [
@@ -2488,7 +2915,7 @@
    "before": [],
    "creature": "oteryn:creature.grandfather_tridian",
    "item": "oteryn:item.tibia.i3002",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 0/12 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:grandfather_tridian 0/12 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2501,7 +2928,7 @@
    "before": [],
    "creature": "oteryn:creature.grandfather_tridian",
    "item": "oteryn:item.tibia.i7426",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 0/12 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:grandfather_tridian 0/12 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2520,7 +2947,7 @@
    ],
    "creature": "oteryn:creature.gravelord_oshuran",
    "item": "oteryn:item.tibia.i820",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gravelord_oshuran 2/27 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:gravelord_oshuran 2/27 kills"
   },
   {
    "after": [
@@ -2539,7 +2966,7 @@
    ],
    "creature": "oteryn:creature.gravelord_oshuran",
    "item": "oteryn:item.tibia.i8076",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gravelord_oshuran 4/27 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:gravelord_oshuran 4/27 kills"
   },
   {
    "after": [
@@ -2558,7 +2985,7 @@
    ],
    "creature": "oteryn:creature.gravelord_oshuran",
    "item": "oteryn:item.tibia.i3059",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gravelord_oshuran 5/27 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:gravelord_oshuran 5/27 kills"
   },
   {
    "after": [
@@ -2571,7 +2998,7 @@
    "before": [],
    "creature": "oteryn:creature.groam",
    "item": "oteryn:item.tibia.i3032",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:groam 0/24 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:groam 0/24 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2603,7 +3030,7 @@
    "before": [],
    "creature": "oteryn:creature.hairman_the_huge",
    "item": "oteryn:item.tibia.i3050",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:hairman_the_huge 0/16 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:hairman_the_huge 0/16 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2616,7 +3043,7 @@
    "before": [],
    "creature": "oteryn:creature.hairman_the_huge",
    "item": "oteryn:item.tibia.i3084",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:hairman_the_huge 0/16 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:hairman_the_huge 0/16 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -2629,7 +3056,7 @@
    "before": [],
    "creature": "oteryn:creature.mitmah_vanguard",
    "item": "oteryn:item.tibia.i32623",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mitmah_vanguard 20/311 kills; max: larger of wiki 1 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:mitmah_vanguard 20/311 kills; max: larger of wiki 1 and Crystal 1"
   },
   {
    "after": [
@@ -2648,7 +3075,7 @@
    ],
    "creature": "oteryn:creature.mitmah_vanguard",
    "item": "oteryn:item.tibia.i44728",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mitmah_vanguard 9/311 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:mitmah_vanguard 9/311 kills"
   },
   {
    "after": [
@@ -3084,7 +3511,7 @@
    ],
    "creature": "oteryn:creature.essence_of_malice",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:essence_of_malice 28/119 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:essence_of_malice 28/119 kills"
   },
   {
    "after": [],
@@ -3097,7 +3524,7 @@
    ],
    "creature": "oteryn:creature.the_sandking",
    "item": "oteryn:item.tibia.i5809",
-   "source": "not in the_sandking table or statistics (0/351), not in Crystal HEAD"
+   "source": "not in the_sandking table or statistics (0/351), not in Crystal bd77467"
   },
   {
    "after": [
@@ -3116,7 +3543,7 @@
    ],
    "creature": "oteryn:creature.the_souldespoiler",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_souldespoiler 25/94 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_souldespoiler 25/94 kills"
   },
   {
    "after": [
@@ -3129,7 +3556,7 @@
    "before": [],
    "creature": "oteryn:creature.the_source_of_corruption",
    "item": "oteryn:item.tibia.i7418",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_source_of_corruption 1/156 kills; max: larger of wiki 1 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_source_of_corruption 1/156 kills; max: larger of wiki 1 and Crystal 1"
   },
   {
    "after": [
@@ -3148,7 +3575,7 @@
    ],
    "creature": "oteryn:creature.the_unarmored_voidborn",
    "item": "oteryn:item.tibia.i22516",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_unarmored_voidborn 35/116 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_unarmored_voidborn 35/116 kills"
   },
   {
    "after": [
@@ -3167,7 +3594,7 @@
    ],
    "creature": "oteryn:creature.the_unarmored_voidborn",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_unarmored_voidborn 23/116 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_unarmored_voidborn 23/116 kills"
   },
   {
    "after": [
@@ -3186,7 +3613,7 @@
    ],
    "creature": "oteryn:creature.lady_tenebris",
    "item": "oteryn:item.tibia.i22516",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:lady_tenebris 56/196 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:lady_tenebris 56/196 kills"
   },
   {
    "after": [
@@ -3205,7 +3632,7 @@
    ],
    "creature": "oteryn:creature.the_blazing_time_guardian",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_blazing_time_guardian 11/57 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_blazing_time_guardian 11/57 kills"
   },
   {
    "after": [
@@ -3224,7 +3651,7 @@
    ],
    "creature": "oteryn:creature.the_freezing_time_guardian",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_freezing_time_guardian 12/43 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_freezing_time_guardian 12/43 kills"
   },
   {
    "after": [
@@ -3243,7 +3670,7 @@
    ],
    "creature": "oteryn:creature.the_freezing_time_guardian",
    "item": "oteryn:item.tibia.i22516",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_freezing_time_guardian 15/43 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_freezing_time_guardian 15/43 kills"
   },
   {
    "after": [
@@ -3262,7 +3689,7 @@
    ],
    "creature": "oteryn:creature.the_time_guardian",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_time_guardian 11/52 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_time_guardian 11/52 kills"
   },
   {
    "after": [
@@ -3300,7 +3727,7 @@
    ],
    "creature": "oteryn:creature.jaul",
    "item": "oteryn:item.tibia.i13997",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:jaul 50/243 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:jaul 50/243 kills"
   },
   {
    "after": [
@@ -3319,7 +3746,7 @@
    ],
    "creature": "oteryn:creature.jaul",
    "item": "oteryn:item.tibia.i14001",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:jaul 44/243 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:jaul 44/243 kills"
   },
   {
    "after": [],
@@ -3332,7 +3759,7 @@
    ],
    "creature": "oteryn:creature.jaul",
    "item": "oteryn:item.tibia.i50176",
-   "source": "not in jaul table or statistics (0/243), not in Crystal HEAD"
+   "source": "not in jaul table or statistics (0/243), not in Crystal bd77467"
   },
   {
    "after": [
@@ -3351,7 +3778,7 @@
    ],
    "creature": "oteryn:creature.obujos",
    "item": "oteryn:item.tibia.i13991",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:obujos 103/239 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:obujos 103/239 kills"
   },
   {
    "after": [
@@ -3370,7 +3797,7 @@
    ],
    "creature": "oteryn:creature.tanjis",
    "item": "oteryn:item.tibia.i14001",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:tanjis 125/468 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:tanjis 125/468 kills"
   },
   {
    "after": [
@@ -3389,7 +3816,7 @@
    ],
    "creature": "oteryn:creature.tanjis",
    "item": "oteryn:item.tibia.i14000",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:tanjis 102/468 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:tanjis 102/468 kills"
   },
   {
    "after": [
@@ -3402,7 +3829,7 @@
    "before": [],
    "creature": "oteryn:creature.mr_punish",
    "item": "oteryn:item.tibia.i6499",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mr_punish 13/14 kills; max: larger of wiki 1 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:mr_punish 13/14 kills; max: larger of wiki 1 and Crystal 1"
   },
   {
    "after": [
@@ -3415,7 +3842,7 @@
    "before": [],
    "creature": "oteryn:creature.mr_punish",
    "item": "oteryn:item.tibia.i3035",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mr_punish 2/14 kills; max: larger of wiki 2 and Crystal 2"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:mr_punish 2/14 kills; max: larger of wiki 2 and Crystal 2"
   },
   {
    "after": [
@@ -3428,7 +3855,7 @@
    "before": [],
    "creature": "oteryn:creature.mr_punish",
    "item": "oteryn:item.tibia.i7435",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mr_punish 0/14 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:mr_punish 0/14 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -3447,7 +3874,7 @@
    ],
    "creature": "oteryn:creature.the_handmaiden",
    "item": "oteryn:item.tibia.i6539",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 18/18 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_handmaiden 18/18 kills"
   },
   {
    "after": [
@@ -3460,7 +3887,7 @@
    "before": [],
    "creature": "oteryn:creature.the_handmaiden",
    "item": "oteryn:item.tibia.i6499",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 18/18 kills; max: larger of wiki 1 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_handmaiden 18/18 kills; max: larger of wiki 1 and Crystal 1"
   },
   {
    "after": [
@@ -3473,7 +3900,7 @@
    "before": [],
    "creature": "oteryn:creature.the_handmaiden",
    "item": "oteryn:item.tibia.i3554",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 4/18 kills; max: larger of wiki 1 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_handmaiden 4/18 kills; max: larger of wiki 1 and Crystal 1"
   },
   {
    "after": [
@@ -3486,7 +3913,7 @@
    "before": [],
    "creature": "oteryn:creature.the_handmaiden",
    "item": "oteryn:item.tibia.i3029",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 1/18 kills; max: larger of wiki 1 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_handmaiden 1/18 kills; max: larger of wiki 1 and Crystal 1"
   },
   {
    "after": [
@@ -3499,7 +3926,7 @@
    "before": [],
    "creature": "oteryn:creature.plunder_patriarch",
    "item": "oteryn:item.tibia.i50188",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:plunder_patriarch 0/10 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:plunder_patriarch 0/10 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -3512,7 +3939,7 @@
    "before": [],
    "creature": "oteryn:creature.plunder_patriarch",
    "item": "oteryn:item.tibia.i50147",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:plunder_patriarch 0/10 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:plunder_patriarch 0/10 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -3550,7 +3977,7 @@
    ],
    "creature": "oteryn:creature.chagorz",
    "item": "oteryn:item.tibia.i7443",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 18/89 kills; max: larger of wiki 40 and Crystal 23"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:chagorz 18/89 kills; max: larger of wiki 40 and Crystal 23"
   },
   {
    "after": [
@@ -3588,7 +4015,7 @@
    ],
    "creature": "oteryn:creature.chagorz",
    "item": "oteryn:item.tibia.i30061",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 26/89 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:chagorz 26/89 kills"
   },
   {
    "after": [
@@ -3607,7 +4034,7 @@
    ],
    "creature": "oteryn:creature.chagorz",
    "item": "oteryn:item.tibia.i7440",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 27/89 kills; max: larger of wiki 46 and Crystal 13"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:chagorz 27/89 kills; max: larger of wiki 46 and Crystal 13"
   },
   {
    "after": [
@@ -3626,7 +4053,7 @@
    ],
    "creature": "oteryn:creature.chagorz",
    "item": "oteryn:item.tibia.i3039",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 31/89 kills; max: larger of wiki 4 and Crystal 29"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:chagorz 31/89 kills; max: larger of wiki 4 and Crystal 29"
   },
   {
    "after": [
@@ -3721,7 +4148,7 @@
    ],
    "creature": "oteryn:creature.ichgahal",
    "item": "oteryn:item.tibia.i7440",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ichgahal 32/113 kills; max: larger of wiki 46 and Crystal 34"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:ichgahal 32/113 kills; max: larger of wiki 46 and Crystal 34"
   },
   {
    "after": [
@@ -3740,7 +4167,7 @@
    ],
    "creature": "oteryn:creature.ichgahal",
    "item": "oteryn:item.tibia.i7439",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ichgahal 32/113 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:ichgahal 32/113 kills"
   },
   {
    "after": [
@@ -3759,7 +4186,7 @@
    ],
    "creature": "oteryn:creature.ichgahal",
    "item": "oteryn:item.tibia.i3041",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ichgahal 29/113 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:ichgahal 29/113 kills"
   },
   {
    "after": [
@@ -3816,7 +4243,7 @@
    ],
    "creature": "oteryn:creature.murcion",
    "item": "oteryn:item.tibia.i3039",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:murcion 21/77 kills; max: larger of wiki 4 and Crystal 4"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:murcion 21/77 kills; max: larger of wiki 4 and Crystal 4"
   },
   {
    "after": [
@@ -3835,7 +4262,7 @@
    ],
    "creature": "oteryn:creature.murcion",
    "item": "oteryn:item.tibia.i7440",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:murcion 20/77 kills; max: larger of wiki 46 and Crystal 25"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:murcion 20/77 kills; max: larger of wiki 46 and Crystal 25"
   },
   {
    "after": [
@@ -3854,7 +4281,7 @@
    ],
    "creature": "oteryn:creature.murcion",
    "item": "oteryn:item.tibia.i32625",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:murcion 25/77 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:murcion 25/77 kills"
   },
   {
    "after": [
@@ -3911,7 +4338,7 @@
    ],
    "creature": "oteryn:creature.vemiath",
    "item": "oteryn:item.tibia.i3037",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 33/97 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:vemiath 33/97 kills"
   },
   {
    "after": [
@@ -3930,7 +4357,7 @@
    ],
    "creature": "oteryn:creature.vemiath",
    "item": "oteryn:item.tibia.i7439",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 31/97 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:vemiath 31/97 kills"
   },
   {
    "after": [
@@ -3949,7 +4376,7 @@
    ],
    "creature": "oteryn:creature.vemiath",
    "item": "oteryn:item.tibia.i3038",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 31/97 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:vemiath 31/97 kills"
   },
   {
    "after": [
@@ -3968,7 +4395,7 @@
    ],
    "creature": "oteryn:creature.vemiath",
    "item": "oteryn:item.tibia.i7443",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 21/97 kills; max: larger of wiki 46 and Crystal 22"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:vemiath 21/97 kills; max: larger of wiki 46 and Crystal 22"
   },
   {
    "after": [
@@ -3987,7 +4414,7 @@
    ],
    "creature": "oteryn:creature.vemiath",
    "item": "oteryn:item.tibia.i7440",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 25/97 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:vemiath 25/97 kills"
   },
   {
    "after": [
@@ -4006,7 +4433,7 @@
    ],
    "creature": "oteryn:creature.vemiath",
    "item": "oteryn:item.tibia.i9058",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 20/97 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:vemiath 20/97 kills"
   },
   {
    "after": [
@@ -4031,7 +4458,7 @@
    "after": [
     [
      1,
-     6,
+     4,
      1000000
     ]
    ],
@@ -4049,7 +4476,7 @@
    ],
    "creature": "oteryn:creature.plagueroot",
    "item": "oteryn:item.tibia.i22516",
-   "source": "max: larger of wiki 4 and Crystal 6"
+   "source": "max: larger of wiki 4 and Crystal 3 per line (119 kills)"
   },
   {
    "after": [
@@ -4068,7 +4495,7 @@
    ],
    "creature": "oteryn:creature.ghulosh",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ghulosh 12/34 kills"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:ghulosh 12/34 kills"
   },
   {
    "after": [
@@ -4087,7 +4514,7 @@
    ],
    "creature": "oteryn:creature.gorzindel",
    "item": "oteryn:item.tibia.i22721",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gorzindel 7/33 kills; max: larger of wiki 7 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:gorzindel 7/33 kills; max: larger of wiki 7 and Crystal 1"
   },
   {
    "after": [
@@ -4106,7 +4533,7 @@
    ],
    "creature": "oteryn:creature.gorzindel",
    "item": "oteryn:item.tibia.i22516",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gorzindel 28/33 kills; max: larger of wiki 11 and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:gorzindel 28/33 kills; max: larger of wiki 11 and Crystal 1"
   },
   {
    "after": [
@@ -4125,7 +4552,7 @@
    ],
    "creature": "oteryn:creature.lokathmor",
    "item": "oteryn:item.tibia.i22516",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:lokathmor 18/32 kills; max: larger of wiki 11 and Crystal 6"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:lokathmor 18/32 kills; max: larger of wiki 11 and Crystal 6"
   },
   {
    "after": [
@@ -4138,7 +4565,7 @@
    "before": [],
    "creature": "oteryn:creature.the_horned_fox",
    "item": "oteryn:item.tibia.i3073",
-   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_horned_fox 0/32 kills; max: larger of wiki None and Crystal 1"
+   "source": "Crystal bd77467, fits TibiaWiki Loot Statistics:the_horned_fox 0/32 kills; max: larger of wiki None and Crystal 1"
   },
   {
    "after": [
@@ -5637,7 +6064,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/mitmah_vanguard.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.mitmah_vanguard.attack-1-1"
@@ -5649,7 +6076,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/mitmah_vanguard.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.mitmah_vanguard.attack-1-1"
@@ -5661,7 +6088,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Sugar Daddy",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_daddy.attack-1-1"
@@ -5673,7 +6100,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Sugar Daddy",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_daddy.attack-4-1"
@@ -5685,7 +6112,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Sugar Daddy",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_daddy.attack-4-1"
@@ -5697,7 +6124,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Sugar Daddy",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_daddy.attack-2-1"
@@ -5709,7 +6136,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Sugar Daddy",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_daddy.attack-2-1"
@@ -5721,7 +6148,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.attack-1-1"
@@ -5733,7 +6160,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.attack-2-1"
@@ -5745,7 +6172,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.attack-2-1"
@@ -5757,7 +6184,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.attack-3-1"
@@ -5769,7 +6196,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.attack-3-1"
@@ -5781,7 +6208,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Sugar Mommy",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.defense-1-1"
@@ -5793,7 +6220,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Sugar Mommy",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.defense-1-1"
@@ -5810,7 +6237,7 @@
     }
    },
    "path": [],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Effect",
     "oteryn:effect.creature.sugar_mommy.attack-4"
@@ -5861,7 +6288,7 @@
    "path": [
     "details"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Ability",
     "oteryn:ability.creature.sugar_mommy.attack-4"
@@ -5873,7 +6300,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.attack-4-1"
@@ -5885,7 +6312,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sugar_mommy.attack-4-1"
@@ -5901,7 +6328,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sugar_mommy"
@@ -5913,7 +6340,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/the_rootkraken.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.the_rootkraken.attack-1-1"
@@ -5925,7 +6352,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/the_rootkraken.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.the_rootkraken.attack-1-1"
@@ -5937,7 +6364,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/constructs/diamond_servant_replica.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.diamond_servant_replica.defense-1-1"
@@ -5949,7 +6376,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/brinebrute_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.brinebrute_inferniarch.attack-1-1"
@@ -5961,7 +6388,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/brinebrute_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.brinebrute_inferniarch.attack-1-1"
@@ -5973,7 +6400,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.broodrider_inferniarch.attack-1-1"
@@ -5985,7 +6412,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.broodrider_inferniarch.attack-1-1"
@@ -5997,7 +6424,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.broodrider_inferniarch.attack-2-1"
@@ -6009,7 +6436,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.broodrider_inferniarch.attack-2-1"
@@ -6021,7 +6448,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.broodrider_inferniarch.attack-4-1"
@@ -6033,7 +6460,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.broodrider_inferniarch.attack-4-1"
@@ -6045,7 +6472,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.demon.defense-1-1"
@@ -6057,7 +6484,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.frost_flower_asura.attack-1-1"
@@ -6069,7 +6496,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.frost_flower_asura.attack-1-1"
@@ -6081,7 +6508,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.frost_flower_asura.attack-2-1"
@@ -6093,7 +6520,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.frost_flower_asura.attack-2-1"
@@ -6105,7 +6532,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.frost_flower_asura.attack-3-1"
@@ -6117,7 +6544,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.frost_flower_asura.attack-3-1"
@@ -6129,7 +6556,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.gorger_inferniarch.attack-3-1"
@@ -6141,7 +6568,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.gorger_inferniarch.attack-4-1"
@@ -6153,7 +6580,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.gorger_inferniarch.defense-1-1"
@@ -6165,7 +6592,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.gorger_inferniarch.defense-1-1"
@@ -6181,7 +6608,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.gorger_inferniarch"
@@ -6197,7 +6624,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.gorger_inferniarch"
@@ -6213,7 +6640,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.gorger_inferniarch"
@@ -6229,7 +6656,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.gorger_inferniarch"
@@ -6245,7 +6672,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.gorger_inferniarch"
@@ -6257,7 +6684,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.attack-1-1"
@@ -6269,7 +6696,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.attack-1-1"
@@ -6281,7 +6708,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.attack-2-1"
@@ -6293,7 +6720,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.attack-2-1"
@@ -6305,7 +6732,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.attack-4-1"
@@ -6317,7 +6744,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.attack-4-1"
@@ -6329,7 +6756,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.defense-1-1"
@@ -6341,7 +6768,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sineater_inferniarch.defense-1-1"
@@ -6357,7 +6784,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sineater_inferniarch"
@@ -6373,7 +6800,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sineater_inferniarch"
@@ -6389,7 +6816,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sineater_inferniarch"
@@ -6405,7 +6832,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sineater_inferniarch"
@@ -6421,7 +6848,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sineater_inferniarch"
@@ -6437,7 +6864,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sineater_inferniarch"
@@ -6453,7 +6880,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sineater_inferniarch"
@@ -6465,7 +6892,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki True Frost Flower Asura",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-1-1"
@@ -6477,7 +6904,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki True Frost Flower Asura",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-1-1"
@@ -6489,7 +6916,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki True Frost Flower Asura",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-2-1"
@@ -6501,7 +6928,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki True Frost Flower Asura",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-2-1"
@@ -6513,7 +6940,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/true_frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-3-1"
@@ -6525,7 +6952,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/true_frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-3-1"
@@ -6537,7 +6964,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/true_frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-4-1"
@@ -6549,7 +6976,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/true_frost_flower_asura.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.true_frost_flower_asura.attack-4-1"
@@ -6561,7 +6988,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.honey_elemental.attack-1-1"
@@ -6573,7 +7000,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.honey_elemental.attack-2-1"
@@ -6585,7 +7012,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/elementals/honey_elemental.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.honey_elemental.attack-2-1"
@@ -6597,7 +7024,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/event_creatures/undead_jester.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.undead_jester.self_healing"
@@ -6613,7 +7040,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/event_creatures/undead_jester.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.undead_jester"
@@ -6629,7 +7056,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/event_creatures/undead_jester.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.undead_jester"
@@ -6641,7 +7068,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Dryad",
    "target": [
     "Formula",
     "oteryn:formula.creature.dryad.attack-1-1"
@@ -6653,7 +7080,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_alchemist.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_alchemist.attack-1-1"
@@ -6665,7 +7092,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_alchemist.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_alchemist.attack-1-1"
@@ -6677,7 +7104,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_alchemist.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_alchemist.attack-2-1"
@@ -6689,7 +7116,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_alchemist.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_alchemist.attack-2-1"
@@ -6701,7 +7128,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_brute.attack-1-1"
@@ -6713,7 +7140,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_brute.attack-1-1"
@@ -6725,7 +7152,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_brute.attack-3-1"
@@ -6737,7 +7164,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_brute.attack-3-1"
@@ -6749,7 +7176,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_brute.attack-2-1"
@@ -6761,7 +7188,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_brute.attack-2-1"
@@ -6777,7 +7204,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.bulltaur_brute"
@@ -6789,7 +7216,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_forgepriest.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_forgepriest.attack-1-1"
@@ -6801,7 +7228,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_forgepriest.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_forgepriest.attack-1-1"
@@ -6813,7 +7240,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_forgepriest.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bulltaur_forgepriest.attack-6-1"
@@ -6829,7 +7256,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_forgepriest.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.bulltaur_forgepriest"
@@ -6845,7 +7272,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/twisted_shaper.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.twisted_shaper"
@@ -6857,7 +7284,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humans/necromancer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.necromancer.attack-3-1"
@@ -6869,7 +7296,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humans/necromancer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.necromancer.attack-3-1"
@@ -6881,7 +7308,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humans/necromancer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.necromancer.defense-1-1"
@@ -6893,7 +7320,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humans/necromancer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.necromancer.defense-1-1"
@@ -6905,7 +7332,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.candy_horror.attack-1-1"
@@ -6917,7 +7344,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.candy_horror.attack-3-1"
@@ -6929,7 +7356,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.candy_horror.attack-3-1"
@@ -6941,7 +7368,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.candy_horror.attack-2-1"
@@ -6953,7 +7380,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.candy_horror.attack-2-1"
@@ -6970,7 +7397,7 @@
     }
    },
    "path": [],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/feversleep.lua",
    "target": [
     "Effect",
     "oteryn:effect.creature.feversleep.attack-5"
@@ -7021,7 +7448,7 @@
    "path": [
     "details"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/feversleep.lua",
    "target": [
     "Ability",
     "oteryn:ability.creature.feversleep.attack-5"
@@ -7033,7 +7460,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/feversleep.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.feversleep.attack-5-1"
@@ -7045,7 +7472,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/feversleep.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.feversleep.attack-5-1"
@@ -7057,7 +7484,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/feversleep.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.feversleep.defense-1-1"
@@ -7069,7 +7496,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/feversleep.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.feversleep.defense-1-1"
@@ -7085,7 +7512,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/feversleep.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.feversleep"
@@ -7097,7 +7524,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Nibblemaw",
    "target": [
     "Formula",
     "oteryn:formula.creature.nibblemaw.attack-1-1"
@@ -7115,7 +7542,7 @@
     }
    },
    "path": [],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/nibblemaw.lua",
    "target": [
     "Effect",
     "oteryn:effect.creature.nibblemaw.attack-2"
@@ -7163,7 +7590,7 @@
    "path": [
     "details"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/nibblemaw.lua",
    "target": [
     "Ability",
     "oteryn:ability.creature.nibblemaw.attack-2"
@@ -7175,7 +7602,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Nibblemaw lists a physical attack",
    "target": [
     "Formula",
     "oteryn:formula.creature.nibblemaw.attack-2-1"
@@ -7191,7 +7618,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/nibblemaw.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.nibblemaw"
@@ -7207,7 +7634,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/nibblemaw.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.nibblemaw"
@@ -7223,7 +7650,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/nibblemaw.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.nibblemaw"
@@ -7235,7 +7662,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Terrorsleep",
    "target": [
     "Formula",
     "oteryn:formula.creature.terrorsleep.defense-1-1"
@@ -7247,7 +7674,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Terrorsleep",
    "target": [
     "Formula",
     "oteryn:formula.creature.terrorsleep.defense-1-1"
@@ -7263,7 +7690,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/terrorsleep.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.terrorsleep"
@@ -7275,7 +7702,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/a_pirates_tail_quest/ratmiral_blackwhiskers.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.ratmiral_blackwhiskers.attack-1-1"
@@ -7287,7 +7714,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/a_pirates_tail_quest/ratmiral_blackwhiskers.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.ratmiral_blackwhiskers.attack-1-1"
@@ -7299,7 +7726,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.attack-2-1"
@@ -7311,7 +7738,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.attack-2-1"
@@ -7323,7 +7750,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.attack-3-1"
@@ -7335,7 +7762,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.attack-3-1"
@@ -7347,7 +7774,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.attack-5-1"
@@ -7359,7 +7786,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.attack-6-1"
@@ -7371,7 +7798,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.attack-6-1"
@@ -7383,7 +7810,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.defense-1-1"
@@ -7395,7 +7822,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/annihilator/angry_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.angry_demon.defense-1-1"
@@ -7407,7 +7834,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/blood_brothers_quest/armenius.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.armenius_creature.attack-2-1"
@@ -7419,7 +7846,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/blood_brothers_quest/armenius.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.armenius_creature.attack-2-1"
@@ -7431,7 +7858,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/blood_brothers_quest/armenius.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.armenius_creature.defense-3-1"
@@ -7443,7 +7870,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/blood_brothers_quest/armenius.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.armenius_creature.defense-3-1"
@@ -7455,7 +7882,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Goldhanded Cultist",
    "target": [
     "Formula",
     "oteryn:formula.creature.goldhanded_cultist.attack-3-1"
@@ -7467,7 +7894,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Goldhanded Cultist",
    "target": [
     "Formula",
     "oteryn:formula.creature.goldhanded_cultist.attack-3-1"
@@ -7479,7 +7906,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/cults_of_tibia/misguided_thief.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.misguided_thief.defense-1-1"
@@ -7491,7 +7918,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/cults_of_tibia/misguided_thief.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.misguided_thief.defense-1-1"
@@ -7503,7 +7930,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Count Vlarkorth",
    "target": [
     "Formula",
     "oteryn:formula.creature.count_vlarkorth.attack-1-1"
@@ -7515,7 +7942,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/grave_danger/bosses/count_vlarkorth.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.count_vlarkorth.attack-2-1"
@@ -7527,7 +7954,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/grave_danger/bosses/count_vlarkorth.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.count_vlarkorth.attack-2-1"
@@ -7539,7 +7966,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Magnor Mournbringer",
    "target": [
     "Formula",
     "oteryn:formula.creature.magnor_mournbringer.attack-1-1"
@@ -7551,7 +7978,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Magnor Mournbringer",
    "target": [
     "Formula",
     "oteryn:formula.creature.magnor_mournbringer.attack-1-1"
@@ -7563,7 +7990,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.arbaziloth.attack-1-1"
@@ -7575,7 +8002,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.arbaziloth.attack-1-1"
@@ -7587,7 +8014,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.arbaziloth.defense-1-1"
@@ -7599,7 +8026,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.arbaziloth.defense-1-1"
@@ -7615,7 +8042,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.arbaziloth"
@@ -7631,7 +8058,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.arbaziloth"
@@ -7643,7 +8070,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.overcharged_demon.attack-2-1"
@@ -7655,7 +8082,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.overcharged_demon.attack-2-1"
@@ -7667,7 +8094,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.overcharged_demon.attack-3-1"
@@ -7679,7 +8106,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.overcharged_demon.attack-8-1"
@@ -7691,7 +8118,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.overcharged_demon.defense-1-1"
@@ -7707,7 +8134,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.overcharged_demon"
@@ -7723,7 +8150,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.overcharged_demon"
@@ -7735,7 +8162,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Bakragore",
    "target": [
     "Formula",
     "oteryn:formula.creature.bakragore.defense-1-1"
@@ -7747,7 +8174,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Bakragore",
    "target": [
     "Formula",
     "oteryn:formula.creature.bakragore.defense-1-1"
@@ -7767,7 +8194,7 @@
     }
    },
    "path": [],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Effect",
     "oteryn:effect.creature.bloated_man_maggot.attack-2"
@@ -7818,7 +8245,7 @@
    "path": [
     "details"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Ability",
     "oteryn:ability.creature.bloated_man_maggot.attack-2"
@@ -7830,7 +8257,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bloated_man_maggot.attack-2-1"
@@ -7842,7 +8269,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bloated_man_maggot.attack-2-1"
@@ -7854,7 +8281,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bloated_man_maggot.attack-3-1"
@@ -7866,7 +8293,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bloated_man_maggot.attack-3-1"
@@ -7878,7 +8305,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bloated_man_maggot.attack-4-1"
@@ -7890,7 +8317,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.bloated_man_maggot.attack-4-1"
@@ -7906,7 +8333,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.bloated_man_maggot"
@@ -7922,7 +8349,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.bloated_man_maggot"
@@ -7938,7 +8365,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/bloated_man-maggot.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.bloated_man_maggot"
@@ -7954,7 +8381,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/converter.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.converter"
@@ -7966,7 +8393,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/darklight_emitter.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.darklight_emitter.attack-2-1"
@@ -7978,7 +8405,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/darklight_emitter.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.darklight_emitter.attack-3-1"
@@ -7990,7 +8417,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/darklight_emitter.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.darklight_emitter.attack-3-1"
@@ -8002,7 +8429,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/darklight_source.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.darklight_source.attack-3-1"
@@ -8014,7 +8441,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/darklight_striker.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.darklight_striker.attack-1-1"
@@ -8026,7 +8453,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/elder_bloodjaw.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.elder_bloodjaw.attack-1-1"
@@ -8038,7 +8465,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/elder_bloodjaw.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.elder_bloodjaw.attack-1-1"
@@ -8050,7 +8477,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/elder_bloodjaw.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.elder_bloodjaw.attack-3-1"
@@ -8062,7 +8489,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/elder_bloodjaw.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.elder_bloodjaw.attack-3-1"
@@ -8074,7 +8501,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/meandering_mushroom.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.meandering_mushroom.attack-1-1"
@@ -8086,7 +8513,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/meandering_mushroom.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.meandering_mushroom.attack-2-1"
@@ -8098,7 +8525,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/meandering_mushroom.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.meandering_mushroom.attack-2-1"
@@ -8110,7 +8537,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/meandering_mushroom.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.meandering_mushroom.attack-3-1"
@@ -8122,7 +8549,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/meandering_mushroom.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.meandering_mushroom.attack-3-1"
@@ -8134,7 +8561,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/meandering_mushroom.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.meandering_mushroom.attack-4-1"
@@ -8146,7 +8573,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/meandering_mushroom.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.meandering_mushroom.attack-4-1"
@@ -8158,7 +8585,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Murcion",
    "target": [
     "Formula",
     "oteryn:formula.creature.murcion.defense-1-1"
@@ -8170,7 +8597,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Murcion",
    "target": [
     "Formula",
     "oteryn:formula.creature.murcion.defense-1-1"
@@ -8182,7 +8609,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Vemiath",
    "target": [
     "Formula",
     "oteryn:formula.creature.vemiath.defense-1-1"
@@ -8194,7 +8621,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Vemiath",
    "target": [
     "Formula",
     "oteryn:formula.creature.vemiath.defense-1-1"
@@ -8206,7 +8633,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/oozing_carcass.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.oozing_carcass.attack-2-1"
@@ -8218,7 +8645,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/oozing_carcass.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.oozing_carcass.attack-2-1"
@@ -8230,7 +8657,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/oozing_carcass.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.oozing_carcass.attack-4-1"
@@ -8247,7 +8674,7 @@
     }
    },
    "path": [],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua",
    "target": [
     "Effect",
     "oteryn:effect.creature.sopping_corpus.attack-6"
@@ -8298,7 +8725,7 @@
    "path": [
     "details"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua",
    "target": [
     "Ability",
     "oteryn:ability.creature.sopping_corpus.attack-6"
@@ -8310,7 +8737,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sopping_corpus.attack-6-1"
@@ -8322,7 +8749,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.sopping_corpus.attack-6-1"
@@ -8338,7 +8765,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/sopping_corpus.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sopping_corpus"
@@ -8350,7 +8777,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/walking_pillar.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.walking_pillar.attack-4-1"
@@ -8362,7 +8789,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/wandering_pillar.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.wandering_pillar.attack-2-1"
@@ -8374,7 +8801,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/wandering_pillar.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.wandering_pillar.attack-2-1"
@@ -8386,7 +8813,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/wandering_pillar.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.wandering_pillar.attack-3-1"
@@ -8398,7 +8825,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/wandering_pillar.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.wandering_pillar.attack-4-1"
@@ -8410,7 +8837,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rottin_wood_and_the_married_men_quest/travelling_merchant.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.travelling_merchant.attack-1-1"
@@ -8422,7 +8849,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.monk_s_apparition.attack-1-1"
@@ -8434,7 +8861,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.monk_s_apparition.attack-2-1"
@@ -8446,7 +8873,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.monk_s_apparition.attack-2-1"
@@ -8458,7 +8885,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.monk_s_apparition.attack-5-1"
@@ -8474,7 +8901,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.monk_s_apparition"
@@ -8490,7 +8917,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.monk_s_apparition"
@@ -8506,7 +8933,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.monk_s_apparition"
@@ -8522,7 +8949,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.monk_s_apparition"
@@ -8538,7 +8965,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.monk_s_apparition"
@@ -8554,7 +8981,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/monk's_apparition.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.monk_s_apparition"
@@ -8566,7 +8993,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/reptiles/naga_archer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.naga_archer.attack-1-1"
@@ -8578,7 +9005,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/reptiles/naga_archer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.naga_archer.attack-1-1"
@@ -8590,7 +9017,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/reptiles/naga_archer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.naga_archer.attack-5-1"
@@ -8602,7 +9029,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/reptiles/naga_archer.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.naga_archer.attack-5-1"
@@ -8614,7 +9041,7 @@
    "path": [
     "minimum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/reptiles/naga_warrior.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.naga_warrior.attack-4-1"
@@ -8626,7 +9053,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/reptiles/naga_warrior.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.naga_warrior.attack-4-1"
@@ -8638,7 +9065,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/slimes/chocolate_blob.lua",
    "target": [
     "Formula",
     "oteryn:formula.creature.chocolate_blob.attack-1-1"
@@ -8650,22 +9077,10 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Gazer Spectre",
    "target": [
     "Formula",
     "oteryn:formula.creature.gazer_spectre.attack-1-1"
-   ]
-  },
-  {
-   "after": 100,
-   "before": 150,
-   "path": [
-    "minimum"
-   ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
-   "target": [
-    "Formula",
-    "oteryn:formula.creature.gazer_spectre.defense-1-1"
    ]
   },
   {
@@ -8674,7 +9089,7 @@
    "path": [
     "maximum"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "TibiaWiki Iks Yapunac",
    "target": [
     "Formula",
     "oteryn:formula.creature.iks_yapunac.attack-1-1"
@@ -8690,7 +9105,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/grave_danger/bosses/king_zelos.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.king_zelos"
@@ -8706,7 +9121,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/grave_danger/bosses/sir_baeloc.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sir_baeloc"
@@ -8722,7 +9137,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/grave_danger/bosses/sir_baeloc.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.sir_baeloc"
@@ -8738,7 +9153,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/distorted_phantom.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.distorted_phantom"
@@ -8754,7 +9169,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/soul_war/normal_monsters/distorted_phantom.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.distorted_phantom"
@@ -8770,7 +9185,7 @@
     },
     "chance_ppm"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/raids/the_horned_fox.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.the_horned_fox"
@@ -8786,7 +9201,7 @@
     },
     "interval_ms"
    ],
-   "source": "Crystal HEAD data-global/monster; judged correct",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/raids/the_horned_fox.lua",
    "target": [
     "Behavior",
     "oteryn:behavior.creature.the_horned_fox"
@@ -8799,7 +9214,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/birds/chicken.lua",
    "target": [
     "Creature",
     "oteryn:creature.chicken"
@@ -8812,7 +9227,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/mitmah_vanguard.lua",
    "target": [
     "Creature",
     "oteryn:creature.mitmah_vanguard"
@@ -8825,7 +9240,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_daddy.lua",
    "target": [
     "Creature",
     "oteryn:creature.sugar_daddy"
@@ -8838,7 +9253,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/sugar_mommy.lua",
    "target": [
     "Creature",
     "oteryn:creature.sugar_mommy"
@@ -8851,7 +9266,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/bosses/the_rootkraken.lua",
    "target": [
     "Creature",
     "oteryn:creature.the_rootkraken"
@@ -8864,7 +9279,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/brinebrute_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.brinebrute_inferniarch"
@@ -8884,7 +9299,7 @@
     "details",
     "condition_immunities"
    ],
-   "source": "judged: crystal adds outfit (wiki silent)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/brinebrute_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.brinebrute_inferniarch"
@@ -8897,7 +9312,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.broodrider_inferniarch"
@@ -8917,7 +9332,7 @@
     "details",
     "condition_immunities"
    ],
-   "source": "judged: crystal adds outfit (wiki silent)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/broodrider_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.broodrider_inferniarch"
@@ -8930,7 +9345,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.gorger_inferniarch"
@@ -8950,7 +9365,7 @@
     "details",
     "condition_immunities"
    ],
-   "source": "judged: crystal adds outfit (wiki silent)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/gorger_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.gorger_inferniarch"
@@ -8963,7 +9378,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/hellhunter_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.hellhunter_inferniarch"
@@ -8983,7 +9398,7 @@
     "details",
     "condition_immunities"
    ],
-   "source": "judged: crystal adds outfit (wiki silent)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/hellhunter_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.hellhunter_inferniarch"
@@ -8996,7 +9411,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.sineater_inferniarch"
@@ -9016,7 +9431,7 @@
     "details",
     "condition_immunities"
    ],
-   "source": "judged: crystal adds outfit (wiki silent)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/sineater_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.sineater_inferniarch"
@@ -9029,7 +9444,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/spellreaper_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.spellreaper_inferniarch"
@@ -9049,7 +9464,7 @@
     "details",
     "condition_immunities"
    ],
-   "source": "judged: crystal adds outfit (wiki silent)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/demons/spellreaper_inferniarch.lua",
    "target": [
     "Creature",
     "oteryn:creature.spellreaper_inferniarch"
@@ -9062,7 +9477,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/event_creatures/undead_jester.lua",
    "target": [
     "Creature",
     "oteryn:creature.undead_jester"
@@ -9075,7 +9490,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_alchemist.lua",
    "target": [
     "Creature",
     "oteryn:creature.bulltaur_alchemist"
@@ -9088,7 +9503,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_brute.lua",
    "target": [
     "Creature",
     "oteryn:creature.bulltaur_brute"
@@ -9101,7 +9516,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/humanoids/bulltaur_forgepriest.lua",
    "target": [
     "Creature",
     "oteryn:creature.bulltaur_forgepriest"
@@ -9114,7 +9529,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/candy_horror.lua",
    "target": [
     "Creature",
     "oteryn:creature.candy_horror"
@@ -9127,7 +9542,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/magicals/nibblemaw.lua",
    "target": [
     "Creature",
     "oteryn:creature.nibblemaw"
@@ -9253,7 +9668,7 @@
    "path": [
     "resistances"
    ],
-   "source": "judged: wiki:Phantasm",
+   "source": "TibiaWiki Phantasm",
    "target": [
     "Creature",
     "oteryn:creature.phantasm_summon"
@@ -9266,7 +9681,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/mammals/cat.lua",
    "target": [
     "Creature",
     "oteryn:creature.cat"
@@ -9279,7 +9694,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/mammals/cave_rat.lua",
    "target": [
     "Creature",
     "oteryn:creature.cave_rat"
@@ -9292,7 +9707,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/mammals/deer.lua",
    "target": [
     "Creature",
     "oteryn:creature.deer"
@@ -9305,7 +9720,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/mammals/pig.lua",
    "target": [
     "Creature",
     "oteryn:creature.pig"
@@ -9318,7 +9733,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/mammals/rabbit.lua",
    "target": [
     "Creature",
     "oteryn:creature.rabbit"
@@ -9331,7 +9746,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/mammals/rat.lua",
    "target": [
     "Creature",
     "oteryn:creature.rat"
@@ -9344,7 +9759,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/mammals/sheep.lua",
    "target": [
     "Creature",
     "oteryn:creature.sheep"
@@ -9414,7 +9829,7 @@
    "path": [
     "resistances"
    ],
-   "source": "judged: crystal (wiki all \"?\")",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/blood_brothers_quest/armenius.lua",
    "target": [
     "Creature",
     "oteryn:creature.armenius_creature"
@@ -9426,7 +9841,7 @@
    "path": [
     "speed"
    ],
-   "source": "judged: crystal+canary agree; wiki \"?\"",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/grave_danger/bosses/regenerating_mass.lua",
    "target": [
     "Creature",
     "oteryn:creature.regenerating_mass"
@@ -9439,7 +9854,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Creature",
     "oteryn:creature.arbaziloth"
@@ -9460,7 +9875,7 @@
     "details",
     "condition_immunities"
    ],
-   "source": "judged: crystal adds bleed,outfit (wiki silent)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/arbaziloth.lua",
    "target": [
     "Creature",
     "oteryn:creature.arbaziloth"
@@ -9473,7 +9888,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/no_rest_for_the_wicked/overcharged_demon.lua",
    "target": [
     "Creature",
     "oteryn:creature.overcharged_demon"
@@ -9486,7 +9901,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/quests/rotten_blood_quest/mushroom.lua",
    "target": [
     "Creature",
     "oteryn:creature.mushroom"
@@ -9499,7 +9914,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/raids/the_horned_fox.lua",
    "target": [
     "Creature",
     "oteryn:creature.the_horned_fox"
@@ -9512,7 +9927,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/slimes/chocolate_blob.lua",
    "target": [
     "Creature",
     "oteryn:creature.chocolate_blob"
@@ -9525,7 +9940,7 @@
     "details",
     "defense"
    ],
-   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "source": "zimbadev/crystalserver@bd77467 data-global/monster/undeads/iks_yapunac.lua",
    "target": [
     "Creature",
     "oteryn:creature.iks_yapunac"
@@ -9609,7 +10024,7 @@
    "path": [
     "resistances"
    ],
-   "source": "judged: wiki:Clavius",
+   "source": "TibiaWiki Clavius",
    "target": [
     "Creature",
     "oteryn:creature.clavius"
@@ -9686,7 +10101,7 @@
    "path": [
     "resistances"
    ],
-   "source": "judged: wiki:Overseer Osverger",
+   "source": "TibiaWiki Overseer Osverger",
    "target": [
     "Creature",
     "oteryn:creature.overseer_osverger"
