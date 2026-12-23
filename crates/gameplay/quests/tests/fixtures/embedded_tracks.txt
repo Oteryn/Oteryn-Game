@@ -571,6 +571,8 @@ oteryn:quest-progress/elvenbane/native-defenders/phase
 oteryn:quest-progress/elvenbane/orc-shaman
 oteryn:quest-progress/elvenbane/phase
 oteryn:quest-progress/elvenbane/poison-crossed
+oteryn:quest-progress/fa/elements/since
+oteryn:quest-progress/fa/elements/stage
 oteryn:quest-progress/fibula/cavern_kills
 oteryn:quest-progress/fibula/simon-donations
 oteryn:quest-progress/fibula/supplement
