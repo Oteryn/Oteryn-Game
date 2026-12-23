@@ -58,9 +58,14 @@ suffix, because the updater also names the installed directory after it. The sig
 schema, since existing clients reject unknown fields: `current_version_display` holds the client
 release id. The client never compares the two ids with each other.
 
-Platform reserves the sequence for a release before the client is built, because the number is
-compiled into the updater. A reserved sequence that is never published stays unused. (Platform to confirm this
-paragraph.)
+The `~n` suffix exists only in the updater's local directory name, never in the signed policy or a
+target path.
+
+The coordinator picks the sequence together with the version, before the build, and records it in the
+release record: per channel, the next number above the highest one published or already picked. Gaps
+are allowed. Releases of a channel are published in number order; an unpublished lower number can
+never be published later and needs a rebuild with a new one. A published release id keeps its
+sequence, display text and files, except files that are later revoked.
 
 ## 5. Release manifest
 
