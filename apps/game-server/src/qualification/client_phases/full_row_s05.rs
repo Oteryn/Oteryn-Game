@@ -239,7 +239,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let world_bytes = *world_id.as_bytes();
-    // The shared core character stands wherever an earlier row left it.
+    // A House bid needs level 20; only this row's dedicated bidder is given a build.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_S05_BIDDER_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, 1, 100, "knight").await?;
+    // The bidder stands wherever an earlier row left it.
     reset_core_fixture_position(
         clients,
         ActorPosition {
