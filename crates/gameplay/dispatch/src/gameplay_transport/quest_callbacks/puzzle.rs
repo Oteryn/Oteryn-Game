@@ -121,6 +121,7 @@ mod tests {
         ChannelContentPin, ChannelId, CharacterId, CharacterLease, ExactActorRef, GameSessionId,
         NodeId, WorldId,
     };
+    use crate::map::boot::BundleCollisionIndexExt;
     use crate::map::boot::BundleWorld;
     use crate::map::boot::tests::{DOOR_AT, door_world};
     use crate::map::view::placement_key;

@@ -185,11 +185,13 @@ fn high_value_trade_uses_existing_audit_owner_and_refuses_foreign_or_corrupt_coi
         decode_npc_trade_envelope, npc_trade_usage,
     };
     let request = request();
+    let held = entries(&request, 1);
     let (plan, total, units) = plan(
         &request,
         validate(&request, false).expect("request"),
         20,
-        &entries(&request, 1),
+        &held,
+        &held,
     )
     .expect("plan");
     let world = WorldId::decode(&id(40)).expect("world");

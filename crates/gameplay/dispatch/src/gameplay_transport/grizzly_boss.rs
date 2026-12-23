@@ -500,7 +500,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             runtime.commit_source_step(proof)
         } else {
-            let entry_start = runtime.content_pin().entry_start();
+            let entry_start = runtime.respawn_position();
             let Ok(proof) = crate::map::floor::prepare_quest_step_return(
                 runtime,
                 cells,

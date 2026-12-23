@@ -181,7 +181,7 @@ pub(super) fn publish_map(map: &BundleMap, runtime: &ChannelRuntimeV1, owner: u6
 #[cfg(test)]
 pub(super) mod fixture {
     use super::{Player, Position, Stage};
-    use crate::content::{
+    use crate::content::creature_policy::{
         CompiledCreaturePolicies, CompiledCreaturePolicy, CreatureExactRatio, CreatureFlags,
     };
     use crate::foundation::{

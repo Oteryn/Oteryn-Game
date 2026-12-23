@@ -1696,7 +1696,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let mut parts = boost_attack_components(damage_parts, prey, talisman_damage)
                         .map(proficiency_damage);
                     let ranged = selected.weapon.ranged.as_ref();
-                    if let Some(ranged) = ranged {
+                    if ranged.is_some() {
                         parts = ranged::native_health_primary_components(
                             elemental_primary,
                             parts,

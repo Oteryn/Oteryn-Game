@@ -5,7 +5,8 @@
 //! a source here, and neither are the inboxes.
 use super::item_mint::uuid_text;
 use super::{DurabilityError, character_progression::numeric_u64};
-use crate::foundation::{CharacterId, WorldId};
+use crate::domain::CharacterId;
+use crate::foundation::WorldId;
 use sqlx::Row;
 
 /// The walk stops here and refuses. The item loop keeps a carried tree at 500 items.

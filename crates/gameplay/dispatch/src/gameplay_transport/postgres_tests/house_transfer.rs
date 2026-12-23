@@ -2629,11 +2629,12 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     }
     if blocked_before_login {
         let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let candidate = Candidate(source_session);
         let mut login = Box::pin(admit_frame_by(
             &mut server,
             &frame,
             &owner,
-            &Candidate(source_session),
+            &candidate,
             tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
         ));
         let mut lines = Vec::new();

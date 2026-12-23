@@ -1571,6 +1571,16 @@
       "note": "A Task Board request got no answer. Cause is quest_entry_after_commit or reply_not_encoded; the committed receipt stays recoverable. No player identity."
     },
     {
+      "event": "timed_swap_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "swap"
+      ],
+      "codes": [],
+      "note": "A quest callback's timed map swap could not be opened. Swap is a static content key. No player identity."
+    },
+    {
       "event": "transport_close",
       "level": "info",
       "span": false,
