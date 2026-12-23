@@ -688,9 +688,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.command_ingress.set_use_receipt(reference, None);
                 return Some(None);
             }
-            Err(_) => {
+            Err(error) => {
                 self.states.command_ingress.set_use_receipt(reference, None);
-                super::command_write::record_read_failed();
+                // Nothing is issued yet: a busy holder parks the command and repeats it.
+                match error {
+                    ItemUseError::Unavailable(error) => {
+                        super::command_write::record_prewrite_read_error(&error);
+                    }
+                    _ => super::command_write::record_read_failed(),
+                }
                 return Some(Some(UseOutcome::rejected()));
             }
         };
