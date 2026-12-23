@@ -1,39 +1,45 @@
 # Shard ROWS=100:110 — run report
 
-**Result: the run never started the tests.** It stopped in the Node boot artifact step, before PostgreSQL, the server and the client were launched. No `summary.txt` and no `result.json` were produced.
+**Result: the tests ran and failed. `NODE_BOOT_FAIL`, exit 1, 0 scenarios.** The `seam_stages` stage failed with `Error: Session(NotAdmitted(ProtocolError))` on `qualification::node_boot_seam_against_running_node`. This is a test/product failure, not a container problem.
 
 | Field | Value |
 |---|---|
 | Rows | 100:110 |
-| Pinned commit | 48d60a146a405de22bb5324ab835cb04cc4bd5c8 (detached for the run) |
-| Start / end time | not recorded by the script; run ended about 2026-12-23 12:09 UTC |
-| Seconds | not measured |
-| Exit code | 15 (from `tools/qualification/node_boot/prebuilt.py unpack`) |
+| Pinned commit | 48d60a146a405de22bb5324ab835cb04cc4bd5c8 |
+| Start / end time | run4 ended about 2026-12-23 12:40 UTC; start time not logged by the script |
+| Seconds | 493 (script-measured client time) |
+| Exit code | 1 (`NODE_BOOT_FAIL`) |
 | `nproc` | 4 |
-| Memory | 16087 MiB total, about 15421 MiB available at check time |
+| Memory | 16087 MiB total, about 15 GB available |
 
-## Last error lines (from run.log)
+## summary.txt (full)
 
 ```
-main_variant=qualification-clock
-needs_default=false
-default_variant=qualification-spawn
-needs_world=true
-Node boot prebuilt unpack: Node boot artifact does not match this checkout and build variant
-EXIT=15
+exit=1 seconds=493 cpus=4
+NODE_BOOT_RESULT=NODE_BOOT_FAIL
 ```
 
-The error is raised at `tools/qualification/node_boot/prebuilt.py:178` in `verify_manifest`. The manifest of the downloaded GitHub-built `node-boot-build` artifact does not match the identity of this checkout and build variant. The step ran after the artifact download succeeded, so the failure is not caused by this container (no missing tool, Docker, permission, disk or proxy problem was seen).
+## result.json
 
-## Container problems and fixes
+`nb-results/result.json`: `entry: node_boot`, `exit_code: 1`, `seconds: 493`, `result: NODE_BOOT_FAIL`, `incomplete: false`, no scenarios, captures or replays.
 
-None. No container cause was found, so nothing was changed. Per the instructions I did not edit the tests, the server, or anything under `tools/`, and I did not retry. Retries would only repeat the same identity check against the same artifact.
+## Stages (from the redacted client log)
 
-## What is needed to continue
+configuration_negatives PASS, node_assigned_ready PASS, control_socket_peer PASS, character_bootstrap PASS, **seam_stages FAIL (exit 101)**, graceful_shutdown PASS, restart_without_supersession PASS, superseding_replacement PASS, signal_before_ready PASS. Cleanup complete.
 
-The artifact built on GitHub must be built from the same checkout and build variant (`qualification-clock` as the main variant, `qualification-spawn` as the default variant). Rebuilding or re-selecting the artifact for commit 48d60a14 is a repository/CI step, not a container fix.
+Failing detail: the seam test admits the character, then `join_prepare_failed phase=activity_scope` and `serve_end reason=disconnected` in `crates/gameplay/dispatch/src/gameplay_transport/connection/serve/mod.rs:838`. The test reports `Session(NotAdmitted(ProtocolError))`. Earlier in the log, the ops commands `character`, `assignment` and `content` were refused with `OPS_REJECTED` (`interpretation refused until generation 1 is admitted`). Those ops rejections may be expected negative checks, so they are not confirmed as the cause.
+
+## Run history
+
+1. **Run 1**: exit 15 at the qualification-clock prebuilt unpack. The artifact's embedded workspace path is `/home/runner/work/Oteryn-Game/Oteryn-Game`, which differs from this container's checkout.
+2. **Run 2**: fixed by cloning the pinned commit at that builder path. qualification-clock unpack passed; failed at the platform unpack (`_platform` missing).
+3. **Run 3**: fixed by a real clone of the pinned platform `08a8b857` at `_platform`. Platform unpack passed; the tests started; preflight failed with `invalid_prebuilt_platform` because `PLATFORM_SOURCE` pointed at `/srv/oteryn-shard/platform`.
+4. **Run 4**: fixed by setting `PLATFORM_SOURCE` to the builder path `/home/runner/work/Oteryn-Game/Oteryn-Game/_platform` in the staged script (`/srv/oteryn-shard-tool/shard.sh`). Preflight passed; the test ran 493 s and failed at `seam_stages`.
+
+Fixes 1 to 3 were path/setup changes in this container. The staged script change is local, under `/srv/oteryn-shard-tool`, not in the repo or `tools/`. No test, server or tool was changed.
 
 ## Files
 
-- Shard script staged at `/srv/oteryn-shard-tool/shard.sh`
-- Full run log (redacted) at `/srv/oteryn-shard-tool/run.log`
+- `nb-results/result.json` (committed)
+- Redacted logs kept on disk: `/srv/oteryn-shard/tmp/out/qualification-client.log` and `/srv/oteryn-shard/tmp/out/node.log` (not committed)
+- Full run log: `/srv/oteryn-shard-tool/run4.log`

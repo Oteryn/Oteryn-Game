@@ -1,0 +1,11 @@
+{
+ "shard": "rows-100-110",
+ "entry": "node_boot",
+ "exit_code": 1,
+ "seconds": 493,
+ "result": "NODE_BOOT_FAIL",
+ "incomplete": false,
+ "scenarios": [],
+ "captures": [],
+ "replays": []
+}
