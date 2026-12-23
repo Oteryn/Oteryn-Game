@@ -242,9 +242,10 @@ mod tests {
         // q115 train 5 adds six: the three New Frontier prison callbacks and the three
         // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
         // q116 adds the Krailos Floating Green Flask callback.
+        // The Dream Courts nexus portals add two.
         // The per-entry World documents are counted from their files.
         let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
-        assert_eq!(base.len(), 2_461 + entry_rows);
+        assert_eq!(base.len(), 2_463 + entry_rows);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
