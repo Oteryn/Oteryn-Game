@@ -909,10 +909,9 @@ fn spite_source_step_case(cancel_during_cleanup: bool) -> TestResult {
             }
             drop(direct_permit);
             owner.quest_catalogue = Some(std::sync::Arc::clone(&catalogue));
-            let permit = owner
-                .optional_spell_lane_permit()
-                .await
-                .ok_or("retained Source STEP resolves through sole writer")?;
+            let permit = owner.spell_lane_permit().await.map_err(|error| {
+                format!("retained Source STEP resolves through sole writer: {error:?}")
+            })?;
             assert!(owner.retained_spite_step_for_test().await.is_none());
             owner
                 .runtime

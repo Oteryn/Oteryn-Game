@@ -35,9 +35,19 @@ pub(super) async fn exercise(
     let fence = owner.current_quest_fence(admitted.game_session_id).await
         .map_err(|()| "quest fence")?.ok_or("quest fence")?;
     let mission = format!("{PREFIX}mission07");
+    // A seeded track has no receipt, so the track guard must be off; the root moves to 2 first.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query(include_str!(
+        "../../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(fence.character_id.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).bind(&mission).bind(QUEST)
-        .execute(&h.pool).await?;
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let callbacks = reward_callbacks::load()?;
     let claims: Vec<_> = callbacks.iter().filter(|callback| {
