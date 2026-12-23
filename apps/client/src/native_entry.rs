@@ -416,7 +416,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 refusal.code
             })
         })?;
-        #[cfg(all(bevy_shell, feature = "e2e-automation"))]
+        #[cfg(bevy_shell)]
         if let Some(trace) = &self.config.automation_trace {
             trace.mark(crate::automation::trace::Milestone::Admitted);
         }

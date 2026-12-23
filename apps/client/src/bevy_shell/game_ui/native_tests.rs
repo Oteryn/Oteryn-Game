@@ -94,6 +94,7 @@ fn native_game_shell_renders_retained_owners() -> Result<(), Box<dyn std::error:
         login_settings: None,
         ui_audit: None,
         smoke: false,
+        no_gui: false,
     };
     let mut app = bevy_shell::build_app(options, owner, DefaultPlugins.build());
     // Exercise real letterboxing: at the minimum width the 15x11 map nearly fills
@@ -223,6 +224,7 @@ fn build_app_restores_primary_window_without_native_fixture_assets()
         login_settings: None,
         ui_audit: None,
         smoke: false,
+        no_gui: false,
     };
     let plugins = DefaultPlugins
         .build()
@@ -247,5 +249,25 @@ fn build_app_restores_primary_window_without_native_fixture_assets()
         bevy::window::WindowPosition::At(IVec2::new(40, 80))
     );
     std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn no_gui_client_updates_without_a_window_or_a_renderer() -> Result<(), Box<dyn std::error::Error>>
+{
+    let options = bevy_shell::Options {
+        ui_assets: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets"),
+        preferences: None,
+        login_settings: None,
+        ui_audit: None,
+        smoke: true,
+        no_gui: true,
+    };
+    let plugins = bevy_shell::render_settings::no_gui_plugins().disable::<bevy::log::LogPlugin>();
+    let mut app = bevy_shell::build_app(options, HostOwner::new(None)?, plugins);
+    bevy_shell::render_settings::install_no_gui(&mut app);
+    assert!(app.get_sub_app(bevy::render::RenderApp).is_none());
+    // The smoke option ends the real main loop after a few frames.
+    assert_eq!(app.run(), AppExit::Success);
     Ok(())
 }

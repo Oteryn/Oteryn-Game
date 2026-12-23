@@ -2,7 +2,6 @@
 mod account_services;
 mod audio;
 mod audit;
-#[cfg(feature = "e2e-automation")]
 mod automation;
 mod controls;
 mod creature_bars;
@@ -46,6 +45,9 @@ pub struct Options {
     pub login_settings: Option<PathBuf>,
     /// `--smoke`: open the window, run a few frames and exit, for packaging checks.
     pub smoke: bool,
+    /// `--no-gui`: diagnostic run of the same client without a window or renderer. A scenario
+    /// plays it.
+    pub no_gui: bool,
 }
 /// Overrides the packaged `ui-assets` directory beside the executable.
 const UI_ASSETS_ENV: &str = "OTERYN_UI_ASSETS";
@@ -57,9 +59,14 @@ impl Options {
         let mut ui_audit = None;
         let mut login_settings = crate::native_login::settings_path().ok();
         let mut smoke = false;
+        let mut no_gui = false;
         while let Some(argument) = args.next() {
             if argument == "--smoke" {
                 smoke = true;
+                continue;
+            }
+            if argument == "--no-gui" {
+                no_gui = true;
                 continue;
             }
             let target = match argument.to_str() {
@@ -101,46 +108,54 @@ impl Options {
             ui_audit,
             login_settings,
             smoke,
+            no_gui,
         })
     }
 }
 
 /// Called only by the executable. Headless tests never install WinitPlugin or run this loop.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(feature = "e2e-automation")]
-    {
-        let automation = automation::Run::from_env()?;
-        let result = run_host(args, automation.as_ref());
-        match automation {
-            Some(run) => run.verify_exit(result),
-            None => result,
-        }
-    }
-    #[cfg(not(feature = "e2e-automation"))]
-    {
-        run_host(args)
+    let automation = if crate::automation::ENABLED {
+        automation::Run::from_env()?
+    } else {
+        None
+    };
+    let result = run_host(args, automation.as_ref());
+    match automation {
+        Some(run) => run.verify_exit(result),
+        None => result,
     }
 }
 
 fn run_host(
     args: impl IntoIterator<Item = OsString>,
-    #[cfg(feature = "e2e-automation")] automation: Option<&automation::Run>,
+    automation: Option<&automation::Run>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse(args)?;
-    #[cfg(feature = "e2e-automation")]
     if automation.is_some() && options.smoke {
         return Err("a scenario cannot run with --smoke".into());
     }
-    crate::desktop_startup::prepare(options.preferences.clone(), options.smoke);
+    if options.no_gui && (automation.is_none() || options.smoke) {
+        return Err(
+            "--no-gui needs the diagnostic mode and a scenario in OTERYN_CLIENT_SCENARIO".into(),
+        );
+    }
+    crate::desktop_startup::prepare(options.preferences.clone(), options.smoke || options.no_gui);
     let mut owner = HostOwner::new(options.preferences.clone())?;
     owner.settings.use_background_preferences();
     owner.configure_login(options.login_settings.clone(), |name| {
         std::env::var(name).ok()
     });
-    let plugins =
-        render_settings::plugins(options.smoke, owner.settings.preferences.graphics.engine);
+    let no_gui = options.no_gui;
+    let plugins = if no_gui {
+        render_settings::no_gui_plugins()
+    } else {
+        render_settings::plugins(options.smoke, owner.settings.preferences.graphics.engine)
+    };
     let mut app = build_app(options, owner, plugins);
-    #[cfg(feature = "e2e-automation")]
+    if no_gui {
+        render_settings::install_no_gui(&mut app);
+    }
     if let Some(automation) = automation {
         automation.install(&mut app);
     }
@@ -156,12 +171,12 @@ fn build_app(options: Options, owner: HostOwner, plugins: bevy::app::PluginGroup
     if options.smoke {
         app.add_systems(Update, smoke_exit);
     }
-    // A packaging smoke run leaves the player's layout file alone.
+    // A smoke run or a run without a window leaves the player's layout file alone.
     let layout = game_ui::layout::LayoutStore::load(
         options
             .preferences
             .as_ref()
-            .filter(|_| !options.smoke)
+            .filter(|_| !options.smoke && !options.no_gui)
             .map(|path| path.with_file_name("client-window-layout.json")),
     );
     app.add_plugins(

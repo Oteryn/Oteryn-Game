@@ -2,7 +2,6 @@ use super::*;
 
 impl HostOwner {
     pub(in crate::bevy_shell) fn finish_play(&mut self, end: PlayEnd) {
-        #[cfg(feature = "e2e-automation")]
         self.automation_mark(match end {
             PlayEnd::LoggedOut => crate::automation::trace::Milestone::LoggedOut,
             _ => crate::automation::trace::Milestone::SessionEnded,

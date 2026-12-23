@@ -750,6 +750,7 @@ fn lens_help_selects_monk_row_and_conditions_strip_entries() -> TestResult {
                     ui_audit: None,
                     login_settings: None,
                     smoke: false,
+                    no_gui: false,
                 },
                 owner,
                 plugins,

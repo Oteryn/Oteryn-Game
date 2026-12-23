@@ -59,7 +59,6 @@ pub(super) struct ActivePlay {
 /// Inserted with `insert_non_send_resource`: Reentry is intentionally not Sync.
 /// Dropping this owner first drops active play, then consumes its one runtime exactly once.
 pub(super) struct HostOwner {
-    #[cfg(feature = "e2e-automation")]
     pub(super) automation_trace: Option<crate::automation::trace::Trace>,
     entry: Option<Reentry>,
     pub(super) controls: super::controls::Controls,
@@ -115,7 +114,6 @@ impl HostOwner {
         let client = ClientBootstrap::new()?.with_shared_frontend();
         let (selection, selector) = super::selection::SelectionBridge::new();
         Ok(Self {
-            #[cfg(feature = "e2e-automation")]
             automation_trace: None,
             entry: Some(Reentry::new(client)),
             controls: super::controls::Controls::new()?,
@@ -191,7 +189,6 @@ impl HostOwner {
         view.announce_channel_switch_advice(&std::mem::take(&mut self.arrival_advice));
         self.play = Some(ActivePlay { view, link });
         self.phase = Phase::Playing;
-        #[cfg(feature = "e2e-automation")]
         self.automation_mark(crate::automation::trace::Milestone::SnapshotCommitted);
         self.status = "Connected to Oteryn.".into();
         true
@@ -278,7 +275,6 @@ impl HostOwner {
         config.select_character = self.selector.clone();
         config.select_topology = Some(self.selection.topology_selector());
         let explicit_character = !config.character_id.is_empty();
-        #[cfg(feature = "e2e-automation")]
         let explicit_character = if let Some(trace) = &self.automation_trace {
             // Qualification exercises OAuth and the ordinary Play button on each run.
             config.automation_trace = Some(trace.clone());
@@ -301,7 +297,6 @@ impl HostOwner {
             self.cancel();
             self.phase = Phase::Entering;
             self.status = "Signing in — waiting for native admission.".into();
-            #[cfg(feature = "e2e-automation")]
             self.automation_mark(crate::automation::trace::Milestone::LoginStarted);
         } else {
             self.login
@@ -492,7 +487,6 @@ impl HostOwner {
         if let Err(error) = &result {
             // The player sees only the localized message; the log names the class.
             bevy::log::warn!("gameplay entry failed: class={}", error.class());
-            #[cfg(feature = "e2e-automation")]
             if let Some(trace) = &self.automation_trace {
                 trace.fail_admission(error.class());
             }
@@ -587,7 +581,6 @@ impl HostOwner {
         }
     }
 
-    #[cfg(feature = "e2e-automation")]
     pub(super) fn automation_mark(&self, milestone: crate::automation::trace::Milestone) {
         if let Some(trace) = &self.automation_trace {
             trace.mark(milestone);
