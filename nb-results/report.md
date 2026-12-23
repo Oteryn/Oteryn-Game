@@ -1,34 +1,29 @@
-# Shard 230:240 — run report
+# Shard 230:240 report
 
-**Status: the run never started its tests.** It stopped in the prebuilt-unpack step, before PostgreSQL, the server and the client were launched. No `result.json` was produced and `summary.txt` does not exist.
+- Shard: rows-230-240 (entry node_boot), pinned commit 48d60a146a
+- Start: 2026-12-23T13:03:06Z (before the script ran)
+- End: at or before 2026-12-23T13:18:47Z (script's FINISHED line seen at that check; exact end not recorded)
+- Seconds (qualification run, from summary): 785
+- Exit code: 1 (NODE_BOOT_FAIL, tests failed; not incomplete)
+- nproc: 4
+- Memory: 15 GiB total, about 15 GiB available at check time
+- Disk (`df -h /`): 252G size, 24G used, 45G avail, 35% used
 
-- Rows: 230:240
-- Pinned commit: 48d60a146a405de22bb5324ab835cb04cc4bd5c8 (detached checkout, then switched back to the task branch)
-- Start: 2026-12-23 ~12:08 UTC (`/srv/oteryn-shard/tmp/dl` created 12:08)
-- End: 2026-12-23 ~12:09 UTC
-- Seconds: about 60 (wall clock, not measured by the script)
-- Exit code: 0 for the background wrapper, but the script itself failed; the script's own exit status was 15 (`prebuilt.py unpack` failed), per its `|| exit 15` branch.
-- `nproc`: 4
-- Memory: 15 GiB total, 7.3 GiB free at the time of the check
-
-## Last error lines (run.log)
-
+## summary.txt
 ```
-main_variant=qualification-clock
-needs_default=false
-default_variant=qualification-spawn
-needs_world=true
-Node boot prebuilt unpack: Node boot artifact does not match this checkout and build variant
+exit=1 seconds=785 cpus=4
+NODE_BOOT_RESULT=NODE_BOOT_FAIL
 ```
 
-## Diagnosis
+## Scenarios
+- scenarios: 0 (none reported; result.json has an empty scenarios list)
 
-- The artifact for `node-boot-build-qualification-clock` was downloaded from run 51324469013 and unpacked. `verify_manifest` in `tools/qualification/node_boot/prebuilt.py` (line 178) rejected it because the manifest identity does not match this checkout and the build variant. The platform source fetched from `platform_ref` is the likely difference, but this was not confirmed.
-- This is not a container problem (no missing tool, Docker, permission, disk or proxy error). Per the instructions, the fix is limited to container causes, so I did not retry or change anything. Retrying the same script would hit the same check.
-- Container checks at failure: Docker was reachable (the script starts `dockerd` only if needed), disk and memory were fine.
+## Failure cause
+- Stage `seam_stages` failed with exit 101. All other stages passed: operator_setup, configuration_negatives, node_assigned_ready, control_socket_peer, character_bootstrap, graceful_shutdown, restart_without_supersession, superseding_replacement, signal_before_ready.
+- Test `qualification::node_boot_seam_against_running_node` FAILED after 118.12 s with:
+  `Error: Session(NotAdmitted(ProtocolError))`
+- Last runtime event before it: `fresh_admission_pending phase=spell_facts`, then `listener_poll_slow ready=false ms=558`.
+- Server logs during the run show `holder_busy`, `game durability root is not ready` and `SCHEDULER_JOB_FAILED` retries. These look like a consequence of the world not being ready, not the root cause. Not investigated further.
+- The character command logs show `OPS_REJECTED` (E6005) "interpretation refused until generation 1 is admitted". Recorded only; not investigated.
 
-## Needed to proceed
-
-The Node boot build artifact on run 51324469013 must match the checkout and platform ref in the shard plan. That means either a build of this commit and platform ref, or a plan whose `platform_ref` matches the artifact. This needs an owner decision, not a container fix.
-
-No tests were changed, nothing under `tools/` was edited, and no credentials or database URLs were printed.
+Not fixed, not re-run, per instructions.
