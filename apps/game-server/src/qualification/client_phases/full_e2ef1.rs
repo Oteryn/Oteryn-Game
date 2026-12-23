@@ -827,7 +827,10 @@ mod e2ef1 {
                         ready = tokio::time::Instant::now() + cooldown;
                         break;
                     }
-                    if result.disposition != SpellCastDisposition::CoolingDown || client.actor_vitals().is_none_or(|v| v.mana < before.mana || v.soul < before.soul) || tokio::time::Instant::now() >= deadline { return Err(format!("aggressive action did not become executable after floor exhaust: {result:?}; elapsed={:?}; before={before:?}; now={:?}", changed.elapsed(), client.actor_vitals()).into()); }
+                    // A cast whose fence read meets a busy durable holder is answered with a
+                    // bare Rejected and never started (`refuse_unstarted_native_cast`).
+                    let busy = result.disposition == SpellCastDisposition::Rejected && result.refusal_detail.is_none() && result.actor_vitals_delta.is_none();
+                    if (!busy && result.disposition != SpellCastDisposition::CoolingDown) || client.actor_vitals().is_none_or(|v| v.mana < before.mana || v.soul < before.soul) || tokio::time::Instant::now() >= deadline { return Err(format!("aggressive action did not become executable after floor exhaust: {result:?}; elapsed={:?}; before={before:?}; now={:?}", changed.elapsed(), client.actor_vitals()).into()); }
                 }
                 exhausted += 1;
                 Ok(())
