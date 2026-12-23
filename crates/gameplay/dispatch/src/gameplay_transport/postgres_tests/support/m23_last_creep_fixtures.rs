@@ -881,6 +881,8 @@ pub(super) async fn exercise(
         if i + 1 == forms.len() {
             let expected = if winner { UseDisposition::Committed } else { UseDisposition::Rejected };
             assert_eq!(use_marker(owner, admitted, claim_position).await?, expected);
+            // The repeated USE is new input: wait for the world action clock.
+            super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
             assert_eq!(use_marker(owner, admitted, claim_position).await?, UseDisposition::Rejected);
         }
         let (return_id, return_payload) = step(owner, admitted, StepDirection::North).await?;

@@ -351,6 +351,7 @@ pub(super) async fn hidden_log(
     player: &mut AdmittedSession,
     index: Option<usize>,
 ) -> TestResult {
+    super::reward_journey_fixtures::wait_for_journal_query(player).await?;
     let command = player.continuity.next_command_id;
     let payload = encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?;
     let reply = super::quest_world_callbacks_fixtures::wire(

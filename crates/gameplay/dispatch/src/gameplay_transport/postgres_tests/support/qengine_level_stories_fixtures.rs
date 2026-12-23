@@ -537,9 +537,8 @@ async fn makeshift(
         assert_eq!(quantity(h, item).await?, 0);
         assert_eq!(progress().await?, (item != 27655).then_some((2, false)));
         owner.quest_catalogue = catalogue;
-        owner
-            .refresh_quest_session(admitted.game_session_id, false)
-            .await;
+        // The retry cadence recovers a consumed token; a plain refresh reads no receipts.
+        owner.recover_quest_session(admitted.game_session_id).await;
         mask(owner, admitted, OUTFIT, addons).await?;
         assert_eq!(achievement().await?, achievements);
         assert_eq!(

@@ -1570,7 +1570,9 @@ fn scenario_case(
             || liquid_black
             || matches!(
                 name,
+                // Henricus grants an outfit, so his talk reads the durable appearance.
                 "catalogue-npc" | "catalogue-npc-inventory" | "catalogue-npc-scoped"
+                    | "questpc2-henricus-start"
             )
             || name.starts_with("bewitched/offer-")
             || name == "srv7-reliable-ram"
@@ -2462,7 +2464,7 @@ fn scenario_case(
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
-            "catalogue-npc-calendar" | "catalogue-npc-scoped" => Some(35),
+            "catalogue-npc-calendar" | "catalogue-npc-scoped" | "questpc2-henricus-start" => Some(35),
             "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high"
             | super::super::questpc7_eligibility_fixtures::OUTFIT_JOURNAL_CASE => Some(1000),
             MAKE_BELIEVE_CASE => Some(300),

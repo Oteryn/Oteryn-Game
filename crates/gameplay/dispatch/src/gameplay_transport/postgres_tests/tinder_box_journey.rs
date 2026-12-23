@@ -132,6 +132,14 @@ async fn play(h: &Harness) -> TestResult {
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
     owner.quest_log_content = Some(QuestLogLines::new(log).ok_or("quest log bounds")?);
+    // The summit follows the season recorded by the World's current save.
+    Box::pin(super::seasonal_callbacks_fixtures::seed(
+        &mut owner,
+        h,
+        "tinder_box",
+        true,
+    ))
+    .await?;
 
     let mut admitted = deps.admitted;
     admitted.continuity.selected_capabilities =

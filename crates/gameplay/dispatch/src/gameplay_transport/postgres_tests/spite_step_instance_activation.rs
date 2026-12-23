@@ -270,6 +270,7 @@ fn spite_step_instance_survives_channel_activation_advance() -> TestResult {
 
             // The actual paced STEP onto the field retains the Source STEP.
             assert!(view.quest_catalogue.is_none());
+            super::first_step_statics::load_first_step_statics(&view)?;
             view.clock_origin = view
                 .clock_origin
                 .checked_sub(std::time::Duration::from_millis(500))
