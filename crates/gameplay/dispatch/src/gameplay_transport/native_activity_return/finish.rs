@@ -38,10 +38,9 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .retry_durability("activity_return", || async {
                     use crate::durability::DurabilityError;
 
-                    // Take fresh evidence for every attempt. Its publication
-                    // slot has its own hold deadline and must clear before a wait.
-                    let evidence = self.evidence
-                        .refresh_account_held(self.root, self.holder, &account)
+                    // Take fresh evidence for every attempt.
+                    self.evidence
+                        .refresh_account(self.root, self.holder, &account)
                         .await
                         .map_err(|error| {
                             if error.holder_busy() {
@@ -50,7 +49,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                                 DurabilityError::Unavailable
                             }
                         })?;
-                    let result = if matches!(attempt.request.reason, ActivityReturnReason::Death { .. })
+                    if matches!(attempt.request.reason, ActivityReturnReason::Death { .. })
                         && matches!(attempt.trigger_reason,
                             ActivityReturnReason::StaffKick { .. } | ActivityReturnReason::StaffKickLost { .. })
                     {
@@ -65,9 +64,7 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                         ).await
                     } else {
                         owner.return_participant(self.character, self.holder, attempt.request.clone()).await
-                    };
-                    evidence.release().await.map_err(|_| DurabilityError::Unavailable)?;
-                    result
+                    }
                 })
                 .await
                 .map_err(|_| ())?;

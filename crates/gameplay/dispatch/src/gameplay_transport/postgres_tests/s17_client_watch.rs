@@ -116,7 +116,8 @@ async fn viewer(node: CastNode, marker: u8, nonce: u8) -> TestResult<(Viewer, Ob
             .await
             .map_err(|_| Error::Unavailable)?;
         let stop = crate::gameplay_transport::CancellationToken::new();
-        crate::gameplay_transport::cast_observer::serve(server, &first, node, &stop, unit).await
+        crate::gameplay_transport::cast_observer::serve(server, &first, node, &stop, Some(unit))
+            .await
     });
     let viewer = match Viewer::join(client, ticket.as_bytes(), Duration::from_secs(5)).await {
         Ok(viewer) => viewer,

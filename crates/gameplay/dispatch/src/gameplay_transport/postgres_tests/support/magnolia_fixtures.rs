@@ -53,6 +53,8 @@ async fn visible_use(
     appearance: u16,
     tool: Option<u32>,
 ) -> TestResult<UseDisposition> {
+    // One actor's world actions are 200 ms apart; the walk here can take less.
+    tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
     let tool = tool
         .map(|tool| {
             owner

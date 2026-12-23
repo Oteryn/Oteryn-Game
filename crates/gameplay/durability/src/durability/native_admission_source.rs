@@ -1,7 +1,11 @@
 //! Durable non-rollback state for the authenticated native-admission source.
 
 use crate::durability::db::commit_semantic_read;
-use super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::admission_authority_guards::RowLock;
+use super::db::{
+    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+};
+use super::fresh_admission_composition::publish_accepted_trust;
 use super::runtime_scope_assignment::{
     NodeIncarnationProof, NodeRegistrationFact, prove_current_incarnation,
 };
@@ -218,6 +222,15 @@ pub struct SourceObservation {
     pub semantic_facts: Vec<u8>,
 }
 
+impl SourceObservation {
+    /// The key of a fresh signing trust, whose guard is published with it.
+    fn fresh_trust_key(&self) -> Option<&str> {
+        self.subject
+            .signing_key_id()
+            .filter(|_| self.operation == NativeSourceOperation::ReadFreshSigningTrustV1)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingPublication {
     pub slot_id: i16,
@@ -278,7 +291,7 @@ fn valid_descriptor(value: &DescriptorRegistration) -> bool {
         && value.installed_at >= 0
 }
 
-fn valid_observation(value: &SourceObservation) -> bool {
+pub(super) fn valid_observation(value: &SourceObservation) -> bool {
     valid_source_authority(&value.source_authority)
         && value.subject.valid_strings()
         && value.subject.valid_for(value.operation)
@@ -289,12 +302,45 @@ fn valid_observation(value: &SourceObservation) -> bool {
         && value.semantic_facts.len() <= HTTP_BODY_BYTES
 }
 
+/// The lock of the fresh signing trust, held until the transaction ends. Every login
+/// reads the trust rows, so shared row locks alone could hold a revocation up for ever:
+/// a new shared lock may pass a writer that waits. This lock has a fair queue. It is
+/// taken before the registration row and the rows it covers. It also covers a
+/// first row, which nobody can lock yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TrustLock {
+    /// A login that reads the trust.
+    Shared,
+    /// Whoever writes the trust floor or its guard.
+    Exclusive,
+}
+
+pub(super) async fn lock_fresh_trust(
+    tx: &mut Transaction<'_, Postgres>,
+    lock: TrustLock,
+) -> Result<()> {
+    sqlx::query(match lock {
+        TrustLock::Shared => {
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:fresh-signing-trust', 0))"
+        }
+        TrustLock::Exclusive => {
+            "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:fresh-signing-trust', 0))"
+        }
+    })
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Database-visible custody fence shared by every native-source mutation and
 /// reconciliation read. The caller must prove possession of the exact current
 /// #415 incarnation (share-locked until commit, so a concurrent revoke or
 /// supersession serializes with this transaction) and be the durable custody
 /// holder. Process-local state, a retained fact or persisted source state alone
 /// never establishes custody.
+///
+/// It is alone with the source. A pass that only accepts observations or reads
+/// floors shares the row instead ([`require_custody`]).
 pub(super) async fn fence_custody(
     tx: &mut Transaction<'_, Postgres>,
     custody: &NodeIncarnationProof,
@@ -302,11 +348,29 @@ pub(super) async fn fence_custody(
     if !prove_current_incarnation(tx, custody).await? {
         return Err(DurabilityError::Unavailable);
     }
+    require_custody(tx, custody, RowLock::Update).await
+}
+
+/// The registration row names `custody` as the holder. The caller has proven that
+/// incarnation in this transaction. With `Share` the custody cannot move until the
+/// commit, but other passes accept beside this one: each floor then has its own row
+/// lock, and the fresh trust its [`TrustLock`].
+pub(super) async fn require_custody(
+    tx: &mut Transaction<'_, Postgres>,
+    custody: &NodeIncarnationProof,
+    lock: RowLock,
+) -> Result<()> {
     let custody = custody.fact();
-    let holder = sqlx::query(
-        "SELECT uuid_send(custody_node_id), custody_registration_revision::text \
-         FROM game_durability_native_source_registration WHERE registration_id=1 FOR UPDATE",
-    )
+    let holder = sqlx::query(match lock {
+        RowLock::Share => {
+            "SELECT uuid_send(custody_node_id), custody_registration_revision::text \
+             FROM game_durability_native_source_registration WHERE registration_id=1 FOR SHARE"
+        }
+        RowLock::Update => {
+            "SELECT uuid_send(custody_node_id), custody_registration_revision::text \
+             FROM game_durability_native_source_registration WHERE registration_id=1 FOR UPDATE"
+        }
+    })
     .fetch_optional(&mut **tx)
     .await?
     .ok_or(DurabilityError::Unavailable)?;
@@ -320,6 +384,137 @@ pub(super) async fn fence_custody(
         || revision != custody.registration_revision().to_string()
     {
         return Err(DurabilityError::Unavailable);
+    }
+    Ok(())
+}
+
+/// Append one observation to the immutable history, under the custody fence.
+async fn insert_observation(
+    tx: &mut Transaction<'_, Postgres>,
+    observation: &SourceObservation,
+) -> Result<()> {
+    sqlx::query("INSERT INTO game_durability_native_source_observation_history (registration_id,source_authority,operation,floor_subject,observation_subject,signing_key_id,source_revision,decision_identity,observed_at,semantic_facts) VALUES (1,$1,$2,$3,$4,$5,$6::text::numeric(20,0),$7,$8,$9)")
+        .bind(&observation.source_authority)
+        .bind(observation.operation.as_str())
+        .bind(observation.subject.floor_key())
+        .bind(observation.subject.observation_key())
+        .bind(observation.subject.signing_key_id())
+        .bind(observation.source_revision.to_string())
+        .bind(&observation.decision_identity)
+        .bind(observation.observed_at)
+        .bind(&observation.semantic_facts)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// A fresh-trust observation that arrives after a newer one of the key set. The
+/// floor stays, because the set may not roll back. If it is still the newest
+/// observation of its own key it is kept, since it may revoke that key; the
+/// result says whether it was kept. An older one of its key writes nothing. The
+/// same revision with other content stays an error.
+async fn retain_overtaken_trust(
+    tx: &mut Transaction<'_, Postgres>,
+    observation: &SourceObservation,
+    key_id: &str,
+) -> Result<bool> {
+    let floor_subject = observation.subject.floor_key();
+    let exact: Option<bool> = sqlx::query_scalar(
+        "SELECT operation=$4 AND observation_subject=$5 AND decision_identity=$6 \
+           AND observed_at=$7 AND semantic_facts=$8 \
+         FROM game_durability_native_source_observation_history \
+         WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2 \
+           AND source_revision=$3::text::numeric(20,0)",
+    )
+    .bind(&observation.source_authority)
+    .bind(&floor_subject)
+    .bind(observation.source_revision.to_string())
+    .bind(observation.operation.as_str())
+    .bind(observation.subject.observation_key())
+    .bind(&observation.decision_identity)
+    .bind(observation.observed_at)
+    .bind(&observation.semantic_facts)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match exact {
+        Some(true) => return Ok(false),
+        Some(false) => return Err(DurabilityError::Unavailable),
+        None => {}
+    }
+    let newer: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_native_source_observation_history \
+         WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2 \
+           AND signing_key_id=$3 AND source_revision>$4::text::numeric(20,0))",
+    )
+    .bind(&observation.source_authority)
+    .bind(&floor_subject)
+    .bind(key_id)
+    .bind(observation.source_revision.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
+    if !newer {
+        insert_observation(tx, observation).await?;
+    }
+    Ok(!newer)
+}
+
+/// Accept one valid observation in the caller's transaction, which holds the
+/// custody, and before it the admission relation locks and the exclusive trust lock
+/// for a fresh signing trust. The caller commits only on `Ok`.
+pub(super) async fn accept_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    root: DurabilityRoot,
+    observation: &SourceObservation,
+) -> Result<()> {
+    let operation = observation.operation.as_str();
+    let floor_subject = observation.subject.floor_key();
+    let observation_subject = observation.subject.observation_key();
+    let signing_key_id = observation.subject.signing_key_id();
+    let fresh_trust_key = observation.fresh_trust_key();
+    let registered = sqlx::query_scalar::<_, String>("SELECT source_authority FROM game_durability_native_source_registration WHERE registration_id=1 FOR SHARE")
+        .fetch_optional(&mut **tx).await?.ok_or(DurabilityError::Unavailable)?;
+    if registered != observation.source_authority {
+        return Err(DurabilityError::Unavailable);
+    }
+    let row = sqlx::query("SELECT source_revision::text,operation,observation_subject,decision_identity,observed_at,semantic_facts FROM game_durability_native_source_floors WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2 FOR UPDATE")
+        .bind(&observation.source_authority).bind(&floor_subject).fetch_optional(&mut **tx).await?;
+    if let Some(row) = row {
+        let revision: u64 = row
+            .try_get::<String, _>(0)
+            .map_err(|_| DurabilityError::InvalidStoredState)?
+            .parse()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let exact = row.try_get::<String, _>(1).ok().as_deref() == Some(operation)
+            && row.try_get::<String, _>(2).ok().as_deref() == Some(observation_subject.as_str())
+            && row.try_get::<String, _>(3).ok().as_deref()
+                == Some(observation.decision_identity.as_str())
+            && row.try_get::<i64, _>(4).ok() == Some(observation.observed_at)
+            && row.try_get::<Vec<u8>, _>(5).ok().as_deref()
+                == Some(observation.semantic_facts.as_slice());
+        if observation.source_revision < revision
+            && let Some(key_id) = fresh_trust_key
+        {
+            if retain_overtaken_trust(tx, observation, key_id).await? {
+                publish_accepted_trust(tx, root, key_id).await?;
+            }
+            return Ok(());
+        }
+        if observation.source_revision < revision
+            || (observation.source_revision == revision && !exact)
+        {
+            return Err(DurabilityError::Unavailable);
+        }
+        if observation.source_revision == revision {
+            return Ok(());
+        }
+        insert_observation(tx, observation).await?;
+        sqlx::query("UPDATE game_durability_native_source_floors SET operation=$3,observation_subject=$4,signing_key_id=$5,source_revision=$6::text::numeric(20,0),decision_identity=$7,observed_at=$8,semantic_facts=$9 WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2").bind(&observation.source_authority).bind(&floor_subject).bind(operation).bind(&observation_subject).bind(signing_key_id).bind(observation.source_revision.to_string()).bind(&observation.decision_identity).bind(observation.observed_at).bind(&observation.semantic_facts).execute(&mut **tx).await?;
+    } else {
+        insert_observation(tx, observation).await?;
+        sqlx::query("INSERT INTO game_durability_native_source_floors (registration_id,source_authority,operation,floor_subject,observation_subject,signing_key_id,source_revision,decision_identity,observed_at,semantic_facts) VALUES (1,$1,$2,$3,$4,$5,$6::text::numeric(20,0),$7,$8,$9)").bind(&observation.source_authority).bind(operation).bind(&floor_subject).bind(&observation_subject).bind(signing_key_id).bind(observation.source_revision.to_string()).bind(&observation.decision_identity).bind(observation.observed_at).bind(&observation.semantic_facts).execute(&mut **tx).await?;
+    }
+    if let Some(key_id) = fresh_trust_key {
+        publish_accepted_trust(tx, root, key_id).await?;
     }
     Ok(())
 }
@@ -492,6 +687,11 @@ impl DurabilityRoot {
         })).await
     }
 
+    /// Accept one authenticated observation into S2.
+    ///
+    /// A fresh signing trust is shared by all logins. Its guard is published in
+    /// this transaction, and an observation that a newer one of the set overtook
+    /// is no error (see `retain_overtaken_trust`).
     pub async fn accept_native_source_observation(
         &self,
         custody: &NodeIncarnationProof,
@@ -501,35 +701,29 @@ impl DurabilityRoot {
         if !valid_observation(&observation) {
             return Err(DurabilityError::Unavailable);
         }
-        let operation = observation.operation.as_str();
-        let floor_subject = observation.subject.floor_key();
-        let observation_subject = observation.subject.observation_key();
-        let signing_key_id = observation.subject.signing_key_id().map(str::to_owned);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            fence_custody(&mut tx, &custody).await?;
-            let registered = sqlx::query_scalar::<_, String>("SELECT source_authority FROM game_durability_native_source_registration WHERE registration_id=1 FOR UPDATE")
-                .fetch_optional(&mut *tx).await?.ok_or(DurabilityError::Unavailable)?;
-            if registered != observation.source_authority { return Err(DurabilityError::Unavailable); }
-            let row = sqlx::query("SELECT source_revision::text,operation,observation_subject,decision_identity,observed_at,semantic_facts FROM game_durability_native_source_floors WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2 FOR UPDATE")
-                .bind(&observation.source_authority).bind(&floor_subject).fetch_optional(&mut *tx).await?;
-            if let Some(row) = row {
-                let revision: u64 = row.try_get::<String,_>(0).map_err(|_| DurabilityError::InvalidStoredState)?.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
-                let exact = row.try_get::<String,_>(1).ok().as_deref() == Some(operation)
-                    && row.try_get::<String,_>(2).ok().as_deref() == Some(observation_subject.as_str())
-                    && row.try_get::<String,_>(3).ok().as_deref() == Some(observation.decision_identity.as_str())
-                    && row.try_get::<i64,_>(4).ok() == Some(observation.observed_at)
-                    && row.try_get::<Vec<u8>,_>(5).ok().as_deref() == Some(observation.semantic_facts.as_slice());
-                if observation.source_revision < revision || (observation.source_revision == revision && !exact) { return Err(DurabilityError::Unavailable); }
-                if observation.source_revision == revision { return commit_semantic_transaction(tx, deadline).await; }
-                sqlx::query("INSERT INTO game_durability_native_source_observation_history (registration_id,source_authority,operation,floor_subject,observation_subject,signing_key_id,source_revision,decision_identity,observed_at,semantic_facts) VALUES (1,$1,$2,$3,$4,$5,$6::text::numeric(20,0),$7,$8,$9)").bind(&observation.source_authority).bind(operation).bind(&floor_subject).bind(&observation_subject).bind(signing_key_id.as_deref()).bind(observation.source_revision.to_string()).bind(&observation.decision_identity).bind(observation.observed_at).bind(&observation.semantic_facts).execute(&mut *tx).await?;
-                sqlx::query("UPDATE game_durability_native_source_floors SET operation=$3,observation_subject=$4,signing_key_id=$5,source_revision=$6::text::numeric(20,0),decision_identity=$7,observed_at=$8,semantic_facts=$9 WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2").bind(&observation.source_authority).bind(&floor_subject).bind(operation).bind(&observation_subject).bind(signing_key_id.as_deref()).bind(observation.source_revision.to_string()).bind(&observation.decision_identity).bind(observation.observed_at).bind(&observation.semantic_facts).execute(&mut *tx).await?;
-            } else {
-                sqlx::query("INSERT INTO game_durability_native_source_observation_history (registration_id,source_authority,operation,floor_subject,observation_subject,signing_key_id,source_revision,decision_identity,observed_at,semantic_facts) VALUES (1,$1,$2,$3,$4,$5,$6::text::numeric(20,0),$7,$8,$9)").bind(&observation.source_authority).bind(operation).bind(&floor_subject).bind(&observation_subject).bind(signing_key_id.as_deref()).bind(observation.source_revision.to_string()).bind(&observation.decision_identity).bind(observation.observed_at).bind(&observation.semantic_facts).execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO game_durability_native_source_floors (registration_id,source_authority,operation,floor_subject,observation_subject,signing_key_id,source_revision,decision_identity,observed_at,semantic_facts) VALUES (1,$1,$2,$3,$4,$5,$6::text::numeric(20,0),$7,$8,$9)").bind(&observation.source_authority).bind(operation).bind(&floor_subject).bind(&observation_subject).bind(signing_key_id.as_deref()).bind(observation.source_revision.to_string()).bind(&observation.decision_identity).bind(observation.observed_at).bind(&observation.semantic_facts).execute(&mut *tx).await?;
-            }
-            commit_semantic_transaction(tx, deadline).await
-        })).await
+        let root = self.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    // The one lock order: admission relations, incarnation, trust lock,
+                    // registration row, floor, guard.
+                    let trust = observation.fresh_trust_key().is_some();
+                    if trust {
+                        lock_admission_relations(&mut tx).await?;
+                    }
+                    if !prove_current_incarnation(&mut tx, &custody).await? {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    if trust {
+                        lock_fresh_trust(&mut tx, TrustLock::Exclusive).await?;
+                    }
+                    require_custody(&mut tx, &custody, RowLock::Share).await?;
+                    accept_locked(&mut tx, root, &observation).await?;
+                    commit_semantic_transaction(tx, deadline).await
+                })
+            })
+            .await
     }
 
     pub async fn checkpoint_native_source_publication(

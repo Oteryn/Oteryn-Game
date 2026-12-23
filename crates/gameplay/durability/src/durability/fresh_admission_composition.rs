@@ -4,7 +4,8 @@
 //! owning durable source, never from a caller-supplied claim:
 //!
 //! - Platform account security and fresh signing trust: the S2 native-source
-//!   floors. `SourceObservation::semantic_facts` holds the exact authenticated
+//!   floor of the account and the newest observation of the signing key.
+//!   `SourceObservation::semantic_facts` holds the exact authenticated
 //!   S1 response body, which is re-decoded here with the exact S1 decoder
 //!   against the registered source authority and the request binding;
 //! - Character owner/world/lifecycle: #414 Character Authority;
@@ -17,11 +18,12 @@
 //! sealed, already-resolved snapshot for the current assigned Channel holder;
 //! it implements the Foundation source traits without database waits. The
 //! durable commit (`DurabilityRoot::commit_composed_fresh_admission`) re-locks every guard, so a
-//! snapshot never outlives a concurrent owner change.
+//! snapshot never outlives a concurrent owner change. All logins share the
+//! signing trust, so a newer observation of it that says the same is no change.
 
 use crate::durability::db::commit_semantic_read;
 use super::admission_authority_guards::{
-    AdmissionGuardStore, GuardPublicationDisposition, encode_guard,
+    AdmissionGuardStore, GuardPublicationDisposition, RowLock, encode_guard,
 };
 use super::character_authority::{
     CharacterAuthorityRecord, ReconciledCharacterAuthority, load_current_character,
@@ -33,7 +35,10 @@ use super::fresh_admission::{
     CurrentCapabilityCheck, FreshAdmissionCheck, FreshAdmissionDecision, FreshAdmissionStore,
     FreshReconciliation, OwnerRevalidation,
 };
-use super::native_admission_source::fence_custody;
+use super::native_admission_source::{
+    NativeSourceOperation, NativeSourceSubject, SourceObservation, TrustLock, accept_locked,
+    lock_fresh_trust, require_custody, valid_observation,
+};
 use super::runtime_scope_assignment::{
     AssignmentState, NodeIncarnationProof, channel_scope, load_assignment,
     prove_current_incarnation, require_history_matches_high_water, scope_key, writer_high_water,
@@ -47,7 +52,7 @@ use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityPublicationCurrentSourceV1, AdmissionAuthorityPublicationErrorV1,
     AdmissionAuthorityPublicationV1, AdmissionClaimOwningSourceV1,
     AdmissionClaimTransitionEvidenceV1, AdmissionPublicationPreconditionV1,
-    AdmissionPublicationPurposeV1, AdmissionPublicationSourceV1,
+    AdmissionPublicationPurposeV1, AdmissionPublicationSourceV1, guard_row_still_holds,
 };
 use crate::foundation::fnd04_verifier::{
     FreshAccountSecurityObservationV1, FreshCurrentEvidence, FreshDurabilityCurrentSourceV1,
@@ -62,6 +67,7 @@ use crate::foundation::{
     ChannelId, CharacterId, Fnd04ConsumerError, Fnd04EvidenceError, Fnd04EvidenceScope,
     PRE_ADMISSION_PROFILE, RuntimeScopeRefV1, WorldId,
 };
+use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 
 type Result<T> = std::result::Result<T, DurabilityError>;
@@ -97,11 +103,15 @@ impl FreshAdmissionSubject {
             },
             AdmissionAuthorityGuardKeyV1::Character(self.character_id),
             AdmissionAuthorityGuardKeyV1::Runtime(self.runtime_scope()),
-            AdmissionAuthorityGuardKeyV1::SigningTrust {
-                key_id: self.signing_key_id.clone(),
-                profile: PRE_ADMISSION_PROFILE.into(),
-            },
+            trust_key(&self.signing_key_id),
         ]
+    }
+}
+
+fn trust_key(key_id: &str) -> AdmissionAuthorityGuardKeyV1 {
+    AdmissionAuthorityGuardKeyV1::SigningTrust {
+        key_id: key_id.into(),
+        profile: PRE_ADMISSION_PROFILE.into(),
     }
 }
 
@@ -127,35 +137,21 @@ fn length_bound_tuple(prefix: &str, values: &[&str]) -> String {
     result
 }
 
-/// Read the S2 floor and re-decode its exact stored response body. Any
-/// mismatch between the stored metadata and the decoded body fails closed.
-/// The registration row is held `FOR SHARE` until commit: the S2 writer
-/// advances floors only under `FOR UPDATE` on it, so no floor can move
-/// between this read and the caller's commit.
-async fn load_floor(
-    tx: &mut Transaction<'_, Postgres>,
-    request: &Request<'_>,
-    floor_subject: &str,
-    expected_key_id: Option<&str>,
-) -> Result<Option<SourceFloor>> {
-    let registered: String = sqlx::query_scalar(
+/// The registered source authority. The registration row is held `FOR SHARE`
+/// until commit, so neither the custody nor the descriptor moves before that. An
+/// earlier release accepts only under `FOR UPDATE` on it, so it waits as well.
+async fn registered_source(tx: &mut Transaction<'_, Postgres>) -> Result<String> {
+    sqlx::query_scalar(
         "SELECT source_authority FROM game_durability_native_source_registration WHERE registration_id = 1 FOR SHARE",
     )
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or(DurabilityError::Unavailable)?;
-    let Some(row) = sqlx::query(
-        "SELECT source_revision::text, decision_identity, observed_at, semantic_facts, signing_key_id \
-         FROM game_durability_native_source_floors \
-         WHERE registration_id = 1 AND source_authority = $1 AND floor_subject = $2",
-    )
-    .bind(&registered)
-    .bind(floor_subject)
-    .fetch_optional(&mut **tx)
-    .await?
-    else {
-        return Ok(None);
-    };
+    .ok_or(DurabilityError::Unavailable)
+}
+
+/// Re-decode the exact stored response body of one observation. Any mismatch
+/// between the stored metadata and the decoded body fails closed.
+fn decode_floor(row: &PgRow, request: &Request<'_>, registered: String) -> Result<SourceFloor> {
     let invalid = |_| DurabilityError::InvalidStoredState;
     let revision: u64 = row
         .try_get::<String, _>(0)
@@ -165,10 +161,6 @@ async fn load_floor(
     let decision: String = row.try_get(1).map_err(invalid)?;
     let observed_at: i64 = row.try_get(2).map_err(invalid)?;
     let body: Vec<u8> = row.try_get(3).map_err(invalid)?;
-    let key_id: Option<String> = row.try_get(4).map_err(invalid)?;
-    if key_id.as_deref() != expected_key_id {
-        return Ok(None);
-    }
     let Ok(Response::Observed(observation)) = decode_response(request, &registered, &body) else {
         return Err(DurabilityError::InvalidStoredState);
     };
@@ -179,16 +171,17 @@ async fn load_floor(
     {
         return Err(DurabilityError::InvalidStoredState);
     }
-    Ok(Some(SourceFloor {
+    Ok(SourceFloor {
         source_authority: registered,
         source_revision: revision,
         decision_identity: decision,
         observed_at,
         clock_uncertainty_seconds: observation.clock_uncertainty_seconds,
         facts: observation.facts,
-    }))
+    })
 }
 
+/// The current S2 floor of one account, held until commit.
 async fn account_floor(
     tx: &mut Transaction<'_, Postgres>,
     account_id: &str,
@@ -199,9 +192,36 @@ async fn account_floor(
         purpose: ACCOUNT_PURPOSE,
         scope: ACCOUNT_SCOPE,
     };
-    load_floor(tx, &request, &format!("account:{account_id}"), None).await
+    let registered = registered_source(tx).await?;
+    sqlx::query(
+        "SELECT source_revision::text, decision_identity, observed_at, semantic_facts \
+         FROM game_durability_native_source_floors \
+         WHERE registration_id = 1 AND source_authority = $1 AND floor_subject = $2 \
+           AND signing_key_id IS NULL FOR SHARE",
+    )
+    .bind(&registered)
+    .bind(format!("account:{account_id}"))
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(|row| decode_floor(&row, &request, registered))
+    .transpose()
 }
 
+/// The newest observation of one signing key. Migration 5212 gives this search
+/// its index, so an unknown key costs one step and not a walk of the history. The
+/// order names the table: a bare `source_revision` is the text of the output column,
+/// which puts 9 after 10 and cannot use the index.
+const NEWEST_TRUST_OBSERVATION: &str = "SELECT source_revision::text, decision_identity, observed_at, semantic_facts \
+     FROM game_durability_native_source_observation_history AS history \
+     WHERE registration_id = 1 AND source_authority = $1 AND floor_subject = $2 \
+       AND signing_key_id = $3 \
+     ORDER BY history.source_revision DESC LIMIT 1";
+
+/// The current fresh signing trust of one key. The floor row is shared by all
+/// keys of the set and holds only the last observed one, so during a key change
+/// logins with the old and the new key would push each other out of it. The
+/// history holds the newest observation of each key. The caller holds the trust
+/// lock, so no newer one can appear before its commit.
 async fn trust_floor(
     tx: &mut Transaction<'_, Postgres>,
     key_id: &str,
@@ -215,7 +235,15 @@ async fn trust_floor(
         "trust",
         &[FRESH_ISSUER, PRE_ADMISSION_PROFILE, FRESH_KEY_PURPOSE],
     );
-    load_floor(tx, &request, &subject, Some(key_id)).await
+    let registered = registered_source(tx).await?;
+    sqlx::query(NEWEST_TRUST_OBSERVATION)
+        .bind(&registered)
+        .bind(subject)
+        .bind(key_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .map(|row| decode_floor(&row, &request, registered))
+        .transpose()
 }
 
 fn security_observation(
@@ -526,6 +554,320 @@ async fn transfer_scope_claims_in_transaction(
         .await
 }
 
+/// The SigningTrust guard change for `trust`, or none when the guard already
+/// carries that observation.
+fn trust_change(
+    key: AdmissionAuthorityGuardKeyV1,
+    trust: SourceFloor,
+    prior: Option<&AdmissionAuthorityPublicationChangeV1>,
+) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
+    let Facts::Trust {
+        trusted,
+        public_key,
+    } = trust.facts
+    else {
+        return Err(DurabilityError::InvalidStoredState);
+    };
+    if prior.is_some_and(|prior| {
+        prior.source.authority == trust.source_authority
+            && prior.source.source_revision == trust.source_revision
+    }) {
+        return Ok(None);
+    }
+    let (precondition, publication_revision) = successor_precondition(prior)?;
+    Ok(Some(AdmissionAuthorityPublicationChangeV1 {
+        key,
+        // The fixed fresh-trust guard carries the Platform provenance itself;
+        // the verifier binds it exactly.
+        source: AdmissionPublicationSourceV1 {
+            authority: trust.source_authority,
+            purpose: AdmissionPublicationPurposeV1::FixedFreshSigningTrust,
+            source_revision: trust.source_revision,
+            decision_identity: trust.decision_identity,
+            source_observed_at: trust.observed_at,
+            clock_uncertainty_seconds: trust.clock_uncertainty_seconds,
+        },
+        precondition,
+        publication_revision,
+        state: AdmissionAuthorityGuardStateV1::SigningTrust {
+            public_key,
+            trusted,
+        },
+    }))
+}
+
+/// Persist prepared guard changes under the relation locks. `None` means that
+/// the changes are not admissible at `now`; nothing is written then, nor for
+/// any disposition other than `Applied`.
+async fn persist_publication(
+    tx: &mut Transaction<'_, Postgres>,
+    store: &AdmissionGuardStore,
+    changes: Vec<AdmissionAuthorityPublicationChangeV1>,
+    current: &[Option<AdmissionAuthorityPublicationChangeV1>],
+    now: i64,
+) -> Result<Option<GuardPublicationDisposition>> {
+    let Ok(request) = AdmissionAuthorityPublicationV1::prepare(&Resolved(changes), now) else {
+        return Ok(None);
+    };
+    if let Err(error) = request.validate_locked(current) {
+        return Ok(Some(
+            if error == AdmissionAuthorityPublicationErrorV1::Stale {
+                GuardPublicationDisposition::Stale
+            } else {
+                GuardPublicationDisposition::Conflict
+            },
+        ));
+    }
+    if !store
+        .successor_history_available(tx, request.changes(), current)
+        .await?
+    {
+        return Ok(Some(GuardPublicationDisposition::Conflict));
+    }
+    let encoded: Vec<_> = request
+        .changes()
+        .iter()
+        .map(|change| encode_guard(change, MAX_ADMISSION_GUARD_BYTES))
+        .collect::<Result<_>>()?;
+    store
+        .persist_locked(tx, request.changes(), current, &encoded)
+        .await?;
+    Ok(Some(GuardPublicationDisposition::Applied))
+}
+
+/// Publish the SigningTrust guard of `key_id` in the transaction that accepted
+/// its observation, so no login ever sees the one without the other. The caller
+/// holds the admission relation locks, the exclusive trust lock and the custody.
+///
+/// An observation that cannot become a guard, for example one replayed after its
+/// five seconds, leaves the guard behind. The observation itself must still be
+/// kept, because it may be a revocation. Composition requires the two to agree,
+/// so logins with that key are refused until the guard is published: the login's own
+/// publication tries the same observation again with the node clock, so a Platform
+/// clock slightly ahead heals without a newer observation.
+pub(super) async fn publish_accepted_trust(
+    tx: &mut Transaction<'_, Postgres>,
+    root: DurabilityRoot,
+    key_id: &str,
+) -> Result<()> {
+    let trust = match trust_floor(tx, key_id).await {
+        Ok(Some(trust)) => trust,
+        Ok(None) | Err(DurabilityError::InvalidStoredState) => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let store = AdmissionGuardStore::from_root(root);
+    let key = trust_key(key_id);
+    let prior = store.load_row_locked(tx, &key, RowLock::Update).await?;
+    let Some(change) = trust_change(key, trust, prior.as_ref())? else {
+        return Ok(());
+    };
+    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(&mut **tx)
+        .await?;
+    persist_publication(tx, &store, vec![change], &[prior], now).await?;
+    Ok(())
+}
+
+type Guard = AdmissionAuthorityPublicationChangeV1;
+
+/// The rows of one subject, locked until commit.
+struct SubjectRows {
+    record: CharacterAuthorityRecord,
+    account: Option<Guard>,
+    character: Option<Guard>,
+    runtime: Option<Guard>,
+}
+
+/// Lock and read the rows of `subject` that belong to it alone, then the ones it
+/// shares with the Channel. The trust lock and the source rows come after them.
+/// The caller holds the admission relation locks. `guards` is the lock of the
+/// Account and the Character guard.
+async fn lock_subject(
+    tx: &mut Transaction<'_, Postgres>,
+    store: &AdmissionGuardStore,
+    recovery: &CharacterRecoveryFenceV1,
+    holder: &NodeIncarnationProof,
+    subject: &FreshAdmissionSubject,
+    guards: RowLock,
+) -> Result<SubjectRows> {
+    let record = load_current_character(tx, recovery, *subject.character_id.as_bytes())
+        .await?
+        .ok_or(DurabilityError::Unavailable)?;
+    if !owned_by(&record, subject) {
+        return Err(DurabilityError::Unavailable);
+    }
+    let [account_key, character_key, runtime_key, _] = subject.keys();
+    let account = store.load_row_locked(tx, &account_key, guards).await?;
+    let character = store.load_row_locked(tx, &character_key, guards).await?;
+    if !prove_current_incarnation(tx, holder).await? {
+        return Err(DurabilityError::Unavailable);
+    }
+    // Whoever moves the assignment also writes this guard, so it holds both.
+    let runtime = store
+        .load_row_locked(tx, &runtime_key, RowLock::Share)
+        .await?;
+    Ok(SubjectRows {
+        record,
+        account,
+        character,
+        runtime,
+    })
+}
+
+/// The S2 floors of one subject and the guard of its signing key.
+struct SubjectSources {
+    account: SourceFloor,
+    trust: SourceFloor,
+    trust_guard: Option<Guard>,
+}
+
+/// Read them under the trust lock `trust`, which the caller took after
+/// [`lock_subject`].
+async fn load_sources(
+    tx: &mut Transaction<'_, Postgres>,
+    store: &AdmissionGuardStore,
+    subject: &FreshAdmissionSubject,
+    trust: TrustLock,
+) -> Result<SubjectSources> {
+    let guard = match trust {
+        TrustLock::Shared => RowLock::Share,
+        TrustLock::Exclusive => RowLock::Update,
+    };
+    Ok(SubjectSources {
+        account: account_floor(tx, &subject.account_id)
+            .await?
+            .ok_or(DurabilityError::Unavailable)?,
+        trust: trust_floor(tx, &subject.signing_key_id)
+            .await?
+            .ok_or(DurabilityError::Unavailable)?,
+        trust_guard: store
+            .load_row_locked(tx, &trust_key(&subject.signing_key_id), guard)
+            .await?,
+    })
+}
+
+/// What a publication pass found out.
+enum Published {
+    Done(GuardPublicationDisposition),
+    /// The guard of the signing key lags behind its floor, and this pass holds the
+    /// trust lock only shared. Nothing was written; it runs again with the lock alone.
+    TrustBehind,
+}
+
+/// Publish the Account, Character and SigningTrust guards of `subject` that lag
+/// behind their owners, and keep `rows` and `sources` equal to what is stored. The
+/// caller holds the custody and locked `rows` for update, and commits only for
+/// `Applied` and `Existing`; nothing is written for another result.
+async fn publish_subject_guards(
+    tx: &mut Transaction<'_, Postgres>,
+    store: &AdmissionGuardStore,
+    subject: &FreshAdmissionSubject,
+    rows: &mut SubjectRows,
+    sources: &mut SubjectSources,
+    trust_lock: TrustLock,
+    now: i64,
+) -> Result<Published> {
+    let [account_key, character_key, _, trust_key] = subject.keys();
+    let account = &sources.account;
+    let mut changes = Vec::with_capacity(3);
+    let mut current = Vec::with_capacity(3);
+
+    let prior = rows.account.clone();
+    let unchanged = matches!(
+        prior.as_ref().map(|prior| &prior.state),
+        Some(AdmissionAuthorityGuardStateV1::Account { security, .. })
+            if security.provenance.source_authority == account.source_authority
+                && security.provenance.source_revision == account.source_revision
+    );
+    if !unchanged {
+        let presence = match prior.as_ref().map(|prior| &prior.state) {
+            None => None,
+            Some(AdmissionAuthorityGuardStateV1::Account { presence, .. }) => *presence,
+            Some(_) => return Err(DurabilityError::InvalidStoredState),
+        };
+        let (precondition, publication_revision) = successor_precondition(prior.as_ref())?;
+        changes.push(AdmissionAuthorityPublicationChangeV1 {
+            key: account_key,
+            source: composition_source(
+                AdmissionPublicationPurposeV1::AccountSecurityAndPresence,
+                prior.as_ref(),
+                "account-security",
+                now,
+            )?,
+            precondition,
+            publication_revision,
+            state: AdmissionAuthorityGuardStateV1::Account {
+                security: security_observation(&subject.account_id, account, publication_revision)?,
+                presence,
+            },
+        });
+        current.push(prior);
+    }
+
+    match rows.character.as_ref().map(|prior| &prior.state) {
+        None => {
+            changes.push(AdmissionAuthorityPublicationChangeV1 {
+                key: character_key,
+                source: composition_source(
+                    AdmissionPublicationPurposeV1::CharacterOwnershipAndLease,
+                    None,
+                    "character-authority",
+                    now,
+                )?,
+                precondition: AdmissionPublicationPreconditionV1::Bootstrap {
+                    restored_publication_high_water: Some(0),
+                },
+                publication_revision: 1,
+                state: AdmissionAuthorityGuardStateV1::Character {
+                    account_id: subject.account_id.clone(),
+                    world_id: subject.world_id,
+                    // Only an active (lifecycle 1) Character is loaded.
+                    eligible: true,
+                    lease_generation: 1,
+                    holder: None,
+                },
+            });
+            current.push(None);
+        }
+        // Ownership services must reconcile the guard before admission.
+        Some(AdmissionAuthorityGuardStateV1::Character {
+            account_id,
+            world_id,
+            ..
+        }) if *account_id == subject.account_id && *world_id == subject.world_id => {}
+        Some(_) => return Err(DurabilityError::InvalidStoredState),
+    }
+
+    let prior = sources.trust_guard.clone();
+    if let Some(change) = trust_change(trust_key, sources.trust.clone(), prior.as_ref())? {
+        if trust_lock == TrustLock::Shared {
+            return Ok(Published::TrustBehind);
+        }
+        changes.push(change);
+        current.push(prior);
+    }
+
+    if changes.is_empty() {
+        return Ok(Published::Done(GuardPublicationDisposition::Existing));
+    }
+    let disposition = persist_publication(tx, store, changes.clone(), &current, now)
+        .await?
+        .ok_or(DurabilityError::Unavailable)?;
+    if disposition == GuardPublicationDisposition::Applied {
+        for change in changes {
+            match change.key {
+                AdmissionAuthorityGuardKeyV1::Account { .. } => rows.account = Some(change),
+                AdmissionAuthorityGuardKeyV1::Character(_) => rows.character = Some(change),
+                AdmissionAuthorityGuardKeyV1::Runtime(_) => rows.runtime = Some(change),
+                AdmissionAuthorityGuardKeyV1::SigningTrust { .. } => {
+                    sources.trust_guard = Some(change);
+                }
+            }
+        }
+    }
+    Ok(Published::Done(disposition))
+}
+
 impl DurabilityRoot {
     /// Publish the Account (security), SigningTrust and Character admission
     /// guards for one subject from the real owners, under the S2 custody fence.
@@ -552,172 +894,156 @@ impl DurabilityRoot {
                     // S2 registration row (composition and commit read it
                     // `FOR SHARE` after the relation locks).
                     lock_admission_relations(&mut tx).await?;
-                    fence_custody(&mut tx, &custody).await?;
                     let store = AdmissionGuardStore::from_root(root);
-                    let [account_key, character_key, _, trust_key] = subject.keys();
-                    let account = account_floor(&mut tx, &subject.account_id)
-                        .await?
-                        .ok_or(DurabilityError::Unavailable)?;
-                    let trust = trust_floor(&mut tx, &subject.signing_key_id)
-                        .await?
-                        .ok_or(DurabilityError::Unavailable)?;
-                    let record = load_current_character(
+                    let mut rows = lock_subject(
                         &mut tx,
+                        &store,
                         &recovery,
-                        *subject.character_id.as_bytes(),
+                        &custody,
+                        &subject,
+                        RowLock::Update,
+                    )
+                    .await?;
+                    let trust = TrustLock::Exclusive;
+                    lock_fresh_trust(&mut tx, trust).await?;
+                    require_custody(&mut tx, &custody, RowLock::Share).await?;
+                    let mut sources = load_sources(&mut tx, &store, &subject, trust).await?;
+                    let Published::Done(disposition) = publish_subject_guards(
+                        &mut tx,
+                        &store,
+                        &subject,
+                        &mut rows,
+                        &mut sources,
+                        trust,
+                        now,
                     )
                     .await?
-                    .ok_or(DurabilityError::Unavailable)?;
-                    if !owned_by(&record, &subject) {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let mut changes = Vec::with_capacity(3);
-                    let mut current = Vec::with_capacity(3);
-
-                    let prior = store.load_locked(&mut tx, &account_key).await?;
-                    let unchanged = matches!(
-                        prior.as_ref().map(|prior| &prior.state),
-                        Some(AdmissionAuthorityGuardStateV1::Account { security, .. })
-                            if security.provenance.source_authority == account.source_authority
-                                && security.provenance.source_revision == account.source_revision
-                    );
-                    if !unchanged {
-                        let presence = match prior.as_ref().map(|prior| &prior.state) {
-                            None => None,
-                            Some(AdmissionAuthorityGuardStateV1::Account { presence, .. }) => {
-                                *presence
-                            }
-                            Some(_) => return Err(DurabilityError::InvalidStoredState),
-                        };
-                        let (precondition, publication_revision) =
-                            successor_precondition(prior.as_ref())?;
-                        changes.push(AdmissionAuthorityPublicationChangeV1 {
-                            key: account_key,
-                            source: composition_source(
-                                AdmissionPublicationPurposeV1::AccountSecurityAndPresence,
-                                prior.as_ref(),
-                                "account-security",
-                                now,
-                            )?,
-                            precondition,
-                            publication_revision,
-                            state: AdmissionAuthorityGuardStateV1::Account {
-                                security: security_observation(
-                                    &subject.account_id,
-                                    &account,
-                                    publication_revision,
-                                )?,
-                                presence,
-                            },
-                        });
-                        current.push(prior);
-                    }
-
-                    let prior = store.load_locked(&mut tx, &character_key).await?;
-                    match prior.as_ref().map(|prior| &prior.state) {
-                        None => {
-                            changes.push(AdmissionAuthorityPublicationChangeV1 {
-                                key: character_key,
-                                source: composition_source(
-                                    AdmissionPublicationPurposeV1::CharacterOwnershipAndLease,
-                                    None,
-                                    "character-authority",
-                                    now,
-                                )?,
-                                precondition: AdmissionPublicationPreconditionV1::Bootstrap {
-                                    restored_publication_high_water: Some(0),
-                                },
-                                publication_revision: 1,
-                                state: AdmissionAuthorityGuardStateV1::Character {
-                                    account_id: subject.account_id.clone(),
-                                    world_id: subject.world_id,
-                                    // Only an active (lifecycle 1) Character is loaded.
-                                    eligible: true,
-                                    lease_generation: 1,
-                                    holder: None,
-                                },
-                            });
-                            current.push(None);
-                        }
-                        // Ownership services must reconcile the guard before admission.
-                        Some(AdmissionAuthorityGuardStateV1::Character {
-                            account_id,
-                            world_id,
-                            ..
-                        }) if *account_id == subject.account_id
-                            && *world_id == subject.world_id => {}
-                        Some(_) => return Err(DurabilityError::InvalidStoredState),
-                    }
-
-                    let Facts::Trust {
-                        trusted,
-                        public_key,
-                    } = trust.facts
                     else {
-                        return Err(DurabilityError::InvalidStoredState);
+                        return Err(DurabilityError::Unavailable);
                     };
-                    let prior = store.load_locked(&mut tx, &trust_key).await?;
-                    let unchanged = prior.as_ref().is_some_and(|prior| {
-                        prior.source.authority == trust.source_authority
-                            && prior.source.source_revision == trust.source_revision
-                    });
-                    if !unchanged {
-                        let (precondition, publication_revision) =
-                            successor_precondition(prior.as_ref())?;
-                        changes.push(AdmissionAuthorityPublicationChangeV1 {
-                            key: trust_key,
-                            // The fixed fresh-trust guard carries the Platform
-                            // provenance itself; the verifier binds it exactly.
-                            source: AdmissionPublicationSourceV1 {
-                                authority: trust.source_authority.clone(),
-                                purpose: AdmissionPublicationPurposeV1::FixedFreshSigningTrust,
-                                source_revision: trust.source_revision,
-                                decision_identity: trust.decision_identity.clone(),
-                                source_observed_at: trust.observed_at,
-                                clock_uncertainty_seconds: trust.clock_uncertainty_seconds,
-                            },
-                            precondition,
-                            publication_revision,
-                            state: AdmissionAuthorityGuardStateV1::SigningTrust {
-                                public_key,
-                                trusted,
-                            },
-                        });
-                        current.push(prior);
-                    }
-
-                    if changes.is_empty() {
+                    if matches!(
+                        disposition,
+                        GuardPublicationDisposition::Applied
+                            | GuardPublicationDisposition::Existing
+                    ) {
                         commit_semantic_transaction(tx, deadline).await?;
-                        return Ok(GuardPublicationDisposition::Existing);
                     }
-                    let Ok(request) =
-                        AdmissionAuthorityPublicationV1::prepare(&Resolved(changes), now)
+                    Ok(disposition)
+                })
+            })
+            .await
+    }
+
+    /// Accept this login's own account observation, publish the guards that lag
+    /// behind their owners and resolve the composition, all in one pass.
+    ///
+    /// The result is that of `accept_native_source_observation`,
+    /// `publish_fresh_admission_sources` and `compose_fresh_admission` in a row.
+    /// The observation may say that the account is no longer allowed, so it is
+    /// kept even when the login cannot go on: the acceptance then runs alone.
+    /// It is idempotent, which also settles a commit with an unknown result.
+    pub async fn compose_observed_fresh_admission(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        subject: &FreshAdmissionSubject,
+        observation: SourceObservation,
+        now: i64,
+    ) -> Result<ObservedFreshAdmission> {
+        let own = NativeSourceSubject::account_security(subject.account_id.clone())?;
+        if observation.operation != NativeSourceOperation::ReadAccountSecurityV1
+            || observation.subject != own
+            || !valid_observation(&observation)
+        {
+            return Err(DurabilityError::Unavailable);
+        }
+        let mut result = Ok(None);
+        // The trust guard is normally published by the pass that accepted the trust, so the
+        // second round, which holds up the other logins for its duration, is rare.
+        for trust in [TrustLock::Shared, TrustLock::Exclusive] {
+            result = self
+                .observed_pass(character, holder, subject, observation.clone(), trust, now)
+                .await;
+            if !matches!(result, Ok(None)) {
+                break;
+            }
+        }
+        let result = result.and_then(|composed| composed.ok_or(DurabilityError::Unavailable));
+        let submitted = match &result {
+            Ok(ObservedFreshAdmission::Composed(_)) => false,
+            Ok(ObservedFreshAdmission::NotPublished(_)) => true,
+            // A busy holder ran nothing; the login asks again with a new observation.
+            Err(error) => !error.is_holder_unavailable(),
+        };
+        if submitted {
+            let _ = self
+                .accept_native_source_observation(holder, observation)
+                .await;
+        }
+        result
+    }
+
+    /// `None`: the trust guard lags and `trust` is not exclusive; nothing was written.
+    async fn observed_pass(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        subject: &FreshAdmissionSubject,
+        observation: SourceObservation,
+        trust: TrustLock,
+        now: i64,
+    ) -> Result<Option<ObservedFreshAdmission>> {
+        let recovery = character
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let holder = holder.clone();
+        let subject = subject.clone();
+        let root = self.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |pass, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(pass, deadline).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let store = AdmissionGuardStore::from_root(root.clone());
+                    let mut rows = lock_subject(
+                        &mut tx,
+                        &store,
+                        &recovery,
+                        &holder,
+                        &subject,
+                        RowLock::Update,
+                    )
+                    .await?;
+                    lock_fresh_trust(&mut tx, trust).await?;
+                    require_custody(&mut tx, &holder, RowLock::Share).await?;
+                    accept_locked(&mut tx, root, &observation).await?;
+                    let mut sources = load_sources(&mut tx, &store, &subject, trust).await?;
+                    let Published::Done(disposition) = publish_subject_guards(
+                        &mut tx,
+                        &store,
+                        &subject,
+                        &mut rows,
+                        &mut sources,
+                        trust,
+                        now,
+                    )
+                    .await?
                     else {
-                        return Err(DurabilityError::Unavailable);
+                        return Ok(None);
                     };
-                    if let Err(error) = request.validate_locked(&current) {
-                        return Ok(if error == AdmissionAuthorityPublicationErrorV1::Stale {
-                            GuardPublicationDisposition::Stale
-                        } else {
-                            GuardPublicationDisposition::Conflict
-                        });
+                    if !matches!(
+                        disposition,
+                        GuardPublicationDisposition::Applied
+                            | GuardPublicationDisposition::Existing
+                    ) {
+                        return Ok(Some(ObservedFreshAdmission::NotPublished(disposition)));
                     }
-                    if !store
-                        .successor_history_available(&mut tx, request.changes(), &current)
-                        .await?
-                    {
-                        return Ok(GuardPublicationDisposition::Conflict);
-                    }
-                    let encoded: Vec<_> = request
-                        .changes()
-                        .iter()
-                        .map(|change| encode_guard(change, MAX_ADMISSION_GUARD_BYTES))
-                        .collect::<Result<_>>()?;
-                    store
-                        .persist_locked(&mut tx, request.changes(), &current, &encoded)
-                        .await?;
+                    let composition =
+                        resolve_locked(&mut tx, &holder, subject, rows, sources).await?;
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok(GuardPublicationDisposition::Applied)
+                    Ok(Some(ObservedFreshAdmission::Composed(Box::new(
+                        composition,
+                    ))))
                 })
             })
             .await
@@ -745,8 +1071,15 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(pass, deadline).await?;
                     lock_admission_relations(&mut tx).await?;
                     let store = AdmissionGuardStore::from_root(root);
-                    let composition =
-                        resolve_current(&mut tx, &store, &recovery, &holder, subject).await?;
+                    let composition = resolve_current(
+                        &mut tx,
+                        &store,
+                        &recovery,
+                        &holder,
+                        subject,
+                        RowLock::Share,
+                    )
+                    .await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(composition)
                 })
@@ -760,7 +1093,8 @@ impl DurabilityRoot {
     /// commit transaction: the sealed composition is recomputed from the
     /// current S2 floors, #414 Character (under the recovery fence), #415
     /// assignment and guards, and the commit is rejected as stale authority
-    /// unless it is exactly the composition the request was prepared from.
+    /// unless it is exactly the composition the request was prepared from. Only
+    /// the signing trust may be a newer observation that says the same.
     pub async fn commit_composed_fresh_admission(
         &self,
         character: &ReconciledCharacterAuthority<'_, '_>,
@@ -831,14 +1165,16 @@ impl DurabilityRoot {
                 if !bound {
                     return Ok(FreshAdmissionDecision::StaleAuthority);
                 }
-                match resolve_current(tx, &store, &recovery, &holder, expected.subject.clone())
+                // The commit writes the presence and the holder into the first two guards.
+                let subject = expected.subject.clone();
+                match resolve_current(tx, &store, &recovery, &holder, subject, RowLock::Update)
                     .await
                 {
                     Ok(current) => {
                         // ADMIT0: these are recomputed from locked Character, S2,
                         // assignment and runtime owners, never copied from `expected`.
                         let facts = &current.current.facts;
-                        if current != expected {
+                        if !expected.still_holds(&current) {
                             return Ok(FreshAdmissionDecision::StaleAuthority);
                         }
                         let scope = RuntimeScopeRefV1::channel(facts.world_id, facts.channel_id);
@@ -857,17 +1193,29 @@ impl DurabilityRoot {
 }
 
 /// Resolve the sealed composition from the current owners inside `tx`. The
-/// caller holds the admission relation locks.
+/// caller holds the admission relation locks. `guards` is the lock of the Account
+/// and the Character guard.
 async fn resolve_current(
     tx: &mut Transaction<'_, Postgres>,
     store: &AdmissionGuardStore,
     recovery: &CharacterRecoveryFenceV1,
     holder: &NodeIncarnationProof,
     subject: FreshAdmissionSubject,
+    guards: RowLock,
 ) -> Result<FreshAdmissionComposition> {
-    if !prove_current_incarnation(tx, holder).await? {
-        return Err(DurabilityError::Unavailable);
-    }
+    let rows = lock_subject(tx, store, recovery, holder, &subject, guards).await?;
+    lock_fresh_trust(tx, TrustLock::Shared).await?;
+    let sources = load_sources(tx, store, &subject, TrustLock::Shared).await?;
+    resolve_locked(tx, holder, subject, rows, sources).await
+}
+
+async fn resolve_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    holder: &NodeIncarnationProof,
+    subject: FreshAdmissionSubject,
+    rows: SubjectRows,
+    sources: SubjectSources,
+) -> Result<FreshAdmissionComposition> {
     let (world_id, channel_id) =
         channel_scope(subject.runtime_scope()).map_err(|_| DurabilityError::Unavailable)?;
     let high_water = writer_high_water(tx, false).await?;
@@ -878,30 +1226,21 @@ async fn resolve_current(
     if assignment.state != AssignmentState::Assigned || assignment.holder != Some(holder.fact()) {
         return Err(DurabilityError::Unavailable);
     }
-    let mut rows = Vec::with_capacity(4);
-    for key in subject.keys() {
-        rows.push(
-            store
-                .load_locked(tx, &key)
-                .await?
-                .ok_or(DurabilityError::Unavailable)?,
-        );
-    }
-    let account = account_floor(tx, &subject.account_id)
-        .await?
-        .ok_or(DurabilityError::Unavailable)?;
-    let trust = trust_floor(tx, &subject.signing_key_id)
-        .await?
-        .ok_or(DurabilityError::Unavailable)?;
-    let record = load_current_character(tx, recovery, *subject.character_id.as_bytes())
-        .await?
-        .ok_or(DurabilityError::Unavailable)?;
+    let guards = [
+        rows.account,
+        rows.character,
+        rows.runtime,
+        sources.trust_guard,
+    ]
+    .into_iter()
+    .collect::<Option<Vec<_>>>()
+    .ok_or(DurabilityError::Unavailable)?;
     FreshAdmissionComposition::resolve(
         subject,
-        rows,
-        &account,
-        &trust,
-        &record,
+        guards,
+        &sources.account,
+        &sources.trust,
+        &rows.record,
         assignment.ownership_generation,
     )
 }
@@ -926,9 +1265,17 @@ fn canonical_uuid(value: &[u8; 16]) -> String {
     )
 }
 
+/// The result of [`DurabilityRoot::compose_observed_fresh_admission`].
+#[derive(Debug)]
+pub enum ObservedFreshAdmission {
+    Composed(Box<FreshAdmissionComposition>),
+    /// `Stale` or `Conflict`: another publisher moved a guard first.
+    NotPublished(GuardPublicationDisposition),
+}
+
 /// Sealed, already-resolved owner facts for one fresh admission. There is no
-/// public constructor; only [`DurabilityRoot::compose_fresh_admission`]
-/// creates it from the locked owners.
+/// public constructor; only [`DurabilityRoot::compose_fresh_admission`] and
+/// [`DurabilityRoot::compose_observed_fresh_admission`] create it from the locked owners.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FreshAdmissionComposition {
     subject: FreshAdmissionSubject,
@@ -963,6 +1310,21 @@ impl FreshAdmissionComposition {
             && binding.expected_guards == self.rows
     }
 
+    /// Whether the owners, read again as `current`, still say what this
+    /// composition was made from. The guard rows decide on the signing trust;
+    /// `resolve` already bound `signing` to its row.
+    fn still_holds(&self, current: &Self) -> bool {
+        current.subject == self.subject
+            && current.security == self.security
+            && current.current == self.current
+            && current.rows.len() == self.rows.len()
+            && current
+                .rows
+                .iter()
+                .zip(&self.rows)
+                .all(|(current, composed)| guard_row_still_holds(current, composed))
+    }
+
     fn resolve(
         subject: FreshAdmissionSubject,
         rows: Vec<AdmissionAuthorityPublicationChangeV1>,
@@ -989,7 +1351,7 @@ impl FreshAdmissionComposition {
         {
             return Err(stale);
         }
-        // SigningTrust guard must carry exactly the current S2 trust floor.
+        // SigningTrust guard must carry exactly the newest observation of its key.
         let (
             AdmissionAuthorityGuardStateV1::SigningTrust {
                 public_key,
@@ -1211,3 +1573,6 @@ impl AdmissionClaimOwningSourceV1 for FreshAdmissionComposition {
         })
     }
 }
+
+#[cfg(test)]
+mod renewed_trust_tests;

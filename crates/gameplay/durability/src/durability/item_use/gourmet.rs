@@ -131,6 +131,13 @@ async fn snapshot(
         .map(Option::unwrap_or_default)
 }
 
+pub(in crate::durability) async fn read_conditions_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+) -> std::result::Result<GourmetConditions, DurabilityError> {
+    snapshot(tx, character.as_bytes(), false).await
+}
+
 async fn receipt(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,

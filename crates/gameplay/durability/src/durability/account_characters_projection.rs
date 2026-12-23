@@ -8,7 +8,7 @@ use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
-use super::{DB_PASS_DEADLINE, DurabilityRoot};
+use super::{CheckoutOutcome, DB_PASS_DEADLINE, DurabilityRoot};
 use crate::native_admission_source::account_characters::{
     AccountSnapshot, Availability, CharacterSummary, MAX_CHARACTERS, ProjectionStore,
     WatermarkFacts,
@@ -147,8 +147,38 @@ impl DurabilityRoot {
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<WatermarkFacts> {
+        self.read_account_characters_watermark_facts(authority, false)
+            .await
+    }
+
+    async fn read_account_characters_watermark_facts(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        wait_for_busy: bool,
+    ) -> Result<WatermarkFacts> {
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let pass = if wait_for_busy {
+            match self.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => pass,
+                CheckoutOutcome::Failed(error) => return Err(error.into()),
+                CheckoutOutcome::Busy(busy) => {
+                    // Wait behind earlier owners with no added foreground demand. Keep this
+                    // ticket through the one re-checkout, and never retry already issued SQL.
+                    let now = tokio::time::Instant::now();
+                    let deadline = now + Duration::from_secs(1);
+                    let Some(_ticket) = self.holder_waiter_by(deadline) else {
+                        return Err(super::DurabilityError::HolderBusy(busy).into());
+                    };
+                    if !self.wait_holder_turn(now, deadline).await {
+                        return Err(super::DurabilityError::HolderBusy(busy).into());
+                    }
+                    self.try_issue_semantic_pass_by(deadline)?
+                }
+            }
+        } else {
+            self.try_issue_semantic_pass()?
+        };
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let row = sqlx::query("SELECT e.projection_epoch, (SELECT min(created_at) FROM game_character_account_projection_outbox) AS oldest, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now_ms FROM game_character_account_projection_epoch e WHERE e.epoch_scope = 1")
@@ -197,10 +227,14 @@ impl ProjectionStore for AccountCharactersStore<'_, '_, '_, '_> {
             .map_err(|_| ())
     }
     async fn watermark_facts(&mut self) -> std::result::Result<WatermarkFacts, ()> {
-        self.root
-            .account_characters_watermark_facts(self.authority)
-            .await
-            .map_err(|_| ())
+        // This publisher is polled alongside other node loops on the same task.
+        // Its read owns an independent ticket; the scope ends before any mTLS work.
+        DurabilityRoot::with_holder_owner(
+            self.root
+                .read_account_characters_watermark_facts(self.authority, true),
+        )
+        .await
+        .map_err(|_| ())
     }
 }
 

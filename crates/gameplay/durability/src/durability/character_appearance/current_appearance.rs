@@ -112,7 +112,7 @@ impl DurabilityRoot {
         })?;
         let root = self.clone();
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.run_read(house_origin.is_none(), &mut (), move |holder, deadline, ()| Box::pin(async move {
             let mut tx = if house_origin.is_some() {
                 super::super::db::begin_locking_observation_transaction(holder, deadline).await?
             } else {
@@ -181,8 +181,9 @@ impl DurabilityRoot {
             AppearanceWriteError::Fence(CharacterProgressionError::AuthorityRejected)
         })?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        // A House proves its access rows with locks, so it stays on the write holder.
+        let pooled = matches!(scope, ReadScope::Channel { .. });
+        self.run_read(pooled, &mut (), move |holder, deadline, ()| {
                 Box::pin(async move {
                     let mut tx = match scope {
                         ReadScope::Channel { .. } => super::super::db::begin_observation_transaction(holder, deadline).await?,

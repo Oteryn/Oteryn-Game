@@ -116,3 +116,47 @@ This packet is not the canonical registry. A later one-writer registry task must
 ## Validation posture
 
 Decision acceptance requires the checked-in harness/evidence/task/packet diff to pass local governance, architecture checks, `git diff --check`, whole-diff self-review and exact-head GitHub CI including `game-gate`. Until that PR merges, these values remain evidence candidates and must not be consumed as registered maxima.
+
+## Amendment 2026-12-22: players online are counted apart
+
+The owner approved this on 2026-12-22 (decision 1 in chapter 9 of
+`OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2026-12-22.md`).
+
+- `NET03-PREADMISSION-CONNECTIONS` stays 256 and now counts only connections before their admission, as its
+  name says. The listener used to count the players online in it too, so 200 players online left 56 places.
+- `NET03-NODE-CONNECTIONS` is new: at most **512** open connections of one node, players online
+  included. It is twice the configured pre-admission connections. With up to 256 online, 256 can log in
+  at the same moment. With more online, fewer can, and the total never passes 512.
+- A cast viewer is never admitted, so it still counts as a connection before admission.
+- At either limit the listener stops accepting, and the connection waits in the listen backlog, as before.
+- The owner decided that players online get a limit of their own. The number 512 is not the owner's: the Game
+  capacity lane chose it as the start value for the step of 200 players. It follows
+  `listener.max_connections`, so a node can be set lower. The planned values are 1000 for the step of 500
+  players and 2000 for 1000, each after its own measurement.
+- Worst case of the outbound queues (`NET03-OUTBOUND-QUEUE-BYTES`): 512 MiB. Not measured.
+
+## Amendment 2026-12-22: a login gives its handshake unit back before its admission
+
+`NET03-HANDSHAKE-AUTH-WORK` stays 64. A login used to keep its unit until its admission ended, so at most 64
+logins were admitted at once and the others waited behind them. The unit bounds work for peers nobody has
+authenticated: the processor time of TLS handshakes and entry frames of up to 1 MiB each.
+
+- A connection gives the unit back once the TLS handshake is done. It then waits for its entry frame and
+  reads one of at most 32 KiB without a unit. The largest admission material and capability list fit in that.
+- From there `NET03-PREADMISSION-CONNECTIONS` and the queue of the admission evidence bound the login.
+- The processor time of handshakes is bounded as before. Entry frames retain at most 64 MiB under units and
+  8 MiB without one.
+- A larger entry frame takes a unit again before its buffer is allocated. A cast viewer and a World login
+  probe take one again once their frame is read. All three keep it until they are answered: they have no
+  queue of their own.
+- A peer has 5 s with a unit for the TLS handshake, and 5 s for the body of a larger entry frame
+  (`listener.handshake_deadline_ms`, 5000 when it is absent). It had the whole entry deadline before, 20 s in
+  the node configuration, so 64 silent peers could stop every login for that long. The entry deadline still
+  covers everything up to the read frame: the waits for a unit, the handshake and a peer that stays silent
+  after it.
+- A login checks the signature, bindings and times of its grant in memory before its first database read,
+  while the node has a trust answer about the key that is younger than 2 s.
+- Without such an answer the database read comes first. The key comes from Platform and the key id in a grant
+  is not authenticated. Asking Platform first would let anyone spend evidence slots and Platform calls with
+  random key ids, without a known character. So up to 256 logins with an unknown key can read the database
+  before their grant is checked, instead of 64. Each has paid for a handshake under a unit first.

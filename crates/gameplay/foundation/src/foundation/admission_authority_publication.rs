@@ -761,6 +761,44 @@ pub(super) fn validate_change(
     Ok(())
 }
 
+/// Whether `current` still says what the login composed from `composed`.
+///
+/// Every row must be the same row, with one exception. The signing trust is shared by all
+/// logins and each of them may renew it, so its row may have moved forward if the newer
+/// observation says the same: same key, source and public key, still trusted, no rollback of
+/// revision or time and no larger clock uncertainty. The login keeps its own deadline, which
+/// comes from the older observation.
+#[must_use]
+pub fn guard_row_still_holds(
+    current: &AdmissionAuthorityPublicationChangeV1,
+    composed: &AdmissionAuthorityPublicationChangeV1,
+) -> bool {
+    current == composed
+        || matches!(
+            current.state,
+            AdmissionAuthorityGuardStateV1::SigningTrust { trusted: true, .. }
+        ) && current.state == composed.state
+            && current.key == composed.key
+            && current.source.authority == composed.source.authority
+            && current.source.purpose == composed.source.purpose
+            && current.publication_revision > composed.publication_revision
+            && current.source.source_revision > composed.source.source_revision
+            && current.source.source_observed_at >= composed.source.source_observed_at
+            && current.source.clock_uncertainty_seconds <= composed.source.clock_uncertainty_seconds
+}
+
+pub(super) fn guard_rows_still_hold(
+    current: &[Option<AdmissionAuthorityPublicationChangeV1>],
+    composed: &[AdmissionAuthorityPublicationChangeV1],
+) -> bool {
+    current.len() == composed.len()
+        && current.iter().zip(composed).all(|(current, composed)| {
+            current
+                .as_ref()
+                .is_some_and(|current| guard_row_still_holds(current, composed))
+        })
+}
+
 /// Lossless historical conditional effects. Public data is not an owning capability.
 /// The adapter must atomically enforce source/decision high-water marks across
 /// transactions: these stateless predicates cannot prove global decision uniqueness.
@@ -842,12 +880,7 @@ impl FreshAdmissionClaimTransitionV1 {
         now: i64,
     ) -> Result<(), AdmissionAuthorityPublicationErrorV1> {
         validate_fresh_claim_evidence(&self.binding, &self.evidence, now)?;
-        if rows.len() != 4
-            || rows
-                .iter()
-                .zip(&self.binding.expected_guards)
-                .any(|(row, prior)| row.as_ref() != Some(prior))
-        {
+        if rows.len() != 4 || !guard_rows_still_hold(rows, &self.binding.expected_guards) {
             return Err(AdmissionAuthorityPublicationErrorV1::Stale);
         }
         Ok(())

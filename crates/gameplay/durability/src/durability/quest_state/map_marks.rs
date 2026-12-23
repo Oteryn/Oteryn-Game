@@ -1,6 +1,8 @@
 //! Personal display facts; only the existing live-fenced Quest writer creates them.
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::character_authority::observe_recovery_fence;
+use crate::durability::character_progression::observe_gameplay_fence;
+use crate::durability::db::{begin_observation_transaction, commit_semantic_read};
 use oteryn_gameplay_quests::quest::map_marks::{MAX_PERSONAL_QUEST_MAP_MARKS, QuestMapMark};
 use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
 
@@ -72,57 +74,54 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let root = match assert_gameplay_fence(&mut tx, &fence, &node).await? {
-                        Ok(root) => root,
-                        Err(error) => return Ok(Err(error)),
-                    };
-                    let world = fence.runtime_scope.world_id();
-                    let rows = sqlx::query(
-                        "SELECT source_key,quest_key, \
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                let mut tx = begin_observation_transaction(connection, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                let root = match observe_gameplay_fence(&mut tx, &fence, &node).await? {
+                    Ok(root) => root,
+                    Err(error) => return Ok(Err(error)),
+                };
+                let world = fence.runtime_scope.world_id();
+                let rows = sqlx::query(
+                    "SELECT source_key,quest_key, \
                     jsonb_build_object('position',jsonb_build_object('x',x,'y',y,'floor',floor), \
                         'kind',kind,'text',label) AS marker \
                     FROM game_character_quest_map_marks \
                     WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid \
                     ORDER BY source_key LIMIT $3",
-                    )
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(world.as_bytes().as_slice())
-                    .bind(
-                        i64::try_from(MAX_PERSONAL_QUEST_MAP_MARKS + 1)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?,
-                    )
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    if rows.len() > MAX_PERSONAL_QUEST_MAP_MARKS {
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(world.as_bytes().as_slice())
+                .bind(
+                    i64::try_from(MAX_PERSONAL_QUEST_MAP_MARKS + 1)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?,
+                )
+                .fetch_all(&mut *tx)
+                .await?;
+                if rows.len() > MAX_PERSONAL_QUEST_MAP_MARKS {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let mut marks = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let marker: QuestMapMark = serde_json::from_value(row.try_get("marker")?)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    if !marker.valid() {
                         return Err(DurabilityError::InvalidStoredState);
                     }
-                    let mut marks = Vec::with_capacity(rows.len());
-                    for row in rows {
-                        let marker: QuestMapMark =
-                            serde_json::from_value(row.try_get("marker")?)
-                                .map_err(|_| DurabilityError::InvalidStoredState)?;
-                        if !marker.valid() {
-                            return Err(DurabilityError::InvalidStoredState);
-                        }
-                        marks.push(PersonalQuestMapMark {
-                            key: row.try_get("source_key")?,
-                            quest: row.try_get("quest_key")?,
-                            marker,
-                        });
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(QuestMapMarksSnapshot {
-                        character_revision: root.revision,
-                        marks,
-                    }))
-                })
+                    marks.push(PersonalQuestMapMark {
+                        key: row.try_get("source_key")?,
+                        quest: row.try_get("quest_key")?,
+                        marker,
+                    });
+                }
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(QuestMapMarksSnapshot {
+                    character_revision: root.revision,
+                    marks,
+                }))
             })
-            .await?
+        })
+        .await?
     }
 }

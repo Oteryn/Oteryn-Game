@@ -1204,6 +1204,27 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_grant_alone_proves_its_signature_and_times() {
+        let key = SigningKey::from_bytes(&[37; 32]);
+        let token = signed_token(
+            &key,
+            r#"{"alg":"Ed25519","kid":"fresh-1","typ":"oteryn-admission+jwt"}"#,
+            fresh_payload(),
+        );
+        let public_key = key.verifying_key().to_bytes();
+        let other = SigningKey::from_bytes(&[38; 32]).verifying_key().to_bytes();
+        assert_eq!(check_fresh_grant_alone_v1(&token, 100, public_key), Ok(()));
+        assert_eq!(
+            check_fresh_grant_alone_v1(&token, 100, other),
+            Err(Fnd04ConsumerError::FreshAuthenticationFailed)
+        );
+        assert_eq!(
+            check_fresh_grant_alone_v1(&token, 1_000, public_key),
+            Err(Fnd04ConsumerError::FreshExpired)
+        );
+    }
+
+    #[test]
     fn fresh_durability_current_mutations_preserve_independent_classification()
     -> Result<(), Fnd04ConsumerError> {
         let key = SigningKey::from_bytes(&[34; 32]);
@@ -2338,6 +2359,34 @@ pub fn fresh_grant_signing_key_id(token: &str) -> Option<String> {
     parse_protected_header(&compact)
         .ok()
         .map(|header| header.kid)
+}
+
+/// Checks what a fresh grant proves by itself: its signature under `public_key`, its claims,
+/// their bindings and its times. It lets a caller refuse a forged grant before it reads anything
+/// for it. It authorizes nothing: `verify_fresh_grant_durability_v1` repeats all of it.
+// Used by the gameplay seam; unused where Foundation is path-included.
+#[allow(dead_code)]
+pub fn check_fresh_grant_alone_v1(
+    token: &str,
+    now: i64,
+    public_key: [u8; 32],
+) -> Result<(), Fnd04ConsumerError> {
+    let kind = GrantKind::Fresh;
+    let map_auth = |error| match error {
+        Fnd04VerificationError::Malformed => kind.malformed(),
+        Fnd04VerificationError::AuthenticationFailed => kind.authentication_failed(),
+    };
+    let compact = parse_compact_jws(token).map_err(|_| kind.malformed())?;
+    let header = parse_protected_header(&compact).map_err(map_auth)?;
+    let fixed = FixedTrustContext {
+        keys: [(header.kid.clone(), public_key)].into_iter().collect(),
+    };
+    verify_compact_signature(&compact, &header, &fixed).map_err(map_auth)?;
+    let payload = decode_canonical_base64url(&compact.payload_segment, 3_072)
+        .map_err(|_| kind.malformed())?;
+    let claims = parse_claims(&payload, kind)?;
+    validate_bindings(&header, &claims, kind)?;
+    validate_time(&claims, now, kind)
 }
 
 pub fn verify_fresh_grant_durability_v1(
