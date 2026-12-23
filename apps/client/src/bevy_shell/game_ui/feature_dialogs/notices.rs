@@ -178,6 +178,21 @@ fn close(
         play.link.notices_set_open(false);
     }
 }
+/// Leaves the game. A stalled logout opens the dialog, which offers the local disconnect.
+fn leave_play(owner: &mut HostOwner) {
+    let Some(play) = &mut owner.play else {
+        return;
+    };
+    if play
+        .link
+        .stalled_logout(std::time::Instant::now())
+        .is_some()
+    {
+        owner.request_logout_confirmation();
+    } else {
+        play.view.logout(&play.link);
+    }
+}
 pub(super) fn keyboard(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut owner: NonSendMut<HostOwner>,
@@ -195,6 +210,7 @@ pub(super) fn keyboard(
     }
     if let Some(play) = &mut owner.play {
         if play.view.death_modal_notice().is_some() {
+            let mut leave = false;
             if deaths.single().is_ok_and(|entity| guard.allows(entity)) {
                 for event in keys.read().filter(|event| {
                     event.state == bevy::input::ButtonState::Pressed && !event.repeat
@@ -205,7 +221,7 @@ pub(super) fn keyboard(
                             break;
                         }
                         KeyCode::Escape => {
-                            play.view.logout(&play.link);
+                            leave = true;
                             break;
                         }
                         _ => {}
@@ -213,6 +229,9 @@ pub(super) fn keyboard(
                 }
             }
             keys.clear();
+            if leave {
+                leave_play(&mut owner);
+            }
             return;
         }
         if !overlays.single().is_ok_and(|entity| guard.allows(entity)) {
@@ -273,7 +292,8 @@ pub(super) fn project(
         if new_death && !server_modal {
             focus.set(entity, FocusCause::Navigated);
         }
-        node.display = if dead.is_some() {
+        // The death notice lies above the owner dialogs, so an open one takes its place.
+        node.display = if dead.is_some() && !owner.dialogs.active() {
             Display::Flex
         } else {
             Display::None

@@ -547,6 +547,17 @@ impl ExchangeRegistry {
     }
 }
 
+#[cfg(all(test, bevy_shell))]
+impl crate::play::PlayLink {
+    /// Moves the start of a pending logout into the past.
+    pub(crate) fn age_logout(&self, age: std::time::Duration) {
+        if let Some(at) = std::time::Instant::now().checked_sub(age) {
+            let mailbox = lock(&self.mailbox);
+            mailbox.exchanges.gate.activate_logout_fence(at);
+        }
+    }
+}
+
 impl Mailbox {
     pub(in crate::play) fn receipt_progress(&self) -> ExchangeProgress {
         self.exchanges.gate.new_exchange()

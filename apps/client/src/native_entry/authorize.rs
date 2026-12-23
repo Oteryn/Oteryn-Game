@@ -185,6 +185,14 @@ pub(super) async fn authorize(
         } else {
             None
         };
+        if restored && device.is_none() {
+            // Quick login needs a device attempt: the normal choosers, before the browser opens.
+            restored = false;
+            quick = false;
+            pair = topology::choose(&directory, config, None, &cancellation).await?;
+            previous = Some(pair.clone());
+            check_cancel(&cancellation)?;
+        }
         let token = if matches!(authentication, Authentication::Initial)
             && device.as_ref().is_some_and(|attempt| attempt.has_session())
         {
