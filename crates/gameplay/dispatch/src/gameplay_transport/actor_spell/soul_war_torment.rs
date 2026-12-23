@@ -44,7 +44,7 @@ impl ChannelSpellStates {
         let occurrence = (source.placement_identity(), prepared.now());
         let state = self.get(runtime, target, session)?;
         let mut counter = PlayerCounter::from_current(state.soul_war_torment_count())?;
-        let pulse = counter.pulse(prepared.maximum(), prepared.megalomania_present());
+        let pulse = counter.pulse(prepared.maximum(), prepared.boss_present());
         let visible = match pulse.icon {
             IconChange::Keep => state.soul_war_torment_icon_count().is_some(),
             IconChange::Set(_) => true,
@@ -457,11 +457,8 @@ mod tests {
                 session,
                 crate::foundation::owner_timer::SemanticTimeMicros::from_micros(13_000_000),
             )
-            .ok_or("literal Symbol helper must publish its missing-Mego reset")?;
-        assert_eq!(
-            pulse.damage, 0,
-            "the donor ignores Symbol's fifth Hatred argument"
-        );
+            .ok_or("a Symbol without Goshnar's Hatred must publish its reset")?;
+        assert_eq!(pulse.damage, 0, "no Hatred is present yet");
         let reset = states
             .get(&runtime, player, session)
             .ok_or("source reset Player")?;
@@ -485,6 +482,35 @@ mod tests {
             states.get(&runtime, player, session),
             Some(&before_wrong_session)
         );
+        // Crystal e4b2ee1f: the Symbol needs Goshnar's Hatred, not a Megalomania.
+        runtime
+            .spawn_arena_opponent(
+                "oteryn:creature.goshnar_s_hatred",
+                MovementLocalPosition {
+                    x: 33740,
+                    y: 31599,
+                    floor: 14,
+                },
+                |_, _| Some(true),
+            )
+            .map_err(|error| format!("actual Hatred admission: {error:?}"))?;
+        assert!(runtime.soul_war_hatred_name_present()?);
+        assert!(!runtime.soul_war_megalomania_name_present()?);
+        states
+            .apply_soul_war_torment_pulse(
+                &runtime,
+                native,
+                symbol,
+                player,
+                session,
+                crate::foundation::owner_timer::SemanticTimeMicros::from_micros(19_000_000),
+            )
+            .ok_or("Symbol pulse with Goshnar's Hatred present")?;
+        let tormented = states
+            .get(&runtime, player, session)
+            .ok_or("tormented Player")?;
+        assert_eq!(tormented.soul_war_torment_count(), 1);
+        assert_eq!(tormented.soul_war_torment_icon_count(), Some(1));
         Ok(())
     }
     #[test]
@@ -684,10 +710,33 @@ mod tests {
             Some(&settled),
             "replay retains the original primary receipt and secondary condition"
         );
-        assert!(
-            crate::domain::character_name::CharacterName::parse("Goshnar's Megalomania").is_err(),
-            "the donor's Player-name Mego branch is unreachable under accepted naming policy1"
-        );
+        // Crystal e4b2ee1f: a Megalomania attacker takes the same hatred multiplier.
+        let megalomania = runtime
+            .spawn_arena_opponent(
+                "oteryn:creature.goshnar_s_megalomania_purple",
+                MovementLocalPosition { x: at.x - 1, ..at },
+                |_, _| Some(true),
+            )
+            .map_err(|error| format!("actual Megalomania source: {error:?}"))?;
+        let megalomania_before = runtime.companion_snapshot(megalomania)?;
+        runtime.change_soul_war_hatred_percent(
+            &megalomania_before,
+            0,
+            oteryn_gameplay_entities::carrier::soul_war_hatred::HatredEmpowerment::Add(10),
+        )?;
+        let empowered = states
+            .apply_source_typed_attack_damage(
+                &mut runtime,
+                megalomania,
+                target,
+                session,
+                100,
+                PlayerHitKind::Physical,
+                "source.megalomania.primary.postblock",
+                now,
+            )
+            .ok_or("actual Megalomania post-block hit")?;
+        assert_eq!(empowered.applied, 110);
         Ok(())
     }
 }
