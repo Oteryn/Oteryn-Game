@@ -89,11 +89,11 @@
     },
     {
       "path": "crosswalk.json",
-      "sha256": "e8ba4cc291233bf3b14bdbf04d07f87d4d290b2538cc515728283dd604fdc83b"
+      "sha256": "1e7683da5dab32dbf240bc4ba0833ba66510e55061077639ea0e1f3d0dea46d2"
     },
     {
       "path": "dialogue.json.gz",
-      "sha256": "f5b17faa64d2c8b3c7b5128701feec4114cd1db2922aa18d85c061ab44fb0351"
+      "sha256": "da7cb9770233ad201a4be1d3921586edce910edc0ad46d9504615b0b5c4bb5bf"
     }
   ],
   "quest_semantic_completeness": "NOT_ESTABLISHED",
