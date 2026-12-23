@@ -287,8 +287,8 @@ mod tests {
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
         // base and six authored callbacks. q115 train 6 adds 22. q116 adds the Krailos
-        // Floating Green Flask callback.
-        assert_eq!(callbacks.len(), 2_893 + entry_rows + bound_rows);
+        // Floating Green Flask callback. The Dream Courts nexus portals add two.
+        assert_eq!(callbacks.len(), 2_895 + entry_rows + bound_rows);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         // The authored ring reset replaces its base callback in the composed registry.
