@@ -271,7 +271,7 @@ fn cell_key(cell: &LocalPosition) -> u64 {
     let key = mix([
         u64::from_ne_bytes(i64::from(cell.x).to_ne_bytes()),
         u64::from_ne_bytes(i64::from(cell.y).to_ne_bytes()),
-        u64::from(cell.floor),
+        u64::from_ne_bytes(i64::from(cell.floor).to_ne_bytes()),
         0,
     ]);
     key.min(NO_CELL - 1)
@@ -344,6 +344,18 @@ pub(super) struct SharedList<T>(Arc<Vec<T>>);
 impl<T> From<Vec<T>> for SharedList<T> {
     fn from(entries: Vec<T>) -> Self {
         Self(Arc::new(entries))
+    }
+}
+
+impl<T> FromIterator<T> for SharedList<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(entries: I) -> Self {
+        Vec::from_iter(entries).into()
+    }
+}
+
+impl<T> Default for SharedList<T> {
+    fn default() -> Self {
+        Vec::new().into()
     }
 }
 

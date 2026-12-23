@@ -1232,7 +1232,7 @@ impl ChannelRuntimeV1 {
         standalone_eligible: impl Fn(&str) -> bool,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        for source in &mut self.carrier.spawns {
+        for source in self.carrier.spawns.iter_mut() {
             for (ordinal, (cell, point)) in source
                 .definition
                 .placement_cells

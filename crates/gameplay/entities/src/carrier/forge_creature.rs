@@ -212,20 +212,20 @@ impl ChannelRuntimeV1 {
                 if reverted.contains(&actor) {
                     continue;
                 }
-                let Ok(snapshot) = self.companion_snapshot(actor) else {
+                let Ok((1.., state, combat, _)) = self.companion_slot(actor) else {
                     continue;
                 };
                 let identity = (u64::from(source.source.0) << 8) | ordinal as u64;
-                let eligible = snapshot.state.master.is_none()
-                    && snapshot.state.policy.forge_difficulty.is_some()
-                    && !matches!(snapshot.forge, Some(ForgeCreature::Influenced(_)));
+                let eligible = state.master.is_none()
+                    && state.policy.forge_difficulty.is_some()
+                    && !matches!(combat.forge, Some(ForgeCreature::Influenced(_)));
                 candidates.push(ForgeSpawnCandidate {
                     spawn_identity: identity,
                     eligible,
                     alive: true,
                 });
                 actors.push((identity, actor));
-                if snapshot.forge == Some(ForgeCreature::Fiendish) {
+                if combat.forge == Some(ForgeCreature::Fiendish) {
                     existing.push(identity);
                 }
             }
@@ -268,18 +268,22 @@ impl ChannelRuntimeV1 {
         let influenced_count = actors
             .iter()
             .filter(|(_, actor)| {
-                self.companion_snapshot(*actor)
-                    .is_ok_and(|s| matches!(s.forge, Some(ForgeCreature::Influenced(_))))
+                self.companion_slot(*actor)
+                    .is_ok_and(|(health, _, combat, _)| {
+                        health > 0 && matches!(combat.forge, Some(ForgeCreature::Influenced(_)))
+                    })
             })
             .count();
         let mut influenced: Vec<_> = actors
             .iter()
             .filter(|(_, actor)| {
-                self.companion_snapshot(*actor).is_ok_and(|s| {
-                    s.state.master.is_none()
-                        && s.state.policy.forge_difficulty.is_some()
-                        && s.forge.is_none()
-                })
+                self.companion_slot(*actor)
+                    .is_ok_and(|(health, state, combat, _)| {
+                        health > 0
+                            && state.master.is_none()
+                            && state.policy.forge_difficulty.is_some()
+                            && combat.forge.is_none()
+                    })
             })
             .map(|(_, actor)| (self.forge_roll(*actor), *actor))
             .collect();
