@@ -278,7 +278,7 @@ class SharedDetailsGeneration(unittest.TestCase):
     def test_capture_creates_only_unheld_gold_shops(self):
         ref = {"family": "Item", "revision": "definition-r1"}
         identities = {
-            i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (3031, 3507)
+            i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (3031, 3507, 53168)
         }
 
         def quote(npc, **extra):
@@ -292,7 +292,9 @@ class SharedDetailsGeneration(unittest.TestCase):
                     quote("Cillia"),
                     quote("Jorge", currency_object_type_id=3031),
                 ],
-            }
+            },
+            # No native profile: Kiru's new shop leaves it out.
+            53168: {"id": 53168, "npc_buy_from": [quote("Kiru")]},
         }
         declarations = [
             {

@@ -684,6 +684,11 @@ CAPTURE_SHOP_HELD = {
 }
 
 
+# Items without a native profile (storm arrows, Toffee's two items). One such offer
+# strips the names and limits of its whole trade window, so a new shop leaves them out.
+UNPROFILED_ITEMS = frozenset((48179, 48544, 53168, 53169, 53170, 53171, 53172))
+
+
 def shop_held_npcs(root):
     """NPCs whose missing plain shop has a recorded reason."""
     from sys import path as module_path
@@ -820,6 +825,9 @@ def apply_trades(declarations, rows, identities, counts, held=None):
         for (identifier, direction), captured in sorted(
             captured_offers.items(), key=lambda item: root(item[0][0]) != item[0][0]
         ):
+            if shop in added and identifier in UNPROFILED_ITEMS:
+                counts["trade_new_shop_item_without_profile"] += 1
+                continue
             if identifier in FLUID_CONTAINERS:
                 # The client trade rows supply Item identity and price without
                 # variant evidence. Keep the independently qualified offers.

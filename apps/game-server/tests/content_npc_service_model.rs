@@ -48,7 +48,7 @@ fn pinned_catalogue_service_model_counts() {
     // and the four source-owned Djinn shops.
     assert_eq!(model.services().len(), 431);
     // Rashid's seven full-charge amulets now qualify at their recorded prices.
-    assert_eq!(model.admitted_offer_count(), 15_487);
+    assert_eq!(model.admitted_offer_count(), 15_480);
     assert_eq!(model.admitted_route_count(), 201);
     assert_eq!(model.generated_reply_npc_count(), 437);
     let expected: BTreeMap<&str, usize> = BTreeMap::from([
