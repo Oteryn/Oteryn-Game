@@ -14,6 +14,7 @@ pub(super) enum Contention {
     Tile,
     PeerPosition,
     Lane,
+    QueuedOwner,
 }
 
 #[test]
@@ -29,6 +30,11 @@ fn field_step_recollects_after_a_contended_peer_position_reader() -> TestResult 
 #[test]
 fn field_step_ends_while_other_owners_keep_taking_the_lane() -> TestResult {
     large_stack(|| scenario(Contention::Lane))
+}
+
+#[test]
+fn a_repeated_field_read_gives_the_lane_to_a_queued_owner_after_one_read() -> TestResult {
+    large_stack(|| scenario(Contention::QueuedOwner))
 }
 
 fn scenario(contention: Contention) -> TestResult {
@@ -83,6 +89,81 @@ pub(super) async fn assert_peer_position_available(
             }
         })
         .await?
+    } else if matches!(contention, Contention::QueuedOwner) {
+        let arrived = Arc::new(Notify::new());
+        let resume = Arc::new(Notify::new());
+        let step = FIELD_STEP_READ.scope(
+            Cell::new(Some((Arc::clone(&arrived), Arc::clone(&resume)))),
+            step,
+        );
+        let queue = async {
+            arrived.notified().await;
+            // Overtake the first read, so that the step repeats it and keeps the lane.
+            drop(
+                owner
+                    .spell_lane
+                    .try_acquire()
+                    .ok_or("lane after a first read")?,
+            );
+            let mut blocker = h.pool.begin().await?;
+            let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *blocker)
+                .await?;
+            // Queue the table lock behind the first read; the repeated one then waits for it.
+            let lock =
+                sqlx::query("LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE")
+                    .execute(&mut *blocker);
+            let release = async {
+                loop {
+                    let waits: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND pid=$1)",
+                    )
+                    .bind(pid)
+                    .fetch_one(&h.pool)
+                    .await?;
+                    if waits {
+                        resume.notify_one();
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::try_join!(lock, release)?;
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&mut *blocker)
+                .await?;
+                if blocked {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            // The repeated read cannot publish while another owner has the runtime.
+            let runtime = owner.runtime.lock().await;
+            let before = runtime.read_actor_position(actor).map_err(debug)?;
+            let mut queued = std::pin::pin!(owner.spell_lane.acquire());
+            let first = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(queued.as_mut(), cx))
+            })
+            .await;
+            assert!(
+                first.is_pending(),
+                "the repeated read did not keep the lane"
+            );
+            blocker.rollback().await?;
+            let lane = queued.await.map_err(|_| "queued lane owner")?;
+            assert_eq!(runtime.read_actor_position(actor).map_err(debug)?, before);
+            drop((lane, runtime));
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (outcome, queued) =
+            tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(step, queue) })
+                .await?;
+        queued?;
+        outcome
     } else if matches!(contention, Contention::Tile) {
         let mut blocker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
