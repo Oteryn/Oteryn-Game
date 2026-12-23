@@ -1,0 +1,42 @@
+item_id	field	definitions_file	spell_native_profiles	file
+3101	defense		14	content/items/definitions/items-18000-18499.json
+8907	armor	1		content/items/definitions/items-32500-32999.json
+8908	armor	1		content/items/definitions/items-32500-32999.json
+22046	attack	24	20	content/items/definitions/items-11000-11499.json
+22050	attack	16	20	content/items/definitions/items-11000-11499.json
+27650	defense	38	50	content/items/definitions/items-15500-15999.json
+28721	defense	39	51	content/items/definitions/items-16500-16999.json
+28722	defense	40	52	content/items/definitions/items-16500-16999.json
+29420	defense	26	34	content/items/definitions/items-17000-17499.json
+29426	defense	19	31	content/items/definitions/items-17000-17499.json
+29430	defense	37	49	content/items/definitions/items-17000-17499.json
+29431	defense	17	28	content/items/definitions/items-17000-17499.json
+34153	defense	20	32	content/items/definitions/items-20500-20999.json
+34154	defense	39	51	content/items/definitions/items-20500-20999.json
+36656	defense	39	51	content/items/definitions/items-21500-21999.json
+36672	defense	21	34	content/items/definitions/items-21500-21999.json
+36673	defense	21	34	content/items/definitions/items-21500-21999.json
+49520	attack	7	6	content/items/definitions/items-27000-27499.json
+50158	attack	45	47	content/items/definitions/items-27500-27999.json
+50160	attack	43	44	content/items/definitions/items-27500-27999.json
+50161	attack	43	45	content/items/definitions/items-27500-27999.json
+50162	attack	43	45	content/items/definitions/items-27500-27999.json
+50163	attack	39	41	content/items/definitions/items-27500-27999.json
+50164	attack	40	42	content/items/definitions/items-27500-27999.json
+50165	attack	41	43	content/items/definitions/items-27500-27999.json
+50167	attack	42	44	content/items/definitions/items-27500-27999.json
+50168	attack	40	42	content/items/definitions/items-27500-27999.json
+50169	attack	42	44	content/items/definitions/items-27500-27999.json
+50170	attack	42	44	content/items/definitions/items-27500-27999.json
+50176	attack	40	42	content/items/definitions/items-27500-27999.json
+50186	armor	6	5	content/items/definitions/items-27500-27999.json
+50251	attack	43	45	content/items/definitions/items-27500-27999.json
+50252	attack	43	45	content/items/definitions/items-27500-27999.json
+50253	attack	43	45	content/items/definitions/items-27500-27999.json
+50270	attack	40	42	content/items/definitions/items-27500-27999.json
+52335	attack	45	12	content/items/definitions/items-28000-28499.json
+52335	defense	20	33	content/items/definitions/items-28000-28499.json
+53225	attack		10	content/items/definitions/items-28500-28999.json
+53226	attack		10	content/items/definitions/items-28500-28999.json
+53227	attack		11	content/items/definitions/items-28500-28999.json
+53228	attack		11	content/items/definitions/items-28500-28999.json

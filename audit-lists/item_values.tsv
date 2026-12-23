@@ -1,0 +1,29 @@
+kind	item_id	item	oteryn	client
+Attack	3349	a crossbow	0	5 fields
+Attack	3350	a bow	0	6 fields
+Attack	9378	a musician's bow	0	4 fields
+Attack	47368	an amber slayer	0	50 death
+Attack	47369	an amber greataxe	0	50 earth
+Attack	47370	an amber bludgeon	0	50 death
+Attack	47374	an amber sabre	0	46 energy
+Attack	47375	an amber axe	0	46 ice
+Attack	47376	an amber cudgel	0	46 fire
+Attack	50158	grand sanguine claws	47	45
+Attack	50160	a naga katar	44	43
+Attack	50161	falcon sai	45	43
+Attack	50162	lion claws	45	43
+Attack	50163	a crude umbral katar	41	39
+Attack	50164	an umbral katar	42	40
+Attack	50165	an umbral master katar	43	41
+Attack	50167	a cobra bo	44	42
+Attack	50168	a nunchaku of destruction	42	40
+Attack	50169	an eldritch crescent moon spade	44	42
+Attack	50170	a gilded eldritch crescent moon spade	44	42
+Attack	50176	a depth claws	42	40
+Attack	50251	rending inferniarch claws	45	43
+Attack	50252	draining inferniarch claws	45	43
+Attack	50253	siphoning inferniarch claws	45	43
+Attack	50270	bambus jo	42	40
+Attack	52335	a crypt strike	12	45
+Armor	50186	jungle survivor legs	5	6
+Defence	52335	a crypt strike	33	20

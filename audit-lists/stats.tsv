@@ -1,0 +1,55 @@
+creature	field	oteryn	crystal	wiki	spawns	wiki_revision	class
+Lost Thrower	armor	55	50	50	303	1191901	crystal=wiki
+Frost Troll	armor	7	6	6	289	1191863	crystal=wiki
+Hydra	speed	103	180	180	275	1191691	crystal=wiki
+Mutated Rat	armor	35	32	32	223	1192079	crystal=wiki
+Corym Skirmisher	armor	24	25	25	217	1191897	crystal=wiki
+Dragolisk	speed	185	165	86	200	1191705	neither
+Amazon	armor	11	10	10	144	1191789	crystal=wiki
+Thanatursus	speed	180	200	200	141	1192032	crystal=wiki
+Metal Gargoyle	armor	61	60	60	125	1191639	crystal=wiki
+Dworc Shadowstalker	speed	195	170	170	116	1210305	crystal=wiki
+Minotaur Archer	armor	7	6	6	116	1197057	crystal=wiki
+Gloom Maw	speed	215	190	190	107	1210303	crystal=wiki
+Orclops Bloodbreaker	speed	160	130	130	104	1210304	crystal=wiki
+Werewolf	armor	34	36	36	100	1191964	crystal=wiki
+Wild Warrior	armor	9	8	8	94	1191784	crystal=wiki
+Cyclops Smith	armor	29	28	28	93	1191767	crystal=wiki
+Worm Priestess	armor	38	36	36	91	1191907	crystal=wiki
+Radiant Paragon	experience	39301	30780	34780	84	1203538	neither
+Killer Caiman	armor	35	40	40	78	1192307	crystal=wiki
+Radiant Warden	experience	40160	31450	35540	78	1203536	neither
+Radiant Zealot	experience	39799	31160	35220	65	1203539	neither
+Walking Pillar	experience	21018	24300	24300	65	1191648	crystal=wiki
+Radiant Templar	experience	39008	30550	34520	64	1203541	neither
+Lizard Snakecharmer	speed	92	172	172	60	1192135	crystal=wiki
+Radiant Inquisitor	experience	36680	28730	32460	56	1203540	neither
+Darklight Striker	experience	19205	22200	22200	54	1211450	crystal=wiki
+Radiant Acolyte	experience	37245	29170	32960	51	1203537	neither
+Blood Beast	armor	35	32	32	47	1192220	crystal=wiki
+Darklight Matter	experience	19232	22250	22250	47	1206557	crystal=wiki
+Poisonous Carnisylvan	speed	115	105	105	46	1191843	crystal=wiki
+Braindeath	armor	13	12	12	42	1192193	crystal=wiki
+Foam Stalker	speed	185	180	180	42	1191724	crystal=wiki
+Minotaur Poacher	health	125	160	160	32	906872	crystal=wiki
+Memory of a Wolf	health	3820	3640	3640	29	1057454	crystal=wiki
+Rift Worm	experience	1200	1195	1195	27	1108553	crystal=wiki
+Darklight Source	experience	19409	22465	22465	25	1211449	crystal=wiki
+Humorless Fungus	experience	1600	0	0	23	1175813	crystal=wiki
+Slick Water Elemental	health	500	550	550	20	1181250	crystal=wiki
+Roaring Water Elemental	health	1400	1750	1750	16	1181281	crystal=wiki
+Scar Tribe Shaman	health	147	115	115	8	907694	crystal=wiki
+Annihilon	experience	10000	15000	15000	1	1181514	crystal=wiki
+Arachir the Ancient One	health	1700	1600	1600	1	1154865	crystal=wiki
+Golgordan	experience	8500	10000	10000	1	1202237	crystal=wiki
+Golgordan	health	23750	40000	40000	1	1202237	crystal=wiki
+Grand Commander Soeren	experience	10000	12000	12000	1	1181546	crystal=wiki
+Koshei the Deathless	health	1200	3000	3000	1	1181298	crystal=wiki
+Latrivan	experience	8500	10000	10000	1	1202238	crystal=wiki
+Latrivan	health	23750	25000	25000	1	1202238	crystal=wiki
+Madareth	health	33500	75000	75000	1	1179228	crystal=wiki
+Monstor	health	800	960	960	1	1084167	crystal=wiki
+Preceptor Lazare	health	15000	16000	16000	1	1129064	crystal=wiki
+Salamander Trainer	experience	64	70	70	1	1074717	crystal=wiki
+The Old Widow	health	3550	3200	3200	1	1216889	crystal=wiki
+Zugurosh	health	52500	90500	90500	1	1181669	crystal=wiki

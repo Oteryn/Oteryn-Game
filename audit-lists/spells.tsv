@@ -1,0 +1,114 @@
+field	spell	c	crystal	o	oteryn
+level	apprentice's strike	C	8	O	6
+level	divine grenade	C	300	O	0
+level	executioner's throw	C	300	O	0
+level	flame strike	C	14	O	8
+level	ice burst	C	300	O	0
+level	ice strike	C	15	O	8
+level	spiritual outburst	C	300	O	0
+level	swift jab	C	1	O	0
+level	terra burst	C	300	O	0
+level	tiger clash	C	1	O	0
+level	nature's embrace	C	300	O	275
+level	avatar of balance	C	300	O	0
+level	avatar of light	C	300	O	0
+level	avatar of nature	C	300	O	0
+level	avatar of steel	C	300	O	0
+level	avatar of storm	C	300	O	0
+level	blood rage	C	60	O	20
+level	divine defiance	C	100	O	20
+level	divine empowerment	C	300	O	0
+level	elemental synthesis	C	100	O	20
+level	protector	C	55	O	20
+level	shared conservation	C	100	O	20
+level	sharpshooter	C	60	O	20
+mana	death echo	C	155	O	150
+mana	arrow call	C	10	O	30
+mana	fair wound cleansing	C	90	O	135
+mana	intense wound cleansing	C	200	O	300
+mana	mass spirit mend	C	250	O	400
+mana	wound cleansing	C	40	O	60
+mana	enchant party	C	120	O	0
+mana	enlighten party	C	75	O	0
+mana	heal party	C	120	O	0
+mana	protect party	C	90	O	0
+mana	train party	C	60	O	0
+mana	aura of exposed weakness	C	200	O	1500
+mana	aura of sapped strength	C	200	O	1500
+mana	blood rage	C	290	O	20
+mana	challenge	C	30	O	40
+mana	divine defiance	C	200	O	250
+mana	elemental synthesis	C	200	O	400
+mana	protector	C	200	O	20
+mana	shared conservation	C	200	O	400
+mana	sharpshooter	C	450	O	250
+cd	devastating knockout	C	24000	O	8000
+cd	forceful uppercut	C	40000	O	60000
+cd	great death beam	C	10000	O	6000
+cd	greater flurry of blows	C	10000	O	16000
+cd	lesser ethereal spear	C	2000	O	8000
+cd	mystic repulse	C	12000	O	8000
+cd	thousand fist blows	C	12000	O	8000
+cd	conjure royal star	C	2000	O	6000000
+cd	summon druid familiar	C	0	O	1800000
+cd	summon knight familiar	C	0	O	1800000
+cd	monk familiar	C	0	O	1800000
+cd	summon paladin familiar	C	0	O	1800000
+cd	summon sorcerer familiar	C	0	O	1800000
+cd	bruise bane	C	1000	O	2000
+cd	fair wound cleansing	C	1000	O	2000
+cd	wound cleansing	C	1000	O	2000
+cd	aura of exposed weakness	C	2000	O	30000
+cd	aura of sapped strength	C	2000	O	30000
+cd	divine defiance	C	2000	O	10000
+cd	elemental synthesis	C	2000	O	10000
+cd	shared conservation	C	2000	O	10000
+cd	virtue of harmony	C	2000	O	10000
+cd	virtue of sustain	C	2000	O	10000
+voc	inflict wound	C	['elite_knight', 'knight']	O	['elite_knight', 'exalted_monk', 'knight', 'monk']
+voc	conjure power bolt	C	['royal_paladin']	O	['paladin', 'royal_paladin']
+voc	disintegrate rune	C	['druid', 'elder_druid', 'master_sorcerer', 'paladin', 'royal_paladin', 'sorcerer']	O	['druid', 'elder_druid', 'exalted_monk', 'master_sorcerer', 'monk', 'paladin', 'royal_paladin', 'sorcerer']
+voc	enchant staff	C	['master_sorcerer']	O	['master_sorcerer', 'sorcerer']
+voc	practise magic missile	C	['none']	O	['druid', 'elder_druid', 'elite_knight', 'exalted_monk', 'knight', 'master_sorcerer', 'monk', 'paladin', 'royal_paladin', 'sorcerer']
+voc	lightest missile rune	C	['druid', 'elder_druid', 'master_sorcerer', 'paladin', 'royal_paladin', 'sorcerer']	O	['druid', 'elder_druid', 'exalted_monk', 'master_sorcerer', 'monk', 'paladin', 'royal_paladin', 'sorcerer']
+voc	challenge	C	['elite_knight']	O	['elite_knight', 'knight']
+ml	animate dead rune	C	4	O	
+ml	avalanche rune	C	4	O	
+ml	chameleon rune	C	4	O	
+ml	convince creature rune	C	5	O	
+ml	destroy field rune	C	3	O	
+ml	energy field rune	C	3	O	
+ml	energy wall rune	C	9	O	
+ml	explosion rune	C	6	O	
+ml	fire field rune	C	1	O	
+ml	fire wall rune	C	6	O	
+ml	fireball rune	C	4	O	
+ml	great fireball rune	C	4	O	
+ml	heavy magic missile rune	C	3	O	
+ml	holy missile rune	C	4	O	
+ml	icicle rune	C	4	O	
+ml	intense healing rune	C	1	O	
+ml	magic wall rune	C	9	O	
+ml	paralyze rune	C	18	O	
+ml	poison bomb rune	C	4	O	
+ml	poison wall rune	C	5	O	
+ml	soulfire rune	C	7	O	
+ml	stalagmite rune	C	3	O	
+ml	stone shower rune	C	4	O	
+ml	sudden death rune	C	15	O	
+ml	thunderstorm rune	C	4	O	
+ml	ultimate healing rune	C	4	O	
+ml	wild growth rune	C	8	O	
+ml	desintegrate rune	C	4	O	
+ml	energybomb rune	C	10	O	
+ml	firebomb rune	C	5	O	
+gcd	mass spirit mend	C	[2000]	O	[1000]
+gcd	enlighten party	C	[1000]	O	[2000]
+gcd	aura of exposed weakness	C	[2000, 2000]	O	[2000, 30000]
+gcd	aura of sapped strength	C	[2000, 2000]	O	[2000, 30000]
+gcd	divine defiance	C	[2000, 2000]	O	[2000, 10000]
+gcd	elemental synthesis	C	[2000, 2000]	O	[2000, 10000]
+gcd	shared conservation	C	[2000, 2000]	O	[2000, 10000]
+gcd	virtue of harmony	C	[2000]	O	[2000, 10000]
+gcd	virtue of justice	C	[2000]	O	[2000, 10000]
+gcd	virtue of sustain	C	[2000]	O	[2000, 10000]

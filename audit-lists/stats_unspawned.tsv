@@ -1,0 +1,92 @@
+creature	field	oteryn	crystal	wiki	spawns	wiki_revision	class
+Abyssador	health	350000	340000	340000	0	1181356	crystal=wiki
+Abyssal Calamary	armor	13	12	12	0	1191592	crystal=wiki
+Azerus	experience	7000	6000	6000	0	1114670	crystal=wiki
+Azerus	health	7500	26000	26000	0	1114670	crystal=wiki
+Cheese Thief	health	1200	1100	1100	0	967880	crystal=wiki
+Containment Machine	health	6000	6500	6500	0	971872	crystal=wiki
+Cosmic Energy Prism A	experience	700	840	840	0	1205807	crystal=wiki
+Cosmic Energy Prism B	experience	700	840	840	0	1205808	crystal=wiki
+Cosmic Energy Prism C	experience	700	840	840	0	1205809	crystal=wiki
+Cosmic Energy Prism D	experience	700	840	840	0	1205806	crystal=wiki
+Damned Soul	experience	0	300	1	0	1040235	neither
+Deadeye Devious	experience	500	750	750	0	1200441	crystal=wiki
+Deathstrike	health	250000	200000	200000	0	1214691	crystal=wiki
+Deep Terror	experience	30000	35000	35000	0	1101123	crystal=wiki
+Demodras	health	3750	4500	4500	0	986288	crystal=wiki
+Desperate White Deer	health	255	55	55	0	1070447	crystal=wiki
+Devoted Radiant Acolyte	experience	56428	40530	47820	0	1203683	neither
+Devoted Radiant Inquisitor	experience	55519	39860	47050	0	1203543	neither
+Devoted Radiant Paragon	experience	59661	42850	50560	0	1203681	neither
+Devoted Radiant Templar	experience	58882	42300	49900	0	1203544	neither
+Devoted Radiant Warden	experience	60510	43460	51280	0	1203682	neither
+Devoted Radiant Zealot	experience	59590	42800	50500	0	1203545	neither
+Dharalion	experience	380	570	570	0	1179207	crystal=wiki
+Dracola	experience	15000	11000	11000	0	1206116	crystal=wiki
+Dracola	health	16000	16200	16200	0	1206116	crystal=wiki
+Dreadbeast	health	795	800	800	0	1181277	crystal=wiki
+Dreadful Disruptor	health	27000	14000	10000	0	1055702	neither
+Dreadmaw	experience	2700	1500	1500	0	1065864	crystal=wiki
+Empowered Glooth Horror	experience	3200	2150	2150	0	926755	crystal=wiki
+Ethershreck	experience	7500	5600	5600	0	1181421	crystal=wiki
+Ethershreck	health	12500	9500	9500	0	1181421	crystal=wiki
+Feeble Glooth Horror	experience	200	245	245	0	906530	crystal=wiki
+Fetter	health	5800	5500	5500	0	1083419	crystal=wiki
+Flameborn	experience	2900	2550	2550	0	1181671	crystal=wiki
+Flameborn	health	4000	3500	3500	0	1181671	crystal=wiki
+Gaffir	health	48000	48500	48500	0	1116558	crystal=wiki
+Ghazbaran	health	60000	77000	77000	0	1106290	crystal=wiki
+Glooth Horror	experience	800	900	900	0	891406	crystal=wiki
+Gorgo	health	6900	4500	4500	0	1181499	crystal=wiki
+Gravelord Oshuran	health	2000	3100	3100	0	1181475	crystal=wiki
+Grorlam	health	2700	3000	3000	0	1175631	crystal=wiki
+Horadron	experience	21600	18000	18000	0	852549	crystal=wiki
+Infernatil	experience	85000	30000	30000	0	1181663	crystal=wiki
+Infernatil	health	160000	110000	110000	0	1181663	crystal=wiki
+Kerberos	experience	6800	10000	10000	0	1171718	crystal=wiki
+Leiden	health	380000	30000	30000	0	1135307	crystal=wiki
+Leviathan	health	10000	6000	6000	0	1116319	crystal=wiki
+Lucifuga Aranea	experience	8500	10000	10000	0	1128517	crystal=wiki
+Lucifuga Aranea	health	6000	12000	12000	0	1128517	crystal=wiki
+Man in the Cave	experience	770	777	777	0	1171643	crystal=wiki
+Massacre	health	30000	32000	32000	0	1193090	crystal=wiki
+Minotaur Totem	experience	0	500	500	0	1107717	crystal=wiki
+Necromancer Servant	experience	580	590	590	0	968360	crystal=wiki
+Necromancer Servant	health	580	600	600	0	968360	crystal=wiki
+Ocyakao	experience	665	490	490	0	1150697	crystal=wiki
+Omrafir	health	200000	322000	322000	0	1077955	crystal=wiki
+Prince Drazzak	experience	200000	210000	210000	0	1188869	crystal=wiki
+Realityquake	experience	32000	20000	20000	0	1140918	crystal=wiki
+Reflection of Mawhawk	experience	13960	14000	14000	0	1176230	crystal=wiki
+Reflection of Obujos	experience	19000	20000	20000	0	1212717	crystal=wiki
+Reflection of Obujos	health	33000	35000	35000	0	1212717	crystal=wiki
+Risen Soldier	health	7000	6000	6000	0	1083418	crystal=wiki
+Security Golem	experience	2750	0	0	0	1084587	crystal=wiki
+Soul Sphere	health	15	10000	15000	0	1208091	neither
+Strong Glooth Horror	experience	1600	1500	1500	0	891407	crystal=wiki
+Sulphur Scuttler	experience	1400	900	900	0	1116387	crystal=wiki
+Sulphur Scuttler	health	2000	1300	1300	0	1116387	crystal=wiki
+Tanjis	experience	14500	15000	15000	0	1212256	crystal=wiki
+Tanjis	health	25000	30000	30000	0	1212256	crystal=wiki
+The Armored Voidborn	health	225000	60000	60000	0	1116457	crystal=wiki
+The Enraged Thorn Knight	experience	20000	30000	30000	0	1140936	crystal=wiki
+The Evil Eye	health	1100	1200	1200	0	1192420	crystal=wiki
+The False God	health	290000	300000	300000	0	1140937	crystal=wiki
+The Handmaiden	experience	10000	7500	7500	0	1181315	crystal=wiki
+The Imperor	experience	10500	8000	8000	0	1179522	crystal=wiki
+The Imperor	health	4750	15000	15000	0	1179522	crystal=wiki
+The Nightmare Beast	health	550000	850000	750000	0	1140945	neither
+The Noxious Spawn	health	8500	9500	9500	0	1181506	crystal=wiki
+The Plasmother	health	7350	7500	7500	0	1181611	crystal=wiki
+The Sandking	experience	50000	0	200000	0	1140948	neither
+Thieving Squirrel	experience	0	15	15	0	999079	crystal=wiki
+Thorn Steed	experience	15000	0	0	0	929262	crystal=wiki
+Tremor Worm	experience	12000	80000	80000	0	1206527	crystal=wiki
+Tromphonyte	health	2900	3000	3000	0	1179270	crystal=wiki
+Urmahlullu the Weakened	health	500000	100000	150000	0	1197302	neither
+Versperoth	health	125000	100000	100000	0	1080895	crystal=wiki
+Warlord Ruzad	health	2500	1500	1500	0	1083283	crystal=wiki
+Weakened Glooth Horror	experience	400	245	245	0	907336	crystal=wiki
+Wild Dog	health	26	20	20	0	907354	crystal=wiki
+World Devourer	health	500000	25000	25000	0	1086448	crystal=wiki
+Zanakeph	health	12600	13000	13000	0	1116397	crystal=wiki

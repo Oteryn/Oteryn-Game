@@ -1,0 +1,143 @@
+npc	item_id	item	direction	oteryn	client_capture	crystal	class
+Iriana	235	a bag	SellToPlayer	4	5		other
+Larek	2874	a vial	SellToPlayer	20	50	50	crystal==client
+Aurelia	3003	a rope	BuyFromPlayer	15	8	15	crystal==oteryn
+Khanna	3061	a life crystal	BuyFromPlayer	85	75	85	crystal==oteryn
+Khanna	3062	a mind stone	BuyFromPlayer	170	150	170	crystal==oteryn
+Sundara	3147	a blank rune	SellToPlayer	10	15	10	crystal==oteryn
+Habdel	3264	a sword	SellToPlayer	25	85	25	crystal==oteryn
+Uzgod	3269	a halberd	BuyFromPlayer	310	400	310	crystal==oteryn
+Galuna	3277	a spear	SellToPlayer	10	9	10	crystal==oteryn
+Irea	3277	a spear	SellToPlayer	10	9	10	crystal==oteryn
+Perac	3277	a spear	SellToPlayer	10	9	10	crystal==oteryn
+Xed	3277	a spear	SellToPlayer	10	9	10	crystal==oteryn
+Aurelia	3277	a spear	SellToPlayer	9	10	9	crystal==oteryn
+Willard	3279	a war hammer	BuyFromPlayer	450	470	450	crystal==oteryn
+Shanar	3286	a mace	BuyFromPlayer	23	30	23	crystal==oteryn
+Gamel	3289	a staff	SellToPlayer	40	335	40	crystal==oteryn
+Shanar	3289	a staff	SellToPlayer	40	335	40	crystal==oteryn
+Aurelia	3294	a short sword	SellToPlayer	26	30	26	crystal==oteryn
+Bezil	3308	a machete	SellToPlayer	6	35	6	crystal==oteryn
+Gree Dee	3308	a machete	SellToPlayer	6	35	6	crystal==oteryn
+Nezil	3308	a machete	SellToPlayer	6	35	6	crystal==oteryn
+Talphion	3349	a crossbow	SellToPlayer	1150	500	1150	crystal==oteryn
+Shanar	3353	an iron helmet	BuyFromPlayer	145	150	145	crystal==oteryn
+Lee'Delle	3378	a studded armor	BuyFromPlayer	10	25	10	crystal==oteryn
+Hector the Mentor	3409	a steel shield	BuyFromPlayer	80	30	80	crystal==oteryn
+Shanar	3411	a brass shield	BuyFromPlayer	16	25	16	crystal==oteryn
+Talphion	3446	a bolt	SellToPlayer	5	4	5	crystal==oteryn
+Asnarus	3447	an arrow	SellToPlayer	2	3	2	crystal==oteryn
+Bezil	3457	a shovel	SellToPlayer	10	50	10	crystal==oteryn
+Gree Dee	3457	a shovel	SellToPlayer	10	50	10	crystal==oteryn
+Nezil	3457	a shovel	SellToPlayer	10	50	10	crystal==oteryn
+Aurelia	3457	a shovel	SellToPlayer	9	10	9	crystal==oteryn
+Aurelia	3457	a shovel	BuyFromPlayer	8	2	8	crystal==oteryn
+Bezil	3483	a fishing rod	SellToPlayer	40	150	40	crystal==oteryn
+Gree Dee	3483	a fishing rod	SellToPlayer	40	150	40	crystal==oteryn
+Nezil	3483	a fishing rod	SellToPlayer	40	150	40	crystal==oteryn
+Auron	140	a parcel	SellToPlayer	15	10		other
+Benjamin	140	a parcel	SellToPlayer	15	10		other
+Chemar	140	a parcel	SellToPlayer	15	10		other
+Chrystal	140	a parcel	SellToPlayer	15	10		other
+Dove	140	a parcel	SellToPlayer	15	10		other
+Fyodor	140	a parcel	SellToPlayer	15	10		other
+Gnomailion	140	a parcel	SellToPlayer	15	10		other
+Herbert	140	a parcel	SellToPlayer	15	10		other
+Jakahr	140	a parcel	SellToPlayer	15	10		other
+Liane	140	a parcel	SellToPlayer	15	10		other
+Murim	140	a parcel	SellToPlayer	15	10		other
+Nelly	140	a parcel	SellToPlayer	15	10		other
+Ninos	140	a parcel	SellToPlayer	15	10		other
+Olrik	140	a parcel	SellToPlayer	15	10		other
+Ray	140	a parcel	SellToPlayer	15	10		other
+Redward	140	a parcel	SellToPlayer	15	10		other
+Wally	140	a parcel	SellToPlayer	15	10		other
+Amra	140	a parcel	SellToPlayer	15	10		other
+Leonora	140	a parcel	SellToPlayer	15	10		other
+Auron	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Benjamin	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Chemar	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Chrystal	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Dove	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Fyodor	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Gnomailion	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Herbert	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Jakahr	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Liane	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Murim	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Nelly	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Ninos	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Olrik	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Ray	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Redward	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Wally	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Amra	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Leonora	3505	a letter	SellToPlayer	8	5	8	crystal==oteryn
+Shanar	3558	chain legs	BuyFromPlayer	20	25	20	crystal==oteryn
+Shanar	3559	leather legs	BuyFromPlayer	1	9	1	crystal==oteryn
+Hector the Mentor	3582	ham	BuyFromPlayer	3	4	3	crystal==oteryn
+Armenius	3600	a bread	SellToPlayer	3	4	3	crystal==oteryn
+Sessek	3601	a roll	SellToPlayer	2	3	2	crystal==oteryn
+Armenius	3607	cheese	SellToPlayer	5	6	5	crystal==oteryn
+Hector the Mentor	7644	an antidote potion	SellToPlayer	7	50	7	crystal==oteryn
+Khanna	8072	a spellbook of enlightenment	BuyFromPlayer	4000	3500	4000	crystal==oteryn
+Khanna	8073	a spellbook of warding	BuyFromPlayer	8000	7500	8000	crystal==oteryn
+Khanna	8074	a spellbook of mind control	BuyFromPlayer	13000	12000	13000	crystal==oteryn
+Khanna	8075	a spellbook of lost souls	BuyFromPlayer	19000	17500	19000	crystal==oteryn
+Black Bert	8720	the dust of Arthei	SellToPlayer	4000	40000		other
+Black Bert	8774	a cask of brown ale	SellToPlayer	7000	1500		other
+Gree Dee	8861	a brocade bag	SellToPlayer	5	4	5	crystal==oteryn
+Asnarus	20207	a pool of chitinous glue	BuyFromPlayer	430	480	430	crystal==oteryn
+Briasol	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Edmund	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Gail	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Hanna	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Ishina	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Oiriz	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Tezila	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Yonan	22193	an onyx chip	BuyFromPlayer	400	500	400	crystal==oteryn
+Giri	25737	a rainbow quartz	BuyFromPlayer	800	500	800	crystal==oteryn
+Giri	30061	a giant sapphire	BuyFromPlayer	60000	50000	50000	crystal==client
+Khanna	31561	a goanna claw	BuyFromPlayer	950	260	950	crystal==oteryn
+Aurelia	35562	a quiver	SellToPlayer	400	350	400	crystal==oteryn
+Pompan	35901	a diamond arrow	SellToPlayer	100	130	100	crystal==oteryn
+Briasol	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Edmund	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Gail	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Hanna	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Ishina	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Odemara	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Oiriz	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Tezila	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Yonan	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Giri	44602	a lesser guardian gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Briasol	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Edmund	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Gail	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Hanna	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Ishina	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Odemara	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Oiriz	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Tezila	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Yonan	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Giri	44605	a lesser marksman gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Briasol	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Edmund	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Gail	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Hanna	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Ishina	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Odemara	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Oiriz	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Tezila	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Yonan	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Giri	44608	a lesser sage gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Briasol	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Edmund	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Gail	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Hanna	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Ishina	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Odemara	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Oiriz	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Tezila	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Yonan	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
+Giri	44611	a lesser mystic gem	BuyFromPlayer	1000	2500	1000	crystal==oteryn
