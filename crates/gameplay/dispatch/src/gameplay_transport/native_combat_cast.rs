@@ -404,7 +404,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn queued_spell_lane_permit(
         &self,
     ) -> Option<SpellLanePermit> {
-        self.queued_spell_lane().await.ok()
+        match self.queued_spell_lane().await {
+            Ok(permit) => Some(permit),
+            // An attempt that may not wait for the holder queues for it after its lane drops.
+            // Without the mark it reads the busy holder as an absent lane.
+            Err(DurabilityError::HolderBusy(busy)) if super::super::holder_wait_guarded() => {
+                super::super::flag_busy(busy);
+                None
+            }
+            Err(_) => None,
+        }
     }
 
     pub(in crate::gameplay_transport) async fn queued_spell_lane(

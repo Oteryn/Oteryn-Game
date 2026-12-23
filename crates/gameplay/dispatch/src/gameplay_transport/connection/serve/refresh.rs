@@ -966,14 +966,17 @@ where
         .policy
         .interval
         .saturating_mul(session.policy.missed_limit.max(1));
+    let started = tokio::time::Instant::now();
     let result = tokio::time::timeout(
         liveness_window,
         crate::durability::DurabilityRoot::with_background_holder(authority.background_operation(
             Box::pin(visibility_inner(stream, authority, session, &mut step)),
         )),
     )
-    .await
-    .unwrap_or(Err(ServeEnd::Disconnected));
+    .await;
+    let elapsed_ms = started.elapsed().as_millis();
+    let timed_out = result.is_err();
+    let result = result.unwrap_or(Err(ServeEnd::Disconnected));
     // A return can retire the source during its map read. Release the
     // background grant before settling that handoff and let the serve loop
     // write the barrier for the exact pending successor.
@@ -995,7 +998,9 @@ where
         }
     }
     if result.is_err() {
-        operator_event(&format!("event=visibility_refresh_refused step={step}"));
+        operator_event(&format!(
+            "event=visibility_refresh_refused step={step} elapsed_ms={elapsed_ms} timed_out={timed_out}"
+        ));
     }
     result
 }

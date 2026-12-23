@@ -134,6 +134,11 @@ pub(super) async fn observe(
     }
 }
 
+/// Names what kept the map from the client: the session ends on it.
+fn log_unserved(cause: &str) {
+    super::operator_event(&format!("event=world_map_unserved cause={cause}"));
+}
+
 async fn observe_in_lane(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -143,14 +148,24 @@ async fn observe_in_lane(
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.
-    let permit = admission.optional_spell_lane_permit().await?;
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
+        if !super::pending_holder_busy() {
+            log_unserved("lane");
+        }
+        return None;
+    };
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
-        let index = item_ref_admission::pinned_index(&runtime, admission.active_generation)?;
-        (
-            bundle_map_position(&mut runtime, admission.movement_cells(), actor)?,
-            index,
-        )
+        let Some(index) = item_ref_admission::pinned_index(&runtime, admission.active_generation)
+        else {
+            log_unserved("content_pin");
+            return None;
+        };
+        let Some(at) = bundle_map_position(&mut runtime, admission.movement_cells(), actor) else {
+            log_unserved("position");
+            return None;
+        };
+        (at, index)
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
     // A busy holder also marks the enclosing attempt, which `observe` retries.
@@ -169,7 +184,10 @@ async fn observe_in_lane(
             super::flag_busy(busy);
             return None;
         }
-        Err(loop_move::LaneGroundError::Unavailable) => return None,
+        Err(loop_move::LaneGroundError::Unavailable) => {
+            log_unserved("ground");
+            return None;
+        }
     };
     let training_targets = if view.training_targets_enabled() {
         admission

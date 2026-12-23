@@ -1560,10 +1560,22 @@
       "level": "warn",
       "span": false,
       "fields": [
-        "step"
+        "step",
+        "elapsed_ms",
+        "timed_out"
       ],
       "codes": [],
-      "note": "Visibility refresh failed; names the refresh step that failed."
+      "note": "Visibility refresh failed; names the refresh step that failed. The step-only form reports a refresh outside the timed serve turn."
+    },
+    {
+      "event": "world_map_unserved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "The client's map view has no projection; the session ends. Cause is lane, content_pin, position or ground. A busy holder is not reported here."
     }
   ]
 }
