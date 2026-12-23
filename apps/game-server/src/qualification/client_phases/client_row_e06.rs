@@ -11,7 +11,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("E06_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "E06_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -19,7 +21,23 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// One Market command, repeated while the server answers with its retryable code 15.
 async fn command(
+    client: &mut DevClientSession,
+    request: MarketRequest,
+) -> TestResult<(MarketReply, Vec<u8>)> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let (reply, bytes) = send(client, request).await?;
+        if reply.code != 15 || tokio::time::Instant::now() >= deadline {
+            return Ok((reply, bytes));
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
+    }
+}
+
+async fn send(
     client: &mut DevClientSession,
     request: MarketRequest,
 ) -> TestResult<(MarketReply, Vec<u8>)> {
@@ -36,7 +54,8 @@ async fn command(
     if response.status != CommandStatus::Accepted {
         return Err(format!("market transport status {:?}", response.status).into());
     }
-    let reply = wire::decode_reply(&response.payload).map_err(|error| format!("decode {error:?}"))?;
+    let reply =
+        wire::decode_reply(&response.payload).map_err(|error| format!("decode {error:?}"))?;
     Ok((reply, response.payload))
 }
 
@@ -74,12 +93,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_character(clients, 0x37, 1).await?;
     at_market(&mut client, world).await?;
     let (wares, wares_bytes) = command(&mut client, request(1, 0, [0; 16])).await?;
-    let ware = wares.rows.first().cloned().ok_or("wares advertised nothing")?;
+    let ware = wares
+        .rows
+        .first()
+        .cloned()
+        .ok_or("wares advertised nothing")?;
     if wares.code != 1 || wares.action != 1 || ware.definition == 0 {
         return Err(format!("wares reply {wares:?}").into());
     }
     let (book, book_bytes) = command(&mut client, request(2, ware.definition, [0; 16])).await?;
-    if book.code != 1 || book.action != 2 || book.rows.iter().any(|r| r.definition != ware.definition)
+    if book.code != 1
+        || book.action != 2
+        || book.rows.iter().any(|r| r.definition != ware.definition)
     {
         return Err(format!("book reply {book:?}").into());
     }
@@ -144,7 +169,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=E06.client status=CAPTURED evidence={observed}"
         )),
