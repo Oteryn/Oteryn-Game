@@ -8,6 +8,7 @@ use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionSto
 use crate::durability::session_end::{external_revisions, raise_external_revision};
 use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, GameSessionId};
 
+const HOUSE: &str = "oteryn:content.house.session_end_test";
 /// A Character seed no fixture row uses.
 const NEVER_RAISED: u8 = 99;
 const ACCOUNT: &str = "28020304-0506-7008-800a-0b0c0d0e0f28";
@@ -219,6 +220,48 @@ fn session_end_record_ended_holder_registration_records_nothing() -> TestResult 
         assert_eq!(ended(h).await?, (3, 0, 0));
         Ok(())
     })
+}
+
+/// Inside a house only its live eviction is a valid reason for a bare end.
+#[test]
+fn session_end_record_house_eviction_records_nothing() -> TestResult {
+    for (name, evicted, anomalies) in [("end_evicted", true, 0), ("end_in_house", false, 1)] {
+        run(name, async move |h| {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica")
+                .execute(&mut *tx)
+                .await?;
+            let moved = sqlx::query(
+                "UPDATE game_durability_reconnect_sessions SET runtime_scope_kind=2, \
+                 origin_channel_id=runtime_scope_channel_id, runtime_scope_channel_id=NULL, \
+                 runtime_scope_house_key=$2, runtime_scope_instance_id= \
+                 game_house_scope_instance_id(runtime_scope_world_id,$2) \
+                 WHERE game_session_id=encode($1,'hex')::uuid",
+            )
+            .bind(id(SESSION).as_slice())
+            .bind(HOUSE)
+            .execute(&mut *tx)
+            .await?;
+            assert_eq!(moved.rows_affected(), 1);
+            if evicted {
+                sqlx::query(
+                    "INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,\
+                     ownership_revision,state,noticed_at,due_at,cause) \
+                     VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,1,1,1,1,'EVICTION')",
+                )
+                .bind(id(WORLD).as_slice())
+                .bind(HOUSE)
+                .bind(id(CHARACTER).as_slice())
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            end_bare(h).await?;
+            assert_eq!(ended(h).await?, (3, 0, anomalies));
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[test]

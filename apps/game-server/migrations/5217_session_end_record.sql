@@ -126,6 +126,16 @@ BEGIN
         ) THEN
             RETURN NULL;
         END IF;
+        -- A house eviction ends the sessions inside the house in SQL (4332), in the transaction
+        -- that writes its disposition.
+        IF OLD.runtime_scope_house_key IS NOT NULL AND EXISTS (
+            SELECT 1 FROM game_house_dispositions d
+             WHERE d.world_id = OLD.runtime_scope_world_id
+               AND d.house_key = OLD.runtime_scope_house_key
+               AND d.cause = 'EVICTION' AND d.state <> 4 AND d.released_at IS NULL
+        ) THEN
+            RETURN NULL;
+        END IF;
         INSERT INTO game_session_end_anomalies (
             game_session_id, character_id, character_lease_generation,
             runtime_scope_kind, runtime_scope_world_id, runtime_scope_channel_id,
