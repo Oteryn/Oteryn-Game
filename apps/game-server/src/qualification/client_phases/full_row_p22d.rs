@@ -220,6 +220,22 @@ fn reject_tracker_pushes(client: &mut DevClientSession, phase: &str) -> TestResu
     expect(duplicates.is_empty(), phase, duplicates)
 }
 
+/// The setup logout: the p22d-sorcerer profile itself mints the standard gear and raises the
+/// level, so backpack and capacity pushes are its own effect. Nothing else may follow it.
+fn reject_setup_pushes(client: &mut DevClientSession, phase: &str) -> TestResult {
+    for event in client.take_events() {
+        expect(!tracker_event(&event), phase, "unexpected tracker push")?;
+        if !matches!(
+            event,
+            SessionEvent::Inventory(_) | SessionEvent::InventoryCapacity(_)
+        ) {
+            check_collateral(&event, phase)?;
+        }
+    }
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    expect(duplicates.is_empty(), phase, duplicates)
+}
+
 fn check_refresh_order(cast_sequence: u64, sequence: u64, already_seen: bool) -> TestResult {
     expect(
         !already_seen && sequence > cast_sequence,
@@ -402,7 +418,7 @@ async fn prepare_hunter(
     .await?;
     evidence("FIXTURE row=P22d.full profile=p22d-sorcerer level=150 equipment=unchanged");
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    reject_tracker_pushes(&mut client, "tracker-through-setup-logout")?;
+    reject_setup_pushes(&mut client, "tracker-through-setup-logout")?;
     drop(client);
     place_hunter(clients, world, original).await?;
     let mut fresh = connect_character_observed(clients, 0xd6, 1, Some(recording)).await?;
