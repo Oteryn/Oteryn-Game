@@ -663,11 +663,108 @@ def trade_identity(offer):
     )
 
 
-def apply_trades(declarations, rows, identities, counts):
+QUEST_SHOP_REGISTRIES = (
+    "content/npcs/farmine-quest-shops.json",
+    "content/quests/shared-quest-shops.json",
+    "content/quests/authoring/ape-city-and-beginning-shops.json",
+)
+
+
+# Capture merchants left without a plain gold shop, each with its reason.
+_ORDER = "order NPC: whether it trades only with members is unverified"
+_MAIL = "mail shop: parcel and letter have two capture prices, only the label would sell"
+CAPTURE_SHOP_HELD = {
+    "gerib": _MAIL,
+    "jondrin": "the necrometer is quest gated (qengine_rewards.py, dark_offer)",
+    "kaya": _MAIL,
+    "lokur": _MAIL,
+    "smaralda": "the scum bag is a quest delivery (authored-pirate-torch)",
+    "the_bone_master": _ORDER,
+    "the_dream_master": _ORDER,
+}
+
+
+def shop_held_npcs(root):
+    """NPCs whose missing plain shop has a recorded reason."""
+    from sys import path as module_path
+
+    module_path.insert(0, str(root / "tools/content-schema/npc-authoring"))
+    try:
+        # Quest, event and token shops (NPC authoring schema D13).
+        from promotion_candidates import WIKI_SHOP_HELD
+    finally:
+        module_path.pop(0)
+    held = {npc_name(name) for name in (*WIKI_SHOP_HELD, *CAPTURE_SHOP_HELD)}
+    # Shops another owner already provides.
+    keys = list(json.loads((root / "content/npcs/event-trade.json").read_bytes()))
+    for relative in QUEST_SHOP_REGISTRIES:
+        keys += [s["npc"] for s in json.loads((root / relative).read_bytes())["shops"]]
+    held.update(npc_name(key.removeprefix("oteryn:npc.")) for key in keys)
+    return held
+
+
+def add_capture_shops(declarations, rows, identities, held):
+    """Give an empty trade Service to each gold merchant only the capture knows.
+
+    The donor and two-wiki rules gave these NPCs no shop. A token or other
+    currency shop is never created here.
+    """
+    gold, tokens = set(), set()
+    for identifier, row in rows.items():
+        for capture_field in TRADE_DIRECTIONS:
+            for offer in row.get(capture_field, []):
+                name = npc_name(offer["npc"])
+                if "currency" in offer or "currency_object_type_id" in offer:
+                    tokens.add(name)
+                elif identifier in identities and identifier not in (
+                    FLUID_CONTAINERS | EXERCISE_WRAPS
+                ):
+                    gold.add(name)
+    taken = {d["identity"]["key"] for d in declarations if d["kind"] == "Service"}
+    npcs = defaultdict(list)
+    for npc in declarations:
+        if npc["kind"] == "NPC":
+            npcs[npc_name(npc["identity"]["key"].removeprefix("oteryn:npc."))].append(
+                npc
+            )
+    added = {}
+    for name in sorted(gold - tokens - held):
+        if len(npcs.get(name, ())) != 1:
+            continue
+        npc = npcs[name][0]
+        key = TRADE_PREFIX + npc["identity"]["key"].removeprefix("oteryn:npc.")
+        if key in taken or any(
+            ref["key"].startswith(TRADE_PREFIX) for ref in npc.get("services", [])
+        ):
+            continue
+        identity = {"key": key, "revision": "definition-r1"}
+        service = {"kind": "Service", "identity": identity, "offers": [], "fields": []}
+        after = [
+            index
+            for index, record in enumerate(declarations)
+            if record["kind"] == "Service" and record["identity"]["key"] < key
+        ]
+        declarations.insert(after[-1] + 1 if after else len(declarations), service)
+        npc["services"] = sorted(
+            [*npc.get("services", []), {"family": "Service", **identity}],
+            key=lambda ref: (ref["family"], ref["key"], ref["revision"]),
+        )
+        added[key] = npc, service
+    return added
+
+
+def apply_trades(declarations, rows, identities, counts, held=None):
+    """Apply capture quotes; with `held`, also create the other missing gold shops."""
+    added = (
+        {}
+        if held is None
+        else add_capture_shops(declarations, rows, identities, held)
+    )
     services = {
         d["identity"]["key"]: d
         for d in declarations
-        if d["identity"]["key"].startswith(TRADE_PREFIX) and d.get("offers")
+        if d["identity"]["key"].startswith(TRADE_PREFIX)
+        and (d.get("offers") or d["identity"]["key"] in added)
     }
     shops = defaultdict(set)
     for npc in declarations:
@@ -795,6 +892,14 @@ def apply_trades(declarations, rows, identities, counts):
                 for offer in sorted(service["offers"], key=trade_identity)
             ]
 
+    # A shop whose every quote was refused above is not created.
+    for key, (npc, service) in added.items():
+        if service["offers"]:
+            counts["trade_shops_added"] += 1
+        else:
+            declarations.remove(service)
+            npc["services"] = [r for r in npc["services"] if r["key"] != key]
+
 
 def forge_tiers(root):
     from sys import path as module_path
@@ -845,7 +950,8 @@ def apply_trade_source(package_root, rows, reference, counts):
     path = package_root / "definitions/declarations.json"
     raw = path.read_bytes()
     document = json.loads(raw)
-    apply_trades(document["records"], rows, identities, counts)
+    held = shop_held_npcs(Path(__file__).resolve().parents[2])
+    apply_trades(document["records"], rows, identities, counts, held)
     updated = (
         json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n"
     ).encode()
@@ -862,6 +968,86 @@ def apply_admissions(item_records, root, *, rows=None):
         apply_weight(definition, weights)
         if row := rows.get(item_id(definition["identity"])):
             apply_stats(definition, row["basic"], Counter())
+
+
+def materialize_trades(root, records):
+    """Rewrite the trade shards as the tree converter does, new shops included."""
+    import world_project_v2_to_tree as tree
+
+    index_path = "content/services/trade/index.json"
+    index = tree.load(root / index_path)
+    template = tree.load(root / index["shards"][0])
+    trades = [
+        row
+        for row in records
+        if row["kind"] == "Service"
+        and ("offers" in row or row["identity"]["key"].startswith(TRADE_PREFIX))
+    ]
+    size = index["shard_size"]
+    shards = []
+    for start in range(0, len(trades), size):
+        chunk = trades[start : start + size]
+        end = start + len(chunk) - 1
+        relative = f"content/services/trade/trade-{start:05d}-{end:05d}.json"
+        shards.append(relative)
+        shard = {"index": start // size, "start": start, "end": end}
+        tree.write(
+            relative,
+            {
+                **template,
+                "shard": {**shard, "count": len(chunk)},
+                "records": [{"declaration": row} for row in chunk],
+            },
+        )
+    for stale in set(index["shards"]) - set(shards):
+        (root / stale).unlink()
+    tree.write(index_path, {**index, "record_count": len(trades), "shards": shards})
+
+
+def materialize_npc_services(root, records):
+    """Carry added Service references into the NPC tree shards."""
+    import world_project_v2_to_tree as tree
+
+    services = {
+        row["identity"]["key"]: row.get("services", [])
+        for row in records
+        if row["kind"] == "NPC"
+    }
+    for relative in tree.load(root / "content/npcs/definitions/index.json")["shards"]:
+        shard = tree.load(root / relative)
+        changed = False
+        for row in shard["records"]:
+            npc = row["declaration"]
+            wanted = services.get(npc["identity"]["key"], [])
+            if wanted and npc.get("services") != wanted:
+                npc["services"] = wanted
+                changed = True
+        if changed:
+            tree.write(relative, shard)
+
+
+def check_trade_inventory(root, records):
+    """Refuse a lost trade Service, or a new one that no NPC offers."""
+    index = json.loads((root / "content/services/trade/index.json").read_bytes())
+    existing = {
+        row["declaration"]["identity"]["key"]
+        for relative in index["shards"]
+        for row in json.loads((root / relative).read_bytes())["records"]
+    }
+    declared = {
+        row["identity"]["key"]
+        for row in records
+        if row["kind"] == "Service" and row["identity"]["key"].startswith(TRADE_PREFIX)
+    }
+    offered = {
+        ref["key"]
+        for row in records
+        if row["kind"] == "NPC"
+        for ref in row.get("services", [])
+    }
+    existing = {key for key in existing if key.startswith(TRADE_PREFIX)}
+    if existing - declared or declared - existing - offered:
+        raise ValueError("Global trade import changed the service identity inventory")
 
 
 def materialize_details(root, reference, declarations):
@@ -881,21 +1067,9 @@ def materialize_details(root, reference, declarations):
         tree.load(tree.LEGACY / "provenance/sources.json"),
     )
 
-    trades = {
-        row["identity"]["key"]: row
-        for row in declarations["records"]
-        if row["kind"] == "Service" and row["identity"]["key"].startswith(TRADE_PREFIX)
-    }
-    trade_index = tree.load(root / "content/services/trade/index.json")
-    for relative in trade_index["shards"]:
-        shard = tree.load(root / relative)
-        for row in shard["records"]:
-            key = row["declaration"]["identity"]["key"]
-            if key.startswith(TRADE_PREFIX):
-                row["declaration"] = trades.pop(key)
-        tree.write(relative, shard)
-    if trades:
-        raise ValueError("Global trade import changed the service identity inventory")
+    check_trade_inventory(root, declarations["records"])
+    materialize_trades(root, declarations["records"])
+    materialize_npc_services(root, declarations["records"])
 
     source = "content/world/definitions/declarations.json"
     blob = tree.git_blob_sha(root / source)
