@@ -610,7 +610,8 @@ async fn cast_once(
     let command = client.next_command_id();
     let sequence = client.last_server_sequence();
     let result = client.cast_spell(spell, SpellTarget::None, false).await?;
-    if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast {
+    if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
+    {
         evidence(&format!(
             "W09 cast refusal spell={spell} command_id={} server_sequence={} status={:?} disposition={:?}",
             result.command_id, result.result_server_sequence, result.status, result.disposition,
@@ -947,6 +948,8 @@ async fn connect_w09_character(scope: &SeamClients<'_>) -> TestResult<DevClientS
     let mut capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
     capabilities.push(wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1);
     capabilities.sort_unstable();
+    // The client offers it by default now; a repeated id is an invalid capability set.
+    capabilities.dedup();
     let client = connect_character_with_capabilities(scope, 0xd2, 0, &capabilities).await?;
     if !client
         .selected_capabilities()
@@ -1371,8 +1374,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     for (file, bytes) in [
         ("w09-conjure-server.bin", conjure_capture.inbound.as_slice()),
         ("w09-stance-server.bin", stance_capture.inbound.as_slice()),
-        ("w09-conjure-client.bin", conjure_capture.outbound.as_slice()),
-        ("w09-conjure-session.bin", conjure_session.as_bytes().as_slice()),
+        (
+            "w09-conjure-client.bin",
+            conjure_capture.outbound.as_slice(),
+        ),
+        (
+            "w09-conjure-session.bin",
+            conjure_session.as_bytes().as_slice(),
+        ),
         ("w09-stance-client.bin", stance_capture.outbound.as_slice()),
         ("w09-aid-receipt.txt", receipt.as_bytes()),
         ("w09-aid-server.bin", capture.inbound.as_slice()),
