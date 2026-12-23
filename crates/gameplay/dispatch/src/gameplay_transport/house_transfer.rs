@@ -123,8 +123,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: u64,
         body: &[u8],
     ) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
-        let refusal = |reason: Refusal| Some((None, reason.encode().to_vec()));
-        let refuse = || refusal(Refusal::Unavailable);
+        // One typed refusal covers several checks, so the line names the one that refused.
+        #[track_caller]
+        fn refusal(reason: Refusal) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
+            let source = std::panic::Location::caller();
+            super::operator_event(&format!(
+                "event=house_transfer_refused reason={reason:?} source={}:{}",
+                source.file(),
+                source.line()
+            ));
+            Some((None, reason.encode().to_vec()))
+        }
+        #[track_caller]
+        fn refuse() -> Option<(Option<AdmittedSession>, Vec<u8>)> {
+            refusal(Refusal::Unavailable)
+        }
         let Ok(intent) = wire::decode_house_transfer_intent(body) else {
             return refusal(Refusal::InvalidIntent);
         };
