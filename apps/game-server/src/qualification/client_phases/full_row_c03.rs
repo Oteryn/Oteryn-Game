@@ -893,15 +893,22 @@ pub(super) async fn capacity_baseline(
         carried,
         first_sequence,
     )?;
-    let events = client
-        .wait_for_events(Duration::from_secs(10))
-        .await
-        .map_err(|error| {
-            format!(
-                "C03 waiting for InventoryCapacity at {first_sequence}, last sequence {}: {error}",
-                client.last_server_sequence()
-            )
-        })?;
+    let events = loop {
+        let mut events = client
+            .wait_for_events(Duration::from_secs(10))
+            .await
+            .map_err(|error| {
+                format!(
+                    "C03 waiting for InventoryCapacity at {first_sequence}, last sequence {}: {error}",
+                    client.last_server_sequence()
+                )
+            })?;
+        // Local negotiation marker the session queues at join (no server sequence or domain).
+        events.retain(|event| !matches!(event, SessionEvent::SpellParametersSelected));
+        if !events.is_empty() {
+            break events;
+        }
+    };
     if !matches!(events.first(), Some(SessionEvent::InventoryCapacity(delta)) if delta.server_sequence == first_sequence)
     {
         return Err(format!("C03 first post-admission event was not InventoryCapacity at {first_sequence}: {:?}, last sequence {}", events.first(), client.last_server_sequence()).into());
