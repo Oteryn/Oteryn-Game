@@ -1739,6 +1739,18 @@ where
             wire::COMMAND_BUSY_REFUSAL.to_vec(),
         );
     }
+    #[cfg(test)]
+    if matches!(
+        &dispatch,
+        Dispatch::Unregistered | Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
+    ) {
+        eprintln!(
+            "diag command_refused id={} type={} unregistered={} holder_busy={holder_busy} guard_deferred={guard_deferred}",
+            command.command_id,
+            command.command_type,
+            matches!(dispatch, Dispatch::Unregistered),
+        );
+    }
     let result = result::encode(session, command, &mut dispatch)?;
     outbound::finish(
         stream,
