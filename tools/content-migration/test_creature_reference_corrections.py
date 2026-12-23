@@ -97,5 +97,18 @@ class CreatureReferenceCorrectionsTest(unittest.TestCase):
         )
         self.assertEqual(added["records"][0]["entries"], entries)
 
+    def test_ability_references_stay_sorted_and_unique(self):
+        reference, declarations = committed_world()
+        subject.apply(reference, declarations, subject.load_facts(ROOT))
+        for row in declarations["authoring_profiles"]:
+            if row["target"]["family"] != "Creature":
+                continue
+            keys = [
+                (ref["family"], ref["key"], ref["revision"])
+                for ref in row["data"]["profile"].get("abilities", [])
+            ]
+            self.assertEqual(sorted(set(keys)), keys, row["target"]["key"])
+
+
 if __name__ == "__main__":
     unittest.main()

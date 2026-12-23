@@ -118,6 +118,10 @@ def apply(reference: dict, declarations: dict, facts: dict) -> None:
         rows = profiles[tuple(change["target"])].setdefault(change["path"][0], [])
         if change["value"] not in rows:
             rows.append(change["value"])
+            if change["path"][0] == "abilities":
+                # The project validator wants the references sorted; attack slots keep
+                # their order because source callback owners use them by index.
+                rows.sort(key=lambda ref: (ref["family"], ref["key"], ref["revision"]))
     for change in facts["loot"]:
         record = _loot_record(records, profiles, change["creature"])
         item = change["item"]
