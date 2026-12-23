@@ -406,3 +406,15 @@ fn only_raids_with_their_own_timers_follow_the_source_clock() -> TestResult {
     assert!(!follows_source_clock(&ProductionKey::new("raid:badger")?));
     Ok(())
 }
+
+#[test]
+fn a_refused_round_comes_back_later_until_one_succeeds() {
+    let mut pause = RoundPause::new();
+    let millis = |pause: std::time::Duration| pause.as_millis();
+    let refused: Vec<_> = (0..5).map(|_| millis(pause.after(true, false))).collect();
+    assert_eq!(refused, [100, 200, 400, 500, 500]);
+    // A raid with its own timers keeps its round while another one is refused.
+    assert_eq!(millis(pause.after(true, true)), 100);
+    assert_eq!(millis(pause.after(false, false)), 100);
+    assert_eq!(millis(pause.after(true, false)), 100);
+}

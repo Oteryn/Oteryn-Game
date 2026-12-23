@@ -783,9 +783,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let mut discovery = FiringDiscovery::new();
+        let mut pause = RoundPause::new();
         let mut pending_page = VecDeque::new();
         let mut progress = RaidEffectProgress::default();
         loop {
+            let mut refused = false;
+            let mut source_clock = false;
             if self.runtime.lock().await.owner_fence().is_err() {
                 return RespawnExit::StaleOwner;
             }
@@ -800,6 +803,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .with_background_operation(async {
                             if unit == 0 {
                                 if self.publish_raid_activity(now_ms).await.is_err() {
+                                    refused = true;
                                     super::operator_event("raid_activity_projection_retry");
                                 }
                                 if pending_page.is_empty()
@@ -815,9 +819,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                             discovery.read(page.next);
                                             pending_page.extend(page.firings);
                                         }
-                                        Err(error) => super::operator_event(&format!(
-                                            "raid_effect_read_retry reason={error}"
-                                        )),
+                                        Err(error) => {
+                                            refused = true;
+                                            super::operator_event(&format!(
+                                                "raid_effect_read_retry reason={error}"
+                                            ));
+                                        }
                                     }
                                 }
                             }
@@ -856,6 +863,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     "raid_effect_retry key={}",
                                     key.as_str()
                                 ));
+                            } else {
+                                source_clock |= follows_source_clock(&key);
                             }
                             Ok(true)
                         })
@@ -868,7 +877,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             if super::world_respawns::stopping_first(
-                tokio::time::sleep(std::time::Duration::from_millis(100)),
+                tokio::time::sleep(
+                    pause.after(refused || !progress.retries.is_empty(), source_clock),
+                ),
                 shutdown,
             )
             .await
@@ -877,6 +888,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return RespawnExit::Shutdown;
             }
         }
+    }
+}
+
+/// The pause between two rounds of the effect loop. A refused round met a busy holder and its
+/// retries are several passes each, so it comes back later every time until one succeeds.
+struct RoundPause(std::time::Duration);
+
+impl RoundPause {
+    const SHORT: std::time::Duration = std::time::Duration::from_millis(100);
+    const LONG: std::time::Duration = std::time::Duration::from_millis(500);
+
+    fn new() -> Self {
+        Self(Self::SHORT)
+    }
+
+    /// `source_clock`: a raid with timers finer than one second ran in this round.
+    fn after(&mut self, refused: bool, source_clock: bool) -> std::time::Duration {
+        if !refused {
+            self.0 = Self::SHORT;
+            return Self::SHORT;
+        }
+        let pause = self.0;
+        self.0 = (pause * 2).min(Self::LONG);
+        if source_clock { Self::SHORT } else { pause }
     }
 }
 
