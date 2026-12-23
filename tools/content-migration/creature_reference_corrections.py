@@ -7,6 +7,7 @@ Re-running on an already corrected package changes nothing.
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -177,6 +178,26 @@ def apply(reference: dict, declarations: dict, facts: dict) -> None:
         _replace_entries(
             record, profiles, [_entry(row[0], row[1:]) for row in after]
         )
+
+
+def corrected(records: list, profiles: list, facts: dict | None) -> tuple:
+    """Return copies of a pinned source cohort with the corrections of its own rows."""
+    records, profiles = copy.deepcopy((records, profiles))
+    if facts is None:
+        return records, profiles
+    creatures = {
+        r["identity"]["key"] for r in records if r["identity"]["family"] == "Creature"
+    }
+    targets = {(p["target"]["family"], p["target"]["key"]) for p in profiles}
+    own = {
+        "add": [],
+        **{k: [c for c in facts[k] if tuple(c["target"]) in targets]
+           for k in ("set", "append")},
+        **{k: [c for c in facts[k] if c["creature"] in creatures]
+           for k in ("loot", "loot_tables")},
+    }
+    apply({"records": records}, {"authoring_profiles": profiles}, own)
+    return records, profiles
 
 
 def install(repo_root: Path, package: Path) -> None:

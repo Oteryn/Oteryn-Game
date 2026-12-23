@@ -137,6 +137,26 @@ class CreatureReferenceCorrectionsTest(unittest.TestCase):
         subject.apply(reference, declarations, subject.load_facts(ROOT))
         self.assertEqual(before, skipping())
 
+    def test_a_pinned_source_cohort_takes_only_its_own_corrections(self):
+        packet = json.loads(
+            (
+                ROOT / "tools/content-schema/native-gameplay/cake-creature-admission.json"
+            ).read_bytes()
+        )["staged"]
+        source = copy.deepcopy(packet)
+        records, profiles = subject.corrected(
+            packet["records"], packet["authoring_profiles"], subject.load_facts(ROOT)
+        )
+        self.assertEqual(source, packet)
+        self.assertEqual(profiles, packet["authoring_profiles"])
+        changed = [
+            (a, b) for a, b in zip(packet["records"], records, strict=True) if a != b
+        ]
+        ((before, after),) = changed
+        self.assertEqual(after["identity"]["key"], "oteryn:loot.creature.cake_golem")
+        self.assertEqual(before["entries"][0]["probability_ppm"], 500000)
+        self.assertEqual(after["entries"][0]["probability_ppm"], 1000000)
+
 
 if __name__ == "__main__":
     unittest.main()
