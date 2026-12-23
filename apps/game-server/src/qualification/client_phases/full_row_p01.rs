@@ -577,24 +577,6 @@ pub(super) async fn hunt_exact_creature(
     use oteryn_dev_client::{EntityKind, SessionEvent};
     use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
     use oteryn_protocol_oteryn::damage_element::DamageElement;
-    if key == "oteryn:creature.troll" && matches!(observations, HuntEvidence::Principal(_)) {
-        let identity = target
-            .entity
-            .identity
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        request_fixture_control(
-            uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-            "--force-enflame",
-            format!("{identity} {} 0:64", target.entity.generation),
-        )
-        .await?;
-        evidence(&format!(
-            "P01_FIXTURE forced proc rolls for unassigned target={:?}",
-            target.entity
-        ));
-    }
     require_empty_hands(client)?;
     let assigned = matches!(observations, HuntEvidence::Contacts(..));
     let old_corpses: Vec<_> = client
