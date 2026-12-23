@@ -121,7 +121,7 @@ async fn acquire(
     let (npc, path) =
         crate::qualification::client_world::walk_off_session(client, &bytes, move |bytes| {
             let metadata = crate::qualification::client_world::served_walk(bytes)?;
-            metadata
+            let found = metadata
                 .npcs
                 .npcs
                 .iter()
@@ -135,9 +135,8 @@ async fn acquire(
                     .map(|path| (npc.clone(), path))
                 })
                 .min_by_key(|(_, path)| path.len())
-                .ok_or_else(|| {
-                    format!("step=buy observed=no-walk-route-to-seller;item={id}").into()
-                })
+                .ok_or_else(|| format!("step=buy observed=no-walk-route-to-seller;item={id}"))?;
+            Ok(found)
         })
         .await?;
     walk(client, world, &path).await?;
