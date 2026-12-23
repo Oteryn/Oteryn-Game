@@ -1731,6 +1731,29 @@ fn with_fresh_command_window<F: std::future::Future>(
     }
 }
 
+/// Repeats an `attempt` whose busy holder reads as a rejection no park explains, through the
+/// holder queue within the command window; at its end the last reply stands. The caller holds
+/// no lane or runtime lock, and `attempt` checks out for at most one command write, or only
+/// derives what the next attempt derives again, so a refused checkout issued nothing.
+async fn repeat_refused_checkout<T>(
+    root: &DurabilityRoot,
+    rejected: impl Fn(&T) -> bool,
+    mut attempt: impl AsyncFnMut() -> T,
+) -> T {
+    let budget = AdmissionRetryBudget::for_command(root);
+    loop {
+        let (reply, busy) = crate::durability::observe_checkout_refusal(Box::pin(attempt())).await;
+        if busy.is_none()
+            || !rejected(&reply)
+            || !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+        {
+            return reply;
+        }
+    }
+}
+
 /// Boxed before the timeout wraps it, so a caller holds a pointer and not three copies of
 /// the operation (`crate::durability::with_holder_deadline`).
 fn within_operation<F: std::future::Future>(

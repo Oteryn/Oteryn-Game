@@ -139,19 +139,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .refresh_account_badges(self.character, self.holder, fence, badge_now()?)
                         .await
                         .map_err(|_| ())?;
-                    return self
-                        .root
-                        .account_badge_visibility(
-                            self.character,
-                            self.holder,
-                            fence,
-                            command_id,
-                            request,
-                        )
-                        .await
-                        .map_err(|_| ())?
-                        .encode()
-                        .map_err(|_| ());
+                    // The refresh above is a write, so a refused checkout here is not parked:
+                    // this one pass is asked again (a `Set` also replays its command receipt).
+                    return super::repeat_refused_checkout(self.root, Result::is_err, async || {
+                        self.root
+                            .account_badge_visibility(
+                                self.character,
+                                self.holder,
+                                fence,
+                                command_id,
+                                request,
+                            )
+                            .await
+                    })
+                    .await
+                    .map_err(|_| ())?
+                    .encode()
+                    .map_err(|_| ());
                 }
                 wire::decode_badges_request(payload).map_err(|_| ())?;
                 let badges = self

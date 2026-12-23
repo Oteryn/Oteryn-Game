@@ -302,6 +302,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         page: PageRequest,
         now: i64,
     ) -> CharacterInfoReply {
+        // A busy holder leaves the bare rejection that no park explains. The title passes
+        // derive their awards again, so the whole view is read again.
+        super::repeat_refused_checkout(
+            self.root,
+            |reply: &CharacterInfoReply| *reply == CharacterInfoReply::Rejected,
+            async || {
+                self.character_info_read_once(fence, target, page, now)
+                    .await
+            },
+        )
+        .await
+    }
+
+    async fn character_info_read_once(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        target: crate::domain::CharacterId,
+        page: PageRequest,
+        now: i64,
+    ) -> CharacterInfoReply {
         // The self view runs the automatic unlock first, so it never shows a stale catalogue.
         if target == fence.character_id
             && self

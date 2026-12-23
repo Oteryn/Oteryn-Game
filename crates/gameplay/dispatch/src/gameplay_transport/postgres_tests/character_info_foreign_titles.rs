@@ -117,6 +117,22 @@ async fn query_foreign_titles(h: &Harness) -> TestResult<ForeignViews> {
         )
         .await;
     let after_look = title_rows(h, target).await?;
+    // A holder that is busy when the view is asked and returns within the command window
+    // costs the player nothing.
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    let release = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await
+    };
+    let (contended, released) = tokio::join!(
+        owner.character_info_command(
+            admitted,
+            CharacterInfoOperation::LookVisible { character: target },
+        ),
+        release,
+    );
+    released?;
+    assert!(matches!(contended, CharacterInfoReply::Payload(_)));
     Ok((before, [(query, after_query), (look, after_look)]))
 }
 
