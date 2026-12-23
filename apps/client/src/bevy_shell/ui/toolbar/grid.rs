@@ -1,7 +1,7 @@
-//! The Tibia Global control buttons at the bottom of the fixed sidebar panel: Store on top of
-//! a five-column grid of 20x20 icon buttons, with Options, Logout and the button manager in a
-//! 42 px column on the right. Every toolbar entry has a grid button; the button manager picks
-//! which are shown.
+//! The Tibia Global control buttons at the bottom of the fixed sidebar panel: Store and the
+//! drop-down toggle on top, then a five-column grid of 20x20 icon buttons with Options and
+//! Logout side by side, and the button manager, on its right. Every toolbar entry has a grid
+//! button; the button manager picks which are shown.
 use super::{Control, HostOwner, TOOLBAR, open_toolbar};
 use crate::bevy_shell::{
     game_ui::{
@@ -156,12 +156,12 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
             },
         ))
         .id();
-    let left = commands
+    let header = commands
         .spawn(Node {
-            width: px(LEFT_WIDTH),
+            width: percent(100.),
             flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(PITCH - BUTTON),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
             ..default()
         })
         .id();
@@ -171,16 +171,15 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
         ControlButton::Store,
         "control-store",
         "Store",
+        LEFT_WIDTH,
     );
-    commands
-        .entity(store)
-        .entry::<Node>()
-        .and_modify(|mut node| node.width = px(LEFT_WIDTH));
     let grid = commands
         .spawn((
             ControlGrid,
             Node {
                 width: px(LEFT_WIDTH),
+                flex_shrink: 0.,
+                align_content: AlignContent::Start,
                 display: Display::Grid,
                 grid_template_columns: RepeatedGridTrack::px(COLUMNS, BUTTON),
                 grid_auto_rows: vec![GridTrack::px(BUTTON)],
@@ -224,7 +223,6 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
         }
         commands.entity(grid).add_child(button);
     }
-    commands.entity(left).add_children(&[store, grid]);
     let right = commands
         .spawn(Node {
             width: px(RIGHT_WIDTH),
@@ -234,15 +232,29 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
             ..default()
         })
         .id();
+    let pair = commands
+        .spawn(Node {
+            column_gap: px(PITCH - BUTTON),
+            ..default()
+        })
+        .id();
     for (button, key, text) in [
-        (ControlButton::Options, "control-options", "Options"),
-        (ControlButton::Logout, "control-logout", "Logout"),
-        (ControlButton::Manage, "control-manage", "Edit"),
+        (ControlButton::Options, "control-options", "Op"),
+        (ControlButton::Logout, "control-logout", "Lo"),
     ] {
-        let entity = fixed(commands, skins, button, key, text);
-        commands.entity(right).add_child(entity);
+        let entity = fixed(commands, skins, button, key, text, BUTTON);
+        commands.entity(pair).add_child(entity);
     }
-    commands.entity(widget).add_children(&[left, right]);
+    let manage = fixed(
+        commands,
+        skins,
+        ControlButton::Manage,
+        "control-manage",
+        "Edit",
+        RIGHT_WIDTH,
+    );
+    commands.entity(right).add_children(&[pair, manage]);
+    commands.entity(widget).add_children(&[grid, right]);
     let controls = commands
         .spawn(Node {
             flex_direction: FlexDirection::Row,
@@ -261,7 +273,7 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
                 oteryn_client_ui_bevy::button(
                     skins.buttons.clone(),
                     if matches!(action, MenuAction::Toggle) {
-                        84.
+                        RIGHT_WIDTH
                     } else {
                         30.
                     },
@@ -281,9 +293,16 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
             ))
             .id();
         commands.entity(button).add_child(text);
-        commands.entity(controls).add_child(button);
+        // The toggle sits beside Store; the touch zoom buttons keep their own row.
+        if matches!(action, MenuAction::Toggle) {
+            commands.entity(header).add_children(&[store, button]);
+        } else {
+            commands.entity(controls).add_child(button);
+        }
     }
-    commands.entity(region).add_children(&[controls, widget]);
+    commands
+        .entity(region)
+        .add_children(&[header, widget, controls]);
 }
 #[derive(Component)]
 struct MenuBody;
@@ -342,14 +361,9 @@ fn fixed(
     button: ControlButton,
     key: &str,
     text: &str,
+    width: f32,
 ) -> Entity {
-    let entity = art::spawn(
-        commands,
-        &skins.font,
-        key,
-        text,
-        Vec2::new(RIGHT_WIDTH, BUTTON),
-    );
+    let entity = art::spawn(commands, &skins.font, key, text, Vec2::new(width, BUTTON));
     commands
         .entity(entity)
         .insert((button, bevy::ui_widgets::Button))
