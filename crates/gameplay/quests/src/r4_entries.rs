@@ -18,6 +18,7 @@ macro_rules! entries {
 
 entries!(R4_AUTHORED_BINDINGS, "authored_bindings");
 entries!(R4_CLAIM_SETS, "claim_sets");
+entries!(R4_DEFINITION_PINS, "definition_pins");
 entries!(R4_DEFINITION_PREDECESSORS, "definition_predecessors");
 entries!(R4_JOURNALS, "journals");
 entries!(R4_KILL_COUNTERS, "kill_counters");
@@ -160,6 +161,7 @@ fn embedded_entries_equal_their_directories() -> Result<(), String> {
     for (directory, embedded) in [
         ("authored-bindings", R4_AUTHORED_BINDINGS),
         ("claim-sets", R4_CLAIM_SETS),
+        ("definition-pins", R4_DEFINITION_PINS),
         ("definition-predecessors", R4_DEFINITION_PREDECESSORS),
         ("journals", R4_JOURNALS),
         ("kill-counters", R4_KILL_COUNTERS),

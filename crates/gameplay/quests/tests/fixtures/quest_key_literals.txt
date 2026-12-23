@@ -63,7 +63,7 @@ quest/native_kills/registry.rs 2
 quest/native_rules.rs 1
 quest/nimmersatt.rs 1
 quest/npc_rules.rs 37
-quest/npc_rules/completion_predecessors.rs 9
+quest/npc_rules/completion_predecessors.rs 1
 quest/npc_rules/equipped_storage.rs 5
 quest/npc_rules/evaluate.rs 2
 quest/npc_rules/hidden_threats.rs 3
