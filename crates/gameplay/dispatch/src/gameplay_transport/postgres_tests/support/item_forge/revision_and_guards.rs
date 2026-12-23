@@ -161,6 +161,62 @@ pub(super) async fn revision_changed(
     Ok(())
 }
 
+/// The effects are committed but the player never sees the reply, and the next login is on
+/// other content. The repeated command changes nothing, and a new one still works.
+pub(super) async fn revision_changed_after_commit(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    let action = request(Operation::DustToSlivers, 190);
+    let (status, lost) = exchange(owner, admitted, action).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(lost["applied"], true);
+    let paid = (40, 100, 3, 0);
+    assert_eq!(balances(h).await?, paid);
+    let old_lease = super::recovery::retire_session(h, owner, admitted).await?;
+    let (controller, next_deps, next_cells) = activated_dependencies(h, 2, true).await?;
+    let next = controller.active().ok_or("next generation")?;
+    let mut next_owner = next_deps.owner(h, owner.character);
+    next_owner.active_generation = Some(next);
+    next_owner.movement_cells = (&next_cells).into();
+    super::recovery::admit_successor(h, &next_owner, &next_deps, admitted, old_lease, 110).await?;
+    cooldown_elapsed(h).await?;
+    for _ in 0..2 {
+        assert_eq!(
+            exchange(&next_owner, admitted, action).await?,
+            (CommandStatus::Rejected, Value::Null),
+            "the receipt belongs to the ended session"
+        );
+        assert_eq!(
+            balances(h).await?,
+            paid,
+            "nothing is charged or minted twice"
+        );
+    }
+    let stored: (Value, i64, i64) = sqlx::query_as("SELECT (SELECT reply FROM game_forge_operations WHERE occurrence_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_forge_operations),(SELECT count(*) FROM game_character_forge_dust_entries WHERE kind='CONVERT')")
+        .bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(stored, (lost, 1, 1));
+    // The player sees the finished action in the history of the new release.
+    let (status, history) =
+        exchange(&next_owner, admitted, request(Operation::QueryHistory, 0)).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(history.as_array().ok_or("history")?.len(), 1);
+    assert_eq!(history[0]["receipt"], stored.0);
+    cooldown_elapsed(h).await?;
+    gain_dust(h, *admitted, 20).await?;
+    let (status, fresh) = exchange(
+        &next_owner,
+        admitted,
+        request(Operation::DustToSlivers, 191),
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(fresh["applied"], true);
+    assert_eq!(balances(h).await?, (0, 100, 6, 0));
+    Ok(())
+}
+
 /// The native boot/activation path from death_ml_loss_composed_fixtures's production
 /// generation helper, with the actual successor issuance sequence. The raw
 /// presentation section is length/hash bound (native_gameplay.rs:881–888), so

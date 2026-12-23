@@ -5,6 +5,23 @@ use std::collections::BTreeMap;
 pub(in super::super) fn source_rooms(
     bosses: Vec<&quest::GrizzlyBoss>,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    rooms(bosses, 1)
+}
+
+/// The room of `boss` in another map release: without the tile west of the portal, where a
+/// visit begins, and with the entry start one tile further west.
+pub(in super::super) fn next_release(
+    boss: &quest::GrizzlyBoss,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    rooms(vec![boss], 2)
+}
+
+/// `start_west`: the distance from the first portal to the entry start; the tiles between
+/// them do not exist.
+fn rooms(
+    bosses: Vec<&quest::GrizzlyBoss>,
+    start_west: u16,
+) -> TestResult<crate::map::boot::BundleWorld> {
     use oteryn_world_bundle::{bundle, sector};
     type SectorTiles = BTreeMap<(u16, u16), sector::Tile>;
     let first = bosses.first().ok_or("source room")?;
@@ -49,6 +66,9 @@ pub(in super::super) fn source_rooms(
         );
         for x in min_x..=max_x {
             for y in min_y..=max_y {
+                if y == first.portal.y && x < first.portal.x && x + start_west > first.portal.x {
+                    continue;
+                }
                 sectors.entry((floor, x / 32, y / 32)).or_default().insert(
                     (y, x),
                     sector::Tile {
@@ -95,7 +115,7 @@ pub(in super::super) fn source_rooms(
             map_revision: crate::map::overlay::map_revision(&base),
             bundle: pins,
             start: crate::map::overlay::TilePos {
-                x: first.portal.x - 1,
+                x: first.portal.x - start_west,
                 y: first.portal.y,
                 floor: -i8::try_from(first.portal.z)?,
             },

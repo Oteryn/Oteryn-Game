@@ -251,6 +251,16 @@
       "status": "ACTIVE"
     },
     {
+      "code": 2018,
+      "name": "BOOT_WORLD_EPOCH_MISMATCH",
+      "category": "CONFLICT",
+      "progression": "TERMINAL",
+      "owner": "apps/game-server::node::serve::BootError",
+      "contract": "ADR-0021",
+      "hint": "Boot exit 24: the World's active or RETIRING reset epoch names other content than this node serves; start the matching release, or move the World with `oteryn-game-ops world-reset cutover`.",
+      "status": "ACTIVE"
+    },
+    {
       "code": 3001,
       "name": "REGISTRATION_REJECTED",
       "category": "CONFLICT",

@@ -481,20 +481,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
-        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport_facing(
-            runtime,
-            self.movement_cells(),
-            actor,
-            session,
-            before,
-            exit,
-            false,
-            &closed,
-            None,
-        ) else {
-            return false;
+        let cells = self.movement_cells();
+        // A World cutover keeps the visit but can remove the tile it began on. Its player then
+        // leaves for the entry start; a visit that never ends would refuse every login.
+        let stands = cells.index().lookup(
+            cells.scope(),
+            crate::content::LogicalCell {
+                x: exit.x,
+                y: exit.y,
+                z: i32::from(exit.floor),
+            },
+        ) == Ok(crate::content::CollisionClass::Walkable);
+        let after = if stands {
+            let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport_facing(
+                runtime, cells, actor, session, before, exit, false, &closed, None,
+            ) else {
+                return false;
+            };
+            runtime.commit_source_step(proof)
+        } else {
+            let entry_start = runtime.content_pin().entry_start();
+            let Ok(proof) = crate::map::floor::prepare_quest_step_return(
+                runtime,
+                cells,
+                actor,
+                session,
+                before,
+                entry_start,
+                &closed,
+                None,
+            ) else {
+                return false;
+            };
+            runtime.commit_source_step(proof)
         };
-        let Ok(after) = runtime.commit_source_step(proof) else {
+        let Ok(after) = after else {
             return false;
         };
         self.grizzly_movement(
