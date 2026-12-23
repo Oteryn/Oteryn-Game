@@ -346,7 +346,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                acquired = match self.spell_lane_permit().await {
+                acquired = match self.cast_spell_lane_permit().await {
                     Ok(permit) => permit,
                     Err(error) => {
                         let error = error.into();

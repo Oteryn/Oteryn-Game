@@ -884,6 +884,20 @@ async fn check_familiar_regression(
                 if outcome.disposition == SpellCastDisposition::Cast),
             "{cast:?}"
         );
+        // Only a cast has an answer for a lane that stays held past the command's window. Every
+        // other command, such as an NPC line, waits: its missing permit ended the session.
+        let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+        let window = crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+        let refused = tokio::time::timeout(window * 5, owner.cast_spell_lane_permit()).await?;
+        assert!(matches!(
+            refused,
+            Err(crate::durability::DurabilityError::HolderBusy(_))
+        ));
+        let mut waiting = owner.spell_lane_permit();
+        let early = tokio::time::timeout(window * 2, &mut waiting).await;
+        assert!(early.is_err(), "the wait ended while the lane was held");
+        lane.release().await?;
+        drop(waiting.await?);
         // A paid cast whose reply was lost is never refused: neither a held lane nor a failed
         // read before the committed-record lookup may answer it.
         let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
