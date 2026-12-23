@@ -60,13 +60,6 @@ impl Mailbox {
             let noun = if quantity == 1 { "object" } else { "objects" };
             self.stash.feedback = Some(format!("Stowed {quantity} {noun}."));
         }
-        // An item menu stows without the stash window, so its answer is said on screen.
-        if !self.stash.open
-            && let Some(feedback) = &self.stash.feedback
-        {
-            self.world_context
-                .set_feedback(feedback.clone(), std::time::Instant::now());
-        }
     }
 }
 

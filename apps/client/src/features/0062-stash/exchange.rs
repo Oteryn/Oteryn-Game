@@ -224,6 +224,15 @@ impl ExchangeProjection for StashExchange {
             _ => {}
         }
         mailbox.stash.pending = false;
+        // An item menu stows without the stash window, so its answer is said on screen.
+        if self.intent.action.stow_handle().is_some()
+            && !mailbox.stash.open
+            && let Some(feedback) = &mailbox.stash.feedback
+        {
+            mailbox
+                .world_context
+                .set_feedback(feedback.clone(), std::time::Instant::now());
+        }
     }
 }
 

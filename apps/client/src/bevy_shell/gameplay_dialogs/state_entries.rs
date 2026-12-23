@@ -174,10 +174,10 @@ impl StateEntries {
                 .join
                 .as_ref()
                 .is_some_and(|(_, handle)| party(Intent::Join, Some(*handle))),
-            Choice::RevokeInvitation => self.revoke.as_ref().is_some_and(|(_, entity)| {
-                play.view.party_outgoing_name(*entity).is_some()
-                    && party(Intent::Revoke(*entity), None)
-            }),
+            Choice::RevokeInvitation => self
+                .revoke
+                .as_ref()
+                .is_some_and(|(_, entity)| party(Intent::Revoke(*entity), None)),
             Choice::PassLeadership => self
                 .pass
                 .as_ref()
