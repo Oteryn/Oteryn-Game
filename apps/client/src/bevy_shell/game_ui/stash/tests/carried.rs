@@ -189,3 +189,89 @@ fn an_unrelated_stash_update_keeps_the_amount_dialog_and_row_menu() -> TestResul
     assert!(app.world().resource::<State>().amount.is_none());
     Ok(())
 }
+
+/// Previews a whole container with the stow prompt on or off, optionally changing the option
+/// before the quote arrives, and returns the confirmation the client sent by itself.
+fn quoted_stow(
+    ask_at_preview: bool,
+    ask_at_reply: bool,
+) -> Result<
+    (
+        App,
+        Option<oteryn_protocol_oteryn::container_batch::Request>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use oteryn_protocol_oteryn::container_batch::{Reply, Request};
+
+    let source = std::num::NonZeroU64::MIN;
+    let (mut app, mut commands, outbox) = fixture()?;
+    let ask = |app: &mut App, ask: bool| {
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .gameplay
+            .confirm_stow_container = ask;
+    };
+    ask(&mut app, ask_at_preview);
+    outbox.bevy_stash_container_selected();
+    outbox.bevy_stash_carried(source, true);
+    app.update();
+    while commands.try_recv().is_ok() {}
+    click(&mut app, Kind::Stow(0))?;
+    click_label(&mut app, "Preview whole container")?;
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected a container preview request".into());
+    };
+    ask(&mut app, ask_at_reply);
+    outbox.bevy_stash_container_reply(
+        &command,
+        &oteryn_session::GatedCommandResult {
+            command_id: 97,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: Reply::Preview(23)
+                .encode()
+                .ok_or("valid preview reply")?
+                .to_vec(),
+        },
+    );
+    app.update();
+    app.update();
+    let sent = match commands.try_recv() {
+        Ok(PlayCommand::Feature(command)) => Request::decode(&command.payload),
+        _ => None,
+    };
+    assert!(commands.try_recv().is_err());
+    Ok((app, sent))
+}
+
+fn prompted(app: &mut App) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0 == "Stow 23 objects from this container?")
+}
+
+#[test]
+fn stash_stow_prompt_off_confirms_only_its_own_preview() -> TestResult {
+    let preview = std::num::NonZeroU64::new(97).ok_or("preview id")?;
+    let (mut app, sent) = quoted_stow(false, false)?;
+    assert_eq!(
+        sent,
+        Some(oteryn_protocol_oteryn::container_batch::Request::Confirm { preview })
+    );
+    assert!(!prompted(&mut app));
+    Ok(())
+}
+
+#[test]
+fn stash_stow_prompt_on_or_changed_mid_preview_waits_for_the_player() -> TestResult {
+    for (at_preview, at_reply) in [(true, true), (true, false), (false, true)] {
+        let (mut app, sent) = quoted_stow(at_preview, at_reply)?;
+        assert_eq!(sent, None, "{at_preview} {at_reply}");
+        assert!(prompted(&mut app), "{at_preview} {at_reply}");
+    }
+    Ok(())
+}

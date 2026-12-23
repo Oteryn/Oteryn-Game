@@ -198,6 +198,7 @@ const IDS: &[&str] = &[
     "game_window.upper_pane_height",
     "game_window.values",
     "gameplay.chase",
+    "gameplay.confirm_stow",
     "gameplay.inspect",
     "gameplay.secondary_loot",
     "graphics.ambient",

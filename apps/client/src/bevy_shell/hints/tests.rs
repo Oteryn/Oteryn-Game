@@ -861,3 +861,49 @@ fn active_link(app: &App) -> Result<&crate::play::PlayLink, Box<dyn std::error::
         .ok_or("play")?
         .link)
 }
+
+#[test]
+fn help_lens_hover_shows_the_help_text_of_the_element_and_a_miss_hides_it() -> TestResult {
+    let mut app = fixture(0)?;
+    let point = app
+        .world_mut()
+        .query::<&Window>()
+        .iter(app.world())
+        .next()
+        .and_then(Window::physical_cursor_position)
+        .ok_or("point")?;
+    let world = app.world().resource::<GameRegions>().world;
+    app.world_mut().entity_mut(world).insert((
+        ComputedNode {
+            size: Vec2::new(40., 40.),
+            ..default()
+        },
+        UiGlobalTransform::from_translation(point),
+    ));
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .lens_toggle();
+    app.update();
+    assert!(shown(&mut app));
+    let help = oteryn_client_ui::lens_help::help_text("creature").ok_or("help")?;
+    assert!(
+        app.world_mut()
+            .query::<(&HintText, &Text)>()
+            .iter(app.world())
+            .any(|(_, text)| text.0 == help)
+    );
+    for mut window in app
+        .world_mut()
+        .query::<&mut Window>()
+        .iter_mut(app.world_mut())
+    {
+        window.set_physical_cursor_position(Some(DVec2::new(900., 600.)));
+    }
+    app.update();
+    assert!(!shown(&mut app));
+    Ok(())
+}

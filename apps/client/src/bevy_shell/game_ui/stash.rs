@@ -86,6 +86,8 @@ struct State {
     row_menu: Option<[u8; 16]>,
     carried_menu: Option<(usize, bool)>,
     loot_available: bool,
+    /// The container whose preview this window asked for with the stow prompt off.
+    auto_confirm: Option<std::num::NonZeroU64>,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -297,13 +299,23 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 && let Some(panel) = &state.panel
                 && let Some(item) = panel.carried.get(row)
             {
+                let source = item.handle;
                 play.link.stash_container_request(
                     panel,
                     ContainerRequest::Preview {
-                        source: item.handle,
+                        source,
                         recursive: true,
                     },
                 );
+                let asked = ContainerStow::Previewing {
+                    source,
+                    show_quote: true,
+                };
+                if !owner.settings.preferences.gameplay.confirm_stow_container
+                    && play.link.stash_panel().container_stow == asked
+                {
+                    state.auto_confirm = Some(source);
+                }
             }
             state.carried_menu = None;
             state.dirty = true;
@@ -517,6 +529,37 @@ fn amount_key(state: &mut State, key: KeyCode) {
         _ => return,
     };
 }
+/// With the stow prompt off, confirms the quote for the preview this window asked for. Any
+/// other state, a closed window or a new session drops the request.
+fn auto_confirm(owner: &HostOwner, state: &mut State, panel: &mut Option<StashPanel>) {
+    let Some(source) = state.auto_confirm else {
+        return;
+    };
+    let stow = panel.as_ref().map(|panel| panel.container_stow);
+    match (stow, &owner.play) {
+        (
+            Some(ContainerStow::Previewing {
+                source: previewed,
+                show_quote: true,
+            }),
+            Some(_),
+        ) if previewed == source && state.generation == owner.generation() => {}
+        (Some(ContainerStow::Quoted { id, .. }), Some(play))
+            if state.generation == owner.generation()
+                && !owner.settings.preferences.gameplay.confirm_stow_container =>
+        {
+            if !owner.modal_active()
+                && !play.view.gameplay_input_blocked(&play.link)
+                && let Some(quoted) = panel.as_ref()
+            {
+                play.link
+                    .stash_container_request(quoted, ContainerRequest::Confirm { preview: id });
+                *panel = Some(play.link.stash_panel());
+            }
+        }
+        _ => state.auto_confirm = None,
+    }
+}
 /// Whether the amount dialog or a row menu still describes what it was opened on.
 fn steady(old: &StashPanel, new: &StashPanel) -> bool {
     old.pending == new.pending
@@ -561,7 +604,7 @@ fn project(
     {
         play.link.stash_open_row_market();
     }
-    let panel = owner
+    let mut panel = owner
         .play
         .as_ref()
         .map(|play| play.link.stash_panel())
@@ -569,6 +612,7 @@ fn project(
     if let (Some(panel), Some(play)) = (&panel, &owner.play) {
         play.link.stash_container_refresh(panel);
     }
+    auto_confirm(&owner, &mut state, &mut panel);
     let market_available = panel.is_some()
         && owner
             .play

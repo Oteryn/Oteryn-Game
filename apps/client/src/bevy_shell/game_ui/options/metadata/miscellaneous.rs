@@ -66,7 +66,7 @@ pub(super) const MAIN: [Row; 9] = [
         optimise_connection
     ),
 ];
-pub(super) const GAMEPLAY: [Row; 7] = [
+pub(super) const GAMEPLAY: [Row; 8] = [
     check!(
         "gameplay.allow_inspection",
         "Allow Everyone to Inspect My Character",
@@ -110,5 +110,10 @@ pub(super) const GAMEPLAY: [Row; 7] = [
         "gameplay.secondary_loot",
         "Secondary Click Loots Nearby",
         gameplay.secondary_click_loots_nearby
+    ),
+    check!(
+        "gameplay.confirm_stow",
+        "Ask Before Stowing Container Content",
+        gameplay.confirm_stow_container
     ),
 ];

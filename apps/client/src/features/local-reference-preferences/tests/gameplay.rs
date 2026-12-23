@@ -236,3 +236,20 @@ fn loot_click_finds_the_corpse_under_a_creature() -> Result<(), Box<dyn std::err
     assert!(play.loot_click(&link, tile, true, Some(oteryn_input_actions::Modifier::Shift)));
     Ok(())
 }
+
+#[test]
+fn stow_prompt_defaults_on_for_old_files_and_round_trips_off()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::ReferencePreferences;
+    let mut old = serde_json::to_value(ReferencePreferences::default())?;
+    old["gameplay"]
+        .as_object_mut()
+        .ok_or("gameplay")?
+        .remove("confirm_stow_container");
+    let mut loaded: ReferencePreferences = serde_json::from_value(old)?;
+    assert!(loaded.gameplay.confirm_stow_container);
+    loaded.gameplay.confirm_stow_container = false;
+    let saved: ReferencePreferences = serde_json::from_value(serde_json::to_value(&loaded)?)?;
+    assert!(!saved.gameplay.confirm_stow_container);
+    Ok(())
+}

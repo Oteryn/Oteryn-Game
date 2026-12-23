@@ -154,21 +154,79 @@ fn lens_project(
         }
     }
 }
+/// The window geometry under the lens: it names the element at a physical point, for both the
+/// hover text and the click, because the lens itself takes the pick.
+#[derive(bevy::ecs::system::SystemParam)]
+struct LensTargets<'w, 's> {
+    regions: Res<'w, super::game_ui::GameRegions>,
+    viewport: Res<'w, super::game_ui::viewport::WorldViewport>,
+    hud: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static LensHudTarget,
+            &'static Node,
+            &'static InheritedVisibility,
+        ),
+    >,
+    geometry: Query<
+        'w,
+        's,
+        (
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+            Option<&'static bevy::ui::CalculatedClip>,
+        ),
+    >,
+}
+impl LensTargets<'_, '_> {
+    fn key(&self, play: &super::owner::ActivePlay, point: Vec2) -> Option<&'static str> {
+        let hit = |entity| {
+            self.geometry
+                .get(entity)
+                .is_ok_and(|(node, transform, clip)| {
+                    node.contains_point(*transform, point)
+                        && clip.is_none_or(|clip| clip.contains_point(point))
+                })
+        };
+        let key = self
+            .hud
+            .iter()
+            .find_map(|(entity, target, node, visible)| {
+                (node.display != Display::None && visible.get() && hit(entity))
+                    .then(|| target.key())
+            })
+            .or_else(|| {
+                [
+                    (self.regions.world, "world"),
+                    (self.regions.minimap, "minimap"),
+                    (self.regions.vitals, "resources"),
+                    (self.regions.battle, "combat"),
+                ]
+                .into_iter()
+                .find_map(|(entity, key)| hit(entity).then_some(key))
+            });
+        if key != Some("world") {
+            return key;
+        }
+        let (w, h) = play.view.scene().view().viewport_px();
+        let creature = self
+            .viewport
+            .scene_point(point, UVec2::new(w, h))
+            .and_then(|point| play.view.click_tile(f64::from(point.x), f64::from(point.y)))
+            .and_then(|tile| play.view.scene().target_at(tile))
+            .is_some_and(|target| target.entity.is_some() && target.item.is_none());
+        Some(if creature { "creature" } else { "world" })
+    }
+}
 // Picking is captured above gameplay; geometry identifies the original region without
 // delivering the help-selection click to the underlying action.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn lens_click(
     mut event: On<PointerClick>,
     owner: NonSend<HostOwner>,
     guard: super::game_ui::modal::ModalGuard,
-    regions: Res<super::game_ui::GameRegions>,
-    viewport: Res<super::game_ui::viewport::WorldViewport>,
-    hud_targets: Query<(Entity, &LensHudTarget, &Node, &InheritedVisibility)>,
-    geometry: Query<(
-        &ComputedNode,
-        &UiGlobalTransform,
-        Option<&bevy::ui::CalculatedClip>,
-    )>,
+    targets: LensTargets,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     use bevy::picking::pointer::PointerButton;
@@ -178,12 +236,6 @@ fn lens_click(
     let Some(play) = owner.play.as_ref().filter(|play| play.link.lens_active()) else {
         return;
     };
-    if !matches!(
-        event.button,
-        PointerButton::Primary | PointerButton::Secondary
-    ) {
-        return;
-    }
     event.propagate(false);
     let preferences = &owner.settings.preferences;
     let swapped = (preferences.controls.mouse == crate::play::MousePreset::LeftHanded)
@@ -194,43 +246,10 @@ fn lens_click(
         PointerButton::Primary
     };
     let point = event.pointer.position * windows.single().map_or(1., Window::scale_factor);
-    let hit = |entity| {
-        geometry.get(entity).is_ok_and(|(node, transform, clip)| {
-            node.contains_point(*transform, point)
-                && clip.is_none_or(|clip| clip.contains_point(point))
-        })
-    };
-    let key = if event.button == primary {
-        hud_targets
-            .iter()
-            .find_map(|(entity, target, node, visible)| {
-                (node.display != Display::None && visible.get() && hit(entity))
-                    .then(|| target.key())
-            })
-            .or_else(|| {
-                [
-                    (regions.world, "world"),
-                    (regions.minimap, "minimap"),
-                    (regions.vitals, "resources"),
-                    (regions.battle, "combat"),
-                ]
-                .into_iter()
-                .find_map(|(entity, key)| hit(entity).then_some(key))
-            })
-    } else {
-        None
-    };
-    let key = if key == Some("world") {
-        let (w, h) = play.view.scene().view().viewport_px();
-        let creature = viewport
-            .scene_point(point, UVec2::new(w, h))
-            .and_then(|point| play.view.click_tile(f64::from(point.x), f64::from(point.y)))
-            .and_then(|tile| play.view.scene().target_at(tile))
-            .is_some_and(|target| target.entity.is_some() && target.item.is_none());
-        Some(if creature { "creature" } else { "world" })
-    } else {
-        key
-    };
+    // Any button ends the mode; only the primary one reads about the element.
+    let key = (event.button == primary)
+        .then(|| targets.key(play, point))
+        .flatten();
     play.link.lens_click(key);
 }
 
@@ -239,12 +258,13 @@ mod tests;
 #[cfg(test)]
 pub(super) use tests::with_hud_reply;
 
-// The lens captures picking above the world; its own modal must retain the help cursor.
+// The lens captures picking above the world; its own modal must retain the help cursor and
+// show the help of the element under the pointer.
 fn lens_cursor(
     owner: NonSend<HostOwner>,
     guard: super::game_ui::modal::ModalGuard,
     roots: Query<Entity, With<LensRoot>>,
-    viewport: Res<super::game_ui::viewport::WorldViewport>,
+    targets: LensTargets,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut state: ResMut<HintState>,
 ) {
@@ -262,11 +282,20 @@ fn lens_cursor(
         && let Some(pointer) = window.physical_cursor_position()
     {
         let (width, height) = play.view.scene().view().viewport_px();
-        if viewport
-            .scene_point(pointer, UVec2::new(width, height))
-            .is_some()
+        let help = targets
+            .key(play, pointer)
+            .and_then(oteryn_client_ui::lens_help::help_text);
+        if help.is_some()
+            || targets
+                .viewport
+                .scene_point(pointer, UVec2::new(width, height))
+                .is_some()
         {
             state.cursor = SystemCursorIcon::Help;
         }
+        state.pointer = help.map(|_| pointer);
+        state.label = help.map(str::to_owned);
+        // The new text may be larger than the last layout; `clamp` corrects the position.
+        state.fresh = true;
     }
 }

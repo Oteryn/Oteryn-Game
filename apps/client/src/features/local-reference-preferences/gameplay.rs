@@ -12,6 +12,8 @@ pub struct GameplayPreferences {
     pub inspect_context_menu: bool,
     pub cancel_chase_on_walk: bool,
     pub secondary_click_loots_nearby: bool,
+    /// Off, the client confirms the server's quote for a whole-container stow it asked for.
+    pub confirm_stow_container: bool,
 }
 
 #[cfg(any(test, bevy_shell))]
@@ -27,6 +29,7 @@ impl Default for GameplayPreferences {
             inspect_context_menu: true,
             cancel_chase_on_walk: false,
             secondary_click_loots_nearby: false,
+            confirm_stow_container: true,
         }
     }
 }
