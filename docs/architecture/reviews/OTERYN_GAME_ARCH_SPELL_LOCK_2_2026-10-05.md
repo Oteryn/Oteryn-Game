@@ -259,6 +259,9 @@ The pass keeps the cast visible to `has_pending_spell_commit` from the start of 
      because it costs no statement.
    - The Item rows stay locked by the transaction, so a tile that S asks for twice has one
      answer. This includes the check of the footprint after the installation is staged.
+   - A row lock does not stop a new Item from appearing on a tile that was read as empty. That
+     is safe only while the process has one write holder: no other transaction can commit
+     between the read and S. Parallel writers need another answer here first.
 
 **Built so far (2026-12-23), native casts except Animate Dead, which has its own snapshot read:**
 
@@ -274,10 +277,17 @@ The pass keeps the cast visible to `has_pending_spell_commit` from the start of 
   tiles for the same Channel state. A native plan assumes the highest Wheel stage and leaves out
   the monk equipment area, because both depend on rows that are read later. A retained attempt
   reads the tiles it recorded. The other families prefetch only the caster's tile.
-- Still awaited inside S: tiles the plan did not name, tile reads that do not go through
-  `read_projectile_tile` (the PvP legality check, summon owners, field creations, companion and
-  world-item targets), the monk party world, party and field-policy re-reads, the quest command
-  source, companion restrictions and the PvP harm record.
+- An aggressive ordinary cast asks the PvP rule only about players, and owners of summons, that
+  stand on a tile it can hit. It used to ask about every player in view, each with some ten
+  statements. The facts of those players are read with none of the guards held, in the cast's
+  own transaction. The rule itself runs inside S, with the fight modes of that moment. A pair is
+  read in place when a position, level, lease, life or the visible set changed since. The harm
+  record asks the same rule and uses the same facts.
+- Still awaited inside S: tiles the plan did not name and players who changed since, tile reads
+  that do not go through `read_projectile_tile` (summon owners, field creations, companion and
+  world-item targets), the worn equipment of a player who may be hit, the monk party world, party
+  and field-policy re-reads, the quest command source, companion restrictions and the writes of
+  the PvP harm record.
 
 In 2a the held target is read inside S, as today, so no stale read can occur. The re-read is
 needed only once 2b releases the guards before S.

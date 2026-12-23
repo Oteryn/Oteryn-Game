@@ -16,6 +16,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::rune_use_bridge::test_faults::take_pair_reads;
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use oteryn_protocol_oteryn::{actor_spell, attack, pvp_expert};
 
@@ -30,6 +31,13 @@ enum Case {
     Armor,
     Dodge,
     Area,
+    Bystander,
+}
+
+impl Case {
+    fn two_players(self) -> bool {
+        matches!(self, Self::Area | Self::Bystander)
+    }
 }
 
 #[test]
@@ -52,6 +60,12 @@ fn geared_pvp_area_spell_spends_charges_on_two_defenders() -> TestResult {
     large_stack(|| scenario(Case::Area))
 }
 
+/// ARCH-SPELL-LOCK-2 §1.5: a player in view that the spell cannot hit costs no read.
+#[test]
+fn a_pvp_spell_reads_only_the_player_it_hits() -> TestResult {
+    large_stack(|| scenario(Case::Bystander))
+}
+
 fn scenario(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -64,6 +78,7 @@ fn scenario(case: Case) -> TestResult {
                 Case::Ring => "spell_ring",
                 Case::Dodge => "spell_ruse",
                 Case::Area => "spell_two_defenders",
+                Case::Bystander => "spell_bystander",
             },
             false,
             false,
@@ -73,7 +88,7 @@ fn scenario(case: Case) -> TestResult {
         prepare_current_session(&h).await?;
         h.seed_pvp_target().await?;
         observer::admit(&h).await?;
-        if case == Case::Area {
+        if case.two_players() {
             admit_second_defender(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -102,7 +117,7 @@ fn scenario(case: Case) -> TestResult {
             room.map_revision_digest(),
             (2, 11, floor),
         );
-        let capacity = if case == Case::Area { 3 } else { 2 };
+        let capacity = if case.two_players() { 3 } else { 2 };
         let mut deps = Dependencies::with_content_and_capacity(
             cp,
             room.clone(),
@@ -217,7 +232,7 @@ fn scenario(case: Case) -> TestResult {
 
         wait_for_login_protection_to_expire(&h.pool, session).await?;
         wait_for_login_protection_to_expire(&h.pool, target_session).await?;
-        let second = if case == Case::Area {
+        let second = if case.two_players() {
             let second =
                 observer::initialize_peer(&deps, &owner, SECOND_CHARACTER, SECOND_SESSION).await?;
             let second_session = GameSessionId::decode(&id(SECOND_SESSION)).map_err(debug)?;
@@ -290,20 +305,30 @@ fn scenario(case: Case) -> TestResult {
         let key = match case {
             Case::Armor => "candidate:spell/physical_strike",
             Case::Area => "candidate:spell/ice_wave",
-            Case::Ring | Case::Dodge => "candidate:spell/flame_strike",
+            Case::Ring | Case::Dodge | Case::Bystander => "candidate:spell/flame_strike",
         };
+        take_pair_reads();
         cast(&deps, &owner, (actor, session), command, key).await?;
+        // The preparation and the harm record each ask about every player that is hit.
+        assert_eq!(
+            take_pair_reads(),
+            (if case == Case::Area { 4 } else { 2 }, 0)
+        );
         if let Some((second, second_before)) = second {
-            assert_area_commit(
-                &h,
-                &owner,
-                [((target, target_session), before), (second, second_before)],
-            )
-            .await?;
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            return h.cleanup().await;
+            if case == Case::Bystander {
+                assert_eq!(health(&owner, second).await?, second_before);
+            } else {
+                assert_area_commit(
+                    &h,
+                    &owner,
+                    [((target, target_session), before), (second, second_before)],
+                )
+                .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
         }
         let damage: i32 = sqlx::query_scalar("SELECT damage FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
@@ -326,7 +351,7 @@ fn scenario(case: Case) -> TestResult {
                     "Chain Armor must reduce Physical Strike damage, got {damage}"
                 );
             }
-            Case::Ring | Case::Dodge => {
+            Case::Ring | Case::Dodge | Case::Bystander => {
                 let receipts: i64 =
                     sqlx::query_scalar("SELECT count(*) FROM game_pvp_swing_charge_writes")
                         .fetch_one(&h.pool)

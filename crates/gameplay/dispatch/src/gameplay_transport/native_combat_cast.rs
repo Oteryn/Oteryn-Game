@@ -2097,11 +2097,19 @@ fn tile_flags(facts: CombatTileFacts) -> (TileFlags, bool) {
     )
 }
 
+/// What a cast reads before the guarded span.
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct PlannedReads {
+    pub(in crate::gameplay_transport) tiles: BTreeSet<TilePosition>,
+    /// The PvP rule is asked about the players on these tiles.
+    pub(in crate::gameplay_transport) players_on: BTreeSet<TilePosition>,
+}
+
 /// ARCH-SPELL-LOCK-2 §1.5: the tiles to read before the guarded span: those of the attempt this
 /// pass resumes, else those a preparation would read now, and always the caster's own. A cast
 /// whose plan is refused or belongs to another owner reads the rest in place.
 #[allow(clippy::too_many_arguments)]
-fn tiles_to_prefetch(
+fn plan_reads(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     spell: &SpellDefinition,
@@ -2111,26 +2119,40 @@ fn tiles_to_prefetch(
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     now: SemanticTimeMicros,
     pending: Option<&PendingNativeCast>,
-) -> BTreeSet<TilePosition> {
-    let mut tiles = if let Some(attempt) = pending {
-        attempt.prepared.tile_facts.keys().copied().collect()
+) -> PlannedReads {
+    let mut planned = if let Some(attempt) = pending {
+        PlannedReads {
+            tiles: attempt.prepared.tile_facts.keys().copied().collect(),
+            ..PlannedReads::default()
+        }
     } else if named
         || native_companion_item_cast::direct_applicable(spell)
         || native_world_item_cast::applicable(spell)
         || is_source_self(spell)
     {
-        BTreeSet::new()
+        PlannedReads::default()
     } else if ordinary_combat::applicable(spell) {
-        ordinary_combat::planned_tiles(runtime, states, spell, intent, actor, attack_target, now)
+        ordinary_combat::planned_reads(runtime, states, spell, intent, actor, attack_target, now)
             .unwrap_or_default()
     } else {
-        preparation::planned_tiles(runtime, states, spell, intent, actor, attack_target, now)
-            .unwrap_or_default()
+        PlannedReads {
+            tiles: preparation::planned_tiles(
+                runtime,
+                states,
+                spell,
+                intent,
+                actor,
+                attack_target,
+                now,
+            )
+            .unwrap_or_default(),
+            ..PlannedReads::default()
+        }
     };
     if let Ok(caster) = runtime.read_actor_position(actor) {
-        tiles.insert(tile(caster.position()));
+        planned.tiles.insert(tile(caster.position()));
     }
-    tiles
+    planned
 }
 
 /// Canary 99902524 map.cpp 845–949: endpoint-exclusive u16 Wu accumulator.
@@ -3300,14 +3322,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 runtime_scope:fence.runtime_scope,scope_ownership_generation:fence.scope_ownership_generation};
             // §1.5: the caster's rows are read without the Channel guards. The guarded span
             // below proves the owner again before any effect.
-            let (detached_source,planned_tiles)=if animate{(None,None)}else{
+            let (detached_source,planned_tiles,planned_players)=if animate{(None,None,Vec::new())}else{
                 let (runtime,states,objects)=guards.take().ok_or(DurabilityError::Unavailable)?;
                 let source=rune.as_ref().filter(|_|pending.as_ref().is_none_or(|attempt|attempt.legacy.is_some()))
                     .map(|_|rune_item_cast::source_context(session,&runtime,room,content,spell));
-                let tiles=PreparedProjectileMap::new(room,&runtime,&*objects).ok().map(|map|(map,tiles_to_prefetch(
-                    &runtime,&states,spell,&intent,parameter.is_some(),actor,
-                    legacy.as_ref().and_then(|r|r.creature).or(held_target),owner.owner_now(),pending.as_ref())));
-                (source,tiles)
+                let planned=plan_reads(&runtime,&states,spell,&intent,parameter.is_some(),actor,
+                    legacy.as_ref().and_then(|r|r.creature).or(held_target),owner.owner_now(),pending.as_ref());
+                let players=super::super::pvp_live::PvpPairReads::plan(&runtime,&states,room,&objects,(actor,session),
+                    |position|planned.players_on.contains(&tile(position)));
+                let tiles=PreparedProjectileMap::new(room,&runtime,&*objects).ok().map(|map|(map,planned.tiles));
+                (source,tiles,players)
             };
             let mut tx=item_tx::begin_field_owner_transaction(holder,deadline).await?;
             if animate {
@@ -3327,6 +3351,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut detached_reservation=None;
             let mut detached_reconnect=None;
             let mut detached_talisman=None;
+            let mut pvp_reads=super::super::pvp_live::PvpPairReads::default();
             if !animate {
                 detached_read=Some(super::super::spell_access_facts::read_owned_cast_facts_in_transaction(
                     &mut tx,owner.root,owner.character,owner.holder,&item_fence,command,active,
@@ -3354,6 +3379,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         .map_err(|_|DurabilityError::Unavailable)?),
                     None=>None,
                 };
+                pvp_reads=super::super::pvp_live::PvpPairReads::read(&mut tx,owner.root,&authority,room,planned_players).await?;
                 #[cfg(test)]
                 super::super::rune_use_bridge::test_faults::after_read(
                     super::super::rune_use_bridge::test_faults::Read::Caster).await;
@@ -3548,7 +3574,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),&mut draw).await
                     } else if ordinary_combat::applicable(spell) {
                         ordinary_combat::prepare(&mut tx,owner,&authority,runtime,states,room,objects,content,owner.imported_charms,&owned,
-                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),legacy.as_ref(),attack_target,pvp_modes,&mut pvp_protection,&mut refusal_detail,&mut draw).await
+                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),legacy.as_ref(),attack_target,
+                            super::super::pvp_live::SpellPvp{modes:pvp_modes,reads:&pvp_reads},&mut pvp_protection,&mut refusal_detail,&mut draw).await
                     } else {
                         prepare_from_owners(&mut tx,owner.root,&authority,runtime,states,room,objects,content,owner.imported_charms,&owned,
                             owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),attack_target,&mut refusal_detail,&mut draw).await
@@ -3666,7 +3693,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let charge_writes=super::super::pvp_live::record_spell_harm(
                     &mut tx,owner,&authority,runtime,states,room,objects,
                     &attempt.prepared.batch,&mut attempt.prepared.installation.as_mut().ok_or(DurabilityError::Unavailable)?.player,
-                    pvp_modes,attempt.request.operations.iter().any(|operation|matches!(operation,
+                    super::super::pvp_live::SpellPvp{modes:pvp_modes,reads:&pvp_reads},attempt.request.operations.iter().any(|operation|matches!(operation,
                         crate::durability::spell_items_abi::SpellItemOperation::MintGround{definition,..}
                         if definition.field_class!=crate::durability::spell_items_abi::SpellFieldClass::NotField)), &attempt.pvp_protection).await;
                 let drome_items_current=attempt.request.operations.is_empty()

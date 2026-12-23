@@ -3,7 +3,7 @@ use super::*;
 
 #[path = "prepare/targets.rs"]
 mod targets;
-use targets::qualify_targets;
+use targets::{judges_players, qualify_targets};
 
 /// The tiles and sight lines a cast needs, resolved from the Channel state alone.
 struct SpatialPlan {
@@ -15,6 +15,9 @@ struct SpatialPlan {
     chain_creatures: Vec<ChainCreature>,
     sight_origin: TilePosition,
     footprint: BTreeSet<TilePosition>,
+    /// The part of the footprint whose occupants the cast can hit. The rest is only looked
+    /// through. A chain resolves its own creatures.
+    hit_tiles: BTreeSet<TilePosition>,
     paths: BTreeMap<(TilePosition, TilePosition), Vec<(TilePosition, bool)>>,
     attack_target_actor: Option<ExactActorRef>,
     attack_target_tile: Option<TilePosition>,
@@ -29,6 +32,7 @@ struct SpatialPhase {
     chain_creatures: Vec<ChainCreature>,
     sight_origin: TilePosition,
     tiles: BTreeMap<TilePosition, TileFlags>,
+    hit_tiles: BTreeSet<TilePosition>,
     sight: BTreeSet<(TilePosition, TilePosition)>,
     attack_target_actor: Option<ExactActorRef>,
     attack_target_tile: Option<TilePosition>,
@@ -219,7 +223,7 @@ pub(super) async fn prepare_inner(
         &oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent,
     )>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
     protection: &mut SpellProtection,
     refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
@@ -363,7 +367,7 @@ pub(super) async fn prepare_inner(
         bindings,
     } = qualify_targets(
         tx, owner, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
-        named, pvp_modes, &players, &creatures, spatial, now,
+        named, pvp, &players, &creatures, spatial, now,
     )
     .await?;
     let PaidPreparation {
@@ -617,6 +621,8 @@ fn plan_spatial(
     if bindings.len() > crate::spell::combat_batch::MAX_EFFECTS {
         return reject();
     }
+    let mut hit_tiles = candidates.clone();
+    hit_tiles.extend(attack_target_tile);
     let mut paths = BTreeMap::new();
     let sight_origin = if profile.header.targeting.needs_direction {
         caster_position
@@ -697,15 +703,16 @@ fn plan_spatial(
         chain_creatures,
         sight_origin,
         footprint: candidates,
+        hit_tiles,
         paths,
         attack_target_actor,
         attack_target_tile,
     })
 }
 
-/// ARCH-SPELL-LOCK-2 §1.5: the tiles this cast would read if it were prepared now. The guarded
+/// ARCH-SPELL-LOCK-2 §1.5: what this cast would read if it were prepared now. The guarded
 /// preparation plans again, so a stale answer costs reads and decides nothing.
-pub(in crate::gameplay_transport) fn planned_tiles(
+pub(in crate::gameplay_transport) fn planned_reads(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     spell: &SpellDefinition,
@@ -713,7 +720,7 @@ pub(in crate::gameplay_transport) fn planned_tiles(
     actor: ExactActorRef,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     now: SemanticTimeMicros,
-) -> Result<BTreeSet<TilePosition>, SpellCastDisposition> {
+) -> Result<PlannedReads, SpellCastDisposition> {
     let profile = spell
         .authored
         .as_ref()
@@ -744,7 +751,14 @@ pub(in crate::gameplay_transport) fn planned_tiles(
         states,
         now,
     )
-    .map(|plan| plan.footprint)
+    .map(|plan| PlannedReads {
+        tiles: plan.footprint,
+        players_on: if judges_players(spell, profile) {
+            plan.hit_tiles
+        } else {
+            BTreeSet::new()
+        },
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -779,6 +793,7 @@ async fn prepare_spatial(
         chain_creatures,
         sight_origin,
         footprint,
+        hit_tiles,
         paths,
         attack_target_actor,
         attack_target_tile,
@@ -832,6 +847,7 @@ async fn prepare_spatial(
         chain_creatures,
         sight_origin,
         tiles,
+        hit_tiles,
         sight,
         attack_target_actor,
         attack_target_tile,

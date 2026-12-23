@@ -79,13 +79,112 @@ pub(super) async fn legal_player(
     objects: &LocalObjectRuntime,
     actor: ExactActorRef,
     target: ExactActorRef,
-    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
 ) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
-    legal_player_at(
-        tx, root, authority, runtime, states, room, objects, actor, target, modes,
-    )
-    .await
+    let source = (actor, authority.game_session_id());
+    let read = pvp
+        .reads
+        .legal(runtime, states, room, objects, source, target, pvp.modes);
+    #[cfg(test)]
+    super::rune_use_bridge::test_faults::count_pair_read(read.is_some());
+    match read {
+        Some(read) => read,
+        None => {
+            legal_player_at(
+                tx, root, authority, runtime, states, room, objects, actor, target, pvp.modes,
+            )
+            .await
+        }
+    }
     .map_err(|_| SpellCastDisposition::TargetIllegal)
+}
+
+/// The caster's fight modes, and the players its transaction has already read.
+#[derive(Clone, Copy)]
+pub(super) struct SpellPvp<'a> {
+    pub(super) modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pub(super) reads: &'a PvpPairReads,
+}
+
+/// What the PvP rule reads from the database for one source and target. A tile is
+/// (protection zone, no-PvP zone).
+#[derive(Clone)]
+struct PvpPairFacts {
+    live: storage::LivePvpFacts,
+    source_tile: (bool, bool),
+    target_tile: (bool, bool),
+}
+
+/// ARCH-SPELL-LOCK-2 §1.5: pairs read in the cast's own transaction before it took the Channel
+/// guards. A pair whose players changed since is read in place.
+#[derive(Default)]
+pub(super) struct PvpPairReads(Vec<(PreparedPvpTarget, PvpPairFacts)>);
+
+impl PvpPairReads {
+    /// The players other than the source that stand where the cast can hit.
+    pub(super) fn plan(
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        objects: &LocalObjectRuntime,
+        source: (ExactActorRef, GameSessionId),
+        hits: impl Fn(MovementLocalPosition) -> bool,
+    ) -> Vec<PreparedPvpTarget> {
+        states
+            .actors
+            .iter()
+            .filter(|(actor, _, _)| {
+                runtime
+                    .read_actor_position(*actor)
+                    .is_ok_and(|at| hits(at.position()))
+            })
+            .filter_map(|(actor, _, _)| {
+                PreparedPvpTarget::capture(runtime, states, room, objects, source, *actor)
+            })
+            .collect()
+    }
+
+    pub(super) async fn read(
+        tx: &mut Transaction<'_, Postgres>,
+        root: &crate::durability::DurabilityRoot,
+        authority: &item_tx::SpellItemAuthority,
+        room: &QualifiedNativeEntryRoom,
+        planned: Vec<PreparedPvpTarget>,
+    ) -> Result<Self, DurabilityError> {
+        let mut pairs = Vec::with_capacity(planned.len());
+        for target in planned {
+            match target.read_facts(tx, root, authority, room).await {
+                Ok(facts) => pairs.push((target, facts)),
+                // A failed statement ends the transaction; any other refusal is left to the
+                // guarded read.
+                Err(PvpRefusal::Unavailable(error @ DurabilityError::Database(_))) => {
+                    return Err(error);
+                }
+                Err(_) => {}
+            }
+        }
+        Ok(Self(pairs))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn legal(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        objects: &LocalObjectRuntime,
+        source: (ExactActorRef, GameSessionId),
+        target: ExactActorRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Option<Result<storage::LivePvpFacts, PvpRefusal>> {
+        let (prepared, facts) = self
+            .0
+            .iter()
+            .find(|(prepared, _)| prepared.source == source && prepared.target.0 == target)?;
+        prepared
+            .current_for(runtime, states, room, objects)
+            .then(|| prepared.judge(facts.clone(), modes))
+    }
 }
 
 #[derive(Debug)]
@@ -216,6 +315,17 @@ impl PreparedPvpTarget {
         room: &QualifiedNativeEntryRoom,
         modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     ) -> Result<storage::LivePvpFacts, PvpRefusal> {
+        let facts = self.read_facts(tx, root, authority, room).await?;
+        self.judge(facts, modes)
+    }
+
+    async fn read_facts(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &crate::durability::DurabilityRoot,
+        authority: &item_tx::SpellItemAuthority,
+        room: &QualifiedNativeEntryRoom,
+    ) -> Result<PvpPairFacts, PvpRefusal> {
         let refusal = |error| match error {
             NativeWorldReadError::Items(error) => PvpRefusal::from(error),
             _ => PvpRefusal::Illegal,
@@ -232,11 +342,34 @@ impl PreparedPvpTarget {
             .await
             .map_err(refusal)?
             .ok_or(PvpRefusal::Illegal)?;
-        let facts = storage::read_prepared_live_pvp(tx, root, authority, &self.actors).await?;
+        let live = storage::read_prepared_live_pvp(tx, root, authority, &self.actors).await?;
+        Ok(PvpPairFacts {
+            live,
+            source_tile: (
+                source_tile.flags().protection_zone,
+                source_tile.no_pvp_zone(),
+            ),
+            target_tile: (
+                target_tile.flags().protection_zone,
+                target_tile.no_pvp_zone(),
+            ),
+        })
+    }
+
+    fn judge(
+        &self,
+        read: PvpPairFacts,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Result<storage::LivePvpFacts, PvpRefusal> {
+        let PvpPairFacts {
+            live: facts,
+            source_tile,
+            target_tile,
+        } = read;
         let a = PvpActor {
             level: self.levels.0,
-            in_protection_zone: source_tile.flags().protection_zone,
-            on_no_pvp_tile: source_tile.no_pvp_zone(),
+            in_protection_zone: source_tile.0,
+            on_no_pvp_tile: source_tile.1,
             post_login_immune: facts.post_login_immune,
             black_skull: facts.actor_black,
             secure_mode: modes.modes.secure,
@@ -245,8 +378,8 @@ impl PreparedPvpTarget {
         };
         let t = PvpTarget {
             level: self.levels.1,
-            in_protection_zone: target_tile.flags().protection_zone,
-            on_no_pvp_tile: target_tile.no_pvp_zone(),
+            in_protection_zone: target_tile.0,
+            on_no_pvp_tile: target_tile.1,
             marked: facts.marked,
         };
         check_pvp_legality(facts.world, &a, &t, &facts.relation)
@@ -1124,7 +1257,7 @@ pub(super) async fn record_spell_harm(
     objects: &LocalObjectRuntime,
     batch: &OwnerCombatBatch,
     player: &mut PlayerBatchPreflight,
-    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
     field_cast: bool,
     protection: &SpellProtection,
 ) -> Result<Vec<SpellChargeWrite>, SpellCastDisposition> {
@@ -1164,7 +1297,7 @@ pub(super) async fn record_spell_harm(
             objects,
             batch.caster,
             effect.target,
-            modes,
+            pvp,
         )
         .await?;
         let capture: serde_json::Value =
