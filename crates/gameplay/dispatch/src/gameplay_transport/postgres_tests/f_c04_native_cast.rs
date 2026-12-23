@@ -1016,7 +1016,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             | Case::AttackLock
             | Case::LostReply
             | Case::Refusals
-            | Case::Secondary => {
+            | Case::Secondary
+            | Case::TargetKept
+            | Case::TargetSwitched
+            | Case::TargetCleared => {
                 return Err("unexpected C04 cast scenario".into());
             }
         }

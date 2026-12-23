@@ -110,7 +110,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // checked again under the Channel guards. A target that moved meanwhile is read again.
         let mut read = None;
         let mut reads = 0;
-        let (now, runtime, states, control_lost) = loop {
+        let (now, runtime, _states, control_lost) = loop {
             let now = self.owner_now();
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
