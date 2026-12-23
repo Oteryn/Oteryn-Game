@@ -1163,6 +1163,7 @@ fn run_rotten_native_lethal_case_checks(
                         "pickup cannot retain original Ground provenance"
                     );
                 }
+                eprintln!("srx3 lethal case: native death and pickup checked");
                 if check_source_step {
                     // Both Items below come from real native Symbol deaths. The
                     // current source Player starts with an explicit Torment
@@ -1178,8 +1179,10 @@ fn run_rotten_native_lethal_case_checks(
                         assert!(states.commit(&runtime, actor, admitted.game_session_id, next));
                     }
                     exercise_remorse_step(&h, &mut owner, &admitted, &scene, 1, 24).await?;
+                eprintln!("srx3 lethal case: first Remorse step passed");
                     create_second_symbol_corpse(&owner, &admitted, &scene).await?;
                     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_mint_receipts WHERE loot_purpose_key='CORPSE_MATERIALIZATION'").fetch_one(&h.pool).await?,2,"both Remorse Items have actual native death/MINT predecessors");
+                eprintln!("srx3 lethal case: second corpse created");
                     exercise_remorse_step(&h, &mut owner, &admitted, &scene, 0, 0).await?;
                 }
                 if let Some(expected_lifetime) = check_timer {
@@ -1322,6 +1325,7 @@ async fn exercise_remorse_step(
         .clock_origin
         .checked_sub(std::time::Duration::from_millis(500))
         .ok_or("actual Remorse step pace")?;
+    eprintln!("srx3 remorse step: standing tile read, stepping");
     let (step, _) = owner
         .ordinary_paced_step(actor, admitted.game_session_id, direction, None, None)
         .await;
@@ -1351,7 +1355,7 @@ async fn exercise_remorse_step(
         (movement, selected, state)
     };
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
-        .bind(original.character_id.as_bytes().as_slice()).bind(oteryn_gameplay_quests::quest::soul_war::source_items::REMORSE).fetch_one(&h.pool).await?,expected_remorse);
+        .bind(original.character_id.as_bytes().as_slice()).bind(oteryn_gameplay_quests::quest::soul_war::source_items::REMORSE).fetch_one(&h.pool).await.map_err(|error| format!("Remorse track read: {error}"))?,expected_remorse);
     assert!(
         !owner
             .root
@@ -1361,7 +1365,7 @@ async fn exercise_remorse_step(
             .any(|item| item.item.item_instance_id == actual.item.item_instance_id),
         "ordinary STEP already consumed the exact actual Remorse Item"
     );
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_quest_callback_consumptions WHERE item_instance_id=encode($1,'hex')::uuid AND transition_key='oteryn:quest-transition/soul-war/source-items/remorse'").bind(actual.item.item_instance_id.as_slice()).fetch_one(&h.pool).await?,1);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_quest_callback_consumptions WHERE item_instance_id=encode($1,'hex')::uuid AND transition_key='oteryn:quest-transition/soul-war/source-items/remorse'").bind(actual.item.item_instance_id.as_slice()).fetch_one(&h.pool).await.map_err(|error| format!("Remorse consumption read: {error}"))?,1);
     let permit = owner
         .optional_spell_lane_permit()
         .await
