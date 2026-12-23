@@ -839,6 +839,54 @@ fn battle_unarmed_primary_click_toggles_attack() -> TestResult {
 }
 
 #[test]
+fn battle_header_filters_form_the_two_reference_rows() -> TestResult {
+    let (mut app, _, outbox) = app()?;
+    outbox.bevy_hud_fixture(&[row(7)], None);
+    app.update();
+    let mut names = app.world_mut().query::<(Entity, &Name, &HudAction)>();
+    let players = names
+        .iter(app.world())
+        .find_map(|(entity, name, _)| (name.as_str() == "battle-filter-players").then_some(entity))
+        .ok_or("players filter")?;
+    let first = app.world().get::<ChildOf>(players).ok_or("row")?.parent();
+    let filters = app.world().get::<ChildOf>(first).ok_or("filters")?.parent();
+    let rows: Vec<Vec<String>> = app
+        .world()
+        .get::<Children>(filters)
+        .ok_or("rows")?
+        .iter()
+        .map(|row| {
+            app.world()
+                .get::<Children>(row)
+                .into_iter()
+                .flatten()
+                .filter_map(|slot| app.world().get::<Name>(*slot))
+                .map(|name| name.as_str().to_owned())
+                .collect()
+        })
+        .collect();
+    let expected: [&[&str]; 2] = [
+        &[
+            "players", "knight", "paladin", "druid", "sorcerer", "monk", "summons", "sort",
+        ],
+        &["npcs", "monsters", "non-skull", "party", "guild"],
+    ];
+    let expected: Vec<Vec<String>> = expected
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|name| match *name {
+                    "sort" => "battle-sort".to_owned(),
+                    name => format!("battle-filter-{name}"),
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows, expected);
+    Ok(())
+}
+
+#[test]
 fn battle_header_hides_npcs_using_editor_preference() -> TestResult {
     battle_header_filter("battle-filter-npcs", 0, |list| list.hide_npcs = true)
 }
