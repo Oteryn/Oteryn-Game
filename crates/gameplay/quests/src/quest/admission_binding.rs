@@ -278,7 +278,7 @@ static SHARED_ROUTES: LazyLock<Result<Vec<SharedRoute>, String>> = LazyLock::new
 });
 
 /// The lookup cannot report an invalid document, so the loader refuses it first.
-pub(super) fn check() -> Result<(), String> {
+pub(super) fn check_shared_routes() -> Result<(), String> {
     SHARED_ROUTES.as_ref().map(|_| ()).map_err(Clone::clone)
 }
 
