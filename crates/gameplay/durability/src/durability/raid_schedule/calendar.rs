@@ -19,6 +19,7 @@ pub enum CalendarRaidCadence {
     PostSave,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct RaidCalendarClock {
     pub day: i64,
     pub civil_day: i64,
@@ -35,9 +36,25 @@ pub(super) struct RaidCalendarClock {
     pub activated_save_start_ms: Option<i64>,
 }
 
+/// The clock of one scheduler pass. World, instant and active reset are the same for
+/// every raid of the pass, so the first raid that needs the clock reads it for all.
+pub(super) async fn pass_clock(
+    tx: &mut Transaction<'_, Postgres>,
+    read: &mut Option<RaidCalendarClock>,
+    world: WorldId,
+    now_ms: i64,
+) -> Result<RaidCalendarClock, DurabilityError> {
+    if let Some(clock) = read {
+        return Ok(*clock);
+    }
+    let clock = clock(tx, world, now_ms).await?;
+    *read = Some(clock);
+    Ok(clock)
+}
+
 /// Calendar conversion belongs to the existing reset policy. The explicit
 /// clock keeps coordinator cases deterministic without a process timezone.
-pub(super) async fn clock(
+async fn clock(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     now_ms: i64,

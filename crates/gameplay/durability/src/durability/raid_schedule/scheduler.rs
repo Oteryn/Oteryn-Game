@@ -2,7 +2,7 @@
 //! admission and channel-target facts. It creates no actors or protocol messages.
 use super::{
     CalendarRaidCadence, CalendarRaidScheduleCandidate, LuaRaidScheduleCandidate, ProductionKey,
-    RaidSchedule, WorldId, calendar, lua, storage,
+    WorldId, calendar, lua, pass_rows::PassRows,
 };
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use crate::durability::db::{
@@ -156,6 +156,11 @@ impl DurabilityRoot {
             let world_changes = if request.candidates.iter().any(|candidate| requirements.contains_key(candidate.key.as_str())) {
                 crate::durability::world_event::changes::load(&mut tx, request.world, request.reset_epoch).await?
             } else { None };
+            // Every raid lock of the pass is taken here, in candidate order, and each raid is
+            // read again under it before the loop decides about it.
+            let mut rows = PassRows::lock_and_load(&mut tx, request.world,
+                request.candidates.iter().map(|candidate| candidate.key.as_str().to_owned()).collect()).await?;
+            let mut calendar_clock = None;
             let mut fired = Vec::new();
             let mut retry_activity = false;
             let mut next_legacy_check_at_ms: Option<i64> = None;
@@ -182,36 +187,19 @@ impl DurabilityRoot {
                 let save_slot = if let Some(CalendarRaidScheduleCandidate {
                     window, cadence: CalendarRaidCadence::PostSave,
                 }) = &candidate.calendar_window {
-                    let clock = calendar::clock(&mut tx, request.world, request.now_ms).await?;
+                    let clock = calendar::pass_clock(&mut tx, &mut calendar_clock, request.world, request.now_ms).await?;
                     let Some(save_slot) = clock.activated_save_start_ms else { continue; };
                     if !window.contains(clock.save_month, clock.save_month_day)
                         .map_err(|_| DurabilityError::InvalidStoredState)? { continue; }
                     Some(save_slot)
                 } else { None };
-                super::lock(&mut tx, &recovery, request.world, &candidate.key).await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                let mut before = match storage::load(&mut tx, request.world, &candidate.key).await
-                    .map_err(|_| DurabilityError::InvalidStoredState)? {
-                    Some(before) => before,
-                    None => {
-                        let initial = RaidSchedule::initial_at_world_epoch(request.reset_epoch, request.now_ms)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                        storage::insert_schedule(&mut tx, request.world, &candidate.key, &initial).await
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                        initial
-                    }
-                };
-                sqlx::query("INSERT INTO game_world_raid_schedule_sources(world_id,raid_key,source_kind) VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
-                    .bind(request.world.as_bytes().as_slice()).bind(candidate.key.as_str()).bind(source_kind).execute(&mut *tx).await?;
-                let recorded_source: i16 = sqlx::query_scalar("SELECT source_kind FROM game_world_raid_schedule_sources WHERE world_id=encode($1,'hex')::uuid AND raid_key=$2")
-                    .bind(request.world.as_bytes().as_slice()).bind(candidate.key.as_str()).fetch_one(&mut *tx).await?;
-                if recorded_source != source_kind { return Err(DurabilityError::InvalidStoredState); }
+                let mut before = rows.take(
+                    &candidate.key, source_kind, request.reset_epoch, request.now_ms)?;
                 if before.reset_epoch != request.reset_epoch {
                     let reset = before.plan(request.world, &candidate.key, &candidate.definition,
                         RaidAction::Reset { reset_epoch: request.reset_epoch, now_ms: request.now_ms })
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    storage::write_transition(&mut tx, request.world, &candidate.key, &reset).await
-                        .map_err(|_| DurabilityError::Unavailable)?;
+                    rows.write(&mut tx, &candidate.key, &reset).await?;
                     before = reset.after().clone();
                 }
                 if before.retired { continue; }
@@ -261,7 +249,7 @@ impl DurabilityRoot {
                     if request.now_ms < before.next_check_at_ms { continue; }
                     // The runner advances source Active under firing -> occurrence
                     // locks. Match that order before selected() locks the occurrence;
-                    // write_transition() also updates this existing firing below.
+                    // the write below can also update this existing firing.
                     if let Some(firing) = &before.latest_firing {
                         sqlx::query("SELECT 1 FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid FOR UPDATE")
                             .bind(firing.firing_id.as_slice()).execute(&mut *tx).await?;
@@ -288,8 +276,14 @@ impl DurabilityRoot {
                     }
                     let running = before.latest_firing.as_ref()
                         .is_some_and(|firing| firing.state == FiringState::Running);
+                    let clock = calendar::pass_clock(&mut tx, &mut calendar_clock, request.world, request.now_ms).await?;
+                    // Its state row refers to the schedule row.
+                    rows.insert_missing(&mut tx).await?;
                     let selected = match lua::selected(&mut tx, request.world, &candidate.key,
-                        lua_candidate, request.now_ms, before.next_check_at_ms, running).await? {
+                        lua_candidate, lua::LuaCheck {
+                            clock, now_ms: request.now_ms, reset_epoch: before.reset_epoch,
+                            due_at_ms: before.next_check_at_ms, running,
+                        }).await? {
                         lua::LuaSelection::NotDue => continue,
                         lua::LuaSelection::AwaitActivity => {
                             retry_activity = true;
@@ -312,7 +306,7 @@ impl DurabilityRoot {
                 } else if let Some(CalendarRaidScheduleCandidate {
                     window, cadence: CalendarRaidCadence::Interval { interval_ms, repeat },
                 }) = &candidate.calendar_window {
-                    let clock = calendar::clock(&mut tx, request.world, request.now_ms).await?;
+                    let clock = calendar::pass_clock(&mut tx, &mut calendar_clock, request.world, request.now_ms).await?;
                     // Startup-activated repeating cycles belong to the committed reset date,
                     // so a delayed reset cannot start the next month's source early.
                     let (month,day) = if *repeat { (clock.epoch_month,clock.epoch_month_day) } else { (clock.month,clock.month_day) };
@@ -362,8 +356,7 @@ impl DurabilityRoot {
                     before.plan(request.world, &candidate.key, definition, action)
                 }.map_err(|_| DurabilityError::InvalidStoredState)?;
                 if planned.after() == planned.before() { continue; }
-                storage::write_transition(&mut tx, request.world, &candidate.key, &planned).await
-                    .map_err(|_| DurabilityError::Unavailable)?;
+                rows.write(&mut tx, &candidate.key, &planned).await?;
                 if planned.after().next_firing_ordinal != planned.before().next_firing_ordinal {
                     let targets = sqlx::query("INSERT INTO game_world_raid_targets(firing_id,channel_id,owner_generation) SELECT encode($1,'hex')::uuid,a.channel_id,a.ownership_generation FROM game_runtime_scope_assignments a JOIN game_durability_admission_runtime_guards g USING(scope_key) WHERE a.world_id=encode($2,'hex')::uuid AND a.scope_kind=1 AND a.state=1 AND g.ready AND g.ownership_generation=a.ownership_generation AND game_node_lock_current_registration(a.holder_node_id,a.holder_registration_revision) ORDER BY a.channel_id FOR SHARE OF a,g")
                         .bind(candidate.firing_id.as_slice()).bind(request.world.as_bytes().as_slice())
@@ -377,6 +370,7 @@ impl DurabilityRoot {
                     fired.push((candidate.firing_id, candidate.key));
                 }
             }
+            rows.finish(&mut tx).await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(RaidSchedulerOutcome { firings: fired, next_legacy_check_at_ms, retry_activity })
         })).await

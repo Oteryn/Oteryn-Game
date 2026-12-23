@@ -1,3 +1,4 @@
+use super::calendar::RaidCalendarClock;
 use super::{ProductionKey, WorldId};
 use crate::durability::DurabilityError;
 use oteryn_gameplay_encounter_rules::raid::{
@@ -16,16 +17,30 @@ pub(super) enum LuaSelection {
     Selected(bool),
 }
 
+/// The committed facts of the raid being checked.
+pub(super) struct LuaCheck {
+    pub clock: RaidCalendarClock,
+    pub now_ms: i64,
+    /// Epoch and next check of the raid's own schedule row.
+    pub reset_epoch: u64,
+    pub due_at_ms: i64,
+    pub running: bool,
+}
+
 pub(super) async fn selected(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     key: &ProductionKey,
     candidate: &LuaRaidScheduleCandidate,
-    now_ms: i64,
-    due_at_ms: i64,
-    running: bool,
+    check: LuaCheck,
 ) -> Result<LuaSelection, DurabilityError> {
-    let clock = super::calendar::clock(tx, world, now_ms).await?;
+    let LuaCheck {
+        clock,
+        now_ms,
+        reset_epoch,
+        due_at_ms,
+        running,
+    } = check;
     let raw: Option<String> = sqlx::query_scalar("SELECT state::text FROM game_world_raid_lua_states WHERE world_id=encode($1,'hex')::uuid AND raid_key=$2 FOR UPDATE")
         .bind(world.as_bytes().as_slice()).bind(key.as_str()).fetch_optional(&mut **tx).await?;
     let before: LuaRaidState = if let Some(raw) = raw {
@@ -42,15 +57,11 @@ pub(super) async fn selected(
     if now_ms < due_at_ms || now_ms < before.next_check_at_ms {
         return Ok(LuaSelection::NotDue);
     }
-    let epoch: String = sqlx::query_scalar("SELECT reset_epoch::text FROM game_world_raid_schedules WHERE world_id=encode($1,'hex')::uuid AND raid_key=$2")
-        .bind(world.as_bytes().as_slice()).bind(key.as_str()).fetch_one(&mut **tx).await?;
-    let epoch = epoch
-        .parse()
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
     let active_players = if candidate.policy.min_active_players == 0 || running {
         0
     } else {
-        let Some(count) = super::activity::world_count(tx, world, epoch, now_ms).await? else {
+        let Some(count) = super::activity::world_count(tx, world, reset_epoch, now_ms).await?
+        else {
             return Ok(LuaSelection::AwaitActivity);
         };
         count
