@@ -171,21 +171,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // A busy publication holder is retryable. A failed preflight leaves
         // the source in place, so the client can retry on the same route.
+        // Only the acceptance waits for the holder: Platform is asked once.
         let account = super::canonical_uuid(&controller.account_id);
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        if budget
-            .retry_unavailable(async || {
-                self.evidence
-                    .refresh_account(self.root, self.holder, &account)
-                    .await
-                    .map_err(|error| {
-                        if error.holder_busy() {
-                            super::connection::AdmissionRefusal::Unavailable
-                        } else {
-                            super::connection::AdmissionRefusal::Rejected
-                        }
-                    })
-            })
+        if self
+            .evidence
+            .refresh_account_until(self.root, self.holder, &account, budget.deadline)
             .await
             .is_err()
         {

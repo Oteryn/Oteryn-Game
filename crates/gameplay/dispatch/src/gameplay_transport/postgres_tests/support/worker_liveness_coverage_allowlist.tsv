@@ -14,9 +14,9 @@ due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture 
 edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:149	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
 freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:606	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
 evaluate stored skull	crates/gameplay/durability/src/durability/pvp_skull_storage.rs:8	Evaluates a player skull history at one read cut. Needs an owning caller fixture.
-grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:26	Needs two Grizzly lifecycle phases with independently observable results.
-grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:96	Needs two entry attempts with retained native and durable entry proofs.
-grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:48	Needs two return attempts and distinct successor placement receipts.
+grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:27	Needs two Grizzly lifecycle phases with independently observable results.
+grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:97	Needs two entry attempts with retained native and durable entry proofs.
+grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:49	Needs two return attempts and distinct successor placement receipts.
 market projection by	crates/gameplay/durability/src/durability/market/projection.rs:36	Reads a request-scoped market projection. Needs a composed pagination case.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:846	Needs a scripted signed Platform stream spanning a refusal and a later page.
 produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:541	Builds a single Forge output plan. No separate queued consumer drives this function.

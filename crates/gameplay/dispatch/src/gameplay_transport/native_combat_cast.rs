@@ -383,6 +383,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         Box::pin(self.queued_spell_lane())
     }
 
+    /// [`Self::spell_lane_permit`] for a cast, which can refuse the player's command: it stops
+    /// waiting for a lane that another writer holds when the command's holder window ends.
+    /// Most other callers have no answer for that end, so they wait as long as the lane is held.
+    pub(in crate::gameplay_transport) fn cast_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    > {
+        Box::pin(self.wait_for_spell_lane(true))
+    }
+
     pub(in crate::gameplay_transport) fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
@@ -399,17 +410,26 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn queued_spell_lane(
         &self,
     ) -> Result<SpellLanePermit, DurabilityError> {
+        self.wait_for_spell_lane(false).await
+    }
+
+    async fn wait_for_spell_lane(&self, bounded: bool) -> Result<SpellLanePermit, DurabilityError> {
         use super::super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
         let budget = AdmissionRetryBudget::for_command(self.root);
         loop {
-            // A first-run command has no holder deadline, so the budget also bounds the wait
-            // for a lane that another writer holds. A cancelled wait leaves the lane as it was.
-            let (attempt, flagged) =
-                super::super::observe_parking(crate::durability::with_holder_deadline(
-                    budget.deadline,
-                    self.try_spell_lane_permit(),
-                ))
-                .await;
+            // A first-run command has no holder deadline, so without the budget's deadline it
+            // waits for a lane that another writer holds until that writer releases it. A
+            // cancelled wait leaves the lane as it was.
+            let attempt: std::pin::Pin<Box<dyn std::future::Future<Output = _> + Send + '_>> =
+                if bounded {
+                    Box::pin(crate::durability::with_holder_deadline(
+                        budget.deadline,
+                        self.try_spell_lane_permit(),
+                    ))
+                } else {
+                    self.try_spell_lane_permit()
+                };
+            let (attempt, flagged) = super::super::observe_parking(attempt).await;
             let error = match attempt.checkout_outcome() {
                 // A holder refusal that a later attempt recovered from must not park, and so
                 // repeat, the command which now runs under this permit.
@@ -3150,7 +3170,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                acquired = match self.spell_lane_permit().await {
+                acquired = match self.cast_spell_lane_permit().await {
                     Ok(permit) => permit,
                     Err(error) => {
                         return self

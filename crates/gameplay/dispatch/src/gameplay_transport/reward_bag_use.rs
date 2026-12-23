@@ -302,7 +302,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) => outcome(UseDisposition::Rejected),
             Ok(None) => Some(None),
             Err(error) => {
-                super::operator_event(&format!("reward_bag_write_unresolved reason={error}"));
+                super::operator_event(&format!("event=reward_bag_write_unresolved reason={error}"));
                 Some(None)
             }
         }
