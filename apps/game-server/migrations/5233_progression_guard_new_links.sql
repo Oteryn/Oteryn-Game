@@ -61,15 +61,18 @@ BEGIN
     v_chain_from := least(v_event, v_root_revision) - 1;
     -- The entry before this event in the race index, NULL when it belongs to another race.
     -- Compared as one row, so no plan can walk back through the other races instead.
-    v_race_from := (SELECT CASE WHEN p.character_id = v_character AND p.race_key = v_race
-                                THEN p.committed_character_revision END
-          FROM (SELECT b.character_id, b.race_key, b.committed_character_revision
-                  FROM game_character_bestiary_kill_receipts b
-                 WHERE (b.character_id, b.race_key, b.committed_character_revision)
-                     < (v_character, v_race, v_event)
-                 ORDER BY b.character_id DESC, b.race_key DESC,
-                          b.committed_character_revision DESC
-                 LIMIT 1) p);
+    -- An event without a race has none, and a NULL race would walk every kill receipt.
+    IF v_race IS NOT NULL THEN
+        v_race_from := (SELECT CASE WHEN p.character_id = v_character AND p.race_key = v_race
+                                    THEN p.committed_character_revision END
+              FROM (SELECT b.character_id, b.race_key, b.committed_character_revision
+                      FROM game_character_bestiary_kill_receipts b
+                     WHERE (b.character_id, b.race_key, b.committed_character_revision)
+                         < (v_character, v_race, v_event)
+                     ORDER BY b.character_id DESC, b.race_key DESC,
+                              b.committed_character_revision DESC
+                     LIMIT 1) p);
+    END IF;
     v_build_from := greatest(0, (SELECT max(u.committed_character_revision)
           FROM game_character_build_receipts u
          WHERE u.character_id = v_character AND u.committed_character_revision < v_event),

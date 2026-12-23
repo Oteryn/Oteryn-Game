@@ -237,7 +237,7 @@
       "progression": "TERMINAL",
       "owner": "apps/game-server::node::serve::BootError",
       "contract": "RELEASE-VERSIONING-2026-12-23",
-      "hint": "Boot exit 22: the database migrations are not exactly those of this server; the detail names both newest versions. Older database: run oteryn-game-migrate of this release. Newer database: start the release that applied it.",
+      "hint": "Boot exit 22: database migrations differ from this server's. Older database: run oteryn-game-migrate of this release. Newer: start the release that applied it.",
       "status": "ACTIVE"
     },
     {
@@ -257,7 +257,7 @@
       "progression": "TERMINAL",
       "owner": "apps/game-server::node::serve::BootError",
       "contract": "ADR-0021",
-      "hint": "Boot exit 24: the World's active or RETIRING reset epoch names other content than this node serves; start the matching release, or move the World with `oteryn-game-ops world-reset cutover`.",
+      "hint": "Boot exit 24: the World's reset epoch names other content; start the matching release or run `oteryn-game-ops world-reset cutover`.",
       "status": "ACTIVE"
     },
     {

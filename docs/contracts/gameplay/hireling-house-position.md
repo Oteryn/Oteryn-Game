@@ -96,7 +96,9 @@ saved House row takes the first of these places that is free:
    Channel cell within 3 of it that is no House cell;
 4. the Channel entry start. This emits `house_entrance_unavailable`.
 
-A lost access, or a House that the current content no longer has, skips 1 and 2.
+A lost access, a House that the current content no longer has, a House whose scope
+this Node does not hold (after a restart, until it is assigned again) or a House under
+a content fence skips 1 and 2.
 Nothing of this refuses the login. A House cell is entered only through the restore
 handoff below, which moves the saved row to the chosen cell in its own transaction
 before it stores the row's order key. The row that bed regeneration wrote under the

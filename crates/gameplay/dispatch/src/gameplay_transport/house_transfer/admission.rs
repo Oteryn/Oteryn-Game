@@ -276,8 +276,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .collect()
     }
     /// The first tile of `check.tiles` that is free. Every probe rolls back; `true` leaves the
-    /// chosen tile in `request` and `check`. `false` is the House's own answer (no access or no
-    /// free tile), so the Character enters the Channel at the House entrance.
+    /// chosen tile in `request` and `check`. `false` is the House's own answer (no access, no
+    /// free tile, or a House this Node does not hold or that is fenced), so the Character enters
+    /// the Channel at the House entrance.
     async fn choose_saved_house_tile(
         &self,
         retry: &crate::gameplay_transport::AdmissionRetryBudget<'_>,
@@ -311,7 +312,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         check.tiles.drain(..free);
                         break;
                     }
-                    (_, Ok(Err(HouseEntryRefusal::NoAccess))) => return Ok(false),
+                    // A restarted Node holds no House scope until it is assigned again.
+                    (_, Ok(Err(HouseEntryRefusal::NoAccess | HouseEntryRefusal::HouseClosed))) => {
+                        return Ok(false);
+                    }
                     (_, Ok(Err(HouseEntryRefusal::NoRoom))) => {
                         check.tiles.remove(0);
                         break;

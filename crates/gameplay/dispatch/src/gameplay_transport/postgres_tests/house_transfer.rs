@@ -1634,6 +1634,8 @@ enum SavedHouseJoinCase {
     AccessLostBeforeLogin,
     EntranceTakenBeforeLogin,
     HouseRemovedBeforeLogin,
+    HouseHeldByAnotherNodeBeforeLogin,
+    HouseFencedBeforeLogin,
 }
 
 const BUNDLE_REQUIRED_CAPABILITIES: &[u32] = &[
@@ -1780,6 +1782,23 @@ fn saved_house_that_content_no_longer_has_enters_the_entry_start_and_reports_it_
     )
 }
 
+/// A restarted Node, or the Node a dead one hands the Channel to, does not hold the House scope.
+#[test]
+fn saved_house_held_by_another_node_enters_at_the_house_entrance_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "saved_house_other_node",
+        SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin,
+    )
+}
+
+#[test]
+fn saved_house_under_a_content_fence_enters_at_the_house_entrance_postgres() -> TestResult {
+    run_saved_house_join_case(
+        "saved_house_fenced",
+        SavedHouseJoinCase::HouseFencedBeforeLogin,
+    )
+}
+
 /// Mark the saved House row as written by other content. `tile_gone` also puts it on the
 /// recorded origin, a Channel tile, as if the House had lost its saved tile.
 async fn save_house_row_under_other_content(
@@ -1822,6 +1841,8 @@ fn blocks_saved_house_place(case: SavedHouseJoinCase) -> bool {
             | SavedHouseJoinCase::AccessLostBeforeLogin
             | SavedHouseJoinCase::EntranceTakenBeforeLogin
             | SavedHouseJoinCase::HouseRemovedBeforeLogin
+            | SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin
+            | SavedHouseJoinCase::HouseFencedBeforeLogin
     )
 }
 
@@ -1845,6 +1866,32 @@ async fn block_saved_house_place(
         .execute(&mut *tx)
         .await?;
         assert_eq!(moved.rows_affected(), 1);
+        tx.commit().await?;
+        return Ok(());
+    }
+    let closed = match case {
+        SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin => Some(
+            "UPDATE game_runtime_scope_assignments SET holder_node_id=encode($3,'hex')::uuid \
+             WHERE scope_key=game_house_scope_key(encode($1,'hex')::uuid,$2) AND state=1",
+        ),
+        SavedHouseJoinCase::HouseFencedBeforeLogin => Some(
+            "UPDATE game_house_properties SET content_fence_operation=encode($3,'hex')::uuid \
+             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2",
+        ),
+        _ => None,
+    };
+    if let Some(closed) = closed {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let changed = sqlx::query(closed)
+            .bind(owner.world_id.as_bytes().as_slice())
+            .bind(HOUSE)
+            .bind(id(97).as_slice())
+            .execute(&mut *tx)
+            .await?;
+        assert_eq!(changed.rows_affected(), 1);
         tx.commit().await?;
         return Ok(());
     }
