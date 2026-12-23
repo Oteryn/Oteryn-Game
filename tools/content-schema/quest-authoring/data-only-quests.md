@@ -14,8 +14,7 @@ A test in the `quests` crate (`quest_key_literals_tests.rs`) counts the Quest, p
 transition key literals of each production source against
 `crates/gameplay/quests/tests/fixtures/quest_key_literals.txt`. A new file or a higher count
 fails: put the key in an entry file. A lower count fails too: lower the number, so that the
-list only shrinks. Comments and inline tests count; `*_tests.rs`, `tests/` and the published
-definition hashes do not.
+list only shrinks. Comments and inline tests count; `*_tests.rs` and `tests/` do not.
 
 ## Entry files
 
@@ -82,6 +81,12 @@ still need Rust:
 7. `content/quests/definition-predecessors/` chooses how the loader rebuilds an earlier
    definition that saved Characters still hold, one row per changed Quest. The rows never
    enter a definition hash. A definition that the forms cannot rebuild needs Rust.
+8. `content/quests/published-pins/` holds the published definition hashes that a changed
+   definition still accepts (citation refreshes, predecessors, quest slices,
+   pre-NPC defaults and train successors).
+9. `content/quests/kill-counters/` holds the fixed native kill counters and, per row, their
+   rule. A new rule kind needs Rust.
+10. `content/quests/kill-objectives/` holds the native kill objectives and the Spike party hunts.
 
 Hand lists of existing Quests keep their order: it is a precedence.
 

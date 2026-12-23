@@ -42,6 +42,13 @@ fn combat_read_refusal(error: crate::durability::DurabilityError) -> AdmissionRe
     AdmissionRefusal::Unavailable
 }
 
+fn combat_build_refusal(error: CharacterProgressionError) -> AdmissionRefusal {
+    match error {
+        CharacterProgressionError::Unavailable(error) => combat_read_refusal(error),
+        _ => AdmissionRefusal::Rejected,
+    }
+}
+
 pub(super) struct AdmissionCombatBuild<'a> {
     pub(super) build: DurableBuildState,
     training: Option<(&'a CompiledTrainingFormula, CombatLoyaltyProjection)>,
@@ -81,7 +88,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         };
         let (build, loyalty) = budget
-            .retry_unavailable(async || self.read_combat_loyalty(fence, digest, house_origin).await)
+            .retry_unavailable(async || match house_origin {
+                Some(_) => self.read_combat_loyalty(fence, digest, house_origin).await,
+                None => self
+                    .root
+                    .observe_combat_loyalty_build(self.character, self.holder, &fence, digest)
+                    .await
+                    .map_err(combat_build_refusal),
+            })
             .await?;
         Ok(AdmissionCombatBuild {
             build,
@@ -98,10 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.root
             .read_combat_loyalty_build(self.character, self.holder, &fence, digest, house_origin)
             .await
-            .map_err(|error| match error {
-                CharacterProgressionError::Unavailable(error) => combat_read_refusal(error),
-                _ => AdmissionRefusal::Rejected,
-            })
+            .map_err(combat_build_refusal)
     }
 
     /// Refresh under the same lane as combat and custody transfers. The owner clock

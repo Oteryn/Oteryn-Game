@@ -29,6 +29,7 @@ mod holder_recovery;
 mod metrics;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
+mod read_pool;
 mod ready_admission;
 
 use foreground::HolderPriority;
@@ -36,6 +37,7 @@ pub use holder_queue::HolderWaiter;
 use holder_queue::{HolderQueue, Turn};
 use holder_recovery::{HolderRecovery, RecoveryWorker};
 pub use metrics::HolderPoolMetrics;
+pub use read_pool::MAX_READ_CONNECTIONS;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes::ErrorCode::new(
@@ -58,7 +60,8 @@ const HOLDER_RELEASE_FLOOR: Duration = Duration::from_millis(250);
 pub const ROOT_RECOVERY_WINDOW: Duration = Duration::from_secs(5);
 const HOLDER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const HOLDER_MAX_LIFETIME: Duration = Duration::from_secs(30 * 60);
-// Two durability connections per node: one shared holder and one retained-receipt publisher.
+// Two durability connections per node: one shared holder and one retained-receipt publisher,
+// beside the configured read connections (`read_pool`).
 // The separately configured CHAT-2B relay can open up to four chat connections.
 const ROOT_HOLDER_CONNECTIONS: u32 = 1;
 const RETAINED_RECEIPT_PUBLISHER_CONNECTIONS: u32 = 1;
@@ -98,6 +101,9 @@ impl Drop for HolderCheckout {
         }
         if let Ok(queue) = self.queue.lock() {
             queue.wake_oldest(TokioInstant::now());
+        }
+        if self.disposition == PoolConnectionReturnDisposition::ReturnedToIdle {
+            self.recovery.settle_writes(self.owner.id);
         }
         // SQLx drops the attachment after return to idle or local retirement.
         self.recovery
@@ -1364,9 +1370,17 @@ pub struct DurabilityRootConfig {
     root_i_reservation: RootIReservation,
     production_admission: Option<ProductionRootAdmission>,
     holder_slot: i32,
+    read_connections: u32,
 }
 
 impl DurabilityRootConfig {
+    /// Read connections beside the write holder. Zero, the default, keeps every read on it.
+    #[must_use]
+    pub fn with_read_connections(mut self, connections: u32) -> Self {
+        self.read_connections = connections;
+        self
+    }
+
     /// Set the stable slot within this PostgreSQL database.
     #[must_use]
     pub fn with_holder_slot(mut self, slot: i32) -> Self {
@@ -1487,6 +1501,7 @@ impl DurabilityRootConfig {
             root_i_reservation,
             production_admission,
             holder_slot: 0,
+            read_connections: 0,
         })
     }
 
@@ -1509,6 +1524,7 @@ impl DurabilityRootConfig {
             root_i_reservation,
             production_admission,
             holder_slot: _,
+            read_connections: _,
         } = self;
         let resource_budget = root_i_reservation.resource_budget();
         let options = PgConnectOptions::new_without_environment_owned(
@@ -1676,6 +1692,7 @@ pub struct DurabilityRoot {
     relay_options: Option<Arc<PgConnectOptions>>,
     /// A separate bounded holder used by retained receipt publication and detached map reads.
     retained_receipt_publisher_pool: Arc<OnceLock<Option<PgPool>>>,
+    read_pool: Arc<read_pool::ReadPool>,
     /// Recent acknowledged equipment placements, for databases without commit timestamps.
     pub(super) equipment_placements:
         Arc<StdMutex<super::character_equipment::EquipmentPlacementTimes>>,
@@ -1803,6 +1820,7 @@ impl DurabilityRoot {
     pub fn new(config: DurabilityRootConfig) -> Result<Self, DurabilityError> {
         let production = config.production_admission.is_some();
         let holder_slot = config.holder_slot;
+        let read_pool = Arc::new(read_pool::ReadPool::new(config.read_connections));
         let expected_maintenance =
             sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>();
 
@@ -1853,6 +1871,7 @@ impl DurabilityRoot {
             pass_deadline_millis: Arc::new(AtomicU64::new(DB_PASS_DEADLINE_MILLIS)),
             relay_options: Some(Arc::new(relay_options)),
             retained_receipt_publisher_pool: Arc::default(),
+            read_pool,
             equipment_placements: Arc::default(),
             _root_i_charge: root_i_charge,
             staff_trust: Arc::default(),
@@ -1999,10 +2018,19 @@ impl DurabilityRoot {
                 .ok()
                 .map(Arc::new),
             retained_receipt_publisher_pool: Arc::default(),
+            read_pool: Arc::new(read_pool::ReadPool::new(0)),
             equipment_placements: Arc::default(),
             _root_i_charge: None,
             staff_trust: Arc::default(),
         })
+    }
+
+    /// The same fixture root with read connections of its own, before it is cloned.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_test_read_connections(mut self, connections: u32) -> Self {
+        self.read_pool = Arc::new(read_pool::ReadPool::new(connections));
+        self
     }
 
     /// Close the pools of a PostgreSQL test fixture before dropping its database.
@@ -2014,6 +2042,7 @@ impl DurabilityRoot {
         if let Some(publisher) = self.retained_receipt_publisher_pool.get_or_init(|| None) {
             publisher.close().await;
         }
+        self.read_pool.close().await;
         holder_closed.await;
     }
 
@@ -2260,6 +2289,7 @@ impl DurabilityRoot {
             trace: holder_trace(),
         };
         *current = Some(owner);
+        self.recovery.checked_out(owner.id);
         let mut checkout = HolderCheckout {
             owner,
             slot: Arc::clone(&self.holder_owner),
@@ -3106,6 +3136,8 @@ impl IssuedSemanticPass {
                 -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
             + Send,
     {
+        // Dropped before the holder when this pass is cancelled inside its operation.
+        let unsettled = holder_recovery::UnsettledWrites::new(&self.recovery);
         let future = tokio::time::timeout_at(
             self.deadline,
             operation(&mut self.holder, self.deadline, context),
@@ -3120,6 +3152,12 @@ impl IssuedSemanticPass {
             Ok(result) => result,
             Err(_) => Err(DurabilityError::RootPassDeadlineExceeded),
         };
+        if !matches!(
+            result,
+            Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
+        ) {
+            unsettled.settled();
+        }
         self.owner.finished = true;
         SemanticPassReturn { pass: self, result }
     }

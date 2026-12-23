@@ -77,6 +77,7 @@ use crate::durability::character_last_position::{
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::login_position::LoginPosition;
 use {
     crate::foundation::{
         ChannelRuntimeV1, ExactActorRef, FirstEntryPosition, GameSessionId, MovementLocalPosition,

@@ -5,7 +5,9 @@ use crate::durability::{
         AchievementCatalogueLookup, AchievementGrantRequest, AchievementSourceEvent,
         FencedGrantingCharacter, record_achievement_grant,
     },
+    character_authority::observe_recovery_fence,
     character_progression::{assert_item_only_fence, assert_runtime_scope_fence},
+    db::begin_observation_transaction,
     item_transfer::CurrentCharacterItemFence,
     runtime_scope_assignment::NodeIncarnationProof,
 };
@@ -182,10 +184,21 @@ impl DurabilityRoot {
     ) -> Result<Journal, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+        // Only a claim writes. A read is a projection, which a later claim proves again.
+        self.run_read(!claim, &mut (), move |holder, deadline, ()| Box::pin(async move {
+            let mut tx = if claim {
+                begin_semantic_transaction(holder, deadline).await?
+            } else {
+                begin_observation_transaction(holder, deadline).await?
+            };
+            let current = if claim {
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                assert_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
+            } else {
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                observe_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
+            };
+            if !current {
                 return Err(DurabilityError::Unavailable);
             }
             let world = fence.runtime_scope.world_id();

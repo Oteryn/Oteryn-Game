@@ -192,6 +192,37 @@ fn scenario(name: &'static str, premium_current: bool, check_appearance: bool) -
                 .install_companion_policies(&mut *owner.runtime.lock().await)
                 .map_err(debug)?;
             tutorial_vitals_fixture::admit(&owner, &deps, &request).await?;
+            if name == "familiar_login_grant_look" {
+                let gameplay =
+                    death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+                let item = gameplay.item_fence();
+                let digest = native.source_digest();
+                let expected = h
+                    .root
+                    .read_lifecycle_durable_facts(&authority, &h.node, &gameplay, digest)
+                    .await
+                    .map_err(debug)?;
+                let movement = h
+                    .root
+                    .read_movement_equipment(&authority, &h.node, &item, digest)
+                    .await
+                    .map_err(debug)?;
+                assert_eq!(movement.fence(), &expected.fence);
+                assert_eq!(movement.equipment(), &expected.equipment);
+
+                let mut stale = item;
+                stale.connection_generation =
+                    crate::foundation::ConnectionGeneration::new(item.connection_generation.get() + 1)
+                        .map_err(debug)?;
+                assert!(matches!(
+                    h.root
+                        .read_movement_equipment(&authority, &h.node, &stale, digest)
+                        .await,
+                    Err(crate::durability::character_equipment::EquipmentError::Durability(
+                        crate::durability::DurabilityError::Unavailable
+                    ))
+                ));
+            }
             let after = h
                 .root
                 .read_character_familiar_state(&authority, character)

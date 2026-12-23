@@ -26,9 +26,14 @@
 
 use super::DurabilityError;
 use super::DurabilityRoot;
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
 use super::character_progression::{CharacterProgressionError, assert_item_only_fence, uuid_text};
-use super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::db::{
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read,
+    commit_semantic_transaction,
+};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::reward_claim_mint::RewardClaimFenceChecked;
 use crate::domain::CharacterId;
@@ -912,11 +917,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| AccountAchievementReadError::AuthorityRejected)?;
         Ok(self
-            .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_pooled_read(&mut (), move |connection, deadline, ()| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let mut tx = begin_observation_transaction(connection, deadline).await?;
+                    observe_recovery_fence(&mut tx, &recovery).await?;
                     let rows = sqlx::query(
                         "SELECT f.achievement_key, r.earned_at \
                            FROM game_account_achievements f \
@@ -941,7 +945,7 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(facts)
                 })
             })

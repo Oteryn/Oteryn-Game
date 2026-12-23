@@ -254,16 +254,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterGameplayFence,
     ) -> Result<super::last_position::AdmissionPosition, ()> {
         use super::last_position::AdmissionPosition;
-        let decided = self.read_admission_position(fence).await?;
+        let read = self.read_login_position(fence).await?;
+        let decided = super::last_position::admission_position(&read);
         if matches!(decided, AdmissionPosition::Respawn(_)) {
             return Ok(decided);
         }
-        if let Some(pending) = self
-            .root
-            .read_npc_pending_arrival(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?
-        {
+        if let Some(pending) = read.arrival {
             let (vitals, rest) = match &decided {
                 AdmissionPosition::Stored(row) => (row.record.vitals, row.record.rest),
                 _ => (None, None),
@@ -273,17 +269,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.tutorial_enabled().await {
             return Ok(decided);
         }
-        if self
-            .tutorial_progress(fence)
-            .await?
-            .is_some_and(|stored| stored.pending_islet)
-        {
+        if read.tutorial.is_some_and(|stored| stored.pending_islet) {
             return Ok(AdmissionPosition::FirstLogin);
         }
-        if self
-            .tutorial_event(fence, TutorialEvent::Login)
-            .await?
-            .is_some_and(|next| next.place_islet)
+        // A login changes the progress only of a Character without a vocation, and a chosen
+        // vocation is never given back. Access can only suppress the change, so it is not read
+        // before the owner is asked.
+        if tutorial_transition(
+            true,
+            read.tutorial.map(|stored| stored.progress),
+            TutorialEvent::Login,
+            &read.vocation,
+            false,
+        )
+        .is_some()
+            && self
+                .tutorial_event(fence, TutorialEvent::Login)
+                .await?
+                .is_some_and(|next| next.place_islet)
         {
             return Ok(AdmissionPosition::FirstLogin);
         }

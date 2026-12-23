@@ -63,7 +63,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             entry.seasons.checked_at = Some(checked_at);
         }
-        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+        let Ok(Some(fence)) = self.observed_quest_fence(session).await else {
             return;
         };
         let mut stages = BTreeMap::new();

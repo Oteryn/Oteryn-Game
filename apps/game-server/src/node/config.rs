@@ -3,8 +3,9 @@
 //!
 //! Unknown or duplicate keys reject, every value is required, no production
 //! default exists, and secrets are given only as file references. Errors name
-//! the failing key, never its value. The one exception is the optional `[boot]`
-//! table: without it the boot steps keep the ordinary semantic-pass deadline.
+//! the failing key, never its value. The exceptions are the optional `[boot]`
+//! table, without which the boot steps keep the ordinary semantic-pass deadline,
+//! and `listener.handshake_deadline_ms`, which is 5000 when it is absent.
 
 use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
@@ -60,6 +61,13 @@ pub struct DatabaseConfig {
     /// Stable logical slot in the database's durability holder namespace. Required: every
     /// root sharing one database (node, ops, projection ops) needs its own slot.
     pub holder_slot: i32,
+    /// Connections for reads beside the write holder; zero keeps every read on the holder.
+    #[serde(default = "default_read_connections")]
+    pub read_connections: u32,
+}
+
+const fn default_read_connections() -> u32 {
+    6
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -70,11 +78,19 @@ pub struct CharacterFenceConfig {
     pub issuer_identity: String,
 }
 
+const fn default_handshake_deadline_ms() -> u64 {
+    5_000
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListenerConfig {
     pub address: SocketAddr,
     pub entry_deadline_ms: u64,
+    /// Longest time a connection keeps one of the `max_handshake_units` for its TLS handshake, or
+    /// for the body of a large entry frame. `entry_deadline_ms` covers the whole entry.
+    #[serde(default = "default_handshake_deadline_ms")]
+    pub handshake_deadline_ms: u64,
     pub max_connections: u32,
     pub max_handshake_units: u32,
     pub certificate_chain_file: PathBuf,
@@ -636,6 +652,9 @@ fn check_database(database: &DatabaseConfig) -> Result<(), ConfigError> {
     if !absolute(&database.root_ca_file) {
         return reject("database.root_ca_file");
     }
+    if database.read_connections > crate::durability::MAX_READ_CONNECTIONS {
+        return reject("database.read_connections");
+    }
     Ok(())
 }
 
@@ -847,6 +866,9 @@ impl NodeConfig {
         let listener = &self.listener;
         if !(1..=MAX_ENTRY_DEADLINE_MS).contains(&listener.entry_deadline_ms) {
             return reject("listener.entry_deadline_ms");
+        }
+        if !(1..=MAX_ENTRY_DEADLINE_MS).contains(&listener.handshake_deadline_ms) {
+            return reject("listener.handshake_deadline_ms");
         }
         if !(1..=MAX_CONNECTIONS).contains(&listener.max_connections) {
             return reject("listener.max_connections");
@@ -1572,6 +1594,24 @@ installed_at = 1790000000
 authorization_file = "/var/lib/oteryn-ops/launch-node-a.json"
 s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
 "#;
+
+    #[test]
+    fn read_connections_default_can_be_switched_off_and_are_bounded() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.read_connections)
+        };
+        assert_eq!(parse(""), Ok(6));
+        assert_eq!(parse("read_connections = 0"), Ok(0));
+        assert_eq!(parse("read_connections = 32"), Ok(32));
+        assert_eq!(
+            parse("read_connections = 33"),
+            Err(ConfigError {
+                key: "database.read_connections"
+            })
+        );
+        assert!(parse("read_connections = -1").is_err());
+    }
 
     #[test]
     fn audit_collector_defaults_and_rejects_bad_values() {
@@ -2786,6 +2826,31 @@ source_authority = "oteryn:game:primary"
             "url = \"postgresql://u:p@host/db\"\n",
         );
         assert!(NodeConfig::parse(url.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn the_handshake_deadline_is_five_seconds_unless_the_file_says_otherwise() {
+        let parsed = NodeConfig::parse(NODE.as_bytes()).expect("node");
+        assert_eq!(parsed.listener.handshake_deadline_ms, 5_000);
+        let set = |value: &str| {
+            NodeConfig::parse(
+                NODE.replace(
+                    "max_connections = 256",
+                    &format!("max_connections = 256\nhandshake_deadline_ms = {value}"),
+                )
+                .as_bytes(),
+            )
+        };
+        assert_eq!(
+            set("2500").expect("node").listener.handshake_deadline_ms,
+            2_500
+        );
+        for bad in ["0", "60001"] {
+            assert_eq!(
+                set(bad).expect_err("out of range").key,
+                "listener.handshake_deadline_ms"
+            );
+        }
     }
 
     #[test]

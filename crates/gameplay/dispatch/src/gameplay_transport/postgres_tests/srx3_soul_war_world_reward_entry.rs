@@ -241,6 +241,7 @@ async fn check_reward_entry(h: &Harness, scene: &SourceScene, case: Case) -> Tes
         origin.position()
     };
 
+    super::first_step_statics::load_first_step_statics(&owner)?;
     // Observe the canonical translation before the reward handler has a chance to move it.
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let step = DurabilityRoot::with_holder_owner(STEP_CALLBACK_BARRIER.scope(

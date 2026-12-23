@@ -273,7 +273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let current = budget
             .retry_durability("cyclopedia_tracker_fence", || {
-                self.current_quest_fence_durable(admitted.game_session_id)
+                self.observed_quest_fence(admitted.game_session_id)
             })
             .await.map_err(|_| ())?
             .ok_or(())?;

@@ -35,12 +35,19 @@ fn staged_boss_lever_rejects_drifted_admission_policy_postgres() -> TestResult {
                 .map_err(debug)?;
             let owner = deps.owner(&h, &authority);
             let mut admitted = deps.admitted;
-            admitted.item_fence = item_fence_of(
-                FreshAdmissionStore::from_root(h.root.clone())
-                    .current_session_at(admitted.game_session_id)
-                    .await?
-                    .0,
-            );
+            let store = FreshAdmissionStore::from_root(h.root.clone());
+            let mut missing = [0xff; 16];
+            missing[6] = 0x7f;
+            missing[8] = 0xbf;
+            let missing = crate::foundation::GameSessionId::decode(&missing).map_err(debug)?;
+            assert_ne!(missing, admitted.game_session_id);
+            assert!(matches!(
+                store.current_session_at(missing).await,
+                Err(crate::durability::DurabilityError::Unavailable)
+            ));
+            let (current, _) = store.current_session_at(admitted.game_session_id).await?;
+            assert_eq!(current.current_game_session_id(), admitted.game_session_id);
+            admitted.item_fence = item_fence_of(current);
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 BUNDLE_WORLD_OFFERED_CAPABILITIES,
                 &[wire::CAPABILITY_BOSS_ENCOUNTER_V1],

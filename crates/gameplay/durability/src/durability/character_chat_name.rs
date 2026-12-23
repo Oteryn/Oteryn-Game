@@ -33,10 +33,9 @@ impl DurabilityRoot {
     ) -> Result<Option<SessionChatSpeaker>, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
                 Box::pin(async move {
-                    let mut tx = begin_observation_transaction(holder, deadline).await?;
+                    let mut tx = begin_observation_transaction(connection, deadline).await?;
                     observe_recovery_fence(&mut tx, &recovery).await?;
                     let current =
                         current_gameplay_fence_in_transaction(&store, &mut tx, session, true).await;
@@ -49,32 +48,50 @@ impl DurabilityRoot {
                         Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
                         Err(error) => return Ok(Err(error)),
                     };
-                    let identity: Option<(String, Option<i16>)> = sqlx::query_as(
-                        "SELECT name, sex FROM game_character_roots
-                         WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1",
+                    // The recovery and current session are already proved in
+                    // this repeatable read. Read the three mutable speaker
+                    // projections from the same statement and keep all decoders.
+                    let speaker = sqlx::query(
+                        "SELECT r.name, r.sex, p.character_id IS NOT NULL AS has_progression, \
+                                p.character_revision::text, p.level, p.total_experience, \
+                                p.profile_revision, p.ruleset_revision, p.content_revision, \
+                                p.simulation_revision, p.evidence_revision, p.declaration_revision, \
+                                p.policy_revision, p.reward_revision, \
+                                floor(extract(epoch FROM clock_timestamp())*1000000)::bigint AS db_now, \
+                                COALESCE(m.offence_times, ARRAY[]::bigint[]) AS offences, m.muted_until \
+                           FROM game_character_roots r \
+                           LEFT JOIN game_character_progression_state p USING (character_id) \
+                           LEFT JOIN game_character_chat_mutes m USING (character_id) \
+                          WHERE r.character_id=encode($1,'hex')::uuid AND r.lifecycle=1",
                     )
                     .bind(character.as_bytes().as_slice())
                     .fetch_optional(&mut *tx)
                     .await?;
-                    let Some((name, sex)) = identity.and_then(|(name, sex)| {
-                        CharacterName::parse(&name).ok().map(|name| (name, sex))
-                    }) else {
+                    let Some(speaker) = speaker else {
                         commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
-                    let level = super::character_progression::read_current_progression(
-                        &mut tx, character,
-                    )
-                    .await?
-                    .map_or(1, |progress| progress.level);
-                    let sex = match sex {
+                    let raw_name: String = speaker.try_get("name")?;
+                    let raw_sex: Option<i16> = speaker.try_get("sex")?;
+                    let Ok(name) = CharacterName::parse(&raw_name) else {
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(None));
+                    };
+                    let level = if speaker.try_get::<bool, _>("has_progression")? {
+                        super::character_progression::decode_state(&speaker, character)?.level
+                    } else {
+                        1
+                    };
+                    let sex = match raw_sex {
                         Some(1) => Some(crate::domain::appearance::Sex::Female),
                         Some(2) => Some(crate::domain::appearance::Sex::Male),
                         _ => None,
                     };
-                    let spam_mute =
-                        super::chat_public::read_chat_spam_mute(&mut tx, character.as_bytes())
-                            .await?;
+                    let spam_mute = super::chat_public::decode_chat_spam_mute(
+                        speaker.try_get("db_now")?,
+                        speaker.try_get("offences")?,
+                        speaker.try_get("muted_until")?,
+                    )?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(SessionChatSpeaker {
                         name, character, level, sex, spam_mute,
@@ -114,10 +131,9 @@ impl DurabilityRoot {
     ) -> Result<Option<CharacterName>, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
                 Box::pin(async move {
-                    let mut tx = begin_observation_transaction(holder, deadline).await?;
+                    let mut tx = begin_observation_transaction(connection, deadline).await?;
                     observe_recovery_fence(&mut tx, &recovery).await?;
                     let current =
                         current_gameplay_fence_in_transaction(&store, &mut tx, session, true)

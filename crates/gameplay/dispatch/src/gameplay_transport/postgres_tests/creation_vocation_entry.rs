@@ -237,6 +237,11 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                     FirstEntryOutcome::Positioned,
                     "{vocation} with_premium={with_premium}",
                 );
+                if regression.is_none() {
+                    check_login_reads(&h, &owner, active, session).await?;
+                    super::login_join_reads::check_join_reads(&h, &owner, session).await?;
+                    check_entry_state(&h, &owner, active, session).await?;
+                }
                 if let Some(regression) = regression {
                     let progression = h.root.read_character_progression(&authority, character).await?
                         .ok_or("historical progression")?;
@@ -280,6 +285,150 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
             Ok(())
         })
     })
+}
+
+/// The locked read a later login uses to skip the steps the entry above just finished: it
+/// names each step done, notices one that is missing, and never answers for a stale fence.
+async fn check_entry_state(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    active: &crate::content::ActiveGeneration,
+    session: GameSessionId,
+) -> TestResult {
+    use crate::durability::login_entry_state::{EntryGrants, EntryState};
+    let digest = active
+        .native_gameplay()
+        .ok_or("native gameplay")?
+        .source_digest();
+    let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    let grants = EntryGrants {
+        main_backpack: true,
+        newhaven_kit: true,
+    };
+    let read = async |fence| {
+        h.root
+            .read_entry_state(owner.character, &h.node, fence, digest, grants)
+            .await
+    };
+    let done = read(fence).await?;
+    assert!(done.equipment && done.starter_items && done.familiar_group && done.no_pending_death);
+    let mut stale = fence;
+    stale.connection_generation =
+        crate::foundation::ConnectionGeneration::new(fence.connection_generation.get() + 1)
+            .map_err(debug)?;
+    assert_eq!(read(stale).await?, EntryState::default());
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    for table in ["game_character_starter_grants", "game_character_home_towns"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE character_id=encode($1,'hex')::uuid"
+        )))
+        .bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    let missing = read(fence).await?;
+    assert!(missing.equipment && missing.familiar_group);
+    assert!(!missing.starter_items && !missing.home_town);
+    eprintln!("PG_EXECUTED entry_state");
+    Ok(())
+}
+
+/// The reads a login takes from a read connection answer as the locked reads do, and refuse a
+/// stale fence as they do.
+async fn check_login_reads(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    active: &crate::content::ActiveGeneration,
+    session: GameSessionId,
+) -> TestResult {
+    use crate::durability::character_tutorial::TutorialProgressOutcome;
+    let digest = active
+        .native_gameplay()
+        .ok_or("native gameplay")?
+        .source_digest();
+    let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    let item = fence.item_fence();
+    let (character, node) = (owner.character, &h.node);
+    let respawn = h.root.pending_respawn(character, node, fence).await?;
+    let last = h
+        .root
+        .read_character_last_position(character, node, fence)
+        .await?;
+    let arrival = h
+        .root
+        .read_npc_pending_arrival(character, node, fence)
+        .await
+        .map_err(debug)?;
+    let TutorialProgressOutcome::Read(tutorial) = h
+        .root
+        .character_tutorial_progress(character, node, fence, None)
+        .await
+        .map_err(debug)?
+    else {
+        return Err("tutorial read".into());
+    };
+    let build = h
+        .root
+        .read_character_build_state(character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    let combat = h
+        .root
+        .read_combat_loyalty_build(character, node, &item, digest, None)
+        .await?;
+    let worn = h
+        .root
+        .read_worn_imbuements(character, node, fence)
+        .await
+        .map_err(debug)?;
+    let scope = fence.runtime_scope;
+    let assignment = h
+        .root
+        .read_runtime_scope_assignment(scope)
+        .await
+        .map_err(debug)?;
+    assert!(assignment.is_some());
+
+    let reads = h.root.clone().with_test_read_connections(2);
+    let read = reads.read_login_position(character, node, fence).await?;
+    assert_eq!(read.respawn, respawn);
+    assert_eq!(read.last, last);
+    assert_eq!(read.arrival, arrival);
+    assert_eq!(read.tutorial, tutorial);
+    assert_eq!(read.vocation, build.vocation());
+    let observed = reads
+        .observe_combat_loyalty_build(character, node, &item, digest)
+        .await?;
+    assert_eq!(observed, combat);
+    let observed = reads
+        .observe_worn_imbuements(character, node, fence)
+        .await
+        .map_err(debug)?;
+    assert_eq!(observed, worn);
+    let observed = reads
+        .observe_runtime_scope_assignment(scope)
+        .await
+        .map_err(debug)?;
+    assert_eq!(observed, assignment);
+
+    let mut stale = fence;
+    stale.connection_generation =
+        crate::foundation::ConnectionGeneration::new(fence.connection_generation.get() + 1)
+            .map_err(debug)?;
+    let refused = reads.read_login_position(character, node, stale).await;
+    assert!(refused.is_err());
+    let refused = reads
+        .observe_combat_loyalty_build(character, node, &stale.item_fence(), digest)
+        .await;
+    assert!(refused.is_err());
+    let refused = reads.observe_worn_imbuements(character, node, stale).await;
+    assert!(refused.is_err());
+    eprintln!("PG_EXECUTED login_reads");
+    Ok(())
 }
 
 async fn seed_checkout_look(

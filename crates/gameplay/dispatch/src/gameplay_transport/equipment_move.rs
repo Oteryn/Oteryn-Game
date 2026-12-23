@@ -202,14 +202,6 @@ pub(super) async fn read_current_equipment(
     game_session_id: GameSessionId,
 ) -> Option<character_equipment::EquipmentSnapshot> {
     let retry = super::AdmissionRetryBudget::for_command(admission.root);
-    read_current_equipment_within(admission, game_session_id, &retry).await
-}
-
-async fn read_current_equipment_within(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    game_session_id: GameSessionId,
-    retry: &super::AdmissionRetryBudget<'_>,
-) -> Option<character_equipment::EquipmentSnapshot> {
     let store = FreshAdmissionStore::from_root(admission.root.clone());
     // Join snapshots interleave these reads for multiple admitted players.
     // A busy holder proves neither an absent equipment view nor stale control.
@@ -223,29 +215,46 @@ async fn read_current_equipment_within(
         return None;
     }
     let fence = super::item_fence_of(current)?;
-    let digest = {
-        let runtime = admission
-            .root
-            .without_holder_reservation(admission.runtime.lock())
-            .await;
-        if fence.runtime_scope != runtime.binding().runtime_scope()
-            || fence.scope_ownership_generation != runtime.binding().scope_generation()
-        {
-            return None;
-        }
-        let digest = runtime.content_pin().server_artifact_digest();
-        pinned_index(&runtime, admission.active_generation)?;
-        if admission
-            .active_generation?
-            .native_gameplay()?
-            .source_digest()
-            != digest
-        {
-            return None;
-        }
-        digest
-    };
-    read_equipment_within(admission, retry, &fence, digest).await
+    let digest = pinned_equipment_digest(admission, &fence).await?;
+    read_equipment_within(admission, &retry, &fence, digest).await
+}
+
+/// The Content digest of this runtime, when `fence` still names its scope and generation.
+async fn pinned_equipment_digest(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Option<[u8; 32]> {
+    let runtime = admission
+        .root
+        .without_holder_reservation(admission.runtime.lock())
+        .await;
+    if fence.runtime_scope != runtime.binding().runtime_scope()
+        || fence.scope_ownership_generation != runtime.binding().scope_generation()
+    {
+        return None;
+    }
+    let digest = runtime.content_pin().server_artifact_digest();
+    pinned_index(&runtime, admission.active_generation)?;
+    if admission
+        .active_generation?
+        .native_gameplay()?
+        .source_digest()
+        != digest
+    {
+        return None;
+    }
+    Some(digest)
+}
+
+/// The runtime checks of an equipment read whose durable part is one snapshot.
+async fn require_pinned_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Result<(), ()> {
+    pinned_equipment_digest(admission, fence)
+        .await
+        .map(|_| ())
+        .ok_or(())
 }
 
 /// Read equipment under an already resolved active or reconnectable fence.

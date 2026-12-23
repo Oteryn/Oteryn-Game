@@ -1238,9 +1238,6 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         let empty = footprint(&h).await?;
 
         if wandering_rashid {
-            use crate::durability::quest_state::{
-                QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
-            };
             use oteryn_gameplay_quests::quest::{
                 QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack,
                 QuestTransition,
@@ -1248,7 +1245,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             let quest = "oteryn:quest.the_travelling_trader_quest";
             let track = "oteryn:quest-progress/chosen/travelling-trader/stage";
             let stages = [
-                ("oteryn:quest-transition/fixture/rashid-shop-pending", -1, 12, false),
+                ("oteryn:quest-transition/fixture/rashid-shop-pending", -1_i64, 12_i64, false),
                 ("oteryn:quest-transition/fixture/rashid-shop-access", 12, 13, true),
             ];
             let catalogue = Arc::new(
@@ -1277,31 +1274,34 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 .map_err(debug)?,
             );
             owner.quest_catalogue = Some(Arc::clone(&catalogue));
-            for (index, (key, _, _, completed)) in stages.into_iter().enumerate() {
+            let definition = catalogue.definition_hash(quest).ok_or("quest definition")?;
+            // The registered callbacks of this quest own its stage track, so the
+            // sole writer refuses a fixture transition on it. Install both stages
+            // as the saved state that a returning Character already has.
+            for (index, (_, _, stage, completed)) in stages.into_iter().enumerate() {
                 let command_id = 900 + 3 * u64::try_from(index)?;
-                let quest_fence = owner
-                    .current_quest_fence(session)
-                    .await
-                    .map_err(|()| "quest fence")?
-                    .ok_or("quest fence")?;
-                let committed = owner.revision_sequencer.acquire(fence.character_id).await
-                    .commit_quest_transition(
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        quest_fence,
-                        QuestTransitionRequest {
-                            transition_key: key.into(),
-                            cause: QuestCause::Command(crate::foundation::CommandRef::new(
-                                session,
-                                crate::foundation::CommandId::new(command_id).map_err(debug)?,
-                            )),
-                        },
-                        Arc::clone(&catalogue),
-                    )
-                    .await
-                    .map_err(debug)?;
-                assert!(matches!(committed, QuestTransitionOutcome::Committed(_)), "{committed:?}");
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *tx)
+                    .await?;
+                let seeded_track = sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,greatest(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(track)
+                    .bind(quest)
+                    .bind(stage)
+                    .execute(&mut *tx)
+                    .await?;
+                assert_eq!(seeded_track.rows_affected(), 1);
+                let seeded_state = sqlx::query("INSERT INTO game_character_quest_states(character_id,quest_key,pinned_content_revision,definition_hash,started_character_revision,completed_character_revision,committed_character_revision) SELECT character_id,$2,$3,$4,greatest(character_revision,2),CASE WHEN $5 THEN greatest(character_revision,2) END,greatest(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,quest_key) DO UPDATE SET completed_character_revision=EXCLUDED.completed_character_revision,committed_character_revision=EXCLUDED.committed_character_revision")
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(quest)
+                    .bind(catalogue.content_revision())
+                    .bind(definition.as_slice())
+                    .bind(completed)
+                    .execute(&mut *tx)
+                    .await?;
+                assert_eq!(seeded_state.rows_affected(), 1);
+                tx.commit().await?;
                 owner.refresh_quest_session(session, true).await;
                 for (id, text) in [(command_id + 1, "hi"), (command_id + 2, "trade")] {
                     owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;

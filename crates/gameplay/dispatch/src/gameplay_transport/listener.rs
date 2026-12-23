@@ -5,7 +5,11 @@ async fn shutdown_tls(stream: &mut tokio_rustls::server::TlsStream<TcpStream>) {
     let _ = tokio::time::timeout(Duration::from_millis(250), stream.shutdown()).await;
 }
 use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 use tokio::sync::watch;
 
 type LossKey = (GameSessionId, u64);
@@ -184,6 +188,19 @@ pub(super) async fn reconnect_checkpoint(point: ReconnectCheckpoint) {
     }
 }
 
+/// One accepted connection. It holds a pre-admission place until `past_admission`.
+struct OpenConnection<'a> {
+    past_admission: Rc<Cell<bool>>,
+    work: Pin<Box<dyn Future<Output = Option<EndedConnection>> + 'a>>,
+}
+
+fn entering_connections(connections: &[OpenConnection<'_>]) -> usize {
+    connections
+        .iter()
+        .filter(|connection| !connection.past_admission.get())
+        .count()
+}
+
 struct EndedConnection {
     lost: LostControl,
     publication: Option<LossPublication>,
@@ -215,8 +232,9 @@ pub async fn serve_listener<
     .await;
 }
 
-/// Serve gameplay connections until `shutdown`. Accepting stops at the
-/// connection budget (backpressure through the listen backlog). On shutdown the
+/// Serve gameplay connections until `shutdown`. Accepting stops at the budget of
+/// connections before admission and at the budget of all open connections
+/// (backpressure through the listen backlog). On shutdown the
 /// listener stops accepting and entry work is cancelled, while an admission
 /// already handed to the owning authority completes before this returns.
 #[allow(clippy::too_many_arguments)]
@@ -235,8 +253,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     O: ConnectionObserver,
 {
     let units = Semaphore::new(limits.handshake_units);
-    let mut connections: Vec<Pin<Box<dyn Future<Output = Option<EndedConnection>> + '_>>> =
-        Vec::new();
+    let mut connections: Vec<OpenConnection<'_>> = Vec::new();
     // Loss/grace lifecycles of ended admitted connections. They hold no socket
     // and at most one exists per admitted session, so they stay outside the
     // connection budget; shutdown cancels them.
@@ -269,20 +286,27 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
         {
             accept_pause = None;
         }
-        while !stopped && accept_pause.is_none() && connections.len() < limits.connections {
+        let mut entering = entering_connections(&connections);
+        while !stopped && accept_pause.is_none() && limits.has_room(connections.len(), entering) {
             match listener.poll_accept(context) {
                 Poll::Ready(Ok((stream, _))) => {
-                    connections.push(Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
-                        stream,
-                        tls,
-                        &units,
-                        limits.entry_deadline,
-                        authority,
-                        identifiers,
-                        observer,
-                        shutdown,
-                        drain,
-                    ))))
+                    let past_admission = Rc::new(Cell::new(false));
+                    entering += 1;
+                    connections.push(OpenConnection {
+                        past_admission: Rc::clone(&past_admission),
+                        work: Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
+                            stream,
+                            tls,
+                            &units,
+                            (limits.entry_deadline, limits.handshake_deadline),
+                            authority,
+                            identifiers,
+                            observer,
+                            shutdown,
+                            drain,
+                            past_admission,
+                        ))),
+                    });
                 }
                 Poll::Ready(Err(_)) => {
                     let mut pause = Box::pin(tokio::time::sleep(ACCEPT_ERROR_PAUSE));
@@ -293,9 +317,9 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                 Poll::Pending => break,
             }
         }
-        let was_full = connections.len() == limits.connections;
+        let was_full = !limits.has_room(connections.len(), entering);
         connections.retain_mut(
-            |connection| match timed_poll(connection.as_mut(), context) {
+            |connection| match timed_poll(connection.work.as_mut(), context) {
                 Poll::Pending => true,
                 Poll::Ready(lost) => {
                     if let Some(EndedConnection { lost, publication }) = lost
@@ -313,9 +337,12 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                 }
             },
         );
-        if was_full && connections.len() < limits.connections && !stopped {
-            // Accept was skipped while full. Poll it again after releasing a
-            // slot, even when no remaining connection can wake this listener.
+        if was_full
+            && limits.has_room(connections.len(), entering_connections(&connections))
+            && !stopped
+        {
+            // Accept was skipped while full. Poll it again after a connection ended or
+            // passed its admission, even when no connection can wake this listener.
             context.waker().wake_by_ref();
         }
         if loss_drain_elapsed {
@@ -452,12 +479,13 @@ async fn serve_accepted<A, I, O>(
     stream: TcpStream,
     tls: &Arc<rustls::ServerConfig>,
     units: &Semaphore,
-    entry_deadline: Duration,
+    (entry_deadline, handshake_deadline): (Duration, Duration),
     authority: &A,
     identifiers: &I,
     observer: &O,
     shutdown: &CancellationToken,
     drain: Option<&gameplay_drain::GameplayDrain>,
+    past_admission: Rc<Cell<bool>>,
 ) -> Option<EndedConnection>
 where
     A: FreshAdmissionAuthority,
@@ -471,12 +499,41 @@ where
     // NBDIAG-6: which entry step a failed or slow entry was waiting for.
     let entry_started = tokio::time::Instant::now();
     let entry_step = std::sync::atomic::AtomicU8::new(0);
+    let handshake_expired = std::sync::atomic::AtomicBool::new(false);
     let entry = async {
         let unit = units.acquire().await.ok()?;
         entry_step.store(1, std::sync::atomic::Ordering::Relaxed);
-        let mut stream = tcp_tls::accept_tls(stream, tls.clone()).await.ok()?;
+        // A silent peer must not keep the unit from others for the whole entry deadline.
+        let handshake = tcp_tls::accept_tls(stream, tls.clone());
+        let Ok(accepted) = tokio::time::timeout(handshake_deadline, handshake).await else {
+            handshake_expired.store(true, std::sync::atomic::Ordering::Relaxed);
+            return None;
+        };
+        let mut stream = accepted.ok()?;
         entry_step.store(2, std::sync::atomic::Ordering::Relaxed);
-        let frame = tcp_tls::read_frame(&mut stream).await.ok()?;
+        // A peer may connect ahead and speak later. It waits without a unit until the entry
+        // deadline; only a large frame takes one again, before its buffer is allocated.
+        drop(unit);
+        let length = tcp_tls::read_frame_length(&mut stream).await.ok()?;
+        let (unit, frame) = if length.get() as usize > super::MAX_ENTRY_FRAME_WITHOUT_UNIT {
+            let unit = units.acquire().await.ok()?;
+            let body = tcp_tls::read_frame_body(&mut stream, length);
+            let Ok(frame) = tokio::time::timeout(handshake_deadline, body).await else {
+                handshake_expired.store(true, std::sync::atomic::Ordering::Relaxed);
+                return None;
+            };
+            (Some(unit), frame.ok()?)
+        } else {
+            let frame = tcp_tls::read_frame_body(&mut stream, length).await.ok()?;
+            // The answer to a cast observer or a World login probe is handshake work too.
+            let answered_here =
+                cast_observer::ingress(&frame) || super::world_login_info::ingress(&frame);
+            let unit = match answered_here {
+                true => Some(units.acquire().await.ok()?),
+                false => None,
+            };
+            (unit, frame)
+        };
         entry_step.store(3, std::sync::atomic::Ordering::Relaxed);
         Some((unit, stream, frame))
     };
@@ -499,6 +556,9 @@ where
     let outcome = match &entry {
         None => "shutdown",
         Some(Err(_)) => "deadline",
+        Some(Ok(None)) if handshake_expired.load(std::sync::atomic::Ordering::Relaxed) => {
+            "deadline"
+        }
         Some(Ok(None)) => "failed",
         Some(Ok(Some(_))) => "entered",
     };
@@ -529,6 +589,9 @@ where
         ));
         return None;
     }
+    // A login that waits in the admission must not keep others from their handshake: only a
+    // large frame still holds a unit. The pre-admission connections and the evidence queue
+    // bound the others from here.
     let admit_started = tokio::time::Instant::now();
     use connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
     let join_deadline = admit_started + crate::durability::ROOT_RECOVERY_WINDOW;
@@ -560,6 +623,7 @@ where
             }
         };
         drop(unit);
+        past_admission.set(admitted.is_ok());
         match &admitted {
             Err(
                 end @ ConnectionEnd::AdmissionRefused(

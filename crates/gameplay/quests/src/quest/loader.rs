@@ -245,7 +245,10 @@ pub fn load_embedded_quest_state_with_bindings(
 /// document, so it is refused by its file name before either starts.
 fn check_entry_documents() -> Result<(), QuestLoadError> {
     super::authored_bindings::personal_events::check().map_err(QuestLoadError::Json)?;
-    super::world_contributions::check().map_err(QuestLoadError::Json)
+    super::world_contributions::check().map_err(QuestLoadError::Json)?;
+    super::native_kills::check().map_err(QuestLoadError::Json)?;
+    super::kill_objectives::check().map_err(QuestLoadError::Json)?;
+    super::published_quest_pins::check().map_err(QuestLoadError::Json)
 }
 
 fn admit_native_bindings(

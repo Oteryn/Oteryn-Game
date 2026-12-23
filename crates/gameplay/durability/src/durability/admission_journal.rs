@@ -144,6 +144,31 @@ impl JournalBackend {
     }
 }
 
+impl JournalBackend {
+    /// Run a read that takes no lock on a read connection.
+    pub(super) async fn run_read<T, F>(&self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                Option<Instant>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Legacy(_) => self.run_pass(None, operation).await,
+            Self::Root(root) => {
+                root.run_pooled_read(&mut (), |connection, deadline, ()| {
+                    operation(connection, Some(deadline))
+                })
+                .await
+            }
+        }
+    }
+}
+
 pub(super) async fn begin_pass_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
     deadline: Option<Instant>,
@@ -151,6 +176,22 @@ pub(super) async fn begin_pass_transaction<'a>(
     match deadline {
         Some(deadline) => db::begin_semantic_transaction(holder, deadline).await,
         None => holder.begin().await.map_err(DurabilityError::from),
+    }
+}
+
+/// One read-only snapshot that takes no lock.
+pub(super) async fn begin_pass_observation<'a>(
+    holder: &'a mut PoolConnection<Postgres>,
+    deadline: Option<Instant>,
+) -> Result<Transaction<'a, Postgres>, DurabilityError> {
+    match deadline {
+        Some(deadline) => db::begin_observation_transaction(holder, deadline).await,
+        None => sqlx::Connection::begin_with(
+            &mut **holder,
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+        )
+        .await
+        .map_err(DurabilityError::from),
     }
 }
 

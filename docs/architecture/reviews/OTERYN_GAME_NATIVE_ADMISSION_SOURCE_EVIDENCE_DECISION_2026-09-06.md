@@ -95,3 +95,19 @@ Game acceptance enables allocation of its typed decoder/client/sealed adapter ag
 Game ownership/world source implementation remains a separate exact allocation under `CHARACTER_AUTHORITY_PLATFORM_BOUNDARY.md`. No fixture or grant is privileged account/character seed truth. `DUR-02_PROFILE_NEUTRAL_CHARACTER_PERSISTENCE_OWNER_BASELINE.md` rule 3 explicitly makes its portfolio guard insufficient to prove Platform account existence or operation authorization. This read-only security/trust contract likewise does not authorize character creation or binding: an authenticated creation-intent contract proving AccountId existence and caller operation permission, plus Game name reservation/quota/policy and versioned starter context, remains the exact separate bootstrap dependency. Neither an `allowed` security observation nor possession of AccountId discharges it. The canonical Character root belongs in the normalized Game owner store, never reconstructed by repurposing B admission guards. This decision does not redesign those product policies or claim that #319 is fully resolved. Child C cannot qualify until real owners, their authorized initialization and every relevant mutation caller are proven. Proposed Game implementation surfaces are a dedicated evidence adapter, Foundation verifier/publication seams and integration tests; Work must resolve exact new filenames and disjoint leases before allocation. Nothing here extends Foundation #326 or Child B's current paths.
 
 Qualification uses `AuthorityInvariant × ConsumerBoundary × MutationOperator`: wrong peer/root/client scope; wrong operation/account/key/purpose; malformed/duplicate/oversized JSON; numeric overflow/mixed identifiers; source rollback; equal revision changed state/time; expired/future/uncertain time; denial races; cache replay; root-descriptor rollback; lost response; Game/source restart and backup restoration; HTTP/SQL delay; and independently current post-commit adoption. Negative tests change one invariant while holding the others valid. Include separate-language golden fixtures, actual authenticated transport, real PostgreSQL guard publication and concurrent producer mutations. Mocks prove only mock behavior. Real PostgreSQL cases must execute in the configured integration harness, not only internal test modules without database configuration. Documentation validation is governance/whitespace/self-review plus independent exact-head review and selected CI; runtime/E2E is NOT_APPLICABLE to this candidate.
+
+## Amendment 2026-12-22: fresh signing trust of several keys
+
+The owner approved on 2026-12-22 that a login may commit with newer signing trust that says the same. For
+`ReadFreshSigningTrustV1` only, this replaces "Lower revision rejects":
+
+- The floor stays the revision of the whole key set and never goes down. A login uses the newest accepted
+  observation of its own key, which the immutable history holds.
+- An observation below the floor is not an error. If it is the newest one of its own key it is recorded for
+  that key, because it may be a revocation that a newer observation of another key overtook. Otherwise it
+  writes nothing. An equal revision with other content is still refused.
+- The observation and the guard of its key are written in one transaction.
+- After a key change, a login with the old key can commit for up to five seconds after the last trusted
+  observation of that key. An observation that says the old key is not trusted ends this at once.
+
+Account security and recovery trust keep the rules above.

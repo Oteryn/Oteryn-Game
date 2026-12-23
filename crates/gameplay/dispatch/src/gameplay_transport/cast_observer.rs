@@ -28,7 +28,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     frame: &[u8],
     node: CastNode,
     shutdown: &super::CancellationToken,
-    admission_unit: tokio::sync::SemaphorePermit<'_>,
+    admission_unit: Option<tokio::sync::SemaphorePermit<'_>>,
 ) -> Result<(), Error> {
     let first = Envelope::decode(frame, true).map_err(|_| Error::Invalid)?;
     let Message::Join(ticket) = first.message else {

@@ -538,11 +538,20 @@ fn wrong_pairings_fail_and_signing_key_switch_cannot_reset_floor()
                     "kid-2",
                     1,
                 );
-                assert!(matches!(
-                    root.accept_native_source_observation(&node, key_two_lower)
-                        .await,
-                    Err(DurabilityError::Unavailable)
-                ));
+                // A late observation of another key is no error. It is kept for its own key,
+                // because it may be a revocation, and the floor of the set stays.
+                root.accept_native_source_observation(&node, key_two_lower)
+                    .await?;
+                let mut connection = sqlx::PgConnection::connect(&database_url).await?;
+                let (floor, kept): (String, i64) = sqlx::query_as(
+                    "SELECT (SELECT source_revision::text FROM game_durability_native_source_floors), \
+                       (SELECT count(*) FROM game_durability_native_source_observation_history \
+                         WHERE signing_key_id = 'kid-2' AND source_revision = 1)",
+                )
+                .fetch_one(&mut connection)
+                .await?;
+                connection.close().await?;
+                assert_eq!((floor.as_str(), kept), ("10", 1));
                 let key_two_newer = signing_observation(
                     NativeSourceOperation::ReadFreshSigningTrustV1,
                     FRESH_ISSUER,

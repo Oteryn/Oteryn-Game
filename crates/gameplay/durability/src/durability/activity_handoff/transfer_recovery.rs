@@ -100,6 +100,23 @@ impl ActivityHandoffOwner {
             .await
     }
 
+    /// Whether `session` belongs to an activity handoff at all: the first question of
+    /// [`Self::transfer_recovery`], for the login of a session that never does.
+    pub async fn observe_transfer_lineage(&self, session: GameSessionId) -> Result<bool> {
+        self.root
+            .run_pooled_read(&mut (), move |connection, deadline, ()| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_observation_transaction(connection, deadline)
+                            .await?;
+                    let source = load_lineage(&mut tx, session).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(source.is_some())
+                })
+            })
+            .await
+    }
+
     /// Journal first input while holding the connection's existing input gate,
     /// before dispatching a command. The SQL lock also serializes fresh transport
     /// replacement, so an old connection cannot win a native effect afterward.
@@ -319,13 +336,20 @@ fn input_key(session: GameSessionId) -> Vec<u8> {
     key
 }
 
+async fn load_lineage(
+    tx: &mut Transaction<'_, Postgres>,
+    requested: GameSessionId,
+) -> Result<Option<sqlx::postgres::PgRow>> {
+    Ok(sqlx::query("SELECT uuid_send(s.character_id) AS character,COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key) AS initial_fresh FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND (s.activity_handoff_id IS NOT NULL OR s.activity_return_id IS NOT NULL OR EXISTS(SELECT 1 FROM game_activity_handoff_participants p JOIN game_activity_handoff_groups g USING(handoff_id) WHERE p.source_game_session_id=s.game_session_id AND g.state=2))")
+        .bind(requested.as_bytes().as_slice()).fetch_optional(&mut **tx).await?)
+}
+
 async fn load(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     requested: GameSessionId,
 ) -> Result<Option<ActivityTransferRecovery>> {
-    let source = sqlx::query("SELECT uuid_send(s.character_id) AS character,COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key) AS initial_fresh FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND (s.activity_handoff_id IS NOT NULL OR s.activity_return_id IS NOT NULL OR EXISTS(SELECT 1 FROM game_activity_handoff_participants p JOIN game_activity_handoff_groups g USING(handoff_id) WHERE p.source_game_session_id=s.game_session_id AND g.state=2))")
-        .bind(requested.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    let source = load_lineage(tx, requested).await?;
     let Some(source) = source else {
         return Ok(None);
     };

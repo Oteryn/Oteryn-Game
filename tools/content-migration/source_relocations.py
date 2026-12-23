@@ -103,13 +103,14 @@ RELOCATIONS = {
     # The spawn index grew on staging (#3775, #3776, #3778, #3784) and the regenerated
     # quest plans now cite it directly, so it is no longer a plan-citation
     # relocation; the earlier pin still resolves to the current index. The q115
-    # train 2 merge of staging ccf78b095d (#4081) regenerates it with both sides' rows.
+    # train 2 merge of staging ccf78b095d (#4081) regenerates it with both sides' rows, and
+    # the Global NPC placements of train D (#4114) regenerate it again.
     (
         "content/world/placements/index.json",
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "4be293b9af082f2ef33734fc38afdbd914248619cc3d0130853f82fa00a427e7",
+        "5738d5dea8394da5dd1d703d0ab10dc82d8d2455413b87c7d70ea823a1598ff7",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (
