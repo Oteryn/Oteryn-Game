@@ -683,6 +683,16 @@
       "note": "House NPC trade receipt reconciliation could not classify the original trade."
     },
     {
+      "event": "house_services_read_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "read"
+      ],
+      "codes": [],
+      "note": "A read failed while preparing House services; the join reports cause=house_services."
+    },
+    {
       "event": "house_transfer_recovery_fence_failed",
       "level": "warn",
       "span": false,

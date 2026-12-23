@@ -2,6 +2,12 @@
 use super::*;
 use crate::gameplay_transport::item_view::ItemViewSnapshotDomain as OwnedDomain;
 
+/// Names the read that refused the House services, which the join reports as one cause.
+fn unread(read: &str) -> ServeEnd {
+    operator_event(&format!("event=house_services_read_failed read={read}"));
+    ServeEnd::Disconnected
+}
+
 impl State {
     pub(in crate::gameplay_transport::connection::serve) async fn prepare<
         A: FreshAdmissionAuthority,
@@ -69,13 +75,13 @@ impl State {
             let inventory =
                 item_move::observe_inventory(authority, actor, admitted.game_session_id, view)
                     .await
-                    .ok_or(ServeEnd::Disconnected)?;
+                    .ok_or_else(|| unread("inventory"))?;
             payloads.extend(
                 view.snapshot(inventory, None)
-                    .map_err(|_| ServeEnd::Disconnected)?,
+                    .map_err(|_| unread("inventory_snapshot"))?,
             );
             if selected.contains(CAPABILITY_CONTAINER_TREE_V1) {
-                payloads.push(view.views_snapshot().map_err(|_| ServeEnd::Disconnected)?);
+                payloads.push(view.views_snapshot().map_err(|_| unread("containers"))?);
                 let views = ContainerViewState::default();
                 containers = Some(if selected.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2) { views.with_house_container_capacity() } else { views });
             }
@@ -83,11 +89,11 @@ impl State {
                 match authority
                     .observe_house_map(*admitted, map, view)
                     .await
-                    .ok_or(ServeEnd::Disconnected)?
-                    .map_err(|_| ServeEnd::Disconnected)?
+                    .ok_or_else(|| unread("house_map"))?
+                    .map_err(|_| unread("house_map_encode"))?
                 {
                     Some(MapUpdate::Snapshot(snapshot)) => payloads.push(snapshot),
-                    _ => return Err(ServeEnd::Disconnected),
+                    _ => return Err(unread("house_map_unchanged")),
                 }
                 admitted.continuity.world_map_revision = map.revision();
             }
@@ -100,7 +106,7 @@ impl State {
             let entities =
                 crate::gameplay_transport::entity_names::observe(authority, actor, selected)
                     .await
-                    .ok_or(ServeEnd::Disconnected)?;
+                    .ok_or_else(|| unread("entities"))?;
             let mut view = SessionVisibility::with_objects(items.is_some())
                 .lit(selected.contains(CAPABILITY_WORLD_LIGHT_V1))
                 .with_motion(
@@ -143,7 +149,7 @@ impl State {
             let observation = authority
                 .observe(actor)
                 .await
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| unread("actor"))?;
             spatial_revision = spatial_revision
                 .checked_add(1)
                 .ok_or(ServeEnd::Disconnected)?;
@@ -161,7 +167,7 @@ impl State {
             authority
                 .prepare_snapshot_chat(actor, *admitted, false, true)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+                .map_err(|_| unread("npc_chat"))?;
             let conversation_revision = admitted
                 .continuity
                 .npc
@@ -218,9 +224,15 @@ impl State {
             admitted,
             &mut payloads,
         )
-        .await?;
+        .await
+        .inspect_err(|_| {
+            unread("spell_catalog");
+        })?;
         super::super::native_cues::snapshot_observations(authority, actor, admitted, &mut payloads)
-            .await?;
+            .await
+            .inspect_err(|_| {
+                unread("native_cues");
+            })?;
         Ok((
             Self {
                 cooldowns,
