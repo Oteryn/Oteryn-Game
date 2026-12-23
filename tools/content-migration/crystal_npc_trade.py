@@ -149,6 +149,9 @@ def install_crystal_npc_trade(root, package):
             replaced.add((key, direction))
             if "replaces_item" in row:
                 replaced.add((f"oteryn:item.tibia.i{row['replaces_item']}", direction))
+        # Donor rows the shop does not sell; the official row stands beside them.
+        for row in shop.get("removed", []):
+            replaced.add((f"oteryn:item.tibia.i{row['item']}", row["direction"]))
         service["offers"] = [
             row
             for row in service.get("offers", [])

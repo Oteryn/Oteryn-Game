@@ -5534,6 +5534,8 @@ def build():
         for row in bert_shop
         if "buy" in row
     }
+    # The client capture (item-cyclopedia-capture-1) outranks Crystal's prices.
+    prices |= {"oteryn:item.tibia.i8720": 40000, "oteryn:item.tibia.i8774": 1500}
     stock_keys = prices.keys() | {"oteryn:item.tibia.i125", "oteryn:item.tibia.i11329"}
     retained = [
         row | {"unit_price": prices.get(row["item"]["key"], row["unit_price"])}

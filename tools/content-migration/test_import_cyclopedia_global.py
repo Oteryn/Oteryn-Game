@@ -259,6 +259,22 @@ class SharedDetailsGeneration(unittest.TestCase):
             )
         )
 
+    def test_a_shop_never_gains_a_second_row_for_an_alias(self):
+        rows = cyclopedia.load_capture(ROOT)
+        ref = {"family": "Item", "revision": "definition-r1"}
+        identities = {i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (2920, 2922)}
+        shop = "oteryn:service.trade.ahmet"
+        offer = {"item": identities[2920], "direction": "SellToPlayer", "unit_price": 2}
+        declarations = [
+            {"kind": "NPC", "identity": {"key": "oteryn:npc.ahmet"}, "services": [{"key": shop}]},
+            {"kind": "Service", "identity": {"key": shop}, "offers": [offer]},
+        ]
+        cyclopedia.apply_trades(
+            declarations, {i: rows[i] for i in identities}, identities, cyclopedia.Counter()
+        )
+        sold = [o["item"]["key"] for o in declarations[1]["offers"]]
+        self.assertEqual(sold, ["oteryn:item.tibia.i2920"])
+
     def test_baltim_wrap_quote_has_exact_full_charge_evidence(self):
         baltim = next(
             row["declaration"]

@@ -708,6 +708,10 @@ def apply_trades(declarations, rows, identities, counts):
                             currency, offer["price"]
                         ] += 1
 
+    def root(identifier):
+        # An alias (lit torch, active ring) borrows its target's details and trade rows.
+        return rows.get(identifier, {}).get("id", identifier)
+
     for shop, service in services.items():
         captured_offers = captures[shop]
         wrap_subtypes = qualified_wraps(service, rows)
@@ -715,7 +719,10 @@ def apply_trades(declarations, rows, identities, counts):
         for offer in service["offers"]:
             by_row[item_id(offer["item"]), offer["direction"]].append(offer)
         changed = False
-        for (identifier, direction), captured in captured_offers.items():
+        # Targets first, so a new shop row is the target and never also its alias.
+        for (identifier, direction), captured in sorted(
+            captured_offers.items(), key=lambda item: root(item[0][0]) != item[0][0]
+        ):
             if identifier in FLUID_CONTAINERS:
                 # The client trade rows supply Item identity and price without
                 # variant evidence. Keep the independently qualified offers.
@@ -746,6 +753,18 @@ def apply_trades(declarations, rows, identities, counts):
                 # One existing row and one unambiguous capture can also correct the currency.
                 if not matching and len(current) == len(by_currency) == 1:
                     matching = current
+                if (
+                    not matching
+                    and direction == "SellToPlayer"
+                    and any(
+                        offer["direction"] == direction
+                        and item_id(offer["item"]) != identifier
+                        and root(item_id(offer["item"])) == root(identifier)
+                        for offer in service["offers"]
+                    )
+                ):
+                    # The shop already sells this item under another of its ids.
+                    continue
                 if not matching:
                     matching = [
                         {"item": identities[identifier], "direction": direction}
