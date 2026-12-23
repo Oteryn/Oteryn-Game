@@ -342,13 +342,22 @@ fn require_isolated_poison_site(client: &mut DevClientSession, site: ActorPositi
 }
 
 async fn walk_to_poison_site(client: &mut DevClientSession, world: &BundleWorld, stage: &str) -> TestResult<ActorPosition> {
-    let basis = spatial_basis::current(client)?;
-    let safe_site = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            && !creature_can_interfere(client, basis.position(at))
-    }).ok_or_else(|| format!("step={stage} observed=no-safe-tick-site-outside-pz"))?;
-    walk(client, world, &safe_site).await?;
-    let site = client.world_spatial().actor_position;
+    // Creatures out of view at planning time come into view on the way, so plan again
+    // from where the walk ends until the site is isolated.
+    let mut attempts = 0;
+    let site = loop {
+        let basis = spatial_basis::current(client)?;
+        let safe_site = route(world, tile(client.world_spatial().actor_position)?, |at| {
+            world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone() && tile.ids().len() == 1)
+                && !creature_can_interfere(client, basis.position(at))
+        }).ok_or_else(|| format!("step={stage} observed=no-safe-tick-site-outside-pz"))?;
+        walk(client, world, &safe_site).await?;
+        let site = client.world_spatial().actor_position;
+        attempts += 1;
+        if attempts >= 3 || !creature_can_interfere(client, site) {
+            break site;
+        }
+    };
     require_isolated_poison_site(client, site, stage)?;
     Ok(site)
 }
