@@ -292,6 +292,8 @@ pub(super) struct StepPublication<'a> {
     herald: Option<crate::content::bosses::activity_template::herald::HeraldRedFloors>,
     moved: &'a mut Option<StepAcknowledgement>,
     recollect_from: &'a mut Option<(MovementPositionSnapshot, u64)>,
+    /// A repeated ground read keeps the spell lane until the step is published.
+    keep_lane: bool,
     transport_generation: u64,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -311,6 +313,14 @@ impl StepPublication<'_> {
         *self.recollect_from = self
             .origin
             .map(|origin| (origin, self.transport_generation));
+    }
+
+    pub(super) fn recollects(&self) -> bool {
+        self.recollect_from.is_some()
+    }
+
+    pub(super) fn keeps_lane(&self) -> bool {
+        self.keep_lane
     }
 
     pub(super) fn reserve(
@@ -652,8 +662,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let retry =
                     retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
-                if moved.is_some() || !retry.retries_changed_snapshot().await {
+                if moved.is_some() {
                     return result;
+                }
+                if !retry.retries_changed_snapshot().await {
+                    // Other owners overtook every read: the tile itself refused nothing.
+                    return step_at_deadline(None);
                 }
                 // Requalify the entire read against the same physical step. A
                 // new transport, follow position or translation stays stale.
@@ -1275,6 +1289,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             herald,
             moved,
             recollect_from,
+            keep_lane: expected_generation.is_some(),
             transport_generation: generation,
             actor,
             session,
@@ -1428,6 +1443,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         };
         if let Err(error) = outcome {
+            if publication.recollects() {
+                operator_event("event=step_rejected_read_overtaken");
+                return (StepOutcome::rejected(), None);
+            }
             blocking::report(
                 &self.states.blocked_step_log,
                 &error,
@@ -2077,8 +2096,8 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     assert!(park_step.contains("(StepOutcome::rejected(), None)"));
     assert!(!park_step.contains("operator_event("));
     // q115 train 2 adds the Make-Believe arrival wait as a terminal step rejection.
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 22);
-    assert_eq!(body.matches("operator_event(").count(), 22);
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 23);
+    assert_eq!(body.matches("operator_event(").count(), 23);
 
     // A parked attempt carries a rejection-shaped placeholder. The command owner
     // consumes the park and retries it, so only terminal exits emit a rejection.
@@ -2148,6 +2167,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             ("operation_deadline", 1),
             ("pending_publication", 1),
             ("pending_spell", 1),
+            ("read_overtaken", 1),
             ("pvp_locks", 1),
             ("source_boss_publication", 2),
             ("source_map", 2),

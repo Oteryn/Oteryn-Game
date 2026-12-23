@@ -133,7 +133,7 @@ impl ActivityHandoffOwner {
         retry.attempt();
         let issued = self.root.try_issue_tagged_semantic_pass(retry.tag());
         retry.outcome(issued.is_ok());
-        issued?.run(move |holder, deadline| Box::pin(async move {
+        issued?.run_read_as_task(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             // An empty page carries no assignment authority. Avoid global

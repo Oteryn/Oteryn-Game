@@ -1476,6 +1476,14 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_read_overtaken",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Another Channel owner changed the lane during the step's ground read; the step is read again."
+    },
+    {
       "event": "step_rejected_source_boss_publication",
       "level": "info",
       "span": false,
