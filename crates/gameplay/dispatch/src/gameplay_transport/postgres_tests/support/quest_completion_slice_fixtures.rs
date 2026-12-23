@@ -85,6 +85,9 @@ pub(super) async fn exercise(
                 94,
             )
             .await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
             for (id, text) in [(88004, "talk"), (88005, "task")] {
                 assert_eq!(
                     qengine_rewards_fixtures::talk(owner, admitted, npc, id, text).await?,
@@ -161,6 +164,9 @@ pub(super) async fn exercise(
                 93,
             )
             .await?;
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
             qengine_rewards_fixtures::talk(owner, admitted, npc, 88001, "hi").await?;
             assert_eq!(
                 qengine_rewards_fixtures::talk(owner, admitted, npc, 88002, "mission").await?,
