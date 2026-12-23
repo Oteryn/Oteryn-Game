@@ -33,7 +33,7 @@ quest/goblin_merchant.rs 1
 quest/grave_danger.rs 7
 quest/grizzly_adams.rs 3
 quest/grizzly_adams/campaign.rs 3
-quest/grizzly_adams/regional_tasks.rs 10
+quest/grizzly_adams/regional_tasks.rs 6
 quest/hero_of_bounac.rs 11
 quest/hive_access.rs 5
 quest/ice_islands_seals.rs 4

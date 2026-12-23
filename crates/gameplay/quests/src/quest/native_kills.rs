@@ -253,7 +253,7 @@ pub(crate) fn counters() -> impl Iterator<Item = &'static Counter> {
         .iter()
         .chain(qworld::counters().unwrap_or_default())
         .chain(fugue::counters())
-        .chain(super::grizzly_adams::regional_tasks::COUNTERS)
+        .chain(super::grizzly_adams::regional_tasks::counters())
         .chain(great_dragon_hunt::counters())
         .chain(
             super::world_change_journals::counters()
@@ -268,7 +268,7 @@ pub(super) fn registered_counters() -> Result<impl Iterator<Item = &'static Coun
     Ok(COUNTERS
         .iter()
         .chain(fugue::counters())
-        .chain(super::grizzly_adams::regional_tasks::COUNTERS)
+        .chain(super::grizzly_adams::regional_tasks::counters())
         .chain(great_dragon_hunt::counters())
         .chain(phase_settlements::counters())
         .chain(qworld::counters()?)

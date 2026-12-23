@@ -247,6 +247,7 @@ fn check_entry_documents() -> Result<(), QuestLoadError> {
     super::authored_bindings::personal_events::check().map_err(QuestLoadError::Json)?;
     super::world_contributions::check().map_err(QuestLoadError::Json)?;
     super::native_kills::check().map_err(QuestLoadError::Json)?;
+    super::grizzly_adams::regional_tasks::check().map_err(QuestLoadError::Json)?;
     super::kill_objectives::check().map_err(QuestLoadError::Json)?;
     super::published_quest_pins::check().map_err(QuestLoadError::Json)
 }

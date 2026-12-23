@@ -19,6 +19,7 @@ macro_rules! entries {
 entries!(R4_AUTHORED_BINDINGS, "authored_bindings");
 entries!(R4_CLAIM_SETS, "claim_sets");
 entries!(R4_DEFINITION_PREDECESSORS, "definition_predecessors");
+entries!(R4_HUNTING_TASKS, "hunting_tasks");
 entries!(R4_JOURNALS, "journals");
 entries!(R4_KILL_COUNTERS, "kill_counters");
 entries!(R4_KILL_OBJECTIVES, "kill_objectives");
@@ -161,6 +162,7 @@ fn embedded_entries_equal_their_directories() -> Result<(), String> {
         ("authored-bindings", R4_AUTHORED_BINDINGS),
         ("claim-sets", R4_CLAIM_SETS),
         ("definition-predecessors", R4_DEFINITION_PREDECESSORS),
+        ("hunting-tasks", R4_HUNTING_TASKS),
         ("journals", R4_JOURNALS),
         ("kill-counters", R4_KILL_COUNTERS),
         ("kill-objectives", R4_KILL_OBJECTIVES),

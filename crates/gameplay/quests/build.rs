@@ -12,6 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "authored-bindings",
             "claim-sets",
             "definition-predecessors",
+            "hunting-tasks",
             "journals",
             "kill-counters",
             "kill-objectives",
