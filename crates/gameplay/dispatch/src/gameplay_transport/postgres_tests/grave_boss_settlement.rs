@@ -169,15 +169,20 @@ async fn exercise(h: &Harness, creature: &str, case: Case) -> TestResult {
         .iter()
         .find(|objective| objective.creature == creature)
         .ok_or("Grave Danger objective")?;
-    // Every Grave Danger boss here is spawned by a lever's encounter, not a guardian.
-    let spawn = oteryn_gameplay_quests::quest::world_callbacks::load()
-        .map_err(debug)?
-        .iter()
-        .filter_map(|callback| callback.effects.encounter.as_ref())
-        .flat_map(|encounter| encounter.monsters.iter())
-        .find(|monster| monster.creature == creature)
-        .ok_or("lever boss spawn")?
-        .position;
+    // Bosses without a standing guardian are spawned by a lever's encounter.
+    let spawn = match objective.guardian.as_ref() {
+        Some(guardian) => guardian.position,
+        None => {
+            oteryn_gameplay_quests::quest::world_callbacks::load()
+                .map_err(debug)?
+                .iter()
+                .filter_map(|callback| callback.effects.encounter.as_ref())
+                .flat_map(|encounter| encounter.monsters.iter())
+                .find(|monster| monster.creature == creature)
+                .ok_or("lever boss spawn")?
+                .position
+        }
+    };
     let at = MovementLocalPosition {
         x: i32::from(spawn.x),
         y: i32::from(spawn.y),
