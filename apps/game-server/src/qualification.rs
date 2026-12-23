@@ -1587,6 +1587,16 @@ pub(crate) fn node_boot_spell_client_case(
 #[test]
 #[ignore = "requires a running node in the disposable WP5 node-boot topology"]
 fn node_boot_seam_against_running_node() -> TestResult {
+    // The rows run on this thread, and one row's future can outgrow the test thread's stack.
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| node_boot_seam().map_err(|error| format!("{error:?}")))?
+        .join()
+        .map_err(|_| "the node boot seam panicked")??;
+    Ok(())
+}
+
+fn node_boot_seam() -> TestResult {
     let key_id = required("WP5_S3B_FRESH_KEY_ID")?;
     let signing = SigningKey::from_bytes(&hex32(&required("WP5_S3B_FRESH_KEY_SEED")?)?);
     let accounts = [
