@@ -210,3 +210,70 @@ fn closed_npc_dialogue_rejects_delayed_projection_and_old_session_frames() {
     let (reconnected, _, _) = play_channel();
     assert!(!reconnected.npc_dialogue_is_visible());
 }
+
+/// The player leaves while the greeting of a typed "trade" is on its way.
+struct LeavingPlayer {
+    link: std::sync::Arc<PlayLink>,
+    sent: Vec<String>,
+}
+impl Stepper for LeavingPlayer {
+    async fn npc_talk(
+        &mut self,
+        intent: &oteryn_session::npc_service::NpcTalkIntent,
+    ) -> Result<oteryn_session::NpcIntentDisposition, oteryn_session::SessionError> {
+        self.sent.push(intent.text.clone());
+        self.link.request_logout();
+        Ok(oteryn_session::NpcIntentDisposition::Ok)
+    }
+    async fn serve(
+        &mut self,
+        _: std::time::Duration,
+    ) -> Result<(), oteryn_session::SessionError> {
+        Ok(())
+    }
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        Vec::new()
+    }
+    async fn step(
+        &mut self,
+        _: StepDirection,
+    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+    async fn logout(
+        &mut self,
+    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn a_trade_stopped_after_its_greeting_says_that_it_was_not_sent()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = play_channel();
+    mailbox::lock(&outbox.0).dialogue.selected = true;
+    let link = std::sync::Arc::new(link);
+    assert!(link.npc_dialogue_submit(context_npc().entity, "trade"));
+    let crate::combat_input::PlayCommand::NpcTalk(intent) = commands.try_recv()? else {
+        return Err("talk command".into());
+    };
+    let mut player = LeavingPlayer {
+        link: std::sync::Arc::clone(&link),
+        sent: Vec::new(),
+    };
+    outbox.dialogue_run(&mut player, &intent).await?;
+    assert_eq!(player.sent, ["hi"]);
+    let mailbox = mailbox::lock(&outbox.0);
+    assert!(!mailbox.dialogue.pending);
+    assert_eq!(
+        mailbox.dialogue.feedback.as_deref(),
+        Some("Not sent. Try again.")
+    );
+    Ok(())
+}

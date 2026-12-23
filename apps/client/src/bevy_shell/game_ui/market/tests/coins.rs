@@ -155,11 +155,32 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
     assert_eq!((decoded.action, decoded.amount), (5, 2));
     app.world_mut().trigger(Activate { entity: confirm });
     assert!(commands.try_recv().is_err());
+    // The recorded trade still waits for the Platform, so its confirmation is retained.
+    let operation = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .market_panel()
+        .coins
+        .last_operation;
+    let recorded = serde_json::json!({
+        "result": "ok",
+        "operation": operation,
+        "kind": "settle",
+        "amount": 2,
+        "price": 100,
+        "pending": true,
+        "error": "",
+        "receipt": null
+    });
     outbox.bevy_coin_market_response(&GatedCommandResult {
         command_id: 3,
         server_sequence: 3,
         status: CommandStatus::Accepted,
-        payload: coin_wire::encode_reply(r#"{"result":"unavailable"}"#)
+        payload: coin_wire::encode_reply(&recorded.to_string())
             .map_err(|error| format!("{error:?}"))?,
     });
     app.update();

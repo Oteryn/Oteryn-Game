@@ -358,3 +358,52 @@ fn house_access_list_loaded_for_one_house_is_never_saved_to_another() -> TestRes
     }
     Ok(())
 }
+
+/// A refused list load must not leave a typed confirmation next to an empty member list.
+#[test]
+fn crv10_confirmation_typed_during_a_guest_list_load_is_dropped() -> TestResult {
+    use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+    use oteryn_session::property_services::house as wire;
+    let loaded = wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
+        revision: 8,
+        members: vec![],
+        guild_selectors: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let refused = wire::encode_house_result(wire::HouseDisposition::Rejected, 0);
+    for (status, payload) in [
+        (CommandStatus::Rejected, Vec::new()),
+        (CommandStatus::Accepted, refused),
+        (CommandStatus::Accepted, loaded),
+    ] {
+        let (link, mut receiver, outbox) = crate::play::play_channel();
+        let mut app = sorting_app(link)?;
+        sorting_edit(&mut app, &[(2, "1")]);
+        sorting_click(&mut app, "Load guests")?;
+        let read = outbox
+            .fixture_feature_command(receiver.try_recv()?)
+            .ok_or("access list read")?;
+        sorting_edit(&mut app, &[(6, "CONFIRM")]);
+        app.update();
+        assert_eq!(sorting_field(&mut app, 6).as_deref(), Some("CONFIRM"));
+        outbox.bevy_properties_result(
+            &read,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload,
+            },
+        );
+        app.update();
+        app.update();
+        assert_eq!(
+            sorting_field(&mut app, 6).as_deref(),
+            Some(""),
+            "{status:?}"
+        );
+        sorting_click(&mut app, "Save guests")?;
+        assert!(receiver.try_recv().is_err(), "{status:?}");
+    }
+    Ok(())
+}

@@ -30,12 +30,19 @@ impl Presentation {
     }
 }
 fn desired(p: &WheelPanel, nonce: u64) -> Option<wire::Request> {
+    // The preview carries at most four gems and no slots, so name the equipped gems wherever
+    // they sit on the twelve-slot board; `WheelPanel::vessels` mirrors its first four slots only.
+    let mut vessels = p.vessels;
+    if let Some(board) = p.vessel_board.as_ref().filter(|_| p.atelier_v2) {
+        let mut gems = board.slots.iter().filter_map(|slot| slot.gem);
+        vessels = std::array::from_fn(|_| gems.next());
+    }
     Some(wire::Request {
         nonce,
         wheel_revision: p.confirmed_wheel.as_ref()?.revision,
         atelier_revision: p.confirmed_atelier.as_ref()?.revision,
         points: p.points,
-        vessels: p.vessels,
+        vessels,
     })
 }
 pub fn metadata(p: &WheelPanel) -> Option<&wire::Reply> {

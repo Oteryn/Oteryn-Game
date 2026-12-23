@@ -32,7 +32,7 @@ pub(super) fn use_item(
     if (mode != ItemUseMode::Use && !mailbox.world_context.use_with)
         || mailbox.world_context.pending
     {
-        mailbox.spell_bar.feedback = "Item use unavailable or awaiting the server".into();
+        mailbox.spell_bar.feedback = tr!("Item use unavailable or awaiting the server").into();
         return;
     }
     let source = item_source(mailbox, definition, sub_type).map(|item| item.handle);
@@ -40,7 +40,7 @@ pub(super) fn use_item(
         && !definition_fallback(mailbox, definition, sub_type, mode != ItemUseMode::Use)
     {
         mailbox.spell_bar.feedback =
-            "That item is not visible in inventory or an open container".into();
+            tr!("That item is not visible in inventory or an open container").into();
         return;
     };
     if mode == ItemUseMode::Cursor
@@ -63,10 +63,10 @@ pub(super) fn use_item(
     } else if mode == ItemUseMode::CursorPosition {
         let Some((target, selection)) = shortcut_cursor(mailbox, definition) else {
             mailbox.world_context.set_feedback(
-                "Cursor is outside the game window or battle list".into(),
+                tr!("Cursor is outside the game window or battle list").into(),
                 std::time::Instant::now(),
             );
-            mailbox.spell_bar.feedback = "Cursor is outside the game window or battle list".into();
+            mailbox.spell_bar.feedback = tr!("Cursor is outside the game window or battle list").into();
             return;
         };
         Command {
@@ -78,7 +78,7 @@ pub(super) fn use_item(
         }
     } else {
         let Some(target) = item_target(mailbox, mode) else {
-            mailbox.spell_bar.feedback = "No current server target is available".into();
+            mailbox.spell_bar.feedback = tr!("No current server target is available").into();
             return;
         };
         Command {
@@ -99,7 +99,7 @@ pub(super) fn use_item(
         mailbox.world_context.pending = true;
         mailbox.use_with_pending = mode != ItemUseMode::Use;
     } else {
-        mailbox.spell_bar.feedback = "Session unavailable".into();
+        mailbox.spell_bar.feedback = tr!("Session unavailable").into();
     }
 }
 

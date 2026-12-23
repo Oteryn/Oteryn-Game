@@ -75,8 +75,9 @@ pub struct PlayView {
     walk: Option<(oteryn_client_simulation::walk::Glide, std::time::Instant)>,
     prewalk: Option<(oteryn_session::ActorPosition, TileCoord)>,
     chord: oteryn_client_ui::diagonal_movement::ArrowChord,
-    /// Arrow, hotkey and click input not yet sent, in the order it was given.
+    /// Arrow, hotkey and click input not yet sent, in the given order.
     inputs: VecDeque<Input>,
+    chase_cancelled: bool,
     cursor_spell: Option<NonZeroU32>,
     /// The other entities the server reports as visible.
     entities: Vec<WorldSpatialEntity>,

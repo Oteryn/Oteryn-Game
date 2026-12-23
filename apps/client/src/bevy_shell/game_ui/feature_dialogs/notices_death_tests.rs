@@ -259,3 +259,72 @@ fn assert_death_modal_text(app: &mut App, feedback: &str) -> Result {
     assert!(text.0.contains(feedback), "{}", text.0);
     Ok(())
 }
+
+fn leave(app: &mut App, key: Option<KeyCode>) -> Result {
+    if let Some(key_code) = key {
+        app.world_mut()
+            .write_message(bevy::input::keyboard::KeyboardInput {
+                key_code,
+                logical_key: bevy::input::keyboard::Key::Unidentified(
+                    bevy::input::keyboard::NativeKey::Unidentified,
+                ),
+                state: bevy::input::ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+    } else {
+        let label = app
+            .world_mut()
+            .query::<(Entity, &Text)>()
+            .iter(app.world())
+            .find_map(|(entity, text)| (text.0 == "Leave").then_some(entity))
+            .ok_or("Leave")?;
+        let entity = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
+        app.world_mut().trigger(Activate { entity });
+    }
+    app.update();
+    Ok(())
+}
+
+fn death_display(app: &mut App) -> std::result::Result<Display, Box<dyn std::error::Error>> {
+    Ok(app
+        .world_mut()
+        .query_filtered::<&Node, With<DeathOverlay>>()
+        .single(app.world())?
+        .display)
+}
+
+/// The dialog of a stalled logout offers the local disconnect, so it must lie on top.
+#[test]
+fn leaving_again_while_dead_offers_to_end_a_stalled_logout() -> Result {
+    for key in [None, Some(KeyCode::Escape)] {
+        let (mut app, _outbox, mut receiver) = fixture()?;
+        app.world_mut().non_send_mut::<HostOwner>().phase =
+            crate::bevy_shell::owner::Phase::Playing;
+        leave(&mut app, key)?;
+        tick(&mut app)?;
+        assert!(matches!(
+            receiver.try_recv()?,
+            crate::combat_input::PlayCommand::Logout
+        ));
+        assert!(!app.world().non_send::<HostOwner>().dialogs.active());
+        assert_eq!(death_display(&mut app)?, Display::Flex);
+
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .age_logout(std::time::Duration::from_secs(6));
+        leave(&mut app, key)?;
+        assert!(app.world().non_send::<HostOwner>().dialogs.active());
+        assert_eq!(death_display(&mut app)?, Display::None);
+
+        app.world_mut().non_send_mut::<HostOwner>().dialogs.clear();
+        app.update();
+        assert_eq!(death_display(&mut app)?, Display::Flex);
+    }
+    Ok(())
+}

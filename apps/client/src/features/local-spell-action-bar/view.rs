@@ -42,6 +42,26 @@ pub(crate) struct SlotSnapshot {
     cast_index: Option<std::num::NonZeroU32>,
 }
 
+/// Whether an action-bar assignment, alone or in a multiaction, already casts `cast_index`.
+fn saved_spell(mailbox: &crate::play::mailbox::Mailbox, cast_index: u32) -> bool {
+    use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
+    let entries = mailbox.spell_catalog.catalog.entries();
+    mailbox
+        .bar_actions
+        .saved
+        .0
+        .values()
+        .flat_map(|action| match action {
+            BarAction::Multi { actions } => actions.as_slice(),
+            other => std::slice::from_ref(other),
+        })
+        .any(|action| {
+            matches!(action, BarAction::Spell { name, words, .. }
+                if ArchiveBindings::matching_spell(name, words, entries)
+                    .is_some_and(|entry| entry.cast_index == cast_index))
+        })
+}
+
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
     pub(crate) fn slot_snapshot(&self, slot: usize) -> Option<SlotSnapshot> {
@@ -326,7 +346,17 @@ impl crate::play::PlayLink {
                     _ => return None,
                 };
                 let items = items.get_or_insert_with(|| carried_items(&mailbox));
-                matching_item(items, definition, subtype).map(|item| (slot, item))
+                let mut shown = matching_item(items, definition, subtype)?;
+                // The slot shows the carried total, not the stack the next use takes.
+                let total = items
+                    .iter()
+                    .filter(|item| {
+                        item.item_definition_ref == definition
+                            && subtype.is_none_or(|value| item.sub_type == value)
+                    })
+                    .fold(0_u32, |sum, item| sum.saturating_add(item.count.get()));
+                shown.count = std::num::NonZeroU32::new(total).unwrap_or(shown.count);
+                Some((slot, shown))
             })
             .collect()
     }
@@ -396,6 +426,7 @@ impl crate::play::PlayLink {
                 if fields
                     .iter()
                     .any(|field| field.parse::<u32>().ok() == Some(id))
+                    || saved_spell(&mailbox, id)
                 {
                     continue;
                 }

@@ -98,8 +98,8 @@ mod owner_commit;
 mod stance_cast;
 pub(in crate::gameplay_transport) use owner_commit::DamageSplit;
 pub use owner_commit::{
-    CheckedOwnerBatch, PlayerBatchPreflight, check_owner_batch, commit_owner_batch,
-    install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
+    CheckedOwnerBatch, PlayerBatchPreflight, check_committed_owner_batch, check_owner_batch,
+    commit_owner_batch, install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
     stage_player_batch_with_magnitude,
 };
 
@@ -1291,7 +1291,9 @@ impl ChannelSpellStates {
     }
 
     /// Compare-commit (SPELL-D3): `next` replaces the state only as the direct successor of the
-    /// current revision, so one write carries the heal and the whole anchor payment.
+    /// current revision, so one write carries the heal and the whole anchor payment. A player
+    /// that an unresolved spell or PvP batch holds is refused, as [`Self::get_mut`] refuses it:
+    /// that batch installs the successor of the state it staged.
     pub(in crate::gameplay_transport) fn commit(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -1313,6 +1315,7 @@ impl ChannelSpellStates {
         if runtime
             .player_control_facts(actor, game_session_id)
             .is_err()
+            || runtime.spell_batch_pending(actor)
         {
             return false;
         }

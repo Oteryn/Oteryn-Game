@@ -245,6 +245,11 @@ impl SettingsState {
                 .unwrap_or_default();
             self.observe_impact_records(s.combat, old)
         });
+        // The records are not observed during a transfer; keep them for after it.
+        #[cfg(bevy_shell)]
+        let transfer = self.preference_transfer_pending();
+        #[cfg(not(bevy_shell))]
+        let transfer = false;
         let activity = link.map(PlayLink::activity_generation);
         let runtime = &mut self.screenshot_runtime;
         if link.is_none()
@@ -405,6 +410,12 @@ impl SettingsState {
                         runtime.automatic_pending[trigger] |= enabled[trigger] && *stage > last;
                     }
                 }
+            }
+            let mut signals = signals;
+            if transfer && let Some(previous) = &runtime.previous {
+                let reward_collections = signals.combat.reward_collections;
+                signals.combat = previous.combat;
+                signals.combat.reward_collections = reward_collections;
             }
             runtime.previous = Some(signals);
             if !preferences.automatic_disabled && (preferences.on_level || preferences.on_skill) {

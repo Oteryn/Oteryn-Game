@@ -83,7 +83,7 @@ pub(in crate::play) fn enqueue(
             mailbox.wheel.feedback = Some(tr!("The session has ended"));
         } else if refresh_reshape {
             mailbox.wheel.feedback =
-                Some("Refreshing reshape requirements. Select Reshape modifier again after the refresh.");
+                Some(oteryn_client_ui::wheel_allocation::RESHAPE_REFRESH_HINT);
         }
     }
 }

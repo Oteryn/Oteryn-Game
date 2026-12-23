@@ -27,6 +27,8 @@ impl SettingsState {
         let mut completion = PreferenceSaveCompletion::default();
         let mut failure = None;
         let mut saved = false;
+        let loading = self.store.as_ref().is_some_and(PreferenceStore::loading);
+        let mut load_failed = false;
         if let Some(results) = self
             .store
             .as_mut()
@@ -45,6 +47,8 @@ impl SettingsState {
                 completion.replaced = true;
                 self.accept_replaced(restored);
             }
+            // The load is the first result; the saves queued behind it follow.
+            load_failed = loading && results.first().is_some_and(Result::is_err);
             failure = results.into_iter().find_map(Result::err);
             saved = self.session_save.is_none() && self.feedback == "Saving preferences…";
         }
@@ -62,7 +66,6 @@ impl SettingsState {
                 .and_then(bevy_tasks::futures::check_ready)
         {
             self.session_save = None;
-            self.session_queued = 0;
             match result {
                 Err(error) => failure = failure.or_else(|| Some(io::Error::other(error))),
                 Ok(()) if self.feedback == "Saving preferences…" => saved = true,
@@ -73,10 +76,17 @@ impl SettingsState {
             self.feedback = tr!("Applied and saved").into();
         }
         if let Some(error) = failure {
-            let message = lfmt!(
-                "Applied for this session; could not save: {error}",
-                error = error
-            );
+            let message = if load_failed {
+                lfmt!(
+                    "Could not load these options; defaults are in use: {error}",
+                    error = error
+                )
+            } else {
+                lfmt!(
+                    "Applied for this session; could not save: {error}",
+                    error = error
+                )
+            };
             self.feedback.clone_from(&message);
             completion.error = Some(message);
         }
@@ -85,5 +95,20 @@ impl SettingsState {
 
     pub(crate) fn local_preference_writes_pending(&self) -> bool {
         self.preference_save_pending() || self.outgoing_stores.iter().any(PreferenceStore::saving)
+    }
+}
+
+/// Access for the writer tests in `store/background.rs`.
+#[cfg(all(test, bevy_shell))]
+impl SettingsState {
+    pub(crate) fn store_for_test(&mut self) -> Option<&mut PreferenceStore> {
+        self.store.as_mut()
+    }
+
+    pub(crate) fn persist_for_test(
+        &mut self,
+        preferences: &ReferencePreferences,
+    ) -> Result<(), String> {
+        self.persist_preferences(preferences)
     }
 }

@@ -497,3 +497,154 @@ impl crate::play::Outbox {
         Ok(())
     }
 }
+
+#[test]
+fn a_second_multiaction_press_runs_after_the_first_cooldown_read()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox, mut view, original) = fixture()?;
+    let action = crate::play::mailbox::lock(&link.mailbox)
+        .bar_actions
+        .saved
+        .0
+        .get(&0)
+        .cloned()
+        .ok_or("action")?;
+    assert!(link.assign_bar_action(1, action));
+    crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = Some((
+        Target::Position(original),
+        Selection {
+            position: original,
+            binding: None,
+        },
+    ));
+    link.cast_spell_slot(NonZeroU32::MIN);
+    link.cast_spell_slot(NonZeroU32::new(2).ok_or("slot")?);
+    let mut fired = 0;
+    for _ in 0..6 {
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                crate::combat_input::PlayCommand::Feature(_) => {
+                    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(500)?);
+                }
+                _ => fired += 1,
+            }
+        }
+        view.tick(&link).map_err(|_| "tick")?;
+    }
+    assert_eq!(fired, 2);
+    Ok(())
+}
+
+#[test]
+fn auto_insert_does_not_add_a_spell_the_editor_already_assigned()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _, _, _, _) = fixture()?;
+    assert!(link.assign_bar_action(
+        1,
+        BarAction::Spell {
+            name: "Fallback".into(),
+            words: "fallback".into(),
+            aim: SpellAim::Target,
+        }
+    ));
+    crate::play::mailbox::lock(&link.mailbox)
+        .local_preferences
+        .action_bar
+        .auto_insert = true;
+    link.spell_slot_labels();
+    let fields = crate::play::mailbox::lock(&link.mailbox).spell_bar.bar.fields();
+    assert!(!fields.iter().any(|field| field == "71"));
+    Ok(())
+}
+
+#[test]
+fn an_item_slot_counts_carried_stacks_and_not_ground_containers()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+    let (link, _, outbox, _, _) = fixture()?;
+    let definition = NonZeroU32::new(256).ok_or("definition")?;
+    let stack = |handle: u64, count: u32| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(oteryn_session::ItemEntry {
+            appearance_id: 0,
+            handle: handle.try_into()?,
+            item_definition_ref: definition,
+            count: count.try_into()?,
+            sub_type: 0,
+        })
+    };
+    outbox.inventory_initialize(
+        Some(oteryn_session::CharacterInventory {
+            entries: vec![stack(1, 100)?, stack(2, 3)?],
+            ..Default::default()
+        }),
+        true,
+    );
+    crate::play::mailbox::lock(&link.mailbox).containers.views = Some(ContainerViews {
+        views: vec![ContainerView {
+            view_id: 0,
+            container_handle: 50.try_into()?,
+            parent_handle: None,
+            capacity: 8,
+            entries: vec![stack(51, 7)?],
+            browse: None,
+        }],
+    });
+    assert!(link.assign_bar_action(
+        1,
+        BarAction::Use {
+            definition,
+            sub_type: None,
+            mode: ItemUseMode::Use,
+        }
+    ));
+    let labels = link.spell_slot_labels();
+    assert!(labels[1].contains("Visible: 103"), "{}", labels[1]);
+    #[cfg(bevy_shell)]
+    assert_eq!(
+        link.slot_items()
+            .iter()
+            .find(|(slot, _)| *slot == 1)
+            .map(|(_, item)| item.count.get()),
+        Some(103)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_plain_bound_parameter_spell_is_sent_with_the_parameter_command()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = view()?;
+    outbox.spell_catalog_initialize(
+        true,
+        Some(
+            encode_catalog(&[SpellCatalogEntry {
+                cast_index: 71,
+                name: "Heal Friend".into(),
+                words: "aleta sio".into(),
+                level: 1,
+                mana: 1,
+                mana_percent: false,
+                soul: 0,
+                learned: true,
+                available: true,
+                cooldown_groups: vec![],
+                rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
+            }])
+            .map_err(|e| format!("{e:?}"))?,
+        ),
+    )?;
+    crate::play::mailbox::lock(&link.mailbox)
+        .bar_actions
+        .parameters_selected = true;
+    assert!(link.spell_bar_bind(&["71".into(), "".into(), "".into(), "".into()]));
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "tick")?;
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Feature(_)
+    ));
+    Ok(())
+}

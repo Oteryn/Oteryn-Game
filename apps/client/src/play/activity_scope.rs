@@ -17,6 +17,7 @@ mod panel_reads;
 pub(super) use panel_reads::{PanelRead, PendingPanelRead};
 
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
+/// The session has ended, and each panel says so itself: only a chat editor waits for an answer.
 pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
@@ -26,11 +27,24 @@ pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
     }
 }
 
-fn discard_source_commands(receiver: &mut UnboundedReceiver<PlayCommand>) -> TryRecvError {
+fn discard_source_commands(
+    mailbox: &mut mailbox::Mailbox,
+    receiver: &mut UnboundedReceiver<PlayCommand>,
+) -> TryRecvError {
     loop {
         match receiver.try_recv() {
-            Ok(command) => command.discard(),
+            Ok(command) => mailbox.settle_retired_scope(command),
             Err(error) => return error,
+        }
+    }
+}
+
+/// Hands every queued request back after a refused logout.
+pub(super) fn settle_commands(mailbox: &mut mailbox::Mailbox) {
+    if let Some(receiver) = mailbox.command_receiver.upgrade() {
+        let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Ok(command) = receiver.try_recv() {
+            mailbox.settle_unsent(command, mailbox::logout::unsent::Fate::NotSent);
         }
     }
 }
@@ -38,7 +52,7 @@ fn discard_source_commands(receiver: &mut UnboundedReceiver<PlayCommand>) -> Try
 pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
-        discard_source_commands(&mut receiver);
+        discard_source_commands(mailbox, &mut receiver);
     }
 }
 
@@ -51,10 +65,10 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         if mailbox.scope_pending {
-            return Err(discard_source_commands(&mut receiver));
+            return Err(discard_source_commands(&mut mailbox, &mut receiver));
         }
         if mailbox.activity_reset_commands && !mailbox.logout_pending() {
-            discard_source_commands(&mut receiver);
+            discard_source_commands(&mut mailbox, &mut receiver);
         }
         if mailbox.logout_pending() {
             return mailbox.receive_logout(&mut receiver);

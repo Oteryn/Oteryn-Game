@@ -156,7 +156,11 @@ pub(super) fn project(
                 commands.entity(root).despawn_children();
             }
         }
-        *state = PickerState::default();
+        // A Refresh leaves a frame without a request; the outfit choice stays.
+        *state = PickerState {
+            outfits: state.outfits,
+            ..default()
+        };
         return;
     };
     if state.request != Some(request.id) {

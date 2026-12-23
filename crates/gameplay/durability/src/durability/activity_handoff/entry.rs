@@ -542,6 +542,12 @@ pub(super) async fn issue_successor(
     sqlx::query("UPDATE game_durability_reconnect_attempts SET state=$2 WHERE game_session_id=encode($1,'hex')::uuid AND state IN ($3,$4)")
         .bind(source.game_session_id.as_bytes().as_slice()).bind(super::super::V2_STALE_TERMINAL)
         .bind(super::super::V2_PREPARED).bind(super::super::V2_COMMITTED).execute(&mut **tx).await?;
+    super::super::session_end::record_session_release(
+        tx,
+        source.game_session_id.as_bytes(),
+        super::super::session_end::SessionRelease::ActivityHandoff,
+    )
+    .await?;
     let changed = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL,prepared_attempt_ref=NULL \
         WHERE game_session_id=encode($1,'hex')::uuid AND session_state IN (1,2)")
         .bind(source.game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;

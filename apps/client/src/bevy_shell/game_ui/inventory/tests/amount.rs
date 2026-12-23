@@ -515,3 +515,134 @@ fn enter_waits_for_the_upstream_async_clipboard_value_before_confirming() -> Tes
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+#[test]
+fn a_stack_in_the_corpse_panel_can_be_split() -> TestResult {
+    let (mut app, mut commands, outbox, _) = app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .item_move_confirm(None);
+    app.update();
+    let loot = entry(20, 9)?;
+    outbox.push(vec![SessionEvent::OpenContainer(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 0,
+        new_revision: 1,
+        value: oteryn_session::OpenContainer {
+            container_handle: Some(entry(30, 1)?.handle),
+            entries: vec![loot],
+        },
+    })]);
+    {
+        let link = &app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link;
+        assert!(link.item_drag_begin(DragItem {
+            equipped: false,
+            handle: loot.handle,
+            count: 9,
+        }));
+        link.item_drag_drop(Some(ItemMoveDestination::MainBackpack));
+    }
+    app.update();
+    app.update();
+    let field = field(&mut app)?;
+    change(&mut app, field, "4");
+    let button = move_button(&mut app)?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    assert_eq!(
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
+            source: loot.handle,
+            destination: ItemMoveDestination::MainBackpack,
+            count: Some(4)
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn a_move_clears_the_older_container_refusal_that_would_hide_its_result() -> TestResult {
+    let (mut app, mut commands, _, _) = app()?;
+    let feedback = |app: &App| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .container_panel()
+            .feedback)
+    };
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .container_contents_refused();
+    assert!(feedback(&app)?.is_some());
+    let button = move_button(&mut app)?;
+    app.world_mut().trigger(Activate { entity: button });
+    commands.try_recv()?;
+    assert!(feedback(&app)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn escape_still_cancels_after_a_click_on_an_amount_button() -> TestResult {
+    use bevy::picking::{
+        backend::HitData,
+        events::{Pointer, PointerRelease},
+        pointer::{Location, PointerButton, PointerId},
+    };
+    let (mut app, _commands, _, _) = app()?;
+    let increase = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| matches!(control, Control::Count(_, 1)).then_some(entity))
+        .ok_or("increase")?;
+    // A click focuses the button before it releases.
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(increase, FocusCause::Pressed);
+    app.world_mut().trigger(PointerRelease {
+        entity: increase,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(increase, 0., None, None),
+    });
+    app.world_mut().flush();
+    key(&mut app, KeyCode::Escape);
+    app.update();
+    let prompt = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .item_movement()
+        .prompt;
+    assert!(prompt.is_none(), "Escape did not reach the amount dialog");
+    Ok(())
+}

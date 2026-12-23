@@ -183,8 +183,11 @@ fn apply_races(p: &mut Panel, command: &FeatureCommand, result: &GatedCommandRes
         && let Some(page) = page
     {
         p.selector.races.extend(page.cards);
+        p.selector.race_refused = false;
     } else {
-        p.selector.race_failed = true;
+        // One refusal can be transient, so the names are asked for once more.
+        p.selector.race_failed = p.selector.race_refused;
+        p.selector.race_refused = true;
         p.feedback = "Creature names unavailable".into();
     }
     true

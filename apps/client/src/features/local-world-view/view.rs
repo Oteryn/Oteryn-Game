@@ -152,6 +152,8 @@ impl PlayView {
     }
 
     pub(in crate::play) fn rebuild(&mut self) -> Result<(), BatchError> {
+        #[cfg(test)]
+        REBUILDS.with(|count| count.set(count.get() + 1));
         let markers = self.drawn_markers().collect::<Vec<_>>();
         let target = self.scene.target();
         let entities = self
@@ -357,4 +359,13 @@ impl PlayView {
     ) {
         self.minimap = map;
     }
+}
+
+#[cfg(test)]
+thread_local! { static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+/// Scene rebuilds on this thread, for tests of how often one frame rebuilds.
+#[cfg(test)]
+pub(in crate::play) fn rebuilds() -> usize {
+    REBUILDS.get()
 }

@@ -47,7 +47,20 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     click(&mut app, |action| {
         matches!(action, Edit::Toggle("shell.market"))
     })?;
+    let list = app
+        .world_mut()
+        .query_filtered::<Entity, With<ManagerList>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(list)
+        .insert(ScrollPosition(Vec2::new(0., 40.)));
     click(&mut app, |action| matches!(action, Edit::Toggle("battle")))?;
+    // The rebuilt list stays where the player scrolled it.
+    let offset = app
+        .world_mut()
+        .query_filtered::<&ScrollPosition, With<ManagerList>>()
+        .single(app.world())?;
+    assert_eq!(offset.0.y, 40.);
     click(&mut app, |action| {
         matches!(action, Edit::Move("shell.market", true))
     })?;

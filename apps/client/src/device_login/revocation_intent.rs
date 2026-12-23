@@ -16,8 +16,9 @@ impl DeviceLogin {
         if !process && let Some(path) = self.intent_path() {
             // On Linux the worker inspects the keyring after the fence is durable.
             // A locked or missing service must not stop local cancellation.
+            // An unreadable item is kept; the intent alone fences it until a later read.
             #[cfg(not(target_os = "linux"))]
-            if let Some(bytes) = self.vault.read().map_err(|_| storage_error())?
+            if let Ok(Some(bytes)) = self.vault.read()
                 && bytes.len() <= 1024
                 && let Ok(session) = serde_json::from_slice::<DeviceSession>(&bytes)
             {

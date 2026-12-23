@@ -597,6 +597,11 @@ fn audit_is_closed_and_schema_keeps_native_bank_prerequisite_columns() -> TestRe
     wrong.revision = 3;
     assert!(wrong.checked_bytes().is_none());
     // Shape only, not a claim to execute or admit the separately published Bank writer.
+    let tables = include_str!("../../../migrations/0132_guild_core.sql")
+        .split("-- GUILD TABLES BEGIN")
+        .nth(1)
+        .and_then(|sql| sql.split("-- GUILD GUARDS BEGIN").next())
+        .ok_or("Guild tables section missing")?;
     for name in [
         "game_guilds",
         "guild_id",
@@ -609,7 +614,7 @@ fn audit_is_closed_and_schema_keeps_native_bank_prerequisite_columns() -> TestRe
         "rank_level SMALLINT",
         "game_guild_one_leader",
     ] {
-        assert!(GUILD_TABLES_PROPOSAL.contains(name));
+        assert!(tables.contains(name));
     }
     Ok(())
 }

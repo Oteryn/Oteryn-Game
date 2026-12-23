@@ -19,7 +19,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
     } else if mailbox.hireling_management.selected && !mailbox.hireling.selected {
         &["Refresh"]
     } else {
-        &["Summon banker", "Dismiss", "Refresh", "Map location"]
+        &["Summon banker", "Dismiss", "Refresh"]
     };
     crate::play::feature_0115_mail::view::form::Form {
         title: tr!("Banker Hireling"),
@@ -73,12 +73,6 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 if action == 0 {
                     super::input::submit(&mut mailbox.hireling, commands, Intent::Refresh);
                 }
-                return;
-            }
-            if action == 3 {
-                // Tibia Global's crosshair pick: the next map click next to the player.
-                mailbox.hireling_picking = true;
-                mailbox.hireling.feedback = Some(tr!("Select an adjacent summon location"));
                 return;
             }
             let intent = match action {

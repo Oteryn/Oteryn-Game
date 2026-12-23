@@ -32,7 +32,7 @@ pub(in crate::bevy_shell) fn project(
             size,
             offset: ((size - clip_size) * 0.5).floor(),
             clip_size,
-            // Typing dots sit beside other creatures' names, which slide with the walking camera.
+            // Dots sit beside names, which slide with the walking camera, except the own name.
             scroll: play
                 .view
                 .camera_offset(std::time::Instant::now())
@@ -42,6 +42,10 @@ pub(in crate::bevy_shell) fn project(
             let Some([x, y]) = scene.typing_position(indicator) else {
                 continue;
             };
+            let mut projection = projection;
+            if scene.own_identity() == Some(indicator.identity) {
+                projection.scroll = Vec2::ZERO;
+            }
             for dx in [0., 3., 6.] {
                 let quad = QuadInstance {
                     position: [x + dx, y],

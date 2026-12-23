@@ -94,9 +94,9 @@ fn daily_reward_catalogue_and_account_history_cross_real_session_caller() -> Res
                 assert!(!panel.pending);
                 assert!(panel.wall.is_none());
                 let text = panel_text(&panel);
-                assert!(text.contains("day 30"));
+                // Lane day 30 is the second day of the fifth seven-day cycle.
+                assert!(text.contains(": day 2, streak 60"), "{text}");
                 assert!(text.contains("another account character"));
-                assert!(text.contains("streak 60"));
                 assert!(panel.claim_receipts.iter().all(Option::is_none));
                 task.abort();
                 Ok::<(), Error>(())

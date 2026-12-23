@@ -13,6 +13,9 @@ use bevy::{
 };
 use oteryn_client_runtime::wheel_presentation as wire;
 use oteryn_client_ui::wheel_allocation::{atelier, wheel};
+#[path = "tests/reshape.rs"]
+mod reshape;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
     App,

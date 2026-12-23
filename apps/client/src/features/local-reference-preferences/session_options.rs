@@ -69,16 +69,12 @@ impl SettingsState {
         let options = preferences.miscellaneous;
         #[cfg(bevy_shell)]
         if self.background_preferences || store.saving() || self.session_save.is_some() {
-            if self.session_queued >= 8 {
-                return Err("Session options writer is busy".into());
-            }
             let (complete, saved) = tokio::sync::oneshot::channel();
             store
                 .apply_then(preferences.clone(), true, move |success| {
                     let _ = complete.send(success);
                 })
                 .map_err(|error| error.to_string())?;
-            self.session_queued += 1;
             let previous = self.session_save.take();
             let baseline = self.session_baseline.clone();
             let epoch = self.remember_epoch.clone();

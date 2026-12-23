@@ -32,6 +32,8 @@ pub struct PartyPanel {
     /// Exact visible invitees from the observer-relative party icons query.
     pub outgoing_invitations: Vec<EntityRef>,
     pub pending: Option<PartyCommand>,
+    /// The player pressed Refresh while a periodic roster query was in flight.
+    pub refresh_asked: bool,
     pub awaiting_shared_feedback: bool,
     pub server_feedback: Option<String>,
     pub feedback: Option<&'static str>,
@@ -43,6 +45,14 @@ pub struct PartyPanel {
 }
 
 impl PartyPanel {
+    /// A request the player made is outstanding. A roster query never blocks the player.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|command| command.kind != party::COMMAND_TYPE_PARTY_QUERY)
+    }
+
     #[must_use]
     pub fn is_leader(&self) -> bool {
         !self.own_character_name.is_empty()
@@ -56,7 +66,7 @@ impl PartyPanel {
     #[must_use]
     pub fn can_revoke(&self, target: EntityRef) -> bool {
         self.selected
-            && self.pending.is_none()
+            && !self.busy()
             && self.is_leader()
             && self.outgoing_invitations.contains(&target)
     }
@@ -64,7 +74,7 @@ impl PartyPanel {
     #[must_use]
     pub fn can_manage_member(&self) -> bool {
         self.is_leader()
-            && self.pending.is_none()
+            && !self.busy()
             && self.selected_member.is_some_and(|handle| {
                 self.state.as_ref().is_some_and(|state| {
                     state

@@ -253,3 +253,52 @@ fn arena_pending_controls_close_on_disconnect_and_logout() -> Result<(), &'stati
 
 #[path="hazard_play.rs"]
 mod hazard_play;
+
+#[test]
+fn a_click_during_the_automatic_drome_poll_is_sent_after_it() -> Result<(), &'static str> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::arena::{ArenaAction, DromeAction, DromeResult};
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.arena_initialize(true);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.arena.open = true;
+        mailbox.arena.drome = Some(DromeResult {
+            phase: 1,
+            ..Default::default()
+        });
+    }
+    let form = crate::play::FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Arenas — Ctrl+Shift+Z")
+        .ok_or("arena form")?;
+    let sent = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>| match commands
+        .try_recv()
+    {
+        Ok(PlayCommand::Feature(command)) => Ok(command.payload),
+        _ => Err("no arena command"),
+    };
+    let wire = |action| {
+        oteryn_session::arena::encode_match_request(ArenaAction::Drome(action))
+            .map_err(|_| "arena request")
+    };
+    let now = std::time::Instant::now();
+    link.arena_refresh(now);
+    assert_eq!(sent(&mut commands)?, wire(DromeAction::Status)?);
+    assert!(
+        !link.feature_form_view(form).pending,
+        "the automatic poll must not disable the buttons"
+    );
+    link.feature_form_submit(form, 13, vec![String::new(); 2]);
+    assert!(commands.try_recv().is_err(), "one request at a time");
+    outbox.arena_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: Vec::new(),
+    });
+    link.arena_refresh(now);
+    assert_eq!(sent(&mut commands)?, wire(DromeAction::Leave)?);
+    Ok(())
+}

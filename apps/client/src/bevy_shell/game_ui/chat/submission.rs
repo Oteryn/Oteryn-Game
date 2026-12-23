@@ -23,6 +23,9 @@ pub(super) struct Awaiting {
     generation: u64,
     send: crate::play::feature_0007_chat::input::ChatSubmission,
     submitted: String,
+    /// The sent text was edited away while waiting, so the editor holds a new line.
+    replaced: bool,
+    drafts: u64,
 }
 
 fn editing(text: &EditableText) -> bool {
@@ -91,12 +94,18 @@ fn perform(
                 generation: pending.generation,
                 send,
                 submitted,
+                replaced: false,
+                drafts: state.drafts,
             });
             true
         }
         Field::Recipient => {
-            play.link
-                .chat_channel_dialog_name(&text.value().to_string());
+            let name = text.value().to_string();
+            // The Private button names a player; only Enter confirms the selected row.
+            if pending.focus_message && name.trim().is_empty() {
+                return false;
+            }
+            play.link.chat_channel_dialog_name(&name);
             play.link.chat_channel_dialog_confirm()
         }
     }
@@ -136,7 +145,16 @@ pub(super) fn finish(
         state.pending = Some(pending);
         return;
     }
-    if perform(&owner, &mut state, &pending, text) && pending.focus_message {
+    let sent = perform(&owner, &mut state, &pending, text);
+    // Chat Auto: a parked send hands the keyboard back to the game once it has been made.
+    if pending.field == Field::Message
+        && !pending.focus_message
+        && play.link.chat_panel().console.mode == oteryn_client_ui::chat::ComposerMode::Auto
+        && focus.get() == Some(pending.entity)
+    {
+        focus.clear();
+    }
+    if sent && pending.focus_message {
         for (entity, field, _) in &mut fields {
             if *field == Field::Message {
                 focus.set(entity, FocusCause::Navigated);
@@ -151,7 +169,7 @@ pub(super) fn finish_history(
     mut state: ResMut<ChatState>,
     mut fields: Query<(&Field, &mut EditableText)>,
 ) {
-    let Some(awaiting) = state.awaiting.take() else {
+    let Some(mut awaiting) = state.awaiting.take() else {
         return;
     };
     let Some(play) = &owner.play else {
@@ -161,6 +179,11 @@ pub(super) fn finish_history(
     if awaiting.generation != owner.generation() || awaiting.send.scope != panel.scope {
         return;
     }
+    if let Ok((Field::Message, text)) = fields.get(awaiting.entity)
+        && !text.value().to_string().starts_with(&awaiting.submitted)
+    {
+        awaiting.replaced = true;
+    }
     let Some(accepted) = awaiting.send.completion.accepted() else {
         state.awaiting = Some(awaiting);
         return;
@@ -168,11 +191,20 @@ pub(super) fn finish_history(
     if !accepted {
         return;
     }
-    if let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
-        && !editing(&text)
-        && text.value() == awaiting.submitted.as_str()
+    if state.drafts == awaiting.drafts
+        && let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
     {
-        set_text(&mut text, &awaiting.send.retained);
+        if editing(&text) {
+            state.awaiting = Some(awaiting);
+            return;
+        }
+        // What was typed after the sent text is the next draft, to the same recipient.
+        let typed = text.value().to_string();
+        if !awaiting.replaced
+            && let Some(rest) = typed.strip_prefix(awaiting.submitted.as_str())
+        {
+            set_text(&mut text, &format!("{}{rest}", awaiting.send.retained));
+        }
     }
     state.history.sent(awaiting.submitted);
 }

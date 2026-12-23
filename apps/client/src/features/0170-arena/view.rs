@@ -43,7 +43,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             }
             (
                 mailbox.arena.open,
-                mailbox.arena.pending.is_some(),
+                mailbox.arena.pending.is_some() && !mailbox.arena.polling,
                 vec![String::new(); 2],
                 text,
             )

@@ -2,6 +2,7 @@ use crate::play::{
     Outbox,
     mailbox::{
         Mailbox, lock,
+        logout::unsent::Fate,
         outcome_notices::{Attempt, Receipt},
     },
 };
@@ -10,7 +11,7 @@ use oteryn_client_runtime::{
     raw_feature::FeatureCommand,
 };
 use oteryn_client_ui::market::{MarketPanel, MarketView, details as market_details};
-use oteryn_session::ResumeReceipt;
+use oteryn_session::{ResumeReceipt, SessionError};
 
 enum TradeRefresh {
     Book(FeatureCommand),
@@ -78,7 +79,7 @@ impl Outbox {
         &self,
         session: &mut S,
         request: &oteryn_client_runtime::market::MarketCommand,
-    ) -> Result<(), oteryn_session::SessionError> {
+    ) -> Result<(), SessionError> {
         if lock(&self.0).market.pending.as_ref() != Some(request) {
             return Ok(());
         }
@@ -95,36 +96,81 @@ impl Outbox {
             .reply
             .as_ref()
             .is_some_and(|r| r.code == 1 && r.action >= 5);
-        let refresh = {
+        let (answer, refresh) = {
             let mut m = lock(&self.0);
             if m.market.pending.as_ref() != Some(request) {
                 return Ok(());
             }
             let applied = apply_market_response(&mut m, &response);
+            let answer = m.market.feedback;
             let refused_accept = m.market.open && m.market.accept_refresh_due();
-            if (changed && applied || refused_accept)
+            let refresh = if (changed && applied || refused_accept)
                 && !m.logout_pending()
                 && !m.market_shortcut.is_busy()
             {
                 trade_refresh(&mut m.market)
             } else {
                 None
-            }
+            };
+            (answer, refresh)
         };
+        let Some(refresh) = refresh else {
+            return Ok(());
+        };
+        let result = self.market_refresh(session, &refresh).await;
+        if let Err(SessionError::LogoutInterrupted { sent }) = &result {
+            self.market_refresh_dropped(&refresh, answer, *sent);
+        }
+        result
+    }
+
+    async fn market_refresh<S: crate::play::Stepper>(
+        &self,
+        session: &mut S,
+        refresh: &TradeRefresh,
+    ) -> Result<(), SessionError> {
         match refresh {
-            Some(TradeRefresh::Book(book)) => {
-                self.market_details_result(&book, &session.feature(&book).await?);
+            TradeRefresh::Book(book) => {
+                self.market_details_result(book, &session.feature(book).await?);
             }
-            Some(TradeRefresh::Market(next)) => {
-                let response = session.market(&next).await?;
+            TradeRefresh::Market(next) => {
+                let response = session.market(next).await?;
                 let mut mailbox = lock(&self.0);
-                if mailbox.market.pending.as_ref() == Some(&next) {
+                if mailbox.market.pending.as_ref() == Some(next) {
                     apply_market_response(&mut mailbox, &response);
                 }
             }
-            None => {}
         }
         Ok(())
+    }
+
+    /// The logout fence stopped the read behind an answered request. The worker settles only the
+    /// request it took, so the read frees the panel here and the answer stays on it.
+    fn market_refresh_dropped(
+        &self,
+        refresh: &TradeRefresh,
+        answer: Option<&'static str>,
+        sent: bool,
+    ) {
+        let mut mailbox = lock(&self.0);
+        let market = &mut mailbox.market;
+        match refresh {
+            TradeRefresh::Book(_) => {
+                if market.details.pending.is_some() {
+                    market_details::cancel_request(market, tr!("Refresh needed"));
+                }
+            }
+            TradeRefresh::Market(next) => {
+                if market.pending.as_ref() == Some(next) {
+                    market.pending = None;
+                    market.feedback = if sent {
+                        Some(Fate::Unknown.text())
+                    } else {
+                        answer
+                    };
+                }
+            }
+        }
     }
 
     async fn market_mutation(
@@ -132,8 +178,7 @@ impl Outbox {
         session: &mut impl crate::play::Stepper,
         request: &MarketCommand,
         key: oteryn_session::command_receipt::ReceiptKey,
-    ) -> Result<MarketResponse, oteryn_session::SessionError> {
-        use oteryn_session::SessionError;
+    ) -> Result<MarketResponse, SessionError> {
         let payload = wire::encode_request(request.0).map_err(|_| SessionError::SessionUnusable)?;
         let command = FeatureCommand {
             capability: wire::CAPABILITY_MARKET_V1,

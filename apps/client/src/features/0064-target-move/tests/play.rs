@@ -1,6 +1,9 @@
 use super::*;
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 
+#[path = "click_walk_end.rs"]
+mod click_walk_end;
+
 #[test]
 fn native_turn_stop_and_follow_send_target_move_without_a_step()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -366,6 +369,33 @@ fn own_at(outbox: &crate::play::Outbox, sequence: u64, x: i32) {
     )]);
 }
 
+/// The own actor at `x` with the step time the server reports for it.
+fn own_stepping(
+    x: i32,
+    step_duration_ms: u32,
+) -> oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntity {
+    use oteryn_protocol_oteryn::{actor_motion::ActorMotion, world_spatial_entities as wire};
+    wire::WorldSpatialEntity {
+        motion: Some(ActorMotion {
+            translation_revision: 1,
+            step_duration_ms,
+            ..ActorMotion::default()
+        }),
+        display_name: None,
+        kind: wire::EntityKind::Player,
+        entity: wire::EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        position: ActorPosition { x, y: 200, floor: 0 },
+        detail: wire::EntityDetail::Actor {
+            direction: oteryn_session::StepDirection::East,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    }
+}
+
 /// The server's terminal refusal after a blocked step (`serve/target_move.rs` `no_way`).
 fn no_way(outbox: &crate::play::Outbox, sequence: u64) {
     outbox.push(vec![oteryn_session::SessionEvent::TutorialNotice(
@@ -713,6 +743,7 @@ fn t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::target_move::WalkDisposition;
+    const STEP_MS: u32 = 500;
     let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
     let (link, mut commands, outbox) = play_channel();
     outbox.target_walk_initialize(true);
@@ -720,12 +751,19 @@ fn t14_a_silent_server_cancel_re_requests_the_route_after_the_walk_stalls()
     assert_eq!(view.tick(&link), Ok(()));
     assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
     walk_reply(&outbox, WalkDisposition::Accepted);
+    // Two steps merged into one update keep the walk: the server reports a step time.
+    outbox.hotkey_own_actor(Some(own_stepping(102, STEP_MS)));
     own_at(&outbox, 1, 102);
     assert_eq!(view.tick(&link), Ok(()));
     assert!(commands.try_recv().is_err());
-    // The server dropped the walk without a notice; no step has arrived for the stall window.
+    assert_eq!(link.target_walk_state().goal, Some(GOAL));
+    // The server dropped the walk without a notice; no step has arrived for the stall window
+    // beyond the reported step time.
     let stalled = std::time::Instant::now()
-        .checked_sub(oteryn_client_ui::target_move::WALK_STALL)
+        .checked_sub(
+            oteryn_client_ui::target_move::WALK_STALL
+                + std::time::Duration::from_millis(u64::from(STEP_MS)),
+        )
         .ok_or("clock")?;
     super::super::mailbox::lock(&outbox.0)
         .target_walk
@@ -919,76 +957,6 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
         }
         assert_eq!(link.target_walk_state().goal, None, "command {index}");
         runtime.shutdown(std::time::Duration::from_millis(250));
-    }
-    Ok(())
-}
-
-#[test]
-fn combat_and_logout_commands_end_retries_of_an_accepted_walk()
--> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::{CombatCommand, PlayCommand};
-    use oteryn_client_runtime::target_move::WalkDisposition;
-    use oteryn_client_ui::battle::Action;
-
-    let target = EntityRef {
-        identity: [3; 16],
-        generation: 7,
-    };
-    for expected in [
-        PlayCommand::Combat(CombatCommand::Attack(target)),
-        PlayCommand::Combat(CombatCommand::Stop),
-        PlayCommand::Battle(CombatCommand::Attack(target)),
-        PlayCommand::Battle(CombatCommand::Stop),
-        PlayCommand::Logout,
-    ] {
-        let mut view = PlayView::new(TileCoord::new(100, 200), 0, &[])?;
-        let (link, mut commands, outbox) = play_channel();
-        outbox.target_walk_initialize(true);
-        enable_combat(&link);
-        super::super::mailbox::lock(&outbox.0).battle.rows.push(
-            oteryn_session::WorldSpatialEntity {
-                entity: target,
-                kind: oteryn_session::EntityKind::Creature,
-                position: ActorPosition {
-                    x: 101,
-                    y: 200,
-                    floor: 0,
-                },
-                detail: oteryn_session::EntityDetail::Actor {
-                    direction: oteryn_session::StepDirection::South,
-                    appearance_ref: 1,
-                    health_percent: 100,
-                },
-                motion: None,
-                display_name: None,
-            },
-        );
-        view.click(TileCoord::new(104, 200))?;
-        assert_eq!(view.tick(&link), Ok(()));
-        assert_eq!(commands.try_recv()?, PlayCommand::TargetWalk(GOAL));
-        walk_reply(&outbox, WalkDisposition::Accepted);
-        assert_eq!(view.tick(&link), Ok(()));
-        match &expected {
-            PlayCommand::Combat(command) => link.request_combat(*command),
-            PlayCommand::Battle(CombatCommand::Attack(target)) => {
-                link.battle_request(Action::Attack(*target))
-            }
-            PlayCommand::Battle(CombatCommand::Stop) => link.battle_request(Action::Stop),
-            PlayCommand::Logout => link.request_logout(),
-            _ => return Err("unexpected command".into()),
-        }
-        assert_eq!(commands.try_recv()?, expected);
-        let stalled = std::time::Instant::now()
-            .checked_sub(oteryn_client_ui::target_move::WALK_STALL)
-            .ok_or("clock")?;
-        super::super::mailbox::lock(&outbox.0)
-            .target_walk
-            .last_progress = Some(stalled);
-        assert_eq!(view.tick(&link), Ok(()));
-        assert!(
-            commands.try_recv().is_err(),
-            "retried walk after {expected:?}"
-        );
     }
     Ok(())
 }

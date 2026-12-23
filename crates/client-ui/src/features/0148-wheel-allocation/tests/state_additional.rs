@@ -226,3 +226,73 @@ fn t120_named_presets_load_into_the_wheel_by_code_and_by_url() -> Result<(), Err
     assert!(!book.0.contains_key("Boss"));
     Ok(())
 }
+
+/// A saved or reset Wheel can change Gift of Life, so the shown status is read again.
+#[test]
+fn crv10_confirmed_wheel_change_reads_gift_of_life_again() -> Result<(), Error> {
+    for (intent, refused, reread) in [
+        (Intent::Save, false, true),
+        (Intent::Reset, false, true),
+        (Intent::Save, true, false),
+    ] {
+        let mut panel = panel();
+        let status = gift_status_query(&mut panel).ok_or("gift status")?;
+        let mut payload = vec![0_u8];
+        payload.extend_from_slice(&0_u64.to_le_bytes());
+        apply_result(
+            &mut panel,
+            &WheelResponse {
+                kind: status.kind,
+                status: CommandStatus::Accepted,
+                payload,
+                wheel: None,
+                atelier: None,
+                gift_activation: None,
+                resources: None,
+            },
+        );
+        assert_eq!(panel.gift_status, Some((0, 0)));
+        assert!(panel.gift_status_refresh_at.is_none());
+        panel.set_points(14, 50);
+        request(&mut panel, intent, occurrence(2)).ok_or("change")?;
+        let (wheel, atelier) = current(5);
+        let mut receipt = wheel.clone();
+        receipt.refused = refused;
+        apply_result(
+            &mut panel,
+            &response(
+                161,
+                CommandStatus::Accepted,
+                wire(wheel::encode_wheel_reply(&receipt))?,
+                &wheel,
+                &atelier,
+            )?,
+        );
+        assert_eq!(panel.gift_status.is_none(), reread, "{intent:?}");
+        assert_eq!(panel.gift_status_refresh_at.is_some(), reread, "{intent:?}");
+    }
+    Ok(())
+}
+
+/// Every supreme modifier the ruleset can draw has a name of its own.
+#[test]
+fn crv10_every_supreme_pool_modifier_has_a_name() -> Result<(), Error> {
+    let gems: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../rulesets/progression/wheel-of-destiny/gems.json"
+    ))?;
+    let vocations = gems["data"]["vocations"].as_object().ok_or("vocations")?;
+    let mut unnamed = std::collections::BTreeSet::new();
+    let mut seen = 0;
+    for vocation in vocations.values() {
+        for id in vocation["supreme_mods"].as_array().ok_or("supreme_mods")? {
+            let id = u16::try_from(id.as_u64().ok_or("modifier id")?)?;
+            seen += 1;
+            if modifier_label(&panel(), 1, id).contains("Unknown modifier") {
+                unnamed.insert(id);
+            }
+        }
+    }
+    assert!(seen > 0);
+    assert!(unnamed.is_empty(), "unnamed modifiers: {unnamed:?}");
+    Ok(())
+}

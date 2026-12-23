@@ -219,15 +219,34 @@ pub(super) fn build(
                 source,
                 item.count
             );
-            button(
+            let select = button(
                 commands,
                 skins,
                 row,
                 action(Kind::Select(item.handle)),
                 &caption,
-                110.,
+                120.,
                 panel,
             );
+            // Grow around the icon instead of keeping the fixed button height.
+            commands.entity(select).try_insert(Node {
+                width: px(120.),
+                min_height: px(20.),
+                border: px(1.).all(),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            });
+            let shown = Offer {
+                definition: item.item_definition_ref.get(),
+                count: item.count.get(),
+                sub_type: item.sub_type,
+                appearance_id: std::num::NonZeroU16::new(item.appearance_id),
+            };
+            if let Some(icon) = artwork(commands, shown, false) {
+                commands.entity(select).add_child(icon);
+            }
             if panel.items.can_open {
                 button(
                     commands,

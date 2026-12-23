@@ -221,7 +221,10 @@ impl Vault for SecretService {
             #[cfg(test)]
             sandbox: self.sandbox,
         };
-        probe.write(b"storage check").is_ok() && probe.clear().is_ok()
+        // Clearing the login item later needs a provable absence, so require it here.
+        probe.write(b"storage check").is_ok()
+            && probe.clear().is_ok()
+            && matches!(probe.proves_absence(), Ok(true))
     }
 
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
@@ -335,6 +338,20 @@ fn wait(child: &mut Child) -> Result<ExitStatus, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_probe_without_busctl_does_not_offer_remembering() -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let tool = root.path().join("secret-tool");
+        std::fs::write(&tool, "#!/bin/sh\nexit 0\n").map_err(|error| error.to_string())?;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| error.to_string())?;
+        let mut vault = SecretService::with_tool(tool);
+        vault.sandbox = Some(false);
+        assert!(!vault.probe_write());
+        Ok(())
+    }
 
     #[test]
     fn linux_sandbox_refuses_enrollment_and_revocation_store() {

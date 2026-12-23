@@ -154,6 +154,12 @@ impl Outbox {
             result,
             detailed,
         );
+        if !mailbox.properties.pvp_expert.pending
+            && !mailbox.battle.pending
+            && mailbox.battle.feedback == Some(tr!("Waiting for the server"))
+        {
+            mailbox.battle.feedback = None;
+        }
     }
 }
 

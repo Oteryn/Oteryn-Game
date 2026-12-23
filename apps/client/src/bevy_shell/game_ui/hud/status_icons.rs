@@ -264,18 +264,22 @@ pub(super) fn project(
         }
         if let Some(taints) = play.link.boss_taints() {
             if taints.soul_war > 0 {
-                next.push(Icon::new(
-                    "Soul War",
-                    &lfmt!("Soul War {}", taints.soul_war),
-                    1,
-                ));
+                let mut icon = Icon::new("Soul War", &lfmt!("Soul War {}", taints.soul_war), 1);
+                icon.capacity = Some(taints.soul_war.to_string());
+                next.push(icon);
             }
             if taints.rotten_blood > 0 || taints.rotten_blood_final {
-                next.push(Icon::new(
+                let mut icon = Icon::new(
                     "Rotten Blood",
                     &lfmt!("Rotten Blood {}", taints.rotten_blood),
                     1,
-                ));
+                );
+                icon.capacity = Some(if taints.rotten_blood_final {
+                    tr!("Final").into()
+                } else {
+                    taints.rotten_blood.to_string()
+                });
+                next.push(icon);
             }
         }
         if battle.selected
@@ -334,7 +338,11 @@ pub(super) fn project(
             .filter(|icon| {
                 owner.play.as_ref().is_some_and(|play| {
                     let prefs = play.view.preferences();
-                    if hud {
+                    if matches!(icon.key.as_str(), "Resting Area" | "Hungry")
+                        && !prefs.resource_hud.rest
+                    {
+                        false
+                    } else if hud {
                         prefs.player_hud_enabled
                             && prefs.conditions_hud_enabled
                             && prefs.resource_hud.conditions

@@ -345,5 +345,8 @@ mod continuations;
 #[path = "logout/exchange_transitions.rs"]
 mod exchange_transitions;
 
+#[path = "logout/late_replies.rs"]
+mod late_replies;
+
 #[path = "logout/refused_requests.rs"]
-mod refused_requests;
+pub(in crate::play) mod refused_requests;

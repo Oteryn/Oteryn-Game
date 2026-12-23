@@ -27,10 +27,13 @@ pub async fn run_guild_disband_pass(
         return Err(GuildError::InvalidInput);
     }
     let mut pass = GuildDisbandPass::default();
+    let mut failure = GuildPassFailure::default();
     for request in requests {
         let guild = request.guild_id;
-        let outcome = root.advance_guild_disband(authority, node, request).await?;
-        pass.outcomes.push((guild, outcome));
+        match root.advance_guild_disband(authority, node, request).await {
+            Ok(outcome) => pass.outcomes.push((guild, outcome)),
+            Err(error) => failure.record("disband", guild, error)?,
+        }
     }
-    Ok(pass)
+    failure.finish(pass)
 }
