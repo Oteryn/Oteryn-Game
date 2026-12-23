@@ -226,6 +226,26 @@ pub(super) async fn kill_and_open(
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     };
+    // A hurt creature flees, so the corpse can lie out of USE reach.
+    let at = tile(corpse.position)?;
+    let here = tile(client.world_spatial().actor_position)?;
+    let beside = move |from: TilePos| {
+        from.floor == at.floor && from.x.abs_diff(at.x).max(from.y.abs_diff(at.y)) <= 1
+    };
+    if !beside(here) {
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+        let path = off_session_task(client, move || route(world, here, beside))
+            .await?
+            .ok_or("step-3-observed-no-route-to-corpse")?;
+        walk(client, world, &path).await?;
+    }
+    let corpse = client
+        .world_entities()
+        .and_then(|entities| entities.get(&corpse_ref))
+        .copied()
+        .ok_or("step-3-observed-corpse-left-view-on-approach")?;
     let (EntityDetail::Object { item_handle: Some(handle), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
         return Err("step-2-observed-corpse-without-item-handle".into());
     };
