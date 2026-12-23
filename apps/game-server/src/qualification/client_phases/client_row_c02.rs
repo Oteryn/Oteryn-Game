@@ -101,7 +101,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .map(|item| u64::from(item.item.count.get()))
             .sum::<u64>()
     );
-    super::full_row_p05::logout_after_combat(&mut client).await?;
+    // The rat stays adjacent and renews the in-fight lock on every hit.
+    super::full_row_s15b::retreat_and_logout(&mut client, world).await?;
     evidence(&summary);
     Ok(())
 }
