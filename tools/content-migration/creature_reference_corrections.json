@@ -143,7 +143,10 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "earth"
+       "damage_type": "earth",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/yellow_rings"
+       }
       }
      },
      "target": {
@@ -248,7 +251,10 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "physical"
+       "damage_type": "physical",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/poff"
+       }
       }
      },
      "target": {
@@ -353,7 +359,11 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "earth"
+       "damage_type": "earth",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/stones",
+        "projectile_asset_binding": "canary.appearance:missile/largerock"
+       }
       }
      },
      "target": {
@@ -458,7 +468,11 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "earth"
+       "damage_type": "earth",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/carniphila",
+        "projectile_asset_binding": "canary.appearance:missile/smallearth"
+       }
       }
      },
      "target": {
@@ -669,7 +683,10 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "life_drain"
+       "damage_type": "life_drain",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/drawblood"
+       }
       }
      },
      "target": {
@@ -774,7 +791,10 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "death"
+       "damage_type": "death",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/hitarea"
+       }
       }
      },
      "target": {
@@ -880,7 +900,11 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "energy"
+       "damage_type": "energy",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/energyarea",
+        "projectile_asset_binding": "canary.appearance:missile/energy"
+       }
       }
      },
      "target": {
@@ -986,7 +1010,11 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "energy"
+       "damage_type": "energy",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/energyarea",
+        "projectile_asset_binding": "canary.appearance:missile/energy"
+       }
       }
      },
      "target": {
@@ -1092,7 +1120,11 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "energy"
+       "damage_type": "energy",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/energyarea",
+        "projectile_asset_binding": "canary.appearance:missile/energy"
+       }
       }
      },
      "target": {
@@ -1304,7 +1336,10 @@
      "data": {
       "kind": "Effect",
       "profile": {
-       "damage_type": "earth"
+       "damage_type": "earth",
+       "presentation": {
+        "impact_asset_binding": "canary.appearance:effect/stone_storm"
+       }
       }
      },
      "target": {
@@ -6228,7 +6263,10 @@
   },
   {
    "after": {
-    "damage_type": "earth"
+    "damage_type": "earth",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/hearts"
+    }
    },
    "before": {
     "damage_type": "energy",
@@ -7388,7 +7426,10 @@
   },
   {
    "after": {
-    "damage_type": "mana_drain"
+    "damage_type": "mana_drain",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/magic_red"
+    }
    },
    "before": {
     "damage_type": "life_drain",
@@ -7532,7 +7573,10 @@
   },
   {
    "after": {
-    "damage_type": "physical"
+    "damage_type": "physical",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/sound_red"
+    }
    },
    "before": {
     "damage_type": "death",
@@ -8182,7 +8226,10 @@
   },
   {
    "after": {
-    "damage_type": "death"
+    "damage_type": "death",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/ghostly_bite"
+    }
    },
    "before": {
     "damage_type": "physical",
@@ -8665,7 +8712,10 @@
   },
   {
    "after": {
-    "damage_type": "earth"
+    "damage_type": "earth",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/mortarea"
+    }
    },
    "before": {
     "damage_type": "earth",
