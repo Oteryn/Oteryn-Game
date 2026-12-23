@@ -484,6 +484,58 @@ fn arrow_colors(app: &mut App) -> Result<[Color; 2], Box<dyn std::error::Error>>
 }
 
 #[test]
+fn tab_row_follows_the_reference_button_order_and_split_mirrors_the_tab() -> TestResult {
+    let (mut app, _outbox) = unread_chat(true)?;
+    let row = single::<With<TabRow>>(&mut app)?;
+    let tabs = single::<With<Tabs>>(&mut app)?;
+    let order: Vec<String> = app
+        .world()
+        .get::<Children>(row)
+        .ok_or("tab row")?
+        .iter()
+        .map(|child| {
+            if child == tabs {
+                return "tabs".to_owned();
+            }
+            if let Some(name) = app.world().get::<Name>(child) {
+                return name.as_str().to_owned();
+            }
+            app.world()
+                .get::<Children>(child)
+                .and_then(|caption| caption.first())
+                .and_then(|caption| app.world().get::<Text>(*caption))
+                .map(|text| text.0.clone())
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "<",
+            "tabs",
+            ">",
+            "x",
+            "chat.server-messages",
+            "+",
+            "chat.ignore-list",
+            "chat.split",
+        ]
+    );
+    // The buttons keep clear of the chat float button at the right end.
+    let split = *app
+        .world()
+        .get::<Children>(row)
+        .and_then(|children| children.last())
+        .ok_or("split button")?;
+    assert!(rect(&app, split)?.max.x <= rect(&app, row)?.max.x - 15.5);
+    chat_link(&app)?.open_chat();
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: split });
+    assert!(chat_link(&app)?.chat_panel().console.mirror.is_some());
+    Ok(())
+}
+
+#[test]
 fn unread_message_in_hidden_right_chat_marks_only_next_arrow() -> TestResult {
     let (mut app, outbox) = unread_chat(false)?;
     receive_from_cipfried(&outbox);

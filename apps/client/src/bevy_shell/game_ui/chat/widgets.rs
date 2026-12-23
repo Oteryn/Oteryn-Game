@@ -4,6 +4,7 @@ use super::*;
 pub(super) const TAB_HEIGHT: f32 = 18.;
 pub(super) const TAB_WIDTH: f32 = 96.;
 pub(super) const TAB_BUTTON: f32 = 18.;
+const FLOAT_ROOM: f32 = 16.;
 pub(super) const INPUT_HEIGHT: f32 = 16.;
 pub(super) const INPUT_SPACING: f32 = 2.;
 pub(super) const CHAT_MODE_WIDTH: f32 = 64.;
@@ -65,6 +66,8 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
                 min_height: px(TAB_HEIGHT),
                 height: px(TAB_HEIGHT),
                 flex_shrink: 0.,
+                // The chat float button lies over the row's right end.
+                padding: UiRect::right(px(FLOAT_ROOM)),
                 ..default()
             },
         ))
@@ -112,9 +115,21 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         Vec2::splat(TAB_BUTTON),
         Action::Close,
     );
-    commands
-        .entity(tab_row)
-        .add_children(&[previous, tabs, next, channels, close]);
+    let server_messages = link_button(&mut commands, &skins, ChatLink::ServerMessages);
+    let ignore_list = link_button(&mut commands, &skins, ChatLink::IgnoreList);
+    let split = link_button(&mut commands, &skins, ChatLink::Split);
+    // The reference client's order: scroll left, tabs, scroll right, close, server messages,
+    // new channel, ignore list, split.
+    commands.entity(tab_row).add_children(&[
+        previous,
+        tabs,
+        next,
+        close,
+        server_messages,
+        channels,
+        ignore_list,
+        split,
+    ]);
     let history = commands
         .spawn((
             HistoryScroll,
@@ -316,7 +331,81 @@ pub(super) fn reveal_tab(
     }
 }
 
+/// A tab row button for a chat function that the message menu or a hotkey also offers.
+#[derive(Component, Clone, Copy)]
+pub(super) enum ChatLink {
+    ServerMessages,
+    IgnoreList,
+    Split,
+}
+
+fn link_button(commands: &mut Commands, skins: &Skins, link: ChatLink) -> Entity {
+    let (name, caption) = match link {
+        ChatLink::ServerMessages => ("chat.server-messages", "S"),
+        ChatLink::IgnoreList => ("chat.ignore-list", "I"),
+        ChatLink::Split => ("chat.split", "||"),
+    };
+    let size = Vec2::splat(TAB_BUTTON);
+    let entity = commands
+        .spawn((
+            Name::new(name),
+            source::button(skins.buttons.clone(), size.x),
+            link,
+        ))
+        .observe(activate_link)
+        .id();
+    commands.entity(entity).try_insert(fixed(size));
+    let caption = commands
+        .spawn((
+            source::button_caption(caption, skins.font.clone()),
+            chat_font(8.),
+        ))
+        .id();
+    commands.entity(entity).add_child(caption);
+    entity
+}
+
+fn activate_link(
+    event: On<bevy::ui_widgets::Activate>,
+    links: Query<&ChatLink>,
+    owner: NonSend<HostOwner>,
+    state: Res<ChatState>,
+    guard: ModalGuard,
+) {
+    if !guard.allows(event.entity) {
+        return;
+    }
+    let Ok(link) = links.get(event.entity) else {
+        return;
+    };
+    if owner.modal_active() || state.generation != Some(owner.generation()) {
+        return;
+    }
+    let Some(play) = &owner.play else {
+        return;
+    };
+    match link {
+        ChatLink::ServerMessages => {
+            let _ = play
+                .link
+                .utility_action(crate::play::UtilityAction::ToggleServerMessages);
+        }
+        ChatLink::IgnoreList => play.link.chat_lists_open(None),
+        ChatLink::Split => {
+            if play.link.chat_panel().console.mirror.is_some() {
+                play.link.chat_console_mirror_close();
+            } else {
+                let _ = play.link.chat_console_mirror();
+            }
+        }
+    }
+}
+
+/// Marks the scroll arrows that have unread tabs beyond them, and dims the server messages
+/// button while those messages are hidden.
 pub(super) fn overflow_colors(
+    owner: Option<NonSend<HostOwner>>,
+    links: Query<(&ChatLink, &Children)>,
     strips: Query<(&ComputedNode, &UiGlobalTransform, &Children), With<Tabs>>,
     unread_tabs: Query<(&ComputedNode, &UiGlobalTransform), With<UnreadTab>>,
     controls: Query<(&Control, &Children)>,
@@ -348,6 +437,27 @@ pub(super) fn overflow_colors(
             UNREAD_ARROW
         } else {
             source::TEXT_COLOR
+        };
+        for child in children {
+            if let Ok(mut caption) = captions.get_mut(*child)
+                && caption.0 != color
+            {
+                caption.0 = color;
+            }
+        }
+    }
+    let shown = owner
+        .as_ref()
+        .and_then(|owner| owner.play.as_ref())
+        .is_none_or(|play| play.link.chat_panel().console.show_server_messages);
+    for (link, children) in &links {
+        if !matches!(link, ChatLink::ServerMessages) {
+            continue;
+        }
+        let color = if shown {
+            source::TEXT_COLOR
+        } else {
+            INACTIVE_TAB
         };
         for child in children {
             if let Ok(mut caption) = captions.get_mut(*child)
