@@ -585,7 +585,7 @@ fn dragon(case: DragonCase) -> TestResult {
                     (102, expiry, UseDisposition::Committed),
                     (103, expiry + 366 * 86_400, UseDisposition::Rejected),
                 ] {
-                    h.root.set_test_quest_clock(date).map_err(debug)?;
+                    let _clock = h.root.scoped_test_quest_clock(date).map_err(debug)?;
                     assert_eq!(
                         use_chest(&owner, &admitted, ordinal, primary).await?,
                         expected,
