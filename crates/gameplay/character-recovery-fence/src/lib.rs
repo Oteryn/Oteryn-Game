@@ -252,6 +252,11 @@ impl CharacterRecoveryStore {
             }
             Some(current) if current.recovery_generation == expected_predecessor => {
                 self.require_configured_identity(&current)?;
+                // The database refuses a successor issued before its predecessor
+                // (migration 5222), so the register must not advance to one.
+                if issued_at < current.issued_at {
+                    return Err(CharacterRecoveryError::Rejected);
+                }
                 proposed.predecessor_digest = recovery_record_digest(&current)?;
                 self.replace(&proposed)?;
             }
@@ -693,6 +698,10 @@ mod tests {
                 .authorize_fresh_store(event(1), 100)
                 .expect("fresh authorization"),
         );
+        assert!(matches!(
+            store.begin_recovery(1, event(2), 99),
+            Err(CharacterRecoveryError::Rejected)
+        ));
         let successor = store.begin_recovery(1, event(2), 200).expect("successor");
         assert_eq!(successor.record.recovery_generation, 2);
         drop(successor);

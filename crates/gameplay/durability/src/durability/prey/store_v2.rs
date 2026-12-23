@@ -30,23 +30,13 @@ impl DurabilityRoot {
             let intent = codec.decode_intent(&operation, &raw).map_err(|_| DurabilityError::InvalidStoredState)?;
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            // Lock by character before checking the current portfolio. Bazaar and
-            // world moves must take the character write lock before changing it.
-            let target = sqlx::query_as::<_, (String, String, bool)>(
-                "SELECT account_id::text,world_id::text,lifecycle=1 AND NOT game_account_closure_detached(character_id)
-                 FROM game_character_roots WHERE character_id=$1::text::uuid FOR SHARE"
-            ).bind(&intent.character_id).fetch_optional(&mut *tx).await?;
-            let account = sqlx::query_scalar::<_, String>(
-                "SELECT account_id::text FROM game_character_account_guards
-                 WHERE account_id=$1::text::uuid FOR UPDATE"
-            ).bind(&intent.account_id).fetch_optional(&mut *tx).await?;
-            let account = if let Some(account) = account {
-                // A closure may have committed while the account guard was
-                // contended. Read its state with the guard already held.
-                Some(sqlx::query_scalar("SELECT NOT game_account_closure_closed($1::text::uuid)")
-                    .bind(account).fetch_one(&mut *tx).await?)
+            // A recovery pass decides nothing: it only reads a retained receipt
+            // under the operation lock. The offline restore runs it as the
+            // control role, which cannot lock a character or an account.
+            let (target, account) = if recovery_only {
+                (None, None)
             } else {
-                None
+                lock_target(&mut tx, &intent).await?
             };
             lock_operation(&mut tx, &operation).await?;
 
@@ -108,6 +98,42 @@ impl DurabilityRoot {
             Ok(Some(receipt))
         })).await
     }
+}
+
+/// The locked character (account, world, eligible) and whether the account is
+/// open; `None` when the row does not exist.
+type Target = (Option<(String, String, bool)>, Option<bool>);
+
+async fn lock_target(
+    tx: &mut Transaction<'_, Postgres>,
+    intent: &DeliveryIntent,
+) -> Result<Target, DurabilityError> {
+    // Lock by character before checking the current portfolio. Bazaar and
+    // world moves must take the character write lock before changing it.
+    let target = sqlx::query_as::<_, (String, String, bool)>(
+        "SELECT account_id::text,world_id::text,lifecycle=1 AND NOT game_account_closure_detached(character_id)
+         FROM game_character_roots WHERE character_id=$1::text::uuid FOR SHARE"
+    ).bind(&intent.character_id).fetch_optional(&mut **tx).await?;
+    let account = sqlx::query_scalar::<_, String>(
+        "SELECT account_id::text FROM game_character_account_guards
+         WHERE account_id=$1::text::uuid FOR UPDATE",
+    )
+    .bind(&intent.account_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let account = if let Some(account) = account {
+        // A closure may have committed while the account guard was
+        // contended. Read its state with the guard already held.
+        Some(
+            sqlx::query_scalar("SELECT NOT game_account_closure_closed($1::text::uuid)")
+                .bind(account)
+                .fetch_one(&mut **tx)
+                .await?,
+        )
+    } else {
+        None
+    };
+    Ok((target, account))
 }
 
 async fn lock_operation(
