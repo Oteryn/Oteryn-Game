@@ -1163,6 +1163,10 @@ async fn exercise_outfit_claims(
         "buying scent spent fifty Favour and left the conversation's two turn-ins"
     );
 
+    // The wire conversation above accepted "kollos" and never reported it.
+    let kollos_active = shared_world_progress::ACTIVE_TRACKS[4];
+    assert_eq!(value(h, kollos_active).await?, 1);
+    let mut mission_open = true;
     for stage in 0..3 {
         let key = format!("oteryn:quest-callback/hive-insectoid-claim-{stage}");
         let required = hive_access::costume_claim_requirement(&key).ok_or("claim threshold")?;
@@ -1192,11 +1196,14 @@ async fn exercise_outfit_claims(
                 NpcIntentDisposition::Ok
             );
             serial += 1;
-            assert_eq!(
-                talk(owner, admitted, orockle, serial, "kollos").await?,
-                NpcIntentDisposition::Ok
-            );
-            serial += 1;
+            if !std::mem::take(&mut mission_open) {
+                assert_eq!(value(h, kollos_active).await?, 0);
+                assert_eq!(
+                    talk(owner, admitted, orockle, serial, "kollos").await?,
+                    NpcIntentDisposition::Ok
+                );
+                serial += 1;
+            }
             for _ in 0..report.required {
                 death(owner, admitted, "oteryn:creature.kollos", serial).await?;
                 serial += 1;

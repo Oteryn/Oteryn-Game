@@ -137,7 +137,7 @@ pub(super) async fn upgrades(
         h,
         owner.world_id,
         "2001",
-        "2026-12-22 06:00:00 Europe/Berlin",
+        "2026-12-22 10:00:00 Europe/Berlin",
         "2026-12",
     )
     .await?;
@@ -163,7 +163,7 @@ pub(super) async fn upgrades(
     for (epoch_id, date, month, menu, eligible_colours, remaining) in [
         (
             "2002",
-            "2027-01-09 06:00:00 Europe/Berlin",
+            "2027-01-09 10:00:00 Europe/Berlin",
             "2027-01",
             "variant",
             false,
@@ -171,7 +171,7 @@ pub(super) async fn upgrades(
         ),
         (
             "2003",
-            "2027-12-22 06:00:00 Europe/Berlin",
+            "2027-12-22 10:00:00 Europe/Berlin",
             "2027-12",
             "variant",
             true,
@@ -179,7 +179,7 @@ pub(super) async fn upgrades(
         ),
         (
             "2003",
-            "2027-12-22 06:00:00 Europe/Berlin",
+            "2027-12-22 10:00:00 Europe/Berlin",
             "2027-12",
             "finish",
             false,
@@ -187,7 +187,7 @@ pub(super) async fn upgrades(
         ),
         (
             "2004",
-            "2028-01-10 06:00:00 Europe/Berlin",
+            "2028-01-10 10:00:00 Europe/Berlin",
             "2028-01",
             "finish",
             false,
@@ -195,7 +195,7 @@ pub(super) async fn upgrades(
         ),
         (
             "2005",
-            "2028-12-22 06:00:00 Europe/Berlin",
+            "2028-12-22 10:00:00 Europe/Berlin",
             "2028-12",
             "finish",
             true,
@@ -203,7 +203,7 @@ pub(super) async fn upgrades(
         ),
         (
             "2005",
-            "2028-12-22 06:00:00 Europe/Berlin",
+            "2028-12-22 10:00:00 Europe/Berlin",
             "2028-12",
             "finish",
             false,
