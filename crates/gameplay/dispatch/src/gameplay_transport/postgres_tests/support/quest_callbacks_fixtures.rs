@@ -779,17 +779,16 @@ pub(super) fn scenario_with_definition_ready_claim(
             owner.movement_cells = (&cells).into();
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
-            // The definition-ready KV claims carry a quest transition
+            // Every claim here carries a quest transition, from its placement
             // (content/interactions/reward_claims/reward-claims-00000-00099.json,
-            // kv/adoreduh/chest and kv/bloodherb/chest), so their USE resolves it
-            // against the owner's loaded catalogue as production does.
-            if quest || definition_ready {
-                let lowered =
-                    oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                        .map_err(debug)?;
-                owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-                owner.admit_quest_session(&admitted).await;
-            }
+            // kv/adoreduh/chest and kv/bloodherb/chest) or from its mint-only claim
+            // set (content/quests/claim-sets.json, kv/steelhelmet1), so its USE
+            // resolves it against the owner's loaded catalogue as production does.
+            let lowered =
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?;
+            owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+            owner.admit_quest_session(&admitted).await;
             assert_eq!(
                 wire_uses(&owner, admitted, commands, &target)
                     .await
