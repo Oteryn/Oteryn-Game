@@ -49,7 +49,7 @@ async fn access_token(
         .await_code(&flow, cancellation.clone())
         .await
         .map_err(retry_login)?;
-    #[cfg(all(bevy_shell, feature = "e2e-automation"))]
+    #[cfg(bevy_shell)]
     if !services && let Some(trace) = &config.automation_trace {
         trace.mark(crate::automation::trace::Milestone::OauthRedirectReceived);
     }

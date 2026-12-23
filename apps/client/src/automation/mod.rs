@@ -7,6 +7,13 @@ mod tests;
 #[cfg(bevy_shell)]
 pub(crate) mod trace;
 
+/// The diagnostic mode of the desktop client: scenarios, with or without `--no-gui`. Set this to
+/// `false` to take it out of the players' builds; a build with `e2e-automation` keeps it.
+#[cfg(bevy_shell)]
+const DIAGNOSTIC_MODE: bool = true;
+#[cfg(bevy_shell)]
+pub(crate) const ENABLED: bool = DIAGNOSTIC_MODE || cfg!(feature = "e2e-automation");
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum StepKind {

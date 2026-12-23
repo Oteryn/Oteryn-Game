@@ -2,7 +2,6 @@
 mod account_services;
 mod audio;
 mod audit;
-#[cfg(feature = "e2e-automation")]
 mod automation;
 mod controls;
 mod creature_bars;
@@ -46,7 +45,8 @@ pub struct Options {
     pub login_settings: Option<PathBuf>,
     /// `--smoke`: open the window, run a few frames and exit, for packaging checks.
     pub smoke: bool,
-    /// `--no-gui`: the same client without a window or renderer. A scenario plays it.
+    /// `--no-gui`: diagnostic run of the same client without a window or renderer. A scenario
+    /// plays it.
     pub no_gui: bool,
 }
 /// Overrides the packaged `ui-assets` directory beside the executable.
@@ -115,37 +115,29 @@ impl Options {
 
 /// Called only by the executable. Headless tests never install WinitPlugin or run this loop.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(feature = "e2e-automation")]
-    {
-        let automation = automation::Run::from_env()?;
-        let result = run_host(args, automation.as_ref());
-        match automation {
-            Some(run) => run.verify_exit(result),
-            None => result,
-        }
-    }
-    #[cfg(not(feature = "e2e-automation"))]
-    {
-        run_host(args)
+    let automation = if crate::automation::ENABLED {
+        automation::Run::from_env()?
+    } else {
+        None
+    };
+    let result = run_host(args, automation.as_ref());
+    match automation {
+        Some(run) => run.verify_exit(result),
+        None => result,
     }
 }
 
 fn run_host(
     args: impl IntoIterator<Item = OsString>,
-    #[cfg(feature = "e2e-automation")] automation: Option<&automation::Run>,
+    automation: Option<&automation::Run>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse(args)?;
-    #[cfg(feature = "e2e-automation")]
     if automation.is_some() && options.smoke {
         return Err("a scenario cannot run with --smoke".into());
     }
-    #[cfg(feature = "e2e-automation")]
-    let unattended = automation.is_none();
-    #[cfg(not(feature = "e2e-automation"))]
-    let unattended = true;
-    if options.no_gui && (unattended || options.smoke) {
+    if options.no_gui && (automation.is_none() || options.smoke) {
         return Err(
-            "--no-gui needs a scenario, which only a build with e2e-automation runs".into(),
+            "--no-gui needs the diagnostic mode and a scenario in OTERYN_CLIENT_SCENARIO".into(),
         );
     }
     crate::desktop_startup::prepare(options.preferences.clone(), options.smoke || options.no_gui);
@@ -164,7 +156,6 @@ fn run_host(
     if no_gui {
         render_settings::install_no_gui(&mut app);
     }
-    #[cfg(feature = "e2e-automation")]
     if let Some(automation) = automation {
         automation.install(&mut app);
     }
