@@ -84,9 +84,24 @@ async fn quest_line(
 ) -> TestResult<journal::QuestLine> {
     let command = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index })
         .map_err(|error| format!("quest line command: {error:?}"))?;
-    let result = journal::send(client.session_mut(), &command).await?;
+    // A busy server answers a journal query with the retryable `busy` refusal.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let result = loop {
+        let result = journal::send(client.session_mut(), &command).await?;
+        if result.status != CommandStatus::Rejected
+            || result.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break result;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if result.status != CommandStatus::Accepted {
-        return Err(format!("quest line reply status={:?}", result.status).into());
+        return Err(format!(
+            "quest line reply status={:?} payload={:?}",
+            result.status, result.payload
+        )
+        .into());
     }
     let delta = client
         .session_mut()
