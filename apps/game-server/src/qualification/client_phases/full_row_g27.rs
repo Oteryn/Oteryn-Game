@@ -12,7 +12,9 @@ use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -59,14 +61,25 @@ async fn friends(
         groups: vec![],
     })
     .map_err(|error| format!("step=vip-encode observed={error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(vip::CAPABILITY_VIP_V1, kind, &bytes)
-        .await?;
+    // A busy durability holder refuses without executing; the player presses again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = client
+            .session_mut()
+            .gated_command(vip::CAPABILITY_VIP_V1, kind, &bytes)
+            .await?;
+        if response.status != CommandStatus::Rejected
+            || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break response;
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     if response.status != CommandStatus::Accepted {
         return Err(format!(
-            "step=vip-{operation:?} observed=status:{:?}",
-            response.status
+            "step=vip-{operation:?} observed=status:{:?},payload:{:?}",
+            response.status, response.payload
         )
         .into());
     }

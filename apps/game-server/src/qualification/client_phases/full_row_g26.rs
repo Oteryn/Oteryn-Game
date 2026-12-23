@@ -15,7 +15,9 @@ use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -77,10 +79,21 @@ async fn sale_command(
 ) -> TestResult<CommandStatus> {
     let payload = sale::encode_request(request)
         .map_err(|error| format!("step=action-{} observed=encode:{error:?}", request.action))?;
-    let response = client
-        .session_mut()
-        .gated_command(sale::CAPABILITY, sale::COMMAND, &payload)
-        .await?;
+    // A busy durability holder refuses without executing; the player presses again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = client
+            .session_mut()
+            .gated_command(sale::CAPABILITY, sale::COMMAND, &payload)
+            .await?;
+        if response.status != CommandStatus::Rejected
+            || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break response;
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     Ok(response.status)
 }
 
