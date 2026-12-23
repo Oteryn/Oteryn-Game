@@ -400,6 +400,11 @@ async fn initial_capacity(
     use oteryn_dev_client::native_session::SessionEvent;
     // Initial advisory capacity is refreshed every five seconds and can be
     // deferred by the durability holder. No movement command has been sent.
+    // The first push after the admission snapshots carries the capacity.
+    let first_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("M01 capacity sequence overflow")?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let mut capacity = None;
@@ -422,11 +427,10 @@ async fn initial_capacity(
             }
         }
         if let Some(capacity) = capacity {
-            // In this capability set the admission snapshots end at sequence 3.
             let mut assertions = harness_support::CapacityAssertions::capacity_baseline(
                 client.session_mut().selected_capabilities(),
                 committed,
-                4,
+                first_sequence,
             )?;
             assertions.observe_capacity(capacity.value, capacity.server_sequence, &mut None)?;
             evidence(&format!(
