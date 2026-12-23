@@ -1662,6 +1662,17 @@ enum RootRuntime {
 }
 
 impl RootRuntime {
+    fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        match self.handle() {
+            Some(handle) => handle.spawn(future),
+            None => tokio::spawn(future),
+        }
+    }
+
     fn handle(&self) -> Option<&tokio::runtime::Handle> {
         match self {
             Self::Dedicated(handle) => Some(handle),
@@ -2097,13 +2108,7 @@ impl DurabilityRoot {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        match &self.runtime {
-            RootRuntime::Dedicated(handle) => handle.spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::OwnedTestFixture { runtime, .. } => runtime.handle().spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::AmbientTestFixture { .. } => tokio::spawn(future),
-        }
+        self.runtime.spawn(future)
     }
 
     /// Schedule the single root worker. It keeps empty-pool demand until
@@ -3052,6 +3057,47 @@ impl IssuedSemanticPass {
             operation(holder, deadline)
         })
         .await
+    }
+
+    /// Run a pass that only reads as its own task.
+    ///
+    /// A pass driven inside its caller's task sends each statement only when that task is polled
+    /// again. The Channel's task also computes creature turns, so the one holder stood idle
+    /// between two statements. As its own task the read keeps the holder for its statements only.
+    /// It finishes even when the caller is cancelled, so a write, whose outcome the caller has to
+    /// learn, must not use it.
+    pub(super) async fn run_read_as_task<T, F>(self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'static,
+    {
+        let runtime = self.runtime.clone();
+        let periodic = PERIODIC_LOCK_BUDGET.try_with(|()| ()).is_ok();
+        let read = HOLDER_USE.scope(std::cell::Cell::default(), async move {
+            let read = self.run(operation);
+            let result = if periodic {
+                PERIODIC_LOCK_BUDGET.scope((), read).await
+            } else {
+                read.await
+            };
+            (result, HOLDER_USE.with(std::cell::Cell::get))
+        });
+        let (result, used) = runtime
+            .spawn(read)
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
+        // The caller counted the checkout; its attempt also needs how the pass ended.
+        update_holder_use(|attempt| {
+            attempt.commits = attempt.commits.saturating_add(used.commits);
+            attempt.read_commits = attempt.read_commits.saturating_add(used.read_commits);
+        });
+        result
     }
 
     /// Keep borrowed real owner context scoped to this existing bounded pass.

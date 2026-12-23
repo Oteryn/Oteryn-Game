@@ -1354,6 +1354,58 @@ fn a_pooled_read_counts_as_one_completed_read_of_the_attempt() -> TestResult {
     })
 }
 
+/// The Channel's task computes creature turns between two polls of a read it asked for. The
+/// one holder must not stand idle for it.
+#[test]
+fn a_read_returns_the_holder_while_its_caller_is_busy() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_as_task").await?;
+        let root = ready_root(&url).await?;
+        let mut caller = Box::pin(super::track_holder_use(async {
+            root.try_issue_semantic_pass()?
+                .run_read_as_task(|holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                        for _ in 0..3 {
+                            sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                        }
+                        super::commit_semantic_read(tx, deadline).await
+                    })
+                })
+                .await?;
+            super::note_refused_checkout_for_test();
+            Ok::<_, crate::durability::DurabilityError>(super::checkout_refusal_ended_attempt(
+                false,
+            ))
+        }));
+        let started = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(caller.as_mut().poll(cx).is_pending())
+        })
+        .await;
+        assert!(started, "the read cannot end in its caller's first turn");
+        assert!(!root.is_ready(), "the read has the holder");
+
+        // The caller is not polled here, as while it computes.
+        let returned = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
+            }
+        })
+        .await;
+        assert!(returned.is_ok(), "the holder waited for a busy caller");
+        assert!(
+            caller.await?.is_some(),
+            "an attempt that only read may repeat after a refusal"
+        );
+        eprintln!("HOLDER_PG read_as_task");
+        database.cleanup(&root.pool).await
+    })
+}
+
 // Design 4.3: a write whose answer was lost may have committed. A read on another connection
 // must not show the state before it, so reads stop until the holder is replaced.
 #[test]
