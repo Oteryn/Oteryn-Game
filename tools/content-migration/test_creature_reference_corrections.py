@@ -1,0 +1,101 @@
+import copy
+import json
+import unittest
+from pathlib import Path
+
+import creature_reference_corrections as subject
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def committed_world():
+    definitions = ROOT / "content/world/definitions"
+    return tuple(
+        json.loads((definitions / name).read_bytes())
+        for name in ("reference.json", "declarations.json")
+    )
+
+
+class CreatureReferenceCorrectionsTest(unittest.TestCase):
+    def test_applies_to_the_committed_world_and_is_idempotent(self):
+        reference, declarations = committed_world()
+        facts = subject.load_facts(ROOT)
+        subject.apply(reference, declarations, facts)
+        once = copy.deepcopy((reference, declarations))
+        subject.apply(reference, declarations, facts)
+        self.assertEqual(once, (reference, declarations))
+
+    def test_refuses_a_changed_upstream_value(self):
+        profile = {"speed": 90}
+        with self.assertRaises(ValueError):
+            subject._set(profile, ["speed"], 160, 0, "oteryn:creature.x")
+        self.assertEqual({"speed": 90}, profile)
+
+    def test_official_balance_creatures_stay_untouched(self):
+        ledger = json.loads(
+            (ROOT / "content/creatures/official-balance.json").read_bytes()
+        )
+        official = {
+            "oteryn:creature." + row["creature"]
+            for name in ("overrides", "reference_overrides")
+            for row in ledger[name]
+        }
+        for change in subject.load_facts(ROOT)["set"]:
+            if change["target"][0] == "Creature" and change["path"][0] in (
+                "health",
+                "experience",
+                "armor",
+                "resistances",
+                "immunities",
+            ):
+                self.assertNotIn(change["target"][1], official)
+
+    def test_each_creature_value_is_set_once_and_sourced(self):
+        reference, declarations = committed_world()
+        facts = subject.load_facts(ROOT)
+        subject.apply(reference, declarations, facts)
+        profiles = {
+            row["target"]["key"]: row["data"]["profile"]
+            for row in declarations["authoring_profiles"]
+            if row["target"]["family"] == "Creature"
+        }
+        seen = set()
+        for change in facts["set"]:
+            if change["target"][0] != "Creature":
+                continue
+            key, field = change["target"][1], change["path"][0]
+            if field == "details":
+                continue
+            self.assertNotIn((key, field), seen)
+            seen.add((key, field))
+            self.assertTrue(change["source"])
+            self.assertEqual(profiles[key].get(field), change["after"])
+            if field == "resistances":
+                kinds = [row["damage_type"] for row in change["after"]]
+                self.assertEqual(kinds, sorted(set(kinds)))
+                immune = set(profiles[key].get("immunities", []))
+                neutral_or_partial = {
+                    row["damage_type"]
+                    for row in change["after"]
+                    if row["percent"]["numerator"] != 100
+                }
+                self.assertFalse(immune & neutral_or_partial)
+
+    def test_links_an_added_loot_table_to_its_creature(self):
+        reference, declarations = committed_world()
+        subject.apply(reference, declarations, subject.load_facts(ROOT))
+        records = {
+            (r["identity"]["family"], r["identity"]["key"]): r
+            for r in reference["records"]
+        }
+        loot = records[("Creature", "oteryn:creature.glitterscale")]["loot"]
+        entries = records[("Loot", loot["key"])]["entries"]
+        added, = (
+            row
+            for row in subject.load_facts(ROOT)["add"]
+            if row.get("loot_for") == "oteryn:creature.glitterscale"
+        )
+        self.assertEqual(added["records"][0]["entries"], entries)
+
+if __name__ == "__main__":
+    unittest.main()
