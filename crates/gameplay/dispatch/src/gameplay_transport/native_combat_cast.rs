@@ -425,6 +425,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         use super::super::{CheckoutOutcome, CheckoutResult, LaneStepError};
         Box::pin(async move {
             let (result, refused) = crate::durability::observe_checkout_refusal(async {
+                #[cfg(test)]
+                let _ = SPELL_LANE_WAIT.try_with(|waiting| waiting.notify_one());
                 let acquire = self
                     .root
                     .without_holder_reservation(self.spell_lane.acquire());
@@ -4256,6 +4258,7 @@ mod tests {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static CAST_OWNER_LOCK_WAIT: std::sync::Arc<tokio::sync::Notify>;
+    pub(in crate::gameplay_transport) static SPELL_LANE_WAIT: std::sync::Arc<tokio::sync::Notify>;
 }
 
 #[cfg(test)]

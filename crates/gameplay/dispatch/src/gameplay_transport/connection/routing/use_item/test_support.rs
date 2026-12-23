@@ -27,7 +27,7 @@ impl transport::ComposedFreshAdmission<'_, '_, '_> {
             Ok(Dispatch::Use(outcome)) => Ok(outcome),
             Ok(Dispatch::UseItem(..)) => Err("the route opened the handle as an item"),
             Ok(_) => Err("the route produced a non-use dispatch"),
-            Err(write) if write == WriteState::NotIssued => Err("the route failed before a write"),
+            Err(WriteState::NotIssued) => Err("the route failed before a write"),
             Err(_) => Err("the route failed after a read or a write"),
         }
     }

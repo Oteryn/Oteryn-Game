@@ -227,6 +227,8 @@ async fn scenario(
     eprintln!("POSTGRES_STARTED MAGIC-2 conjure full={full}");
     let recovery = if matches!(case, ConjureCase::Relog { .. }) {
         let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+        // The relog's first entry fills the Sorcerer's Prey slot against a committed world save.
+        super::daily_reward_fixtures::epoch(&h, 1).await?;
         super::house_transfer_fixtures::prepare_owned_session(&h).await?;
         seed_main_backpack(&h, &[]).await?;
         Some(source)
