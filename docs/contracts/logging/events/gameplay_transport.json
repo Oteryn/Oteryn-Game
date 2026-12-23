@@ -642,6 +642,17 @@
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "house_entrance_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "house",
+        "known"
+      ],
+      "codes": [],
+      "note": "A saved House did not take the Character back and its entrance could not either, so the login used the Channel entry start. House is the content key; known=false means that the current content names no entrance for it, known=true that neither the entrance nor a tile within 3 of it was free. No player identity."
+    },
+    {
       "event": "house_mail_receipt_failed",
       "level": "warn",
       "span": false,

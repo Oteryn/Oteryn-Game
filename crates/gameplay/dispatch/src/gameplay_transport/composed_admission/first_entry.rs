@@ -374,7 +374,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return phase.unavailable(cause);
         }
         phase.set("tutorial_position");
-        let Ok(decided) = self.read_tutorial_admission_position(position_fence).await else {
+        let Ok(mut read) = self.read_login_position(position_fence).await else {
+            return phase.unavailable("tutorial_position_unavailable");
+        };
+        let left_house = read.house.take();
+        let Ok(decided) = self.tutorial_admission_position(position_fence, read).await else {
             return phase.unavailable("tutorial_position_unavailable");
         };
         // P20: check Crystal's hometown and special-tile rules before the owner places the actor.
@@ -534,7 +538,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             probe.placement.set(probe.placement.get() + 1);
         });
         let (outcome, position) = match self
-            .initialize_admitted_position(&mut runtime, actor, game_session_id, placement)
+            .initialize_admitted_position_from(
+                &mut runtime,
+                actor,
+                game_session_id,
+                placement,
+                left_house.as_ref(),
+            )
             .await
         {
             Ok(FirstEntryPosition::Initialized(position)) => {
