@@ -2,6 +2,7 @@ use super::{
     Harness, Scenario, StepDirection, StepDisposition, TestResult, debug, field_scenario,
     large_stack, player_health, run,
 };
+use crate::durability::DB_PASS_DEADLINE;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::{
     ComposedFreshAdmission, actor_spell::field_step_ingress::FIELD_STEP_READ,
@@ -15,6 +16,7 @@ pub(super) enum Contention {
     PeerPosition,
     Lane,
     QueuedOwner,
+    QueuedOwnerSlowRead,
 }
 
 #[test]
@@ -35,6 +37,11 @@ fn field_step_ends_while_other_owners_keep_taking_the_lane() -> TestResult {
 #[test]
 fn a_repeated_field_read_gives_the_lane_to_a_queued_owner_after_one_read() -> TestResult {
     large_stack(|| scenario(Contention::QueuedOwner))
+}
+
+#[test]
+fn a_stuck_field_read_gives_up_the_lane_at_the_pass_deadline() -> TestResult {
+    large_stack(|| scenario(Contention::QueuedOwnerSlowRead))
 }
 
 fn scenario(contention: Contention) -> TestResult {
@@ -89,7 +96,10 @@ pub(super) async fn assert_peer_position_available(
             }
         })
         .await?
-    } else if matches!(contention, Contention::QueuedOwner) {
+    } else if matches!(
+        contention,
+        Contention::QueuedOwner | Contention::QueuedOwnerSlowRead
+    ) {
         let arrived = Arc::new(Notify::new());
         let resume = Arc::new(Notify::new());
         let step = FIELD_STEP_READ.scope(
@@ -153,8 +163,22 @@ pub(super) async fn assert_peer_position_available(
                 first.is_pending(),
                 "the repeated read did not keep the lane"
             );
-            blocker.rollback().await?;
-            let lane = queued.await.map_err(|_| "queued lane owner")?;
+            let waited = std::time::Instant::now();
+            let lane = if matches!(contention, Contention::QueuedOwnerSlowRead) {
+                // The table stays locked: only the pass deadline can end the read.
+                let lane = queued.await.map_err(|_| "queued lane owner")?;
+                let waited = waited.elapsed();
+                assert!(
+                    waited <= DB_PASS_DEADLINE + Duration::from_millis(500),
+                    "a queued owner waited {waited:?} for one field read"
+                );
+                blocker.rollback().await?;
+                lane
+            } else {
+                blocker.rollback().await?;
+                queued.await.map_err(|_| "queued lane owner")?
+            };
+            println!("LANE_WAIT {contention:?} {:?}", waited.elapsed());
             assert_eq!(runtime.read_actor_position(actor).map_err(debug)?, before);
             drop((lane, runtime));
             Ok::<_, Box<dyn std::error::Error>>(())
@@ -163,6 +187,10 @@ pub(super) async fn assert_peer_position_available(
             tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(step, queue) })
                 .await?;
         queued?;
+        if matches!(contention, Contention::QueuedOwnerSlowRead) {
+            // A read that never answered may refuse this one step.
+            return Ok(());
+        }
         outcome
     } else if matches!(contention, Contention::Tile) {
         let mut blocker = h.pool.begin().await?;
