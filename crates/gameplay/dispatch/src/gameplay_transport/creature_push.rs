@@ -17,12 +17,23 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 pub(super) const PUSH_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Tells a case with a paused clock that the push delay starts now.
+    pub(super) static PUSH_DELAY_STARTED: std::sync::Arc<tokio::sync::Notify>;
+}
+
 pub(super) enum PushTiming {
     #[cfg(test)]
     Immediate,
     Schedule,
     Due(MovementLocalPosition),
+    /// Another owner took the lane or a lock during the tile read; attempts left.
+    Retry(MovementLocalPosition, u8),
 }
+
+/// Attempts after the first before contention answers as a refusal.
+const CONTENTION_RETRIES: u8 = 3;
 
 enum Target {
     Creature(MovementLocalPosition),
@@ -181,10 +192,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return NotPossible;
         }
         match timing {
-            PushTiming::Due(original) if original != from => return NotPossible,
+            PushTiming::Due(original) | PushTiming::Retry(original, _) if original != from => {
+                return NotPossible;
+            }
             PushTiming::Schedule => {
                 // Re-resolve the exact target and all movement checks after the delay.
                 drop((states, runtime, permit));
+                #[cfg(test)]
+                let _ = PUSH_DELAY_STARTED.try_with(|started| started.notify_one());
                 tokio::time::sleep(PUSH_DELAY).await;
                 return Box::pin(self.push_now(
                     actor,
@@ -238,7 +253,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let lane = permit.read_fence();
                 drop((runtime, states, permit));
 
-                let mut disposition = NotEnoughRoom;
+                // `None`: contention stopped the check before it could decide.
+                let mut disposition = Some(NotEnoughRoom);
                 let mut context = (self, &lane, room, &mut disposition);
                 let _ = run_detached_spell_map_read(
                     self.root,
@@ -259,7 +275,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
                             // Keep Ground fenced through relocation, without waiting on
                             // owners that might themselves need this SQL transaction.
-                            **disposition = NotPossible;
+                            **disposition = None;
                             let Some(permit) = owner.spell_lane.try_resume_read(lane) else {
                                 return Ok(());
                             };
@@ -269,6 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             else {
                                 return Ok(());
                             };
+                            **disposition = Some(NotPossible);
                             if runtime.binding().runtime_scope() != scope
                                 || runtime.binding().scope_generation().get() != generation
                                 || SpellGroundTarget::for_native_tile_read(room, &runtime, destination)
@@ -284,15 +301,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             {
                                 return Ok(());
                             }
-                            **disposition = owner.commit_creature_push(
+                            **disposition = Some(owner.commit_creature_push(
                                 &mut runtime, &mut states, &mut attack, target, from, destination,
-                            );
+                            ));
                             Ok(())
                         })
                     },
                 )
                 .await;
-                disposition
+                if let Some(disposition) = disposition {
+                    return disposition;
+                }
+                let left = match timing {
+                    PushTiming::Retry(_, 0) => return NotPossible,
+                    PushTiming::Retry(_, left) => left - 1,
+                    _ => CONTENTION_RETRIES - 1,
+                };
+                Box::pin(self.push_now(
+                    actor,
+                    session,
+                    target_ref,
+                    to_x,
+                    to_y,
+                    wire_floor,
+                    PushTiming::Retry(from, left),
+                ))
+                .await
             }
             Target::Player(target_session, snapshot) => {
                 let Ok(_physical_push) = runtime.prepare_player_push(

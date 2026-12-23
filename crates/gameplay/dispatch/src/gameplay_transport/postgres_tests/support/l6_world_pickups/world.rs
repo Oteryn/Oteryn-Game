@@ -277,6 +277,7 @@ pub(crate) fn native_scene_with_tile_edit(
     let bytes = oteryn_world_bundle::writer::write(&manifest, &sectors, &Default::default())?;
     pins.digest = bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+    // The production lookup: a profile first, the donor collision table next.
     let definitions = |key: &str| crate::map::boot::native_item_definition(Some(native), key);
     crate::map::boot::boot(
         &bytes,

@@ -500,6 +500,11 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             if race {
                 stage.set("lease advancement between selection and finalization");
                 let mut lease_writer = h.pool.begin().await?;
+                // The Bazaar admission guard (0994) refuses any write of an eligible
+                // guard row while the root is pending deletion; only the race is simulated.
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *lease_writer)
+                    .await?;
                 let changed = sqlx::query(
                     "UPDATE game_durability_admission_character_guards
                      SET lease_generation=lease_generation+1

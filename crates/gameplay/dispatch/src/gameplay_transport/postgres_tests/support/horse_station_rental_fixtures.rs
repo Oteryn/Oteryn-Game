@@ -1,4 +1,5 @@
 use super::*;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_gameplay_quests::quest::authored_bindings::{HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_TRACK};
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -19,6 +20,23 @@ pub(super) async fn exercise(
     let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load()?;
     let rental = callbacks.iter().find(|row| row.key == HORSE_RENTAL_CALLBACKS[1]).ok_or("Palomino rental")?;
     let [npc] = super::classic_quests_fixtures::install(owner, admitted, [rental.npc.as_str()]).await?;
+    // NPC talk is a gated command: the session needs NPC service capability 3.
+    let mut selected = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    selected.push(oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1);
+    selected.sort_unstable();
+    selected.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &selected,
+        )
+        .ok_or("NPC service capability")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1)
+    );
     let term = vec!["hi", "rent", "yes"];
     let (result, _, _) = super::qengine_rewards_fixtures::wire_conversation(
         owner, admitted, npc, rental, false, term.clone(),

@@ -19,6 +19,7 @@ ROOMS = {
 }
 ENTRANCE = ([32962, 31497, 7], [33647, 31438, 10])
 PALE_GATE = [33570, 31444, 10]
+PALE_ENTRY = [33781, 31504, 14]
 LEVER = 8911
 
 
@@ -167,6 +168,8 @@ def build(root):
     worlds.append(callback(
         'pale-gate', 'step_in', PALE_GATE, 32689, DONOR + 'actions_portal_pale_worm.lua:1-29',
         storage=[hold(key, 1) for key in ('unwelcome', 'dread-maiden', 'fear-feaster')],
+        # The tile's own i1949 teleport; the gate owns the step and lands there.
+        teleport=pos(PALE_ENTRY),
         return_on_failure=True, failure_message='Defeat the three Zarganash bosses first.',
     ))
     report = dict(

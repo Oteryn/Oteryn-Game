@@ -401,7 +401,7 @@ async fn current_channel_fence(
            ON g.character_id=r.character_id AND g.account_id=r.account_id AND g.world_id=r.world_id
            AND g.eligible
          LEFT JOIN game_durability_reconnect_sessions s
-           ON s.game_session_id=g.holder_game_session_id AND s.session_state=1 AND NOT s.security_revoked
+           ON s.game_session_id=g.holder_game_session_id AND s.session_state=2 AND NOT s.security_revoked
            AND s.runtime_scope_kind=1 AND s.runtime_scope_world_id=r.world_id
            AND s.runtime_scope_channel_id=$4 AND s.scope_ownership_generation=$5::text::numeric
            AND s.character_id=r.character_id AND s.account_id=r.account_id

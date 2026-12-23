@@ -196,6 +196,29 @@ enum CaptureGoal {
     Effect(u16),
     SwitchEffect(u16),
     WalkExit(oteryn_protocol_oteryn::world_spatial::ActorPosition),
+    MapResync,
+}
+
+/// A stale map USE is answered with a request to resynchronize the map, not with a result.
+pub(super) async fn exchange_capture_map_resync(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    build_payload: impl FnOnce(&[Vec<u8>]) -> TestResult<Vec<u8>>,
+    capture: &mut Vec<Vec<u8>>,
+) -> TestResult {
+    exchange_capture_goal(
+        owner,
+        admitted,
+        id,
+        kind,
+        build_payload,
+        CaptureGoal::MapResync,
+        capture,
+    )
+    .await?;
+    Ok(())
 }
 
 /// Finish on the completed scope switch or on an ordinary position delta at the trigger.
@@ -386,6 +409,13 @@ async fn exchange_capture_goal(
                 MessageType::CommandResult => {
                     let result = decode_command_result(env.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, id);
+                    if matches!(goal, CaptureGoal::MapResync) {
+                        return Err(format!(
+                            "stale map command {id}/{kind} returned {:?}: {:?}",
+                            result.status, result.payload
+                        )
+                        .into());
+                    }
                     if expect_switch && result.status != CommandStatus::Accepted {
                         return Err(format!(
                             "actual handoff command {id}/{kind} returned {:?}: {:?}",
@@ -470,6 +500,20 @@ async fn exchange_capture_goal(
                         }
                     }
                 }
+                MessageType::ProtocolError if matches!(goal, CaptureGoal::MapResync) => {
+                    let error = oteryn_protocol_oteryn::decode_protocol_error(env.payload())
+                        .map_err(debug)?;
+                    assert_eq!(error.related_command_id, id);
+                    assert_eq!(
+                        error.error_code,
+                        crate::foundation::FoundationProtocolError::StateRevisionMismatch.code()
+                    );
+                    assert_eq!(
+                        error.disposition,
+                        oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                    );
+                    reply = Some((CommandStatus::Rejected, env.payload().to_vec()));
+                }
                 MessageType::SnapshotCommit if barrier.is_some() => {
                     barrier_commits += 1;
                 }
@@ -489,7 +533,7 @@ async fn exchange_capture_goal(
             }
             if reply.is_some()
                 && match goal {
-                    CaptureGoal::Reply => true,
+                    CaptureGoal::Reply | CaptureGoal::MapResync => true,
                     CaptureGoal::Switch => barrier_commits == 2,
                     CaptureGoal::MalformedAck => false,
                     CaptureGoal::Effect(_) => effect_seen,

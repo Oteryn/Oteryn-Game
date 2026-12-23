@@ -85,6 +85,12 @@ async fn report(h: &Harness, victory: bool) -> TestResult {
         ).map_err(debug)?;
     }
     owner.admit_premium(id(40), admitted.game_session_id);
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, minimum_level).await?;

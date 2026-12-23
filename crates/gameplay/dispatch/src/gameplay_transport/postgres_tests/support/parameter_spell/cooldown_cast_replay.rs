@@ -238,11 +238,12 @@ pub(super) async fn check_protection_zone(
             .owner_now()
             .checked_add(STAIRHOP_MICROS)
             .map_err(debug)?;
+        let before = state.cooldowns.clone();
         state
             .cooldowns
             .groups
             .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
-        state.cooldowns.clone()
+        before
     };
     let before_vitals = owner
         .observe_vitals(actor, session)
@@ -262,7 +263,45 @@ pub(super) async fn check_protection_zone(
             aim_at_target: false,
         });
         let command = actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT;
+        // Crystal 201189f8 spells.cpp:433,439: the stairhop exhaust answers before the zone.
         send(&mut client, 1, command, &cast).await?;
+        loop {
+            let bytes = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::StateDelta => {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    assert_ne!(delta.domain_id, actor_spell::STATE_DOMAIN_ACTOR_VITALS);
+                    assert_ne!(
+                        delta.domain_id,
+                        tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES
+                    );
+                }
+                MessageType::CommandResult => {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, 1);
+                    assert_eq!(result.status, CommandStatus::Accepted);
+                    assert_eq!(
+                        actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?,
+                        actor_spell::SpellCastDisposition::CoolingDown
+                    );
+                    break;
+                }
+                _ => (),
+            }
+        }
+        {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            states
+                .get_mut(&runtime, actor, session)
+                .ok_or("spell state after exhaust")?
+                .cooldowns
+                .groups
+                .remove(STAIRHOP_COOLDOWN_KEY)
+                .ok_or("stairhop exhaust")?;
+        }
+        send(&mut client, 2, command, &cast).await?;
         let mut saw_result = false;
         let mut notices = Vec::new();
         loop {
@@ -282,23 +321,23 @@ pub(super) async fn check_protection_zone(
                 }
                 MessageType::CommandResult => {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
-                    assert_eq!(result.command_id, 1);
+                    assert_eq!(result.command_id, 2);
                     if saw_result {
                         assert_eq!(result.status, CommandStatus::DuplicateReplay);
                         break;
                     }
+                    assert_eq!(result.status, CommandStatus::Rejected);
                     assert_eq!(
-                        result.status,
-                        CommandStatus::Rejected,
-                        "PZ takes precedence over stair-hop cooldown"
-                    );
-                    assert_eq!(
-                        actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?,
-                        actor_spell::SpellCastDisposition::Rejected
+                        actor_spell::decode_spell_cast_result_with_detail(result.payload)
+                            .map_err(debug)?,
+                        (
+                            actor_spell::SpellCastDisposition::Rejected,
+                            Some(actor_spell::SpellCastRefusalDetail::ProtectionZone)
+                        )
                     );
                     saw_result = true;
                     // The duplicate result delimits the frames sent after the refusal.
-                    send(&mut client, 1, command, &cast).await?;
+                    send(&mut client, 2, command, &cast).await?;
                 }
                 _ => (),
             }

@@ -160,6 +160,8 @@ enum ChainCustody {
 
 fn scenario(custody: ChainCustody) -> TestResult {
     run("gap_sv2_i05", async |h| {
+        // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+        oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
         let depot = custody == ChainCustody::Depot;
         let started = std::time::Instant::now();
         let (_runtime, origin) = spell_origin(h)?;

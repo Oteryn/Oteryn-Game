@@ -296,8 +296,14 @@ async fn writers(
     assert_eq!(step(owner, deps, West).await, (true, 0));
 
     // The World's PvP expiry worker.
+    // Historical input: only a contributor's death transaction raises a skull (0142).
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE game_character_pvp_state SET skull=1,skull_until=clock_timestamp()-interval '1 second'")
-        .execute(&h.pool).await?;
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
     let cleaned = owner.drain_source_pvp_expiry().await.ok_or("expiry")?;
     assert_eq!(cleaned.skulls, 1);
     assert!(owner.states.owner_copies.pvp(session).is_none());

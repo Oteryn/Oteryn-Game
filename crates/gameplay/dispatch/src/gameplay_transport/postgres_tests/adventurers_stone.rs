@@ -96,6 +96,9 @@ fn on_stack(admin: String, name: &'static str, case: Case) -> TestResult {
 }
 
 async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
+    // The server parses this content at boot. Without it the first USE or STEP pays the
+    // parse inside its own one-second command window.
+    crate::gameplay_transport::load_step_content()?;
     let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
     prepare_current_session(&h).await?;
     seed_stone(&h).await?;
@@ -244,6 +247,15 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
         let _ = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
+        // STEP can acknowledge the exit tile before its pending publication travels.
+        assert!(
+            crate::gameplay_transport::within_operation(
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                owner.settle_step_publications(actor, session),
+            )
+            .await?,
+            "Guild exit publication must settle"
+        );
         assert_eq!(stored_origin(&h).await?, None);
         assert_eq!(saved_position(&owner, current).await?, carlin);
         assert_ne!(live_position(&owner, actor).await?, carlin);

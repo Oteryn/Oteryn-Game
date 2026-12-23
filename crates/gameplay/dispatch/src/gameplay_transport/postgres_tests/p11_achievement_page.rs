@@ -41,7 +41,8 @@ async fn scenario(admin: String) -> TestResult {
     let deps = Dependencies::new()?;
     let mut owner = deps.owner(&h, &authority);
     owner.evidence = &recovery.evidence;
-    deps.initialize(&owner).await;
+    // Logout saves the actor's monk values, which the relog checks against the stored vocation.
+    super::f_s06_earned_apply::initialize_saved_cast_state(&deps, &owner).await?;
     owner
         .runtime
         .lock()

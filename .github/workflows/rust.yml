@@ -162,13 +162,72 @@ jobs:
               print(f'{package} production closure: PASS')
           PY
 
+  # Strict Clippy lints the merged tree here, outside the cache job: the hosted runner died twice
+  # during it, and each time the finished build was lost before the cache was saved.
+  clippy:
+    name: Rust / protected-main Clippy
+    needs: lanes
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected && (github.event_name != 'push' || needs.lanes.result != 'success' || needs.lanes.outputs.rust != 'false' || needs.lanes.outputs.windows != 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact revision
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+
+      - name: Free hosted runner disk before the Cargo cache restore
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Restore trimmed Cargo cache from protected main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
+
+      - name: Normalize source mtimes for the restored Cargo cache
+        run: python tools/repository/normalize_cargo_mtimes.py
+
+      - name: Add swap for Clippy
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 16G /mnt/oteryn-extra.swap
+          sudo chmod 600 /mnt/oteryn-extra.swap
+          sudo mkswap /mnt/oteryn-extra.swap
+          sudo swapon /mnt/oteryn-extra.swap
+          swapon --show
+
+      - name: Strict Clippy
+        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
+
   linux:
     name: Rust / protected-main cache
     needs: lanes
     if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected && (github.event_name != 'push' || needs.lanes.result != 'success' || needs.lanes.outputs.rust != 'false' || needs.lanes.outputs.windows != 'false') }}
     runs-on: ubuntu-24.04
     # Full test execution, the synthetic harness and the smoke belong to Merge Queue on the same
-    # SHA. Build the shared Cargo artifacts and lint the protected merged tree here.
+    # SHA. Build the shared Cargo artifacts here.
     # A build on a stored cache takes about 50 minutes; a cold one was cancelled at 60 with about
     # 10 minutes of work left, so nothing was saved and every later run stayed cold.
     timeout-minutes: 90
@@ -271,10 +330,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Strict Clippy
+      # Pull-request Clippy reuses the dependency metadata built here. Strict Clippy itself runs
+      # in its own job; the largest test crate is left out because the trim drops it anyway.
+      - name: Check dependencies for pull-request Clippy
         env:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
-        run: cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings
+        run: cargo +1.100.1 check --locked --workspace --exclude oteryn-gameplay-dispatch --all-targets
 
       # Warm library test dependencies, including client dev-dependencies and quest test-support,
       # without linking integration binaries that the bounded cache immediately discards.

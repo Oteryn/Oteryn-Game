@@ -206,6 +206,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         owner.evidence = &recovery.evidence;
     }
     owner.movement_cells = (&cells).into();
+    super::first_step_statics::load_first_step_statics(&owner)?;
     deps.initialize(&owner).await;
 
     let actor = deps.actor;

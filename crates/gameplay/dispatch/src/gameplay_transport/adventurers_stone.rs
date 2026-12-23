@@ -382,7 +382,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 self.states.guild_stone_moves.forget(session);
             }
-            if matches!(travel, GuildStoneTravel::Enter { .. })
+            // A resumed travel keeps its own retry; both fresh travels report a busy holder.
+            if (stored.is_none() || matches!(travel, GuildStoneTravel::Enter { .. }))
                 && let Some(busy) = busy
             {
                 super::park_command(busy);

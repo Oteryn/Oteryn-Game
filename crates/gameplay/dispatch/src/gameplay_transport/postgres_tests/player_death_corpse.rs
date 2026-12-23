@@ -4,7 +4,9 @@ use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_sessio
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
-use crate::durability::item_decay_retire::{CorpseDecayFence, PLAYER_CORPSE_DECAY_AFTER_MS};
+use crate::durability::item_decay_retire::{
+    CorpseDecayFence, DecayRetireError, DecayRetireRefusal, PLAYER_CORPSE_DECAY_AFTER_MS,
+};
 use crate::gameplay_transport::death_ml_loss_postgres::death as death_request;
 use crate::spell::mana_training::CompiledTrainingFormula;
 
@@ -230,19 +232,33 @@ async fn check_corpse_custody(h: &Harness, case: Case) -> TestResult {
                 .ok_or("player corpse missing from the durable decay schedule")?;
             assert_eq!(deadline.decay_at_unix_ms, Some(deadline.materialized_at_unix_ms + PLAYER_CORPSE_DECAY_AFTER_MS));
 
-            // Move only the fixture's clock anchor. The production deadline and
-            // retirement guards run with their normal transaction settings.
-            let mut tx = h.pool.begin().await?;
-            sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
-            sqlx::query("UPDATE game_item_mint_receipts SET materialized_at=materialized_at-$2 WHERE item_instance_id=$1")
-                .bind(corpse).bind(PLAYER_CORPSE_DECAY_AFTER_MS).execute(&mut *tx).await?;
-            tx.commit().await?;
-
+            // Move the mint anchor and its stage deadlines together. The stage
+            // owner and the retirement guards run with their normal settings.
+            super::corpse_decay_fixtures::set_corpse_age(h, *corpse.as_bytes(), 2_400_000).await?;
             let permit = owner.spell_lane_permit().await.map_err(debug)?;
-            let retired = h.root.retire_decayed_corpse(&permit, &authority, &h.node, CorpseDecayFence {
+            h.root.drain_spell_item_deadlines(
+                &permit, &authority, &h.node, current.runtime_scope, current.scope_ownership_generation.get(),
+            ).await.map_err(debug)?;
+            assert_eq!(
+                super::corpse_decay_fixtures::current_definition(h, *corpse.as_bytes()).await?,
+                "oteryn:item.tibia.i4242",
+            );
+            let kept: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_corpse_container_entries
+                WHERE parent_item_instance_id=$1 AND item_instance_id=encode($2,'hex')::uuid)")
+                .bind(corpse).bind(id(70).as_slice()).fetch_one(&h.pool).await?;
+            assert!(kept, "the last stage still holds the lost backpack");
+            let decay_fence = CorpseDecayFence {
                 runtime_scope: current.runtime_scope,
                 scope_ownership_generation: current.scope_ownership_generation,
-            }, *corpse.as_bytes()).await.map_err(debug)?;
+            };
+            assert!(matches!(
+                h.root.retire_decayed_corpse(&permit, &authority, &h.node, decay_fence, *corpse.as_bytes()).await,
+                Err(DecayRetireError::Refused(DecayRetireRefusal::NotYetDue))
+            ));
+
+            super::corpse_decay_fixtures::set_corpse_age(h, *corpse.as_bytes(), PLAYER_CORPSE_DECAY_AFTER_MS).await?;
+            let retired = h.root.retire_decayed_corpse(&permit, &authority, &h.node, decay_fence, *corpse.as_bytes())
+                .await.map_err(debug)?;
             assert_eq!(retired.corpse.item_instance_id, *corpse.as_bytes());
             assert_eq!(retired.entries.iter().map(|entry| entry.item_instance_id).collect::<Vec<_>>(), [id(71), id(70)]);
             let cleared: bool = sqlx::query_scalar("SELECT

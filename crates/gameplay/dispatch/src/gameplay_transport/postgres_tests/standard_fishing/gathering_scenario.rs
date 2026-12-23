@@ -82,14 +82,19 @@ fn gathering_scenario(
                 "native fishing profile {key}"
             );
         }
-        if !deposit {
-            // Desert water (13988, 13989) is World Terrain with no native Item profile.
-            assert_eq!(
-                native.item_policy(water, "definition-r1").is_some(),
-                !matches!(target_id, 13988 | 13989),
-                "native water profile {water}"
-            );
-        }
+        // Water is a map tile: many waters have only an Item definition, no native profile.
+        assert!(
+            index
+                .definition_ref("Item", water, "definition-r1")
+                .is_some(),
+            "fishing water definition {water}"
+        );
+        // Exactly these targets carry no native profile; every other water must keep one.
+        assert_eq!(
+            native.item_policy(water, "definition-r1").is_none(),
+            matches!(target_id, 629 | 4610 | 13988 | 13989 | 21312),
+            "fishing target profile {water}"
+        );
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let sewer = in_sewers
             && tool == 9306

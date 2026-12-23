@@ -1,4 +1,7 @@
 //! Channel destruction through native targeted USE and the authored map timer.
+//!
+//! The durable destroy targets (2295, 2296, 4995) are House Items: no player path puts
+//! one on a Channel cell. Bars a player cuts there are base map objects.
 
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -18,7 +21,8 @@ enum Case {
     WrongTool,
     Unbreakable,
     Residue,
-    RetireGround,
+    GroundDrop,
+    ForcedRow,
 }
 
 #[test]
@@ -46,12 +50,27 @@ fn channel_destroy_installs_the_donor_residue_then_restores_the_bar() -> TestRes
 }
 
 #[test]
-fn channel_destroy_retires_one_durable_ground_item_and_places_one_residue() -> TestResult {
+fn channel_ground_refuses_a_drop_of_every_house_destroy_target() -> TestResult {
     run_case(
-        Case::RetireGround,
-        "channel_destroy_retires_one_durable_ground_item_and_places_one_residue",
+        Case::GroundDrop,
+        "channel_ground_refuses_a_drop_of_every_house_destroy_target",
     )
 }
+
+#[test]
+fn channel_destroy_leaves_a_forced_house_target_row_untouched() -> TestResult {
+    run_case(
+        Case::ForcedRow,
+        "channel_destroy_leaves_a_forced_house_target_row_untouched",
+    )
+}
+
+/// The Items the durable destroy rule admits (`house_furnishing::destroy_remains`).
+const HOUSE_TARGETS: [&str; 3] = [
+    "oteryn:item.tibia.i2295",
+    "oteryn:item.tibia.i2296",
+    "oteryn:item.tibia.i4995",
+];
 
 fn run_case(case: Case, name: &'static str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
@@ -151,7 +170,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
-    super::item_look_fixtures::seed_main_backpack(h, &[(tool, 1)]).await?;
+    // The backpack rows of the targets are a fixture: they cannot be picked up either.
+    let mut carried = vec![(tool, 1)];
+    if case == Case::GroundDrop {
+        carried.extend(HOUSE_TARGETS.map(|key| (key, 1)));
+    }
+    super::item_look_fixtures::seed_main_backpack(h, &carried).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -204,8 +228,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .base_entry(target, 1, palette_id)
             .map(|entry| entry.appearance_id)
     };
-    if case == Case::RetireGround {
-        return retire_ground_item(h, &owner, admitted, &map, &pin, start).await;
+    if case == Case::GroundDrop {
+        return refuse_ground_custody(h, &owner, admitted, start).await;
+    }
+    if case == Case::ForcedRow {
+        return destroy_leaves_forced_ground_row(h, &owner, admitted, &map, &pin, start).await;
     }
 
     let state = async || -> TestResult<(i16, i64, i64)> {
@@ -256,12 +283,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return Ok(());
     }
 
-    // Crystal rolls anew for each swing. Advance the owner clock between swings.
+    // Crystal rolls anew for each swing. Advance the owner clock by the use-with cooldown.
     let mut last_attempt_started = 0;
     for _ in 0..80 {
         owner.clock_origin = owner
             .clock_origin
-            .checked_sub(Duration::from_millis(200))
+            .checked_sub(crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN)
             .ok_or("owner clock")?;
         last_attempt_started = owner.owner_now().get();
         let (next, reply, _) = super::item_craft_fixtures::exchange(
@@ -302,7 +329,85 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     Ok(())
 }
 
-async fn retire_ground_item(
+/// Neither a player drop nor a native ground mint can put a target on the Channel.
+async fn refuse_ground_custody(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    tile: TilePos,
+) -> TestResult {
+    use crate::durability::native_world_items::QualifiedItemDefinition;
+
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("active Channel item catalogue")?;
+    let custody = async || -> TestResult<(i64, i64)> {
+        Ok(sqlx::query_as(
+            "SELECT
+                (SELECT count(*) FROM game_item_container_entries JOIN game_item_instances
+                    USING(item_instance_id)
+                 WHERE definition_production_key=ANY($1) AND lifecycle=1 AND quantity=1),
+                (SELECT count(*) FROM game_item_ground_locations JOIN game_item_instances
+                    USING(item_instance_id)
+                 WHERE definition_production_key=ANY($1))",
+        )
+        .bind(HOUSE_TARGETS.map(String::from).to_vec())
+        .fetch_one(&h.pool)
+        .await?)
+    };
+    assert_eq!(custody().await?, (3, 0));
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            11,
+            12,
+            14,
+            15,
+            18,
+            oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+        ],
+    )
+    .ok_or("item move capabilities")?;
+    for key in HOUSE_TARGETS {
+        let policy = native
+            .item_policy(key, "definition-r1")
+            .ok_or("target policy")?;
+        assert!(QualifiedItemDefinition::from_native_policy(policy).is_err());
+        let reference = native
+            .item_index()
+            .and_then(|index| index.definition_ref("Item", key, "definition-r1"))
+            .ok_or("target reference")?;
+        let command_id = admitted.continuity.next_command_id;
+        let (next, result, _) = super::map_seed_planting_fixtures::drop_exchange_at(
+            owner,
+            admitted,
+            command_id,
+            None,
+            reference,
+            1,
+            false,
+            oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                x: i32::from(tile.x),
+                y: i32::from(tile.y),
+                floor: -i16::from(tile.floor),
+            },
+        )
+        .await?;
+        admitted = next;
+        assert_eq!(
+            result,
+            Some(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::NotSupported)
+        );
+        assert_eq!(custody().await?, (3, 0));
+    }
+    Ok(())
+}
+
+/// A ground row forced past the guards is not destroyable on a Channel: nothing changes.
+async fn destroy_leaves_forced_ground_row(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
@@ -384,14 +489,16 @@ async fn retire_ground_item(
         },
     )
     .await?;
-    let retired: (i16, i64, bool) = sqlx::query_as(
+    let untouched: (i16, i64, bool) = sqlx::query_as(
         "SELECT lifecycle,quantity,
             EXISTS(SELECT 1 FROM game_item_ground_locations WHERE item_instance_id=i.item_instance_id)
          FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid",
     ).bind(id(72).as_slice()).fetch_one(&h.pool).await?;
-    assert_eq!((reply, retired), (UseDisposition::Committed, (2, 0, false)));
-    // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:115 maps 2295 to 3145.
-    let residue: Vec<(String, i64)> = sqlx::query_as(
+    assert_eq!(
+        (reply, untouched),
+        (UseDisposition::NothingToUse, (1, 1, true))
+    );
+    let on_cell: Vec<(String, i64)> = sqlx::query_as(
         "SELECT definition_production_key,quantity FROM game_item_instances
          JOIN game_item_ground_locations USING(item_instance_id)
          WHERE channel_id=encode($1,'hex')::uuid AND spatial_position=$2",
@@ -400,6 +507,6 @@ async fn retire_ground_item(
     .bind(position)
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(residue, [("oteryn:item.tibia.i3145".into(), 1)]);
+    assert_eq!(on_cell, [("oteryn:item.tibia.i2295".into(), 1)]);
     Ok(())
 }

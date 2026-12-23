@@ -1397,6 +1397,10 @@ fn ranged_scenario_with_due_shot(
             // Crystal items.xml:67795-67796, eldritch quiver.
             offence.perfect_shot.insert(4, 20);
             state.install_equipped_offence(offence);
+            owner
+                .states
+                .chat
+                .admit(session, "Archer", owner.owner_now());
         }
         let mut shots = 0;
         let mut killed = false;
@@ -1427,20 +1431,14 @@ fn ranged_scenario_with_due_shot(
             owner.clock_origin = owner.clock_origin.checked_sub(PASS).ok_or("clock")?;
         }
         if perfect_shot {
-            use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+            // Creature visuals live in the bundle map facts, and this fixture World has no map
+            // view. The same committed hit also tells its attacker about the perfect shot.
+            assert!(owner.bundle_map().is_none());
+            let mark = oteryn_protocol_oteryn::chat::ChatLine::System {
+                text: "perfect shot".into(),
+            };
             assert!(
-                owner
-                    .observe_creature_visuals(0)
-                    .iter()
-                    .any(|(_, kind)| matches!(
-                        kind,
-                        crate::map::facts::CreatureVisualKind::PlayerSwingDamage {
-                            attacker,
-                            target,
-                            perfect_shot: true,
-                            ..
-                        } if *attacker == actor && target.placement_identity() == rat.identity
-                    )),
+                owner.states.chat.drain(session).contains(&mark),
                 "the attack owner must mark its committed perfect shot"
             );
             eprintln!("RANGED_PERFECT_SHOT_ASSERTED range=4 bonus=20");
