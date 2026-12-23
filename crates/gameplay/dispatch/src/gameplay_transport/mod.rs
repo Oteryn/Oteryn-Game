@@ -166,6 +166,7 @@ mod npc_trade_command;
 mod npc_travel;
 mod npc_voice;
 mod outburst_entry;
+mod owner_copy;
 mod paced_movement;
 pub mod party_command;
 mod party_kill_settlement;

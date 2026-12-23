@@ -158,44 +158,97 @@ const BUNDLE_WORLD_UNTIMED_ARRAY: [OfferedCapability; BUNDLE_WORLD_UNTIMED_LEN] 
 pub(super) const BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES: &[OfferedCapability] =
     &BUNDLE_WORLD_UNTIMED_ARRAY;
 
-/// Bound of one session's selection. The bundle with Training and Store already
-/// needs 225 slots, before additional mechanic offers. Keep the selection below
-/// the wire limit. Larger selections fail as `SelectionUnavailable`.
-pub const SELECTED_CAPACITY: usize = 255;
+/// Bound of one session's selection. The shipped client selects 256 on a fully composed bundle,
+/// and a selection over the bound refuses every login. Keep it below the wire limit and equal to
+/// the PostgreSQL bound of retained selections (migration 5215).
+pub const SELECTED_CAPACITY: usize = 384;
 const _: () = {
     assert!(BUNDLE_WORLD_OFFERED_CAPABILITIES.len() <= SELECTED_CAPACITY);
     assert!(SELECTED_CAPACITY < oteryn_protocol_oteryn::MAX_CAPABILITY_COUNT);
 };
 
-/// One GameSession's selected capabilities: strictly ascending, each offered by the server at
-/// fresh admission. `Copy` so it travels with the session's continuity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Capability IDs a selection can hold. IDs are registry numbers, so one bit per ID keeps a
+/// selection at 128 bytes however many capabilities are selected. When an offered ID reaches the
+/// check below, go to 2048 (256 bytes).
+const SELECTABLE_IDS: usize = 1024;
+const _: () = {
+    let mut index = 0;
+    while index < BUNDLE_WORLD_OFFERED_CAPABILITIES.len() {
+        assert!((BUNDLE_WORLD_OFFERED_CAPABILITIES[index].id as usize) < SELECTABLE_IDS);
+        index += 1;
+    }
+    let mut index = 0;
+    while index < PRODUCTION_OFFERED_CAPABILITIES.len() {
+        assert!((PRODUCTION_OFFERED_CAPABILITIES[index].id as usize) < SELECTABLE_IDS);
+        index += 1;
+    }
+};
+
+/// One GameSession's selected capabilities, each offered by the server at fresh admission.
+/// `Copy` so it travels with the session's continuity: every by-value argument and future on
+/// the way holds a copy, so it stays small instead of growing with [`SELECTED_CAPACITY`].
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SelectedCapabilities {
-    ids: [u32; SELECTED_CAPACITY],
-    len: usize,
+    bits: [u64; SELECTABLE_IDS / 64],
+}
+
+impl std::fmt::Debug for SelectedCapabilities {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_set().entries(self.ids()).finish()
+    }
 }
 
 impl SelectedCapabilities {
     pub const NONE: Self = Self {
-        ids: [0; SELECTED_CAPACITY],
-        len: 0,
+        bits: [0; SELECTABLE_IDS / 64],
     };
 
-    /// The selection as the `selected_capabilities` wire field: strictly ascending.
-    pub fn as_slice(&self) -> &[u32] {
-        &self.ids[..self.len]
+    /// The selected IDs, strictly ascending.
+    pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        (0u32..).zip(&self.bits).flat_map(|(word, bits)| {
+            let mut left = *bits;
+            std::iter::from_fn(move || {
+                let bit = (left != 0).then(|| left.trailing_zeros())?;
+                left &= left - 1;
+                Some(word * 64 + bit)
+            })
+        })
+    }
+
+    /// Whether a received or stored `selection` is this one: the same IDs, ascending and once
+    /// each. An ID no selection can hold makes it a different one.
+    pub fn is_exactly(&self, selection: &[u32]) -> bool {
+        self.ids().eq(selection.iter().copied())
+    }
+
+    /// The selection as the `selected_capabilities` wire field: strictly ascending. Use
+    /// [`Self::ids`] or [`Self::is_exactly`] where no slice is needed.
+    // By reference: taking `self` would put another copy of the set in every caller's frame.
+    #[allow(clippy::wrong_self_convention)]
+    pub fn to_vec(&self) -> Vec<u32> {
+        self.ids().collect()
+    }
+
+    /// [`Self::to_vec`] as a slice for tests only: each call leaks its list.
+    #[cfg(test)]
+    pub fn as_slice(&self) -> &'static [u32] {
+        self.to_vec().leak()
+    }
+
+    /// The word and mask of `capability`; `None` for an ID no selection can hold.
+    fn bit(capability: u32) -> Option<(usize, u64)> {
+        let id = usize::try_from(capability).ok()?;
+        (id < SELECTABLE_IDS).then_some((id / 64, 1 << (id % 64)))
     }
 
     pub fn contains(&self, capability: u32) -> bool {
-        self.as_slice().binary_search(&capability).is_ok()
+        Self::bit(capability).is_some_and(|(word, mask)| self.bits[word] & mask != 0)
     }
 
     /// Omit one optional enrichment from an observation without changing session negotiation.
     pub(super) fn without_projection(mut self, capability: u32) -> Self {
-        if let Ok(index) = self.as_slice().binary_search(&capability) {
-            self.ids.copy_within(index + 1..self.len, index);
-            self.len -= 1;
-            self.ids[self.len] = 0;
+        if let Some((word, mask)) = Self::bit(capability) {
+            self.bits[word] &= !mask;
         }
         self
     }
@@ -203,7 +256,8 @@ impl SelectedCapabilities {
     /// Fresh admission: the client's `supported` capabilities that `offered` contains and whose
     /// `requires` are all selected, as a closure (a capability whose requirement drops out drops
     /// out too). Unknown and unoffered supported IDs are ignored. `None` when the result would
-    /// not fit the bound, which a test rules out for the production set.
+    /// not fit the bound, which a test rules out for the production set, or holds an offered ID
+    /// no selection can hold, which the compiler rules out for the bundle set.
     pub fn select(offered: &[OfferedCapability], supported: &[u32]) -> Option<Self> {
         let mut candidates: Vec<OfferedCapability> = offered
             .iter()
@@ -230,17 +284,17 @@ impl SelectedCapabilities {
             return None;
         }
         let mut selected = Self::NONE;
-        selected.ids[..ids.len()].copy_from_slice(&ids);
-        selected.len = ids.len();
+        for id in ids {
+            let (word, mask) = Self::bit(id)?;
+            selected.bits[word] |= mask;
+        }
         Some(selected)
     }
 
     /// Resume: the session keeps exactly its original selection. A resume whose `supported` set
     /// lacks a selected capability cannot keep it and is refused (`false`); it never widens.
     pub fn resumable_with(&self, supported: &[u32]) -> bool {
-        self.as_slice()
-            .iter()
-            .all(|capability| supported.contains(capability))
+        self.ids().all(|capability| supported.contains(&capability))
     }
 
     /// Whether a command of `command_type` may be dispatched: a type owned by a capability only

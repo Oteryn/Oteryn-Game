@@ -163,7 +163,7 @@ pub(super) fn prey_service(revision: &str, offer_key: &str) -> bool {
     platform_offer(revision, offer_key).is_some_and(sells_prey)
 }
 
-fn bought(
+pub(super) fn bought(
     purchase: [u8; 16],
     account: [u8; 16],
     character: [u8; 16],
@@ -856,9 +856,8 @@ mod tests {
 
     #[test]
     fn every_service_of_the_catalogue_has_its_own_effect() -> Result<(), &'static str> {
-        let (revision, document) = super::super::PLATFORM_SERVICES
-            .as_ref()
-            .ok_or("service catalogue")?;
+        let revision = super::super::active_catalogue_revision();
+        let document = platform_document(revision).ok_or("active catalogue")?;
         let mut effects = BTreeSet::new();
         let mut services = 0;
         for offer in document["offers"].as_array().ok_or("offers")? {
@@ -878,6 +877,93 @@ mod tests {
         }
         assert!(services > 0);
         assert_eq!(effects.len(), services);
+        Ok(())
+    }
+
+    const PURCHASE: &str = "019b0000-0000-7000-8000-000000000001";
+    const CHARACTER: &str = "019b0000-0000-7000-8000-000000000002";
+
+    fn deliver_intent(revision: &str, offer: &str, grant: &str) -> String {
+        format!(
+            "{{\"contract_version\":1,\"operation_kind\":\"DELIVER\",\
+             \"issuer_authority\":\"OTERYN_PLATFORM_STORE_AUTHORITY\",\"source_revision\":\"1\",\
+             \"operation_id\":\"019b0000-0000-7000-8000-000000000003\",\
+             \"order_id\":\"019b0000-0000-7000-8000-000000000004\",\
+             \"purchase_request_id\":\"{PURCHASE}\",\
+             \"entitlement_id\":\"019b0000-0000-7000-8000-000000000005\",\
+             \"account_id\":\"019b0000-0000-7000-8000-000000000006\",\
+             \"character_id\":\"{CHARACTER}\",\
+             \"world_id\":\"019b0000-0000-7000-8000-000000000007\",\
+             \"product_id\":\"{PRODUCT}\",\"product_version\":\"1\",\"unit_kind\":\"SERVICE\",\
+             \"catalog_revision\":\"{revision}\",\"offer_key\":\"{offer}\",\
+             \"grant_key\":\"{grant}\",\"grant_revision\":\"1\",\"quantity\":1,\
+             \"issued_at_source\":\"1\",\"audience\":\"OTERYN_GAME_STORE\"}}"
+        )
+    }
+
+    const REFUND: &str = "{\"contract_version\":1,\"operation_kind\":\"REVOKE_UNCLAIMED\",\
+        \"issuer_authority\":\"OTERYN_PLATFORM_STORE_AUTHORITY\",\"source_revision\":\"2\",\
+        \"operation_id\":\"019b0000-0000-7000-8000-000000000008\",\
+        \"delivery_operation_id\":\"019b0000-0000-7000-8000-000000000003\",\
+        \"entitlement_id\":\"019b0000-0000-7000-8000-000000000005\",\
+        \"account_id\":\"019b0000-0000-7000-8000-000000000006\",\
+        \"product_id\":\"oteryn.store.character_service\",\"product_version\":\"1\",\
+        \"unit_kind\":\"SERVICE\",\"reversal_reason\":\"REFUND\",\"issued_at_source\":\"2\",\
+        \"audience\":\"OTERYN_GAME_STORE\"}";
+
+    /// The settlement of these codes is proven with PostgreSQL. Here the wire takes
+    /// the intent of every service offer, the worker finds its effect at the listed
+    /// price, and a delivery, a refusal and a refund of it have a receipt.
+    #[test]
+    fn every_service_of_the_catalogue_can_be_delivered_refused_and_refunded() -> Result<(), String>
+    {
+        let revision = super::super::active_catalogue_revision();
+        let document = platform_document(revision).ok_or("active catalogue")?;
+        let encode = |intent: &ServiceIntent, code: ServiceCode| {
+            crate::native_admission_source::store::service::receipt(
+                "oteryn-game/store-consumer",
+                intent,
+                code,
+                "1",
+                "1",
+            )
+            .map_err(|error| format!("{code:?}: {error:?}"))
+        };
+        let mut services = 0;
+        for offer in document["offers"].as_array().ok_or("offers")? {
+            let units = offer["units"].as_array().ok_or("units")?;
+            if units.iter().all(|unit| unit["unit_kind"] != "SERVICE") {
+                continue;
+            }
+            services += 1;
+            let key = offer["offer_key"].as_str().ok_or("offer key")?;
+            let grant = units[0]["grant_key"].as_str().ok_or("grant key")?;
+            let price = offer["unit_price"].as_str().ok_or("price")?;
+            let intent = ServiceIntent::decode(deliver_intent(revision, key, grant).as_bytes())
+                .map_err(|error| format!("{key}: {error:?}"))?;
+            let ServiceRequest::Deliver(delivery) = intent.request() else {
+                return Err(format!("{key}: not a delivery"));
+            };
+            let found = resolve(&intent, delivery)
+                .map_err(|error| format!("{key}: {error:?}"))?
+                .ok_or_else(|| format!("{key} is not sold"))?;
+            assert_eq!(found.price.to_string(), price, "{key}");
+            let sold = effect(key, grant).ok_or_else(|| format!("{key} has no effect"))?;
+            assert_eq!(format!("{:?}", found.effect), format!("{sold:?}"), "{key}");
+            for code in [
+                ServiceCode::Ok,
+                ServiceCode::TargetIneligible,
+                ServiceCode::LineRevoked,
+            ] {
+                encode(&intent, code).map_err(|error| format!("{key}: {error}"))?;
+            }
+        }
+        assert!(services > 0);
+        // A refund names the delivery and not the offer.
+        let refund = ServiceIntent::decode(REFUND.as_bytes()).map_err(|e| format!("{e:?}"))?;
+        for code in [ServiceCode::Ok, ServiceCode::LineAlreadyClaimed] {
+            encode(&refund, code)?;
+        }
         Ok(())
     }
 }

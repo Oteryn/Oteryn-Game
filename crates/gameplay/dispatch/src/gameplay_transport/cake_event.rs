@@ -801,6 +801,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
         }
+        let _writing = self.states.owner_copies.writing(
+            super::owner_copy::Whose::Session(session),
+            super::owner_copy::Part::Worn,
+        );
         if self
             .root
             .record_cake_errand_step(

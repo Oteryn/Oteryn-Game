@@ -143,6 +143,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::gameplay_transport::world_spatial::step_wait_receipts_enabled()
     }
 
+    fn drop_owner_copies(&self, session: GameSessionId) {
+        use crate::gameplay_transport::owner_copy::{Part, Whose};
+        self.states
+            .owner_copies
+            .drop_part(Whose::Session(session), Part::All);
+    }
+
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {
         self.refresh_staff(admitted).await
     }
@@ -2991,6 +2998,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         self.tick_actor_combat(actor, game_session_id).await
+    }
+
+    fn take_rune_cast(&self, game_session_id: GameSessionId) -> bool {
+        self.states.take_rune_cast(game_session_id)
+    }
+
+    async fn settle_cast_rewards(&self, game_session_id: GameSessionId) {
+        self.drain_committed_cast_rewards(game_session_id).await;
     }
 
     async fn reconnect_controller_current(&self, admitted: AdmittedSession) -> bool {

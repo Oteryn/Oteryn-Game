@@ -213,14 +213,10 @@ mod tests {
 
     #[test]
     fn the_v2_price_list_replaces_the_prey_services() -> Result<(), Box<dyn std::error::Error>> {
-        let (_, document) = PLATFORM_SERVICES.as_ref().ok_or("service catalogue")?;
-        let rows = document["offers"].as_array().ok_or("offers")?;
-        let v1 = format!(
-            r#"{{"contract_version":1,"offers":{}}}"#,
-            serde_json::to_string(rows)?
-        );
-        let v2: serde_json::Value =
-            serde_json::from_slice(&v2_price_list(&v1, true).ok_or("v2 price list")?)?;
+        let v1: serde_json::Value = serde_json::from_slice(PLATFORM_CATALOGUE_JSON)?;
+        let rows = v1["offers"].as_array().ok_or("offers")?;
+        let (_, v2) = price_list_pair(true).ok_or("paired price lists")?;
+        let v2: serde_json::Value = serde_json::from_slice(&v2)?;
         let v2 = v2["offers"].as_array().ok_or("offers")?;
         let sold = |list: &[serde_json::Value], key: &str| {
             list.iter().any(|row| row["offer_key"] == key)

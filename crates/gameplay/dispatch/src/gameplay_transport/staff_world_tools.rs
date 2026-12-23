@@ -106,6 +106,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(actor) = admitted.runtime_actor else {
             return true;
         };
+        // Several proof reads in a row found this session absent or terminal.
+        if self
+            .states
+            .owner_copies
+            .session_ended(admitted.game_session_id)
+        {
+            return false;
+        }
         {
             let runtime = self.runtime.lock().await;
             if !runtime

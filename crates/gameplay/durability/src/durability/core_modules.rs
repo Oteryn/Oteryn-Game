@@ -131,6 +131,7 @@ pub mod npc_trade_audit;
 pub mod npc_travel;
 pub mod offline_character;
 pub mod offline_training_state;
+pub mod owner_watch;
 pub mod party_pz_fact;
 pub mod player_trade;
 pub mod premium_activation_latch;
@@ -189,8 +190,9 @@ pub use db::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use db::{
-    with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
-    with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_write_commit_barrier,
+    observe_passes, with_commit_transport_loss, with_single_stalled_commit_response,
+    with_stalled_commit_response, with_stalled_food_mint_response, with_store_commit_ack_loss,
+    with_store_write_commit_barrier,
 };
 pub use db::{
     HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,

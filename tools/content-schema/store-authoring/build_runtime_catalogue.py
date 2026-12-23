@@ -354,7 +354,7 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
     )
     offers = []
     for row in current_offers:
-        kind = "COSMETIC"
+        kind = "SERVICE"
         product = "character_service"
         revision = "1"
         grant = row.get("unlock_key", row["key"])
@@ -365,6 +365,7 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
             revision = item["revision"].removeprefix("definition-r")
         elif preview := row.get("preview"):
             if preview["kind"] in (2, 3):
+                kind = "COSMETIC"
                 product = "outfit_unlock" if preview["kind"] == 2 else "mount_unlock"
         offers.append(
             {

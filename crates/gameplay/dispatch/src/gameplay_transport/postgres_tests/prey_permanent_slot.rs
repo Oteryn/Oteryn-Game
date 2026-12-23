@@ -133,9 +133,9 @@ fn scenario() -> TestResult {
         let operation = bought.operation_id.ok_or("accepted Store operation")?;
         let proof: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_account_prey_unlocks u
-              JOIN store_delivery_receipts s ON s.operation_id = u.store_operation_id
-              JOIN store_receipt_outbox o USING (operation_id)
-              WHERE u.account_id=encode($1,'hex')::uuid AND u.world_id=encode($2,'hex')::uuid
+              JOIN game_store_service_decisions s ON s.operation_id = u.store_operation_id
+              JOIN game_store_service_receipts o USING (operation_id)
+              WHERE s.outcome='COMMITTED' AND u.account_id=encode($1,'hex')::uuid AND u.world_id=encode($2,'hex')::uuid
                 AND u.unlock_kind='PREY_SLOT_PERMANENT' AND u.target=3
                 AND s.operation_id=encode($3,'hex')::uuid AND s.purchase_request_id=encode($4,'hex')::uuid)"
         ).bind(account.as_slice()).bind(world.as_bytes().as_slice()).bind(operation.as_slice())

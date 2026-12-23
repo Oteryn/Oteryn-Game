@@ -3,6 +3,7 @@
 use super::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
+    owner_copy::{Part, Whose},
 };
 use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::dawnport_departure::DepartureOutcome;
@@ -294,6 +295,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(id) = CommandId::new(pending.command.command_id) else {
             return UseOutcome::rejected();
         };
+        // The departure replaces the worn items.
+        let _writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(session), Part::All);
         let result = self
             .root
             .depart_dawnport(

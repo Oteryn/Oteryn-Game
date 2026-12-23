@@ -141,16 +141,19 @@ The owner approved this on 2026-12-22 (decision 1 in chapter 9 of
 logins were admitted at once and the others waited behind them. The unit bounds work for peers nobody has
 authenticated: the processor time of TLS handshakes and entry frames of up to 1 MiB each.
 
-- A fresh or resumed login gives the unit back once the handshake is done and its entry frame is read, if
-  that frame has at most 32 KiB. The largest admission material and capability list fit in that.
+- A connection gives the unit back once the TLS handshake is done. It then waits for its entry frame and
+  reads one of at most 32 KiB without a unit. The largest admission material and capability list fit in that.
 - From there `NET03-PREADMISSION-CONNECTIONS` and the queue of the admission evidence bound the login.
 - The processor time of handshakes is bounded as before. Entry frames retain at most 64 MiB under units and
   8 MiB without one.
-- A larger entry frame, a cast viewer and a World login probe keep the unit until they are answered. They have
-  no queue of their own.
-- A peer has 5 s with a unit for the TLS handshake and the entry frame (`listener.handshake_deadline_ms`,
-  5000 when it is absent). It had the whole entry deadline before, 20 s in the node configuration, so 64
-  silent peers could stop every login for that long. The entry deadline still covers the wait for the unit.
+- A larger entry frame takes a unit again before its buffer is allocated. A cast viewer and a World login
+  probe take one again once their frame is read. All three keep it until they are answered: they have no
+  queue of their own.
+- A peer has 5 s with a unit for the TLS handshake, and 5 s for the body of a larger entry frame
+  (`listener.handshake_deadline_ms`, 5000 when it is absent). It had the whole entry deadline before, 20 s in
+  the node configuration, so 64 silent peers could stop every login for that long. The entry deadline still
+  covers everything up to the read frame: the waits for a unit, the handshake and a peer that stays silent
+  after it.
 - A login checks the signature, bindings and times of its grant in memory before its first database read,
   while the node has a trust answer about the key that is younger than 2 s.
 - Without such an answer the database read comes first. The key comes from Platform and the key id in a grant

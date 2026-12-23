@@ -379,7 +379,6 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
             from.as_bytes()
         }),
         fail_before_debit: interruption == InterruptedCheckout::Unfunded,
-        unit_kind_override: Some("COSMETIC"),
         ..Ledger::default()
     }));
     owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(

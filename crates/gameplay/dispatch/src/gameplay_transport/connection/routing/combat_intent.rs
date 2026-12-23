@@ -35,7 +35,7 @@ pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
 ) -> Dispatch {
     // Both fight-mode commands share ATTACK0-RL-02; alternating them cannot bypass the rate.
     let mut rate = admitted.continuity.combat.mode_intents;
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let dispatch = if !rate.admit(tokio::time::Instant::now()) {
         refusal(selected, Vec::new(), RefusalDetail::RateLimited)
     } else if let Ok(modes) = oteryn_protocol_oteryn::pvp_expert::decode_expert_fight_modes(command.payload) {
@@ -71,7 +71,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
 ) -> Dispatch {
     let mut rate = admitted.continuity.combat.target_intents;
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let dispatch = if !rate.admit(tokio::time::Instant::now()) {
         refusal(selected, Vec::new(), RefusalDetail::RateLimited)
     } else if let Ok(target) = decode_attack_target_intent(command.payload) {

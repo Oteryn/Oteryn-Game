@@ -595,7 +595,7 @@ async fn lock_carried_text_item(
         "SELECT item_instance_id::text FROM game_item_instances \
           WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) \
             AND world_id=encode($2,'hex')::uuid AND lifecycle=1 AND quantity=1 \
-          ORDER BY item_instance_id FOR UPDATE",
+          ORDER BY game_item_instances.item_instance_id FOR UPDATE",
     )
     .bind(sqlx::types::Json(&items))
     .bind(world.as_bytes().as_slice())

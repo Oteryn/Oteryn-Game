@@ -205,40 +205,17 @@ pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'st
 
 /// Every Platform catalogue this build knows, the active one first.
 fn platform_documents() -> impl Iterator<Item = (&'static str, &'static serde_json::Value)> {
-    let known = PLATFORM_OFFERS
+    PLATFORM_OFFERS
         .iter()
         .map(|document| (PLATFORM_REVISION.as_str(), document))
         .chain(
             PLATFORM_PREDECESSORS
                 .iter()
                 .map(|(revision, document)| (revision.as_str(), document)),
-        );
-    #[cfg(test)]
-    let known = known.chain(
-        PLATFORM_SERVICES
-            .iter()
-            .map(|(revision, document)| (revision.as_str(), document)),
-    );
-    known
+        )
 }
 
-/// The active catalogue with its services sold as the unit kind `SERVICE`.
-#[cfg(test)]
-pub(super) static PLATFORM_SERVICES: LazyLock<Option<(String, serde_json::Value)>> =
-    LazyLock::new(|| {
-        let mut document = PLATFORM_OFFERS.clone()?;
-        for offer in document["offers"].as_array_mut()? {
-            for unit in offer["units"].as_array_mut()? {
-                if unit["product_id"] == crate::native_admission_source::store::service::PRODUCT {
-                    unit["unit_kind"] = "SERVICE".into();
-                }
-            }
-        }
-        let revision = platform_revision(&serde_json::to_vec(&document).ok()?);
-        Some((revision, document))
-    });
-
-fn platform_document(revision: &str) -> Option<&'static serde_json::Value> {
+pub(super) fn platform_document(revision: &str) -> Option<&'static serde_json::Value> {
     platform_documents().find_map(|(known, document)| (known == revision).then_some(document))
 }
 
@@ -302,23 +279,7 @@ pub(super) fn active_catalogue_revision() -> &'static str {
 static BLESSING_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> =
     LazyLock::new(RuntimeCatalogue::from_blessings);
 
-#[cfg(test)]
-tokio::task_local! {
-    /// Sell the ordinary offers of `PLATFORM_SERVICES` in this task.
-    pub(in crate::gameplay_transport) static SELL_SERVICES: ();
-}
-
-#[cfg(test)]
-static SERVICE_CATALOGUE: LazyLock<Option<RuntimeCatalogue>> = LazyLock::new(|| {
-    let (revision, _) = PLATFORM_SERVICES.as_ref()?;
-    RuntimeCatalogue::from_json_with_revision(ITEM_CATALOGUE_JSON, Some(revision))
-});
-
 fn catalogue_for_key(key: &str) -> Option<&'static RuntimeCatalogue> {
-    #[cfg(test)]
-    if SELL_SERVICES.try_with(|()| ()).is_ok() {
-        return SERVICE_CATALOGUE.as_ref();
-    }
     if key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         BLESSING_CATALOGUE.as_ref()
     } else if crate::content::store_cosmetics::offer(key).is_some() {
@@ -436,7 +397,7 @@ pub(super) const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, 
 pub(super) fn refused(admitted: AdmittedSession, reason: RefusalDetail) -> (CommandStatus, Vec<u8>) {
     let selected = admitted.continuity.selected_capabilities;
     let mut payload = Vec::new();
-    append_command_refusal_detail(&mut payload, selected.as_slice(), reason);
+    append_command_refusal_detail(&mut payload, &selected.to_vec(), reason);
     (CommandStatus::Rejected, payload)
 }
 
@@ -447,7 +408,7 @@ pub(super) async fn execute(
     command_type: u32,
     payload: &[u8],
 ) -> (CommandStatus, Vec<u8>) {
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let reject = |reason| refused(admitted, reason);
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
@@ -987,7 +948,7 @@ async fn purchase_retained_or_new(
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };
     if let Some(result) =
-        service_session::decided(owner, account, *fence.character_id.as_bytes(), request).await?
+        service_session::repeated(owner, admitted, catalogue, request, customization.as_ref()).await?
     {
         service_session::first_prey_list(owner, admitted, &request.offer_key, &result).await;
         return Some(result);
@@ -1032,7 +993,29 @@ async fn purchase_retained_or_new(
         Some(catalogue)
     };
     let Some(catalogue) = retained else {
-        return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+        // A request that the journal holds may be paid. It is no stale quote.
+        let held = owner.root.has_store_purchase_request(
+            request.purchase_request_id, account, *fence.character_id.as_bytes(),
+        ).await.inspect_err(purchase_recovery::flag).ok()?;
+        if !held {
+            return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+        }
+        // Only a refusal of Platform is final here: nothing was debited.
+        let confirmed = rules::PurchaseStoreOffer {
+            purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).ok()?,
+            account_id: crate::domain::AccountId::from_bytes(account).ok()?,
+            character_id: fence.character_id,
+            offer_key: request.offer_key.clone(),
+            catalog_revision: request.catalog_revision.clone(),
+            price: request.price,
+            currency: rules::CurrencyKind::TibiaCoin,
+        };
+        let saved = owner.root.read_store_purchase_answer(PurchaseRequest {
+            purchase_request_id: request.purchase_request_id, account_id: account,
+            character_id: *fence.character_id.as_bytes(), binding: confirmed.binding_digest().into(),
+        }).await.inspect_err(purchase_recovery::flag).ok()??;
+        let code = serde_json::from_slice::<RetainedAnswer>(&saved).ok()?.code()?;
+        return (code != wire::StorePurchaseCode::Accepted).then(|| refusal(code));
     };
     let cosmetic = crate::content::store_cosmetics::offer(&request.offer_key);
     if let Some(offer) = cosmetic {
@@ -1906,9 +1889,12 @@ pub(super) async fn execute_with_catalogue<'a>(
             catalogue.rules.revision() != request.catalog_revision
                 || catalogue.rules.offer(&request.offer_key).is_none()
         })
-        && let Some(result) = services::resume_old_quote(owner, admitted, &request, command_id).await
     {
-        return purchase_reply(admitted, &result);
+        match services::resume_old_quote(owner, admitted, &request, command_id).await {
+            Some(Some(result)) => return purchase_reply(admitted, &result),
+            Some(None) => {}
+            None => return REJECTED,
+        }
     }
     let Some(catalogue) = catalogue else {
         return REJECTED;

@@ -25,7 +25,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let mut payload = Vec::new();
                 append_command_refusal_detail(
                     &mut payload,
-                    admitted.continuity.selected_capabilities.as_slice(),
+                    &admitted.continuity.selected_capabilities.to_vec(),
                     reason,
                 );
                 Dispatch::Reply(CommandStatus::Rejected, payload)

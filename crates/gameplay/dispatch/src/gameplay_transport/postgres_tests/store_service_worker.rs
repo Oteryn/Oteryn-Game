@@ -4,8 +4,10 @@
 #![allow(clippy::expect_used)]
 
 use super::TestResult;
-use super::fixture::{Harness, debug, id, run};
-use super::store_service_fixtures::{OFFER, PRICE, Platform, Unit, buyer, revision, wildcards};
+use super::fixture::{Harness, debug, id};
+use super::store_service_fixtures::{
+    OFFER, PRICE, Platform, Unit, buyer, case, revision, wildcards,
+};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::gameplay_transport::store::service_worker::{Worker, forget_conflict};
 use crate::gameplay_transport::{
@@ -419,23 +421,6 @@ async fn restore(h: &Harness) -> TestResult {
     assert_eq!(platform.receipts().len(), 4);
     eprintln!("STORE_SERVICE_RESTORE_CASE_COMPLETED");
     Ok(())
-}
-
-fn case(
-    tag: &'static str,
-    exercise: impl AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
-) -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::kill_reward_e2e_fixtures::scenario_thread::run(tag, move || {
-        run(async move |admin| {
-            let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
-            let result = exercise(&harness).await;
-            harness.cleanup().await?;
-            result
-        })
-    })
 }
 
 #[test]

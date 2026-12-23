@@ -59,7 +59,7 @@ pub(in crate::durability::item_decay_retire) async fn admit_ground(
         "SELECT item_instance_id::text,parent_item_instance_id::text,
                 corpse_ordinal::text,source_ordinal::text,depth
          FROM game_corpse_retirement_entries(encode($1,'hex')::uuid)
-         ORDER BY corpse_ordinal,depth DESC,item_instance_id LIMIT 1",
+         ORDER BY game_corpse_retirement_entries.corpse_ordinal,depth DESC,game_corpse_retirement_entries.item_instance_id LIMIT 1",
     )
     .bind(step.corpse_item_instance_id.as_slice())
     .fetch_optional(&mut **tx)
