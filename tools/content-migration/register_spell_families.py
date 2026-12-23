@@ -756,6 +756,22 @@ def crystal_area_rune_bounds(generated):
     return current_sources.with_catalog(generated, catalog)
 
 
+def global_group_cooldowns(generated):
+    # TibiaWiki Mass Spirit Mend `cooldowngroup` = 2 and Crystal
+    # data/scripts/spells/healing/mass_spirit_mend.lua groupCooldown(2 * 1000);
+    # the accepted Canary model carries 1 second.
+    catalog = json.loads(generated[spell_import.CATALOG])
+    (spell,) = (
+        entry["bundle"]["spell"]
+        for entry in catalog["bundles"]
+        if entry["bundle"]["spell"]["identity"]["key"]
+        == "candidate:spell/mass_spirit_mend"
+    )
+    (group,) = (row for row in spell["groups"] if row["group"] == "healing")
+    group["cooldown_ms"] = 2000
+    return current_sources.with_catalog(generated, catalog)
+
+
 def _outputs(
     root: Path = ROOT,
     *,
@@ -775,6 +791,7 @@ def _outputs(
 
     generated = compose(root, baseline, generated)
     generated = crystal_area_rune_bounds(generated)
+    generated = global_group_cooldowns(generated)
     import engenc2_fugue_profile
 
     engenc2_fugue_profile.admit(root, generated, spell_import.canonical_bytes)
