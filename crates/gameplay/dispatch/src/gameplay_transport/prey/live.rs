@@ -241,8 +241,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     ) -> Option<Vec<PreyCheckpointBatch>> {
         let budget = AdmissionRetryBudget::for_command(self.root);
-        if !self.prey_checkpoint_ready(session, permit, &budget).await {
-            return None;
+        match self.prey_checkpoint_ready(session, permit, &budget).await {
+            Ok(true) => {}
+            Ok(false) => return None,
+            Err(error) => {
+                // The command has issued nothing yet: a busy holder parks it.
+                super::super::flag_checkout(error);
+                return None;
+            }
         }
         self.states.spell_states.lock().await.prey.iter()
             .find(|prey| prey.session == session)
@@ -282,7 +288,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         budget: &AdmissionRetryBudget<'_>,
     ) -> bool {
-        if !self.prey_checkpoint_ready(session, permit, budget).await {
+        if !matches!(
+            self.prey_checkpoint_ready(session, permit, budget).await,
+            Ok(true)
+        ) {
             return false;
         }
         // First reconcile a retained attempt, then persist any hunting accumulated meanwhile.
@@ -309,30 +318,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         budget: &AdmissionRetryBudget<'_>,
-    ) -> bool {
+    ) -> Result<bool, crate::durability::DurabilityError> {
         if permit
             .check_channel(self.world_id, self.channel_id)
             .is_err()
         {
-            return false;
+            return Ok(false);
         }
-        let Ok(Some(fence)) = budget
+        let Some(fence) = budget
             .retry_durability("prey_checkpoint_fence", || {
                 self.current_quest_fence_durable(session)
             })
-            .await
+            .await?
         else {
-            return false;
+            return Ok(false);
         };
         // A bonus mutation must not reprice an already captured party reward. The lane
         // prevents new deaths until the mutation and its live projection are installed.
-        !self
+        Ok(!self
             .states
             .attack
             .lock()
             .await
             .kills()
-            .blocks_prey(fence.character_id.as_bytes())
+            .blocks_prey(fence.character_id.as_bytes()))
     }
 
     async fn flush_prey_once(
