@@ -219,8 +219,9 @@ fn npc(
             .await
         };
         let before = experience().await?;
+        let mut replies = Vec::new();
         for (i, word) in std::iter::once(&"hi").chain(words).enumerate() {
-            super::qengine_rewards_fixtures::talk(
+            let outcome = super::qengine_rewards_fixtures::talk_outcome(
                 &mut owner,
                 &mut admitted,
                 npc,
@@ -228,9 +229,18 @@ fn npc(
                 word,
             )
             .await?;
+            replies.push((
+                *word,
+                outcome.disposition,
+                outcome.conversation.map(|conversation| conversation.lines),
+            ));
         }
         if let Some((item, count)) = item {
-            assert_eq!(quantity(&h, item).await?, count, "{name} reward {item}");
+            assert_eq!(
+                quantity(&h, item).await?,
+                count,
+                "{name} reward {item}: {replies:?}"
+            );
         }
         assert_eq!(
             super::classic_quests_fixtures::progress(
