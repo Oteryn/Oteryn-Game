@@ -614,6 +614,22 @@ async fn imbuement_journey(
     required.push((3043, u32::try_from(recipe.apply_gold.div_ceil(10_000))?));
     character_prep::grant_items(client, &required).await?;
     relogin_starter(client, clients).await?;
+    *step = "seed-shrine-knowledge";
+    character_prep::declare_seeded(
+        "I16",
+        "forgotten-knowledge-tomes",
+        "every shrine imbuement needs the quest tomes",
+    );
+    harness_support::asserted_logout(client, clients.url).await?;
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        "oteryn:quest.forgotten_knowledge_quest",
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+        1,
+    )
+    .await?;
+    *client = connect_world(clients, 0x79).await?;
     *step = "check-imbuement-fee";
     full_e2ef7::earn_gold(client, world, recipe.apply_gold).await?;
     *step = "inspect-applied-imbuement";
