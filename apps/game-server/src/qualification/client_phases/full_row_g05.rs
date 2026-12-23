@@ -77,6 +77,11 @@ pub(super) async fn client_library_tests(
             .stderr(file)
             .spawn()?,
     );
+    // A cold client build passes no check for minutes; `timeout` above is its only bound.
+    verdict::Harness::global().bounded_wait(
+        tokio::time::Instant::now() + Duration::from_secs(900),
+        "client-tests",
+    );
     let status = loop {
         if let Some(status) = cargo.0.try_wait()? {
             break status;
