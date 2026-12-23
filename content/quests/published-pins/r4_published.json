@@ -1912,6 +1912,13 @@
     },
     {
       "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.braindeath_quest",
+      "unit": "8d8ea321374b01ddba4e073076959274c1d7d5bf03bb32d73240a50ec871c227",
+      "train": "29b59c360e6da7f263a138af49af51a82839db0295fa2d0c5f0415af76bf0d12",
+      "note": "The coffin callback leaves the bag to the chest claim."
+    },
+    {
+      "kind": "content_train_successor",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "unit": "7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2",
       "train": "522d59374b1591140aefe1800fe65ea0de74a5395f9ce1be29cffeddfa96fa31",
