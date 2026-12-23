@@ -165,7 +165,7 @@ pub(super) async fn assert_peer_position_available(
             );
             let waited = std::time::Instant::now();
             let lane = if matches!(contention, Contention::QueuedOwnerSlowRead) {
-                // The table stays locked: only the pass deadline can end the read.
+                // The table stays locked: only a deadline can end the read, at most that of its pass.
                 let lane = queued.await.map_err(|_| "queued lane owner")?;
                 let waited = waited.elapsed();
                 assert!(
@@ -188,10 +188,24 @@ pub(super) async fn assert_peer_position_available(
                 .await?;
         queued?;
         if matches!(contention, Contention::QueuedOwnerSlowRead) {
-            // A read that never answered may refuse this one step.
-            return Ok(());
+            // The stuck read refuses this one step. It moved nothing, so the walk repeats it.
+            assert_ne!(outcome.0.disposition, StepDisposition::Moved);
+            assert_eq!(player_health(owner, actor, session).await?, before);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let again = owner
+                        .ordinary_paced_step(actor, session, StepDirection::West, None, None)
+                        .await;
+                    if again.0.disposition == StepDisposition::Moved {
+                        break again;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?
+        } else {
+            outcome
         }
-        outcome
     } else if matches!(contention, Contention::Tile) {
         let mut blocker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")

@@ -3064,8 +3064,8 @@ impl IssuedSemanticPass {
     /// A pass driven inside its caller's task sends each statement only when that task is polled
     /// again. The Channel's task also computes creature turns, so the one holder stood idle
     /// between two statements. As its own task the read keeps the holder for its statements only.
-    /// It finishes even when the caller is cancelled, so a write, whose outcome the caller has to
-    /// learn, must not use it.
+    /// It goes on when the caller is cancelled and then keeps the holder until it ends, at most
+    /// until its pass deadline. A write, whose outcome the caller has to learn, must not use it.
     pub(super) async fn run_read_as_task<T, F>(self, operation: F) -> Result<T, DurabilityError>
     where
         T: Send + 'static,
