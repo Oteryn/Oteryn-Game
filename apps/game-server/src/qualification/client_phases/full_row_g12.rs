@@ -16,7 +16,8 @@ use oteryn_protocol_oteryn::{weapon_proficiency as catalogue, weapon_proficiency
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "proficiency-state-and-perk-selected".to_owned()),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
@@ -146,13 +147,46 @@ fn profile_binding() -> TestResult<(String, String)> {
     ))
 }
 
-/// Write the track a training write leaves: receipt, line, row and the Character revision.
-/// The database's own constraint triggers check the chain at commit.
-async fn seed_experience(
-    clients: &SeamClients<'_>,
+/// The binding the writer stores for this training line. The retained read recomputes it and
+/// refuses the whole history when it differs.
+fn training_binding(
+    character: &[u8],
+    occurrence: &[u8],
+    definition: &str,
+    revision: &str,
     levels: usize,
     progress: u32,
-) -> TestResult {
+    original_revision: u64,
+) -> TestResult<[u8; 33]> {
+    use crate::domain::{CharacterId, CharacterRevision};
+    use crate::durability::character_proficiency::{
+        DurableProficiencyState, ProficiencyCause, ProficiencyChangeRequest,
+        ProficiencyLineCandidate, ProficiencyOccurrence,
+    };
+    let state = |experience: u64| {
+        DurableProficiencyState::new(WEAPON, definition, revision, experience, vec![None; levels])
+    };
+    let request = ProficiencyChangeRequest::new(
+        ProficiencyOccurrence::from_bytes(occurrence.try_into()?)?,
+        ProficiencyCause::Training,
+        vec![ProficiencyLineCandidate::new(
+            ProficiencyCause::Training,
+            state(0)?,
+            state(u64::from(progress))?,
+        )?],
+        None,
+        [0; 32],
+    )?;
+    let character = CharacterId::from_bytes(character.try_into()?)
+        .map_err(|_| "step=seed observed=invalid-character-id")?;
+    let original = CharacterRevision::new(original_revision)
+        .map_err(|_| "step=seed observed=invalid-character-revision")?;
+    Ok(request.command_binding(character, original))
+}
+
+/// Write the track a training write leaves: receipt, line, row and the Character revision.
+/// The database's own constraint triggers check the chain at commit.
+async fn seed_experience(clients: &SeamClients<'_>, levels: usize, progress: u32) -> TestResult {
     let (definition, revision) = profile_binding()?;
     wait_character_released(clients, 1).await?;
     let character = clients.characters[1].as_slice();
@@ -162,10 +196,24 @@ async fn seed_experience(
     let occurrence: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())")
         .fetch_one(&mut *tx)
         .await?;
+    let original: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+        .bind(character)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or("step=seed observed=no-progression-state")?;
+    let command_binding = training_binding(
+        character,
+        &occurrence,
+        &definition,
+        &revision,
+        levels,
+        progress,
+        original.parse()?,
+    )?;
     let receipt = sqlx::query("INSERT INTO game_character_proficiency_receipts(proficiency_occurrence_id,character_id,original_character_revision,committed_character_revision,cause,command_binding,policy_digest,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at) SELECT encode($2,'hex')::uuid,character_id,character_revision,character_revision+1,'training',$3,$4,level,level,total_experience,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,1 FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
         .bind(character)
         .bind(occurrence.as_slice())
-        .bind(b"G12 weapon experience fixture".as_slice())
+        .bind(command_binding.as_slice())
         .bind([0_u8; 32].as_slice())
         .execute(&mut *tx)
         .await?;
@@ -263,7 +311,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
 
     let mut fresh = connect_world(clients, 0x73).await?;
-    let durable = verdict::observe(durable_selection(&mut fresh, definition, experience, revision)).await;
+    let durable = verdict::observe(durable_selection(
+        &mut fresh, definition, experience, revision,
+    ))
+    .await;
     let closed = verdict::observe(finish(&mut fresh)).await;
     durable?;
     closed
