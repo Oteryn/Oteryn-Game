@@ -244,9 +244,9 @@ pub(super) fn category(
         );
         let arrow = if page == current {
             commands.entity(entity).try_insert(bevy::ui::Checked);
-            Some("▸")
+            Some("►")
         } else {
-            (!expanded && pages.len() > 1).then_some("▾")
+            (!expanded && pages.len() > 1).then_some("▼")
         };
         if let Some(arrow) = arrow {
             let mark = commands
@@ -396,8 +396,8 @@ pub(super) fn page(
             commands,
             parent,
             skins,
-            "Choose which control buttons are shown, and their order, with the Manage Buttons \
-             button beside them in the sidebar.",
+            "In a world, choose which control buttons are shown, and their order, with the Edit \
+             (Manage Buttons) button beside them in the sidebar.",
         );
     }
     if page == Page::Screenshots {

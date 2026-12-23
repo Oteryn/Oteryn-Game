@@ -351,7 +351,7 @@ fn navigation(app: &mut App) -> Result<Vec<(Page, String)>, Box<dyn std::error::
             .map_or(String::new(), |text| text.0.clone());
         assert_eq!(
             world.get::<bevy::ui::Checked>(button).is_some(),
-            arrow == "▸",
+            arrow == "►",
             "only the open page is checked: {page:?}"
         );
         shown.push((*page, arrow));
@@ -373,14 +373,14 @@ fn only_the_category_of_the_open_page_is_expanded() -> Result<(), Box<dyn std::e
     assert_eq!(
         navigation(&mut app)?,
         entries(&[
-            (Controls, "▸"),
+            (Controls, "►"),
             (GeneralHotkeys, ""),
             (ActionBarHotkeys, ""),
             (CustomHotkeys, ""),
-            (Interface, "▾"),
-            (Graphics, "▾"),
-            (Sound, "▾"),
-            (Misc, "▾"),
+            (Interface, "▼"),
+            (Graphics, "▼"),
+            (Sound, "▼"),
+            (Misc, "▼"),
         ])
     );
     open(&mut app, Interface)?;
@@ -388,27 +388,27 @@ fn only_the_category_of_the_open_page_is_expanded() -> Result<(), Box<dyn std::e
     assert_eq!(
         navigation(&mut app)?,
         entries(&[
-            (Controls, "▾"),
+            (Controls, "▼"),
             (Interface, ""),
             (Hud, ""),
             (Console, ""),
             (GameWindow, ""),
             (ActionBars, ""),
-            (Shortcuts, "▸"),
-            (Graphics, "▾"),
-            (Sound, "▾"),
-            (Misc, "▾"),
+            (Shortcuts, "►"),
+            (Graphics, "▼"),
+            (Sound, "▼"),
+            (Misc, "▼"),
         ])
     );
     open(&mut app, Misc)?;
     assert_eq!(
         navigation(&mut app)?,
         entries(&[
-            (Controls, "▾"),
-            (Interface, "▾"),
-            (Graphics, "▾"),
-            (Sound, "▾"),
-            (Misc, "▸"),
+            (Controls, "▼"),
+            (Interface, "▼"),
+            (Graphics, "▼"),
+            (Sound, "▼"),
+            (Misc, "►"),
             (Gameplay, ""),
             (Screenshots, ""),
             (Help, ""),
@@ -430,7 +430,7 @@ fn only_the_category_of_the_open_page_is_expanded() -> Result<(), Box<dyn std::e
     assert_eq!(
         navigation(&mut app)?,
         entries(&[
-            (Basic, "▸"),
+            (Basic, "►"),
             (GeneralHotkeys, ""),
             (Shortcuts, ""),
             (Help, ""),
@@ -577,16 +577,24 @@ fn action_bar_hotkey_reset_keeps_the_general_bindings() -> Result<(), Box<dyn st
 #[test]
 fn a_line_separates_the_footer_from_the_page() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = options_page(Page::Controls)?;
-    let (line, parent) = app
-        .world_mut()
-        .query::<(Entity, &Name, &ChildOf)>()
-        .iter(app.world())
-        .find_map(|(entity, name, parent)| {
-            (name.as_str() == "options.footer.line").then_some((entity, parent.parent()))
-        })
-        .ok_or("footer line")?;
-    let children = app.world().get::<Children>(parent).ok_or("panel")?;
+    let named = |app: &mut App, id: &str| {
+        app.world_mut()
+            .query::<(Entity, &Name, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(entity, name, parent)| {
+                (name.as_str() == id).then_some((entity, parent.parent()))
+            })
+            .ok_or_else(|| format!("missing {id}"))
+    };
+    let (line, panel) = named(&mut app, "options.footer.line")?;
+    let (_, footer) = named(&mut app, "options.ok")?;
+    let children = app.world().get::<Children>(panel).ok_or("panel")?;
     let children = children.iter().collect::<Vec<_>>();
-    assert_eq!(children.iter().rev().nth(1), Some(&line));
+    let at = children.iter().position(|child| *child == line);
+    assert_eq!(
+        at.and_then(|at| children.get(at + 1)),
+        Some(&footer),
+        "the line sits directly above the footer"
+    );
     Ok(())
 }
