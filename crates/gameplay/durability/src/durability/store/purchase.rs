@@ -260,17 +260,52 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// The World that a retained request named to Platform. A row from before it was
+    /// kept, and the row of an item purchase, has none.
+    pub async fn store_checkout_world(
+        &self,
+        purchase_request_id: [u8; 16],
+    ) -> Result<Option<[u8; 16]>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let world: Option<Option<sqlx::types::Uuid>> = sqlx::query_scalar(
+                        "SELECT checkout_world_id FROM store_purchase_requests \
+                         WHERE purchase_request_id=$1",
+                    )
+                    .bind(sqlx::types::Uuid::from_bytes(purchase_request_id))
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(world.flatten().map(|world| *world.as_bytes())))
+                })
+            })
+            .await?
+    }
+
     /// Retain the first immutable purchase binding; retries return its saved answer.
     pub async fn record_purchase_request(
         &self,
         request: PurchaseRequest,
     ) -> Result<PurchaseRequestState, StoreDurabilityError> {
+        self.record_purchase_checkout(request, None).await
+    }
+
+    /// As [`Self::record_purchase_request`]; a new row keeps the World that the
+    /// request names to Platform.
+    pub async fn record_purchase_checkout(
+        &self,
+        request: PurchaseRequest,
+        world: Option<[u8; 16]>,
+    ) -> Result<PurchaseRequestState, StoreDurabilityError> {
         request.validate()?;
+        let world = world.map(sqlx::types::Uuid::from_bytes);
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let state = match record_request(&mut tx, &request).await {
+                    let state = match record_request_at(&mut tx, &request, world).await {
                         Ok(state) => state,
                         Err(error) => return Ok(Err(error)),
                     };
@@ -319,20 +354,21 @@ impl DurabilityRoot {
             request,
             answer,
             history,
-            Some((recovery, node.clone(), fence)),
+            Some((recovery, Some((node.clone(), fence)))),
         )
         .await
     }
 
-    async fn retain_store_answer(
+    /// `authority` without a session belongs to a worker: it proves only the
+    /// recovery generation.
+    pub(super) async fn retain_store_answer(
         &self,
         request: PurchaseRequest,
         answer: Vec<u8>,
         history: Option<StorePurchaseHistoryEntry>,
         authority: Option<(
             CharacterRecoveryFenceV1,
-            NodeIncarnationProof,
-            CurrentCharacterGameplayFence,
+            Option<(NodeIncarnationProof, CurrentCharacterGameplayFence)>,
         )>,
     ) -> Result<Vec<u8>, StoreDurabilityError> {
         request.validate()?;
@@ -355,11 +391,13 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if let Some((recovery, node, fence)) = authority {
+                    if let Some((recovery, session)) = authority {
                         assert_recovery_fence(&mut tx, &recovery).await?;
                         lock_admission_relations(&mut tx).await?;
                         lock_request(&mut tx, &request).await?;
-                        if !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                        if let Some((node, fence)) = session
+                            && !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await?
+                        {
                             return Ok(Err(StoreDurabilityError::AuthorityRejected));
                         }
                     } else {
@@ -379,34 +417,7 @@ impl DurabilityRoot {
                         }
                         Ok(PurchaseRequestState::Answered(_)) => {}
                         Ok(PurchaseRequestState::Sent) => {
-                            sqlx::query(
-                                "UPDATE store_purchase_requests SET state=2, answer=$2 \
-                                 WHERE purchase_request_id=encode($1,'hex')::uuid AND state=1",
-                            )
-                            .bind(request.purchase_request_id.as_slice())
-                            .bind(&answer)
-                            .execute(&mut *tx)
-                            .await?;
-                            if let Some(entry) = history.as_ref() {
-                                sqlx::query(
-                                    "INSERT INTO game_store_purchase_history \
-                                     (purchase_request_id,account_id,character_id,order_id,offer_key, \
-                                     catalog_revision,price,currency,purchased_at_ms) VALUES \
-                                     (encode($1,'hex')::uuid,encode($2,'hex')::uuid, \
-                                     encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,$8, \
-                                     floor(extract(epoch FROM statement_timestamp())*1000)::bigint)",
-                                )
-                                .bind(request.purchase_request_id.as_slice())
-                                .bind(request.account_id.as_slice())
-                                .bind(request.character_id.as_slice())
-                                .bind(entry.order_id.as_slice())
-                                .bind(&entry.offer_key)
-                                .bind(&entry.catalog_revision)
-                                .bind(entry.price as i64)
-                                .bind(&entry.currency)
-                                .execute(&mut *tx)
-                                .await?;
-                            }
+                            store_answer(&mut tx, &request, &answer, history.as_ref()).await?;
                         }
                         Err(error) => return Ok(Err(error)),
                     }
@@ -430,6 +441,7 @@ impl DurabilityRoot {
                         for sql in [
                             "DELETE FROM game_prey_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
                             "DELETE FROM game_charm_expansion_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+                            "DELETE FROM game_store_service_purchases WHERE purchase_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND operation_id IS NULL",
                         ] {
                             sqlx::query(sql).bind(request.purchase_request_id.as_slice())
                                 .bind(request.character_id.as_slice()).execute(&mut *tx).await?;
@@ -485,15 +497,63 @@ pub(super) async fn assert_character_purchase_fence(
         && account_matches(tx, fence, &request.account_id).await?)
 }
 
+/// Answer a sent request once, with its optional immutable display row.
+pub(super) async fn store_answer(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+    answer: &[u8],
+    history: Option<&StorePurchaseHistoryEntry>,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "UPDATE store_purchase_requests SET state=2, answer=$2 \
+         WHERE purchase_request_id=encode($1,'hex')::uuid AND state=1",
+    )
+    .bind(request.purchase_request_id.as_slice())
+    .bind(answer)
+    .execute(&mut **tx)
+    .await?;
+    if let Some(entry) = history {
+        sqlx::query(
+            "INSERT INTO game_store_purchase_history \
+             (purchase_request_id,account_id,character_id,order_id,offer_key, \
+             catalog_revision,price,currency,purchased_at_ms) VALUES \
+             (encode($1,'hex')::uuid,encode($2,'hex')::uuid, \
+             encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,$8, \
+             floor(extract(epoch FROM statement_timestamp())*1000)::bigint)",
+        )
+        .bind(request.purchase_request_id.as_slice())
+        .bind(request.account_id.as_slice())
+        .bind(request.character_id.as_slice())
+        .bind(entry.order_id.as_slice())
+        .bind(&entry.offer_key)
+        .bind(&entry.catalog_revision)
+        .bind(entry.price as i64)
+        .bind(&entry.currency)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn record_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,
+) -> Result<PurchaseRequestState, StoreDurabilityError> {
+    record_request_at(tx, request, None).await
+}
+
+/// `world` is the World that the request names to Platform. A repeat names it
+/// again, also after the Character moved.
+pub(super) async fn record_request_at(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &PurchaseRequest,
+    world: Option<sqlx::types::Uuid>,
 ) -> Result<PurchaseRequestState, StoreDurabilityError> {
     lock_request(tx, request).await?;
     if let Some(state) = read_request(tx, request).await? {
         return Ok(state);
     }
-    insert_request(tx, request).await?;
+    insert_request_with_checkout_world(tx, request, world).await?;
     Ok(PurchaseRequestState::Sent)
 }
 
@@ -547,7 +607,8 @@ pub(super) async fn read_request(
     Ok(None)
 }
 
-/// Insert only after checking the binding under the purchase advisory lock.
+/// Insert only after checking the binding under the purchase advisory lock. An
+/// item purchase keeps no checkout World.
 pub(super) async fn insert_request(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request: &PurchaseRequest,

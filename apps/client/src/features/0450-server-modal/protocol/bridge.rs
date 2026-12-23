@@ -22,12 +22,15 @@ pub(in crate::play) struct SharedModal {
     revision: u64,
     pub(super) panel: Panel,
     queued: bool,
+    /// An answer was just refused: the driver asks again at once instead of at the next poll.
+    query_now: bool,
 }
 impl SharedModal {
     pub(in crate::play) fn clear(&mut self) {
         self.revision = self.revision.saturating_add(1);
         self.panel = Panel::default();
         self.queued = false;
+        self.query_now = false;
     }
 
     pub(in crate::play) fn is_active(&self) -> bool {
@@ -68,7 +71,10 @@ impl Driver {
     pub(in crate::play) fn drive_registered(&mut self) {
         let Some(shared) = &self.shared else { return };
         let mut mailbox = lock(shared);
-        if self.next_query <= tokio::time::Instant::now() && !mailbox.logout_pending() {
+        if (mailbox.server_modal.query_now || self.next_query <= tokio::time::Instant::now())
+            && !mailbox.logout_pending()
+        {
+            mailbox.server_modal.query_now = false;
             self.next_query = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
             exchange::query(&mut mailbox);
         }

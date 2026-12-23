@@ -29,6 +29,9 @@ impl Outbox {
         shop.selected = session.feature_selected(3);
         shop.options_selected = session.feature_selected(CAPABILITY_NPC_SHOP_OPTIONS_V1);
         shop.resources_selected = session.feature_selected(272);
+        shop.attribution_selected =
+            session.feature_selected(npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1);
+        shop.purchase = None;
         if let Some(payload) = session.feature_snapshot(14)
             && let Ok(views) =
                 oteryn_client_runtime::npc_shop::container_tree::decode_container_views_with_appearances(
@@ -170,6 +173,12 @@ impl Outbox {
         }
         refresh.and(balances).map(|_| ())
     }
+    pub(in crate::play) fn npc_purchases_publish<T: Stepper>(&self, session: &mut T) {
+        let delivered = session.take_delivered_npc_purchases();
+        if !delivered.is_empty() {
+            lock(&self.0).npc_shop.live.purchases_delivered(&delivered);
+        }
+    }
     pub(in crate::play) async fn npc_trade_run<T: Stepper>(
         &self,
         session: &mut T,
@@ -189,9 +198,12 @@ impl Outbox {
                 intent.side,
                 intent.expected_unit_price,
             ) {
+                panel.live.feedback =
+                    tr!("The shop quote changed. Check the new price before trading").into();
                 panel.finish_request();
                 return Ok(());
             }
+            panel.live.purchase_sent(session.next_command_id());
             panel.live.pending_pack_in_backpacks.unwrap_or(false)
         };
         let reply = async {
@@ -206,7 +218,7 @@ impl Outbox {
         let result = match reply {
             Ok(result) => result,
             Err(error) => {
-                self.npc_shop_abort(command.request_id);
+                self.npc_shop_abort(command.request_id, &error);
                 return Err(error);
             }
         };
@@ -218,8 +230,8 @@ impl Outbox {
             stale_quote,
             true,
             |panel, refusal| {
-                panel.finish_request();
                 panel.live.result(result);
+                panel.finish_request();
                 if let Some(refusal) = refusal {
                     refresh_refused(&mut panel.live, refusal);
                 }
@@ -249,6 +261,8 @@ impl Outbox {
                 intent.side,
                 intent.expected_unit_price,
             ) {
+                panel.live.feedback =
+                    tr!("The shop quote changed. Check the new price before trading").into();
                 panel.finish_request();
                 return Ok(());
             }
@@ -295,7 +309,7 @@ impl Outbox {
         let response = match reply {
             Ok(response) => response,
             Err(error) => {
-                self.npc_shop_abort(pending.request_id);
+                self.npc_shop_abort(pending.request_id, &error);
                 return Err(error);
             }
         };
@@ -377,7 +391,14 @@ impl Outbox {
         Ok(())
     }
 
-    fn npc_shop_abort(&self, request_id: u64) {
+    fn npc_shop_abort(&self, request_id: u64, error: &oteryn_session::SessionError) {
+        if matches!(
+            error,
+            oteryn_session::SessionError::LogoutInterrupted { .. }
+        ) {
+            // The session worker tells the player what became of this request.
+            return;
+        }
         let mut mailbox = lock(&self.0);
         if mailbox.npc_shop.request_id == Some(request_id) {
             mailbox.npc_shop.finish_request();
@@ -440,9 +461,12 @@ impl Mailbox {
         } else {
             std::sync::Arc::make_mut(&mut self.analyser.loot_prices).remove(&id);
         }
-        self.analyser.party.clear();
-        self.analyser.party_revision = self.analyser.party_revision.saturating_add(1);
-        self.analyser.party_feedback = Some("Prices changed; refresh party accounting");
+        // The server values a shared hunt itself; its rows and split edits stay valid.
+        if !self.analyser.capabilities.party_interval {
+            self.analyser.party.clear();
+            self.analyser.party_revision = self.analyser.party_revision.saturating_add(1);
+            self.analyser.party_feedback = Some("Prices changed; refresh party accounting");
+        }
     }
 
     pub(in crate::play) fn npc_shop_events(&mut self, events: &[SessionEvent]) {

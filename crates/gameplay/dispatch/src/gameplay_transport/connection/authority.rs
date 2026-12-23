@@ -128,6 +128,8 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<oteryn_protocol_oteryn::daily_boost::login::WorldInfo>> {
         async { None }
     }
+    /// A command of this session may have changed the stored values its steps use.
+    fn drop_owner_copies(&self, _session: crate::foundation::GameSessionId) {}
     /// NX-1: current durable bans/kicks and session staff flags; independent of presentation capabilities.
     fn staff_refresh(&self, _admitted: AdmittedSession) -> impl Future<Output = bool> {
         async { true }
@@ -2506,6 +2508,17 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<ActorCombatState>> {
         async { None }
+    }
+
+    /// True once when the session's last committed item use was a rune.
+    fn take_rune_cast(&self, _game_session_id: GameSessionId) -> bool {
+        false
+    }
+
+    /// Settle the kills of a committed cast after its result left the connection. Logout still
+    /// waits for the same ordered queue.
+    fn settle_cast_rewards(&self, _game_session_id: GameSessionId) -> impl Future<Output = ()> {
+        std::future::ready(())
     }
 
     /// After `wait` without restored control, record authoritative unexpected control loss

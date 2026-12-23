@@ -37,7 +37,8 @@ mod view;
 struct State {
     generation: Option<u64>,
     copy_pending: Option<(u64, String, std::sync::Arc<std::sync::OnceLock<bool>>)>,
-    clipboard_feedback: Option<(u64, String)>,
+    /// Copy result, shown until the list or the server feedback changes.
+    clipboard_feedback: Option<(u64, String, Option<String>)>,
     serial: u64,
     draft: Option<Draft>,
     pending: Option<Pending>,

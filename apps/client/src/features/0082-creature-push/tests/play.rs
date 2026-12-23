@@ -232,3 +232,80 @@ fn cgap_0011_legacy_push_uses_creature_push() -> Result<(), Box<dyn std::error::
     native_drag_sends_push_once_without_attacking_or_walking()?;
     crate::registration_tests::assert_handler("0011-world-interaction", "retired", &[15])
 }
+
+#[test]
+fn a_push_during_a_click_walk_ends_the_walk() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::target_move::{WalkDisposition, WalkResponse};
+    let target = EntityRef {
+        identity: [4; 16],
+        generation: 8,
+    };
+    let goal = ActorPosition {
+        x: 105,
+        y: 200,
+        floor: 0,
+    };
+    let mut view = view()?.with_entities(vec![oteryn_session::WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: oteryn_session::EntityKind::Creature,
+        entity: target,
+        position: ActorPosition {
+            x: 101,
+            y: 200,
+            floor: 0,
+        },
+        detail: oteryn_session::EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    }])?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.creature_push_initialize(true);
+    outbox.target_move_initialize(true);
+    outbox.target_walk_initialize(true);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        assert_eq!(
+            oteryn_client_ui::target_move::request(&mut mailbox.target_walk, goal),
+            Some(goal)
+        );
+        oteryn_client_ui::target_move::apply(
+            &mut mailbox.target_walk,
+            WalkResponse {
+                status: CommandStatus::Accepted,
+                disposition: Some(WalkDisposition::Accepted),
+            },
+        );
+    }
+    let [x, y] = view.scene.view().tile_to_screen(TileCoord::new(101, 200));
+    view.world_pointer_input(
+        &link,
+        &[
+            pointer(x as i32 + 1, y as i32 + 1)?,
+            button(ButtonState::Pressed),
+            pointer(x as i32 + 49, y as i32 + 1)?,
+            button(ButtonState::Released),
+        ],
+    )?;
+    let mut pushed = false;
+    while let Ok(command) = commands.try_recv() {
+        pushed |= matches!(
+            command,
+            crate::combat_input::PlayCommand::ServerMechanic(command)
+                if (command.capability, command.command_type) == (82, 98)
+        );
+    }
+    assert!(pushed, "the drag must push the creature");
+    assert_eq!(link.target_walk_state().goal, None, "the push ends the walk");
+    crate::play::mailbox::lock(&link.mailbox).target_walk.last_progress =
+        std::time::Instant::now().checked_sub(oteryn_client_ui::target_move::WALK_STALL);
+    link.target_walk_follow_up(ActorPosition {
+        x: 100,
+        y: 200,
+        floor: 0,
+    });
+    assert!(commands.try_recv().is_err(), "the character must not walk on by itself");
+    Ok(())
+}

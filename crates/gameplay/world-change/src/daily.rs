@@ -245,7 +245,10 @@ pub struct DailyWorldChanges {
     pub counter_progress: [[u64; 3]; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+    /// Absent on days committed before the Lightbearer projection was introduced.
+    #[serde(default)]
     pub lightbearer_active: bool,
+    #[serde(default)]
     pub lightbearer_reward_until_ms: i64,
 }
 
@@ -589,6 +592,20 @@ mod tests {
         let mut invalid = stored;
         invalid["fury_exit"] = serde_json::json!("unadmitted/layer");
         assert!(serde_json::from_value::<DailyWorldChanges>(invalid).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn days_committed_before_lightbearer_still_load() -> Result<(), serde_json::Error> {
+        let day = DailyWorldChanges::roll(9, 6, 13, |_| 0);
+        let mut stored = serde_json::to_value(day)?;
+        if let Some(fields) = stored.as_object_mut() {
+            fields.remove("lightbearer_active");
+            fields.remove("lightbearer_reward_until_ms");
+        }
+        let loaded: DailyWorldChanges = serde_json::from_value(stored)?;
+        assert!(!loaded.lightbearer_active);
+        assert_eq!(loaded.lightbearer_reward_until_ms, 0);
         Ok(())
     }
 

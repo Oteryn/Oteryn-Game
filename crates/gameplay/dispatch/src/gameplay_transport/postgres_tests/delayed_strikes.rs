@@ -486,7 +486,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     // Live spawns reserve half of these small fixtures' slots for players.
     let capacity = match plan.case {
         Case::EchoCorners => 12,
-        Case::EchoHeldTarget | Case::EchoSelfOrigin | Case::ShieldBash => 6,
+        Case::EchoHeldTarget
+        | Case::EchoSelfOrigin
+        | Case::GrenadeTargetTile
+        | Case::ShieldBash => 6,
         Case::MonkBond { .. } if plan.tag == "monk_takedown" => 6,
         _ => 3,
     };
@@ -1022,8 +1025,18 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 .ok_or("presentation owner")?
                 .take_for_current_publisher(&runtime)
                 .map_err(debug)?;
-            assert_eq!(markers.len(), usize::from(expected_marker.is_some()));
+            // A committed cast shows its marker, then the caster's spell words.
+            assert_eq!(
+                markers.len(),
+                2 * usize::from(expected_marker.is_some()),
+                "{markers:?}"
+            );
             if let Some(expected) = expected_marker {
+                assert_eq!(
+                    markers[1].event.cue,
+                    crate::gameplay_transport::spell_presentations::Cue::SpellWords(spell)
+                );
+                assert_eq!(markers[1].event.actor, Some(actor));
                 assert_eq!(
                     markers[0].event.source_binding,
                     "canary.appearance:effect/divine_grenade"
@@ -1339,7 +1352,13 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     .ok_or("presentation owner")?
                     .take_for_current_publisher(&runtime)
                     .map_err(debug)?;
-                assert_eq!(cues.len(), 1);
+                // The marker, then the caster's spell words.
+                assert_eq!(cues.len(), 2, "{cues:?}");
+                assert_eq!(
+                    cues[1].event.cue,
+                    crate::gameplay_transport::spell_presentations::Cue::SpellWords(spell)
+                );
+                assert_eq!(cues[1].event.actor, Some(actor));
                 assert_eq!(
                     cues[0].event.source_binding,
                     "canary.appearance:effect/divine_grenade"
@@ -1915,7 +1934,33 @@ async fn lethal_wire(
             owner.owner_now().get() + 1_100_001,
             std::sync::atomic::Ordering::Relaxed,
         );
-        let report = owner.drain_native_ai_timers().await.map_err(debug)?;
+        // The joining connection shares the owners with this drain. A drain that meets it
+        // refuses as StaleOwner or returns empty and leaves the strike due for the next
+        // cadence, exactly as the production callers do.
+        let report = loop {
+            match owner.drain_native_ai_timers().await {
+                Ok(report) if !report.receipts.is_empty() => break report,
+                Ok(report) => assert!(
+                    report.blocked.is_none() && report.dropped.is_empty(),
+                    "pending strike must commit: {report:?}"
+                ),
+                Err(crate::spell::delayed_execution::Error::StaleOwner) => {}
+                Err(error) => return Err(debug(error)),
+            }
+            assert_eq!(
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .spell_timers
+                    .as_ref()
+                    .map_or(0, |timers| timers.payloads.len()),
+                1,
+                "a refused drain keeps the strike pending"
+            );
+            tokio::task::yield_now().await;
+        };
         assert_eq!(report.receipts.len(), 1, "pending strike must commit");
         assert!(report.receipts[0].batch.effects.iter().any(|effect| {
             effect.target == target

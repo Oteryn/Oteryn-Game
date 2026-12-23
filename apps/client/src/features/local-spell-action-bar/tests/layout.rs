@@ -187,3 +187,67 @@ fn parity_a_nine_bars_keep_legacy_layout_and_dispatch_last_slot()
     assert!(!link.bar_gesture(BarGesture::Cast { slot: 450 }));
     Ok(())
 }
+
+#[test]
+fn a_dragged_default_slot_keeps_its_spell_in_the_next_session()
+-> Result<(), Box<dyn std::error::Error>> {
+    let spells: Vec<oteryn_session::spell_catalog::SpellCatalogEntry> = [(1, "First"), (2, "Second")]
+        .map(|(cast_index, name)| oteryn_session::spell_catalog::SpellCatalogEntry {
+            cast_index,
+            name: name.into(),
+            words: name.to_lowercase(),
+            level: 1,
+            mana: 1,
+            mana_percent: false,
+            soul: 0,
+            learned: true,
+            available: true,
+            cooldown_groups: vec![2],
+            rune_item: None,
+            needs_direction: None,
+            target_or_direction: None,
+        })
+        .into();
+    // A default slot onto an empty one, and two default slots onto each other.
+    for (from, to, expected) in [
+        (0_usize, 5_usize, [(1_u32, None), (6, Some(1_u32))]),
+        (0, 1, [(1, Some(2)), (2, Some(1))]),
+    ] {
+        let fixture = tempfile::tempdir()?;
+        let path = fixture.path().join("swapped-default.json");
+        let session = || -> Result<_, Box<dyn std::error::Error>> {
+            let (link, _, outbox) = play_channel();
+            outbox.spell_catalog_initialize(
+                true,
+                Some(
+                    oteryn_session::spell_catalog::encode_catalog(&spells)
+                        .map_err(|_| "catalog")?,
+                ),
+            )?;
+            Ok(link)
+        };
+        let link = session()?;
+        let mut settings = SettingsState::new(Some(path.clone()));
+        settings.sync_archive_bindings(&link);
+        assert!(link.bar_gesture(BarGesture::Configure {
+            bar: 0,
+            dock: crate::play::BarDock::Bottom,
+            enabled: true,
+            locked: false
+        }));
+        assert!(link.bar_gesture(BarGesture::Swap { from, to }));
+        settings.sync_archive_bindings(&link);
+        let next = session()?;
+        SettingsState::new(Some(path.clone())).sync_archive_bindings(&next);
+        let bar = crate::play::mailbox::lock(&next.mailbox).spell_bar.bar.clone();
+        for (slot, spell) in expected {
+            let slot = std::num::NonZeroU32::new(slot).ok_or("slot")?;
+            assert_eq!(
+                bar.spell(slot).map(std::num::NonZeroU32::get),
+                spell,
+                "slot {slot} after swapping {from} and {to}"
+            );
+        }
+    }
+    Ok(())
+}

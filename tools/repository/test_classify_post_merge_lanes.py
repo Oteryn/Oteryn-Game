@@ -125,7 +125,9 @@ def shared_cache_completion_regressions() -> None:
     assert "cargo +1.100.1 build --locked -p oteryn-game-server --bin oteryn-game-server\n" in package_build
     assert "cargo +1.100.1 run" not in linux
     assert save == len(steps) - 1
-    assert "timeout-minutes: 60\n" in linux
+    assert "timeout-minutes: 90\n" in linux
+    # Main can stand still for longer than the shared cache store keeps an entry.
+    assert "  schedule:\n    - cron: '17 2 */3 * *'\n" in source
     fence = "if: github.ref == 'refs/heads/main' && github.ref_protected\n"
     assert fence in steps[trim] and fence in steps[save]
     assert "python3 tools/repository/normalize_cargo_mtimes.py --record" in steps[trim]
@@ -191,7 +193,7 @@ def shared_cache_completion_regressions() -> None:
         source.replace("  cancel-in-progress: false\n", "  cancel-in-progress: true\n"),
         source.replace(fence.strip(), "if: always()"),
         source.replace("      - name: Strict Clippy\n", "      - name: Removed Clippy\n"),
-        source.replace("    timeout-minutes: 60\n", "    timeout-minutes: 45\n"),
+        source.replace("    timeout-minutes: 90\n", "    timeout-minutes: 45\n"),
         source.replace("          key: " + key, "          key: incompatible-cache"),
     ):
         assert mutation != source

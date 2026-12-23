@@ -3,6 +3,9 @@ use super::*;
 #[path = "self_origin_tests.rs"]
 mod self_origin_tests;
 
+#[path = "draft_tests.rs"]
+mod draft_tests;
+
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) fn control(

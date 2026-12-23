@@ -1416,7 +1416,11 @@ async fn loot_in_instance(
         }
     ).await?.map_err(debug)?;
     let result = wire::decode_quick_loot_result(&result).map_err(debug)?;
-    assert_eq!(result.items, [wire::QuickLootItemResult { item: id(70), accepted: true }]);
+    // A dropped backpack is looted after its contents, each as its own transfer.
+    assert_eq!(result.items, [
+        wire::QuickLootItemResult { item: id(71), accepted: true },
+        wire::QuickLootItemResult { item: id(70), accepted: true },
+    ]);
     assert!(owner.root.read_corpse_contents(owner.character, corpse).await.map_err(debug)?
         .ok_or("live corpse")?.is_empty());
     Ok(())

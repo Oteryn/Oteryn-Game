@@ -399,14 +399,11 @@ async fn exercise(h: &Harness, case: Scenario) -> TestResult {
         assert_reservation_retry(&owner, h, session, fence.character_lease_generation).await?;
     }
     if !reconnect {
-        let expected = if matches!(case, Scenario::ObsoleteLease) {
-            // This pass discards the obsolete head. The ordered take then
-            // defers on that removed head before the next pass sees an empty queue.
-            DrainOutcome::Deferred
-        } else {
+        // An obsolete head is discarded and the same pass then sees an empty queue (#4081).
+        assert_eq!(
+            owner.drain_kill_rewards(session).await,
             DrainOutcome::Drained
-        };
-        assert_eq!(owner.drain_kill_rewards(session).await, expected);
+        );
     }
 
     if let Some(entry) = retained {

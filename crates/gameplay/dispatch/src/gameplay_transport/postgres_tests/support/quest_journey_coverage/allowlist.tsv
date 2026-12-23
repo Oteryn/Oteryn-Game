@@ -41,7 +41,6 @@ journey-uncovered	oteryn:quest.authored.river_runs_deep_mini_world_change	conten
 journey-uncovered	oteryn:quest.authored.rootwalker_outfits_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.royal_bounacean_advisor_outfits_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.shards_of_a_broken_moon_quest	content/quests/definitions/quests-00300-00351.json:1	C6
-journey-uncovered	oteryn:quest.authored.small_sapphire_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.spider_nest_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.spirit_grounds_mini_world_change	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.authored.spring_into_life	content/quests/definitions/quests-00300-00351.json:1	C6
@@ -58,9 +57,7 @@ journey-uncovered	oteryn:quest.authored.warpath_mini_world_change	content/quests
 journey-uncovered	oteryn:quest.authored.waterskin_of_mead_quest	content/quests/definitions/quests-00300-00351.json:1	C6
 journey-uncovered	oteryn:quest.awash_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.barbarian_arena_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.barbarian_axe_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.barbarian_test	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.bear_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.beggar_outfits_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.behemoth_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.between_the_lines_quest	content/quests/definitions/quests-00200-00299.json:1	C6
@@ -73,12 +70,10 @@ journey-uncovered	oteryn:quest.cave_explorer_outfits_quest	content/quests/defini
 journey-uncovered	oteryn:quest.chayenne_realm	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.children_of_the_revolution_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.chyllfroest_mini_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.circle_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.citizen_outfits_quest_on_rook	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.cradle_of_monsters	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.cults_of_tibia_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.dangerous_depths_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.darashia_dragon_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.dark_trails_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.dawnport_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.dead_archer_quest	content/quests/definitions/quests-00000-00099.json:1	C6
@@ -93,7 +88,6 @@ journey-uncovered	oteryn:quest.devil_helmet_quest	content/quests/definitions/que
 journey-uncovered	oteryn:quest.double_hero_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.draconia_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.dragon_corpse_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.dragon_tower_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.dream_warden_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.dream_warrior_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.druid_outfits_quest	content/quests/definitions/quests-00000-00099.json:1	C6
@@ -110,15 +104,12 @@ journey-uncovered	oteryn:quest.festive_outfits_quest	content/quests/definitions/
 journey-uncovered	oteryn:quest.fiend_slayer_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.fire_axe_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.fire_fighter_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.fishing_box_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.forgotten_knowledge_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.formogar_mine_hoist	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.friends_and_traders	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.ghoul_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.giant_smithhammer_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.glooth_engineer_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.goblin_merchant_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.goblin_temple_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.golden_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.grave_danger_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.grimvale_mini_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
@@ -130,11 +121,9 @@ journey-uncovered	oteryn:quest.horse_station_world_change	content/quests/definit
 journey-uncovered	oteryn:quest.hot_cuisine_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.hunter_outfits_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.hunting_for_tokens	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.hydra_egg_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.illuminator_outfit_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.illuminator_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.in_service_of_yalahar_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.inukaya_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.kilmaresh_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.knight_outfits_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.krailos_quest	content/quests/definitions/quests-00100-00199.json:1	C6
@@ -146,7 +135,6 @@ journey-uncovered	oteryn:quest.longsword_quest	content/quests/definitions/quests
 journey-uncovered	oteryn:quest.machinery_of_war_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.mad_mage_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.marlin_trophy_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.minotaur_hell_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.newhaven_legion_helmet_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.newhaven_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.nightmare_isles_mini_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
@@ -155,7 +143,6 @@ journey-uncovered	oteryn:quest.no_rest_for_the_wicked_quest	content/quests/defin
 journey-uncovered	oteryn:quest.obsidian_knife_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.opticording_sphere_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.oramond_quest	content/quests/definitions/quests-00100-00199.json:1	C6
-journey-uncovered	oteryn:quest.orc_shaman_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.oriental_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.oriental_trader_mini_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.ornamented_shield_quest	content/quests/definitions/quests-00000-00099.json:1	C6
@@ -170,7 +157,6 @@ journey-uncovered	oteryn:quest.power_ring_quest	content/quests/definitions/quest
 journey-uncovered	oteryn:quest.present_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.primal_ordeal_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.purple_tome_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.rapier_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.rascoohan_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.revenant_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.rift_warrior_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
@@ -186,7 +172,6 @@ journey-uncovered	oteryn:quest.shaman_treasure_quest	content/quests/definitions/
 journey-uncovered	oteryn:quest.short_sword_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.sinatuki_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.skull_of_ratha	content/quests/definitions/quests-00200-00299.json:1	C6
-journey-uncovered	oteryn:quest.small_health_potion	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.soil_guardian_outfits_quest	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.spike_task	content/quests/definitions/quests-00200-00299.json:1	C6
 journey-uncovered	oteryn:quest.spirithunters_quest	content/quests/definitions/quests-00200-00299.json:1	C6

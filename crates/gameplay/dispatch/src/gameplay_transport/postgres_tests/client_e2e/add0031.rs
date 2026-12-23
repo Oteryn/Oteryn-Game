@@ -2,7 +2,7 @@ use super::super::death_ml_loss_composed_fixtures::production_generation_with_pi
 use super::super::fixture::{Harness, debug, id};
 use super::super::kill_reward_e2e_fixtures::scenario_thread;
 use super::super::tutorial_vitals_fixture::{
-    admit, native_asset_revisions, publish_native_activation,
+    admit, native_asset_revisions, publish_native_activation, ready_quest_fence,
 };
 use super::super::{Dependencies, TestResult, prepare_current_session};
 use super::support;
@@ -96,11 +96,7 @@ fn client_e2e_add0031_hole_refusal_and_forcefield_hint_follow_durable_progress()
                 }
                 at.position()
             };
-            let fence = owner
-                .current_quest_fence(admitted.game_session_id)
-                .await
-                .map_err(|()| "tutorial fence")?
-                .ok_or("tutorial fence")?;
+            let fence = ready_quest_fence(&owner, admitted.game_session_id).await?;
             owner
                 .reconcile_tutorial_position(fence, landing)
                 .await

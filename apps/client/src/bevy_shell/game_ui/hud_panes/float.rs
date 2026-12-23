@@ -111,7 +111,7 @@ pub(super) fn project(
     state: Res<SidebarWidgets>,
     skins: Option<Res<Skins>>,
     game: Query<Entity, With<GameRoot>>,
-    mut roots: Local<Vec<(&'static str, Entity)>>,
+    mut roots: Local<Vec<(&'static str, Entity, bool)>>,
     regions: Query<(Entity, &Floatable, Option<&Docked>)>,
     frames: Query<(Entity, &WidgetFrame)>,
     parents: Query<&ChildOf>,
@@ -119,7 +119,7 @@ pub(super) fn project(
     layouts: Option<ResMut<WindowLayouts>>,
     draggable: Query<(), With<DraggableDialog>>,
 ) {
-    roots.retain(|(_, root)| nodes.contains(*root));
+    roots.retain(|(_, root, _)| nodes.contains(*root));
     let mut moved = false;
     let mut contents: Vec<Content> = Vec::new();
     for (entity, region, docked) in &regions {
@@ -134,13 +134,13 @@ pub(super) fn project(
     for (id, content, wanted, region) in contents {
         let root = roots
             .iter()
-            .find(|(root_id, _)| *root_id == id)
-            .map(|(_, root)| *root);
+            .find(|(root_id, ..)| *root_id == id)
+            .map(|(_, root, _)| *root);
         let root = match (root, wanted, skins.as_deref(), game.iter().next()) {
             (Some(root), _, _, _) => root,
             (None, true, Some(skins), Some(parent)) => {
                 let root = spawn_root(&mut commands, skins, parent, id);
-                roots.push((id, root));
+                roots.push((id, root, false));
                 continue;
             }
             _ => continue,
@@ -154,6 +154,12 @@ pub(super) fn project(
             }
         }
         let parent = parents.get(content).ok().map(ChildOf::parent);
+        // Content that left its window since the last frame moved once.
+        let inside = parent == Some(root);
+        if let Some((.., was_inside)) = roots.iter_mut().find(|(root_id, ..)| *root_id == id) {
+            moved |= *was_inside && !inside;
+            *was_inside = inside;
+        }
         let visible = wanted
             && nodes
                 .get(content)
@@ -188,12 +194,12 @@ pub(super) fn project(
                     node.display = Display::None;
                 }
             }
-        } else if !wanted && parent == Some(root) {
-            moved = true;
+        } else if !wanted && inside {
             // A module docks back through its pane; a region returns to its place.
             let Some((region, docked)) = region else {
                 continue;
             };
+            moved = true;
             commands
                 .entity(region.home)
                 .insert_children(region.index, &[content]);

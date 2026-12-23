@@ -3898,7 +3898,7 @@ fn select_world_join_capabilities(supported: &[u32]) -> TestResult<Vec<u32>> {
     let authenticated = required
         .authenticate_support(supported)
         .map_err(|error| format!("bundle capability selection: {error:?}"))?;
-    Ok(authenticated.selected().as_slice().to_vec())
+    Ok(authenticated.selected().to_vec())
 }
 
 fn fresh_grant_material(tag: u8) -> TestResult<([u8; 32], [u8; 16])> {

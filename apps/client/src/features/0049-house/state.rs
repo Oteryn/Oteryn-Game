@@ -6,6 +6,8 @@ pub struct Panel {
     pub activity_revision: u64,
     pub model: oteryn_client_ui::house::Panel,
     pub fields: [String; 8],
+    /// The house whose loaded access list fills the member and guild editors.
+    pub list_house: Option<String>,
     pub ownership: ownership::Ownership,
 }
 
@@ -19,8 +21,13 @@ impl Panel {
             self.ownership.apply(command,result);return;
         }
         let acl_read = self.model.pending_acl_read && self.model.pending.as_ref() == Some(command);
+        let chosen = self.row_house(&self.fields[2]);
         self.model.apply(command, result);
         if !acl_read {
+            // Row numbers belong to one page: another house at the typed row is no choice.
+            if self.row_house(&self.fields[2]) != chosen {
+                self.unselect();
+            }
             return;
         }
         // The map can select a different entrance while the list is loading.
@@ -47,11 +54,37 @@ impl Panel {
                 self.fields[7] = selectors.join("\r\n");
             }
             self.fields[6].clear();
+            self.list_house = self.row_house(&self.fields[2]);
         } else if self.model.guild_acl_snapshot_selected {
-            for field in [4, 6, 7] {
-                self.fields[field].clear();
-            }
+            self.drop_list();
+        } else {
+            self.fields[6].clear();
         }
+    }
+    /// The house at the typed row, or none while the row names no loaded house.
+    fn row_house(&self, row: &str) -> Option<String> {
+        self.model.house_at(row).map(str::to_owned)
+    }
+    /// Whether the editors hold the access list of a house other than the one at this row.
+    pub(crate) fn list_misplaced(&self, row: &str) -> bool {
+        self.list_house.as_deref().is_some_and(|loaded| {
+            self.model
+                .house_at(row)
+                .is_some_and(|chosen| chosen != loaded)
+        })
+    }
+    /// Drops the chosen row together with everything entered or loaded for it.
+    pub(in crate::play) fn unselect(&mut self) {
+        self.fields[2].clear();
+        self.drop_list();
+    }
+    /// Drops the access list and its confirmation; empty editors must not be saved unseen.
+    pub(in crate::play) fn drop_list(&mut self) {
+        for field in [4, 6, 7] {
+            self.fields[field].clear();
+        }
+        self.list_house = None;
+        self.model.clear_acl_snapshot();
     }
     pub(in crate::play) fn invalidate(&mut self) {
         self.activity_revision = self.activity_revision.wrapping_add(1);
@@ -62,7 +95,7 @@ impl Panel {
         self.model.bid_refresh_next = None;
         self.model.pending_acl_read = false;
         self.model.pending_acl = false;
-        self.model.clear_acl_snapshot();
+        self.drop_list();
         self.model.collecting = false;
         self.model.pending_after = None;
         self.model.page_after = None;
@@ -70,9 +103,7 @@ impl Panel {
         self.model.index = 0;
         self.model.pending_index = 0;
         self.model.feedback = "Activity changed; reload houses and access lists".into();
-        for field in [2, 4, 6, 7] {
-            self.fields[field].clear();
-        }
+        self.fields[2].clear();
     }
     pub(in crate::play) fn initialize(&mut self, selected: bool) {
         let world = std::mem::take(&mut self.fields[0]);

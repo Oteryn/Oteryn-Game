@@ -356,8 +356,92 @@ fn admin_identity_backfill_keeps_evidence_only_occupancy() -> TestResult {
             ("conflict", "matched")
         );
         tx.rollback().await?;
+        // A disconnect pending at the upgrade still replaces its own claim.
+        reclaim(
+            connection,
+            [
+                "00000000-0000-7000-8000-000000000001",
+                "00000000-0000-7000-8000-000000000002",
+            ],
+            "legacy",
+        )
+        .await?;
         Ok(())
     })
+}
+
+#[test]
+fn admin_identity_claim_is_replaced_only_by_the_same_pair() -> TestResult {
+    run_case("identity_reclaim", None, async |connection, _url| {
+        for [operation, delivery] in [
+            [
+                "00000000-0000-7000-8000-000000000011",
+                "00000000-0000-7000-8000-000000000012",
+            ],
+            [
+                "00000000-0000-7000-8000-000000000013",
+                "00000000-0000-7000-8000-000000000013",
+            ],
+        ] {
+            sqlx::query("INSERT INTO admin_command_claims VALUES ($1::uuid,$2::uuid,'live')")
+                .bind(operation)
+                .bind(delivery)
+                .execute(&mut *connection)
+                .await?;
+            reclaim(connection, [operation, delivery], "live").await?;
+        }
+        Ok(())
+    })
+}
+
+async fn reclaim(
+    connection: &mut PgConnection,
+    [operation, delivery]: [&str; 2],
+    binding: &str,
+) -> TestResult {
+    let mut tx = connection.begin().await?;
+    let removed = sqlx::query(
+        "DELETE FROM admin_command_claims WHERE operation_id=$1::uuid AND request_id=$2::uuid",
+    )
+    .bind(operation)
+    .bind(delivery)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(removed.rows_affected(), 1);
+    let other = "00000000-0000-7000-8000-0000000000ff";
+    for (operation, delivery, binding) in [
+        (operation, delivery, "changed"),
+        (operation, other, binding),
+        (other, delivery, binding),
+    ] {
+        let mut attempt = tx.begin().await?;
+        let refused =
+            sqlx::query("INSERT INTO admin_command_claims VALUES ($1::uuid,$2::uuid,$3)")
+                .bind(operation)
+                .bind(delivery)
+                .bind(binding)
+                .execute(&mut *attempt)
+                .await;
+        assert_eq!(
+            refused
+                .as_ref()
+                .err()
+                .and_then(sqlx::Error::as_database_error)
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("23505"),
+            "{refused:?}"
+        );
+        attempt.rollback().await?;
+    }
+    sqlx::query("INSERT INTO admin_command_claims VALUES ($1::uuid,$2::uuid,$3)")
+        .bind(operation)
+        .bind(delivery)
+        .bind(binding)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 #[test]

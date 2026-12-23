@@ -92,7 +92,7 @@ fn dreamer_death_ring_exit_needs_a_current_character_fence() -> TestResult {
     }
     use super::kill_reward_e2e_fixtures::scenario_thread;
     scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
-        let harness = Harness::create_appearance(admin, "dreamer-death-ring-fence").await?;
+        let harness = Harness::create_appearance(admin, "dreamer_death_ring_fence").await?;
         scenario_thread::with_fixture(harness, async |h| exercise_journey(h, true).await).await
     })
 }

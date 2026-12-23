@@ -75,7 +75,7 @@ pub(super) fn target(
     if command.command_type == COMMAND_TYPE_USE_INTENT {
         use oteryn_protocol_oteryn::world_object::MapUseTarget;
         let intent =
-            decode_use_intent_target(session.selected_capabilities.as_slice(), command.payload)
+            decode_use_intent_target(&session.selected_capabilities.to_vec(), command.payload)
                 .ok()?;
         if let Some(target) = intent.use_with_map_item {
             return match target {

@@ -150,8 +150,10 @@ impl<S: SessionStream> Session<S> {
         self.legacy_logout_results = true;
     }
 
-    pub(super) fn legacy_result_gate(&self, command_type: u32) -> Result<(), SessionError> {
-        if self.legacy_logout_results && self.logout_gate.permit(command_type).is_none() {
+    /// A pending logout stops only the next first write. A reply already on its way still
+    /// belongs to the player, because the server can refuse the logout.
+    pub(super) fn legacy_result_gate(&self) -> Result<(), SessionError> {
+        if self.legacy_logout_results && self.logout_gate.is_ended() {
             return Err(SessionError::LogoutInterrupted { sent: true });
         }
         Ok(())
@@ -159,7 +161,7 @@ impl<S: SessionStream> Session<S> {
 
     async fn claim_for_adapter(&mut self, domain_id: u32) -> Result<SessionEvent, SessionError> {
         let (event, queued) = self.read_claimed_delta(domain_id).await?;
-        if self.legacy_logout_results && self.logout_gate.is_closed() {
+        if self.legacy_logout_results && self.logout_gate.is_ended() {
             if !queued {
                 self.queue_event(event)?;
             }
@@ -725,10 +727,13 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
-    pub(super) fn non_loot_event_count(&self) -> usize {
+    /// The events the queue bound counts: party loot has its own bound, a category its message's.
+    pub(super) fn bounded_event_count(&self) -> usize {
         self.events
             .iter()
-            .filter(|event| !server_messages::is_party_loot(event))
+            .filter(|event| {
+                !server_messages::is_party_loot(event) && !server_messages::is_category(event)
+            })
             .count()
     }
 
@@ -750,7 +755,7 @@ impl<S: SessionStream> Session<S> {
                 notice.carry_evicted_tracker_loss(&evicted);
             }
         } else if self.events.len() >= MAX_QUEUED_EVENTS
-            && self.non_loot_event_count() >= MAX_QUEUED_EVENTS
+            && self.bounded_event_count() >= MAX_QUEUED_EVENTS
         {
             return Err(SessionError::EventQueueOverflow {
                 limit: MAX_QUEUED_EVENTS,

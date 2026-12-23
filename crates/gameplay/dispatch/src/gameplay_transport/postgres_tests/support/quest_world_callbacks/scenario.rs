@@ -111,10 +111,7 @@ fn scenario_case(
         .map(super::super::quest_journey_document_fixtures::load)
         .transpose()?;
     let trigger = document.as_ref().map_or(trigger, |document| document.start);
-    let premium_document = match &document {
-        Some(document) => super::super::quest_journey_document_fixtures::premium(&document.quest)?,
-        None => false,
-    };
+    let premium_document = document.as_ref().is_some_and(|document| document.premium);
     let premium_classic_reward = premium_document || matches!(
         classic_native,
         Some(
@@ -2439,7 +2436,9 @@ fn scenario_case(
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }
-            demon_oak::NAME => Some(120),
+            // The seeded tracks of these journeys need a Character past its initial revision.
+            demon_oak::NAME | demon_oak::REWARD => Some(120),
+            super::super::isle_of_evil_corpse_claims_fixtures::NAME => Some(8),
             // Vascalir offers mission 02 only up to level five.
             _ if rookie_pile => Some(5),
             // Senja’s trapped corridor damages the walker before the lever.
@@ -2455,7 +2454,9 @@ fn scenario_case(
             _ if mimar => Some(350),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
-            new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => {
+            new_frontier_journey_fixtures::NAME
+            | new_frontier_journey_fixtures::POLISHER_RETRY
+            | new_frontier_journey_fixtures::HORIZONS => {
                 Some(300)
             }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
@@ -2810,6 +2811,7 @@ fn scenario_case(
             || barbarian
             || koshei
             || cook_journey
+            || cook
             || recifar
             || shards_research
             || light
@@ -3252,6 +3254,7 @@ fn scenario_case(
             || premium_classic_reward
             || name.contains("l8-hunter-")
             || koshei
+            || cook
             || paradox_source_probe
             || paradox_journey
             || name == "nx6-wayfarer"

@@ -12,6 +12,9 @@ use oteryn_session::{
 #[path = "tests/battle_rune_wire.rs"]
 mod battle_rune_wire;
 
+#[path = "tests/battle_clicks.rs"]
+mod battle_clicks;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn row(generation: u64) -> WorldSpatialEntity {

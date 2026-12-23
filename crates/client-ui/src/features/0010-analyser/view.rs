@@ -215,9 +215,6 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
             price = price
         );
     }
-    if let Some(feedback) = panel.feedback {
-        text.push_str(feedback);
-    }
     text
 }
 
@@ -284,9 +281,6 @@ fn supply_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool)
             item = item,
             price = price
         );
-    }
-    if let Some(feedback) = panel.feedback {
-        text.push_str(feedback);
     }
     text
 }
@@ -411,7 +405,12 @@ pub(super) fn impact_text(panel: &Panel, seconds: u64) -> String {
     ] {
         let _ = write!(
             text,
-            "\r\nAll-time high {label}: {}",
+            "\r\n{}: {}",
+            if index == 0 {
+                tr!("Highest hit")
+            } else {
+                tr!("Highest heal")
+            },
             panel.impact_high[index]
         );
         if panel.display.visible(gauge_section) {
@@ -457,7 +456,7 @@ pub(super) fn impact_text(panel: &Panel, seconds: u64) -> String {
             text,
             "\r\n{}: {value} {}",
             element_name(*element),
-            gauge(*value, total)
+            gauge(*value, u128::from(panel.damage))
         );
     }
     text

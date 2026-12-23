@@ -15,7 +15,7 @@ pub(super) struct WorkerOutput {
     pending: Arc<Mutex<Pending>>,
     wake: mpsc::SyncSender<()>,
     failures: mpsc::Receiver<String>,
-    status: mpsc::Receiver<String>,
+    status: mpsc::Receiver<Option<String>>,
     error: Option<String>,
     settings: Option<AudioSettings>,
 }
@@ -62,9 +62,8 @@ impl WorkerOutput {
                         output.update(settings, batch.cues, batch.ui);
                         if output.status() != last_error.as_deref() {
                             last_error = output.status().map(str::to_owned);
-                            if let Some(error) = &last_error {
-                                let _ = status_tx.send(error.clone());
-                            }
+                            // A recovery is reported too, so the old error clears.
+                            let _ = status_tx.send(last_error.clone());
                         }
                     }
                 }
@@ -83,8 +82,8 @@ impl WorkerOutput {
 
 impl Output for WorkerOutput {
     fn update(&mut self, settings: AudioSettings, cues: Vec<SoundCue>, ui: Vec<UiSound>) {
-        if let Ok(error) = self.status.try_recv() {
-            self.error = Some(error);
+        while let Ok(error) = self.status.try_recv() {
+            self.error = error;
         }
         if self.settings == Some(settings) && cues.is_empty() && ui.is_empty() {
             return;

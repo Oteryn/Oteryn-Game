@@ -75,13 +75,15 @@ impl PlayLink {
                 return;
             };
             let panel = &mut mailbox.store;
-            if !panel.selected || panel.pending {
+            if !panel.selected {
                 return;
             }
-            panel.catalogue = None;
-            let b = panel.browser.clone();
-            if let Some(command) =
-                oteryn_client_ui::store::browse_products(panel, &b.category, &b.search, b.sort)
+            if panel.pending || panel.gift.pending.is_some() {
+                // The open Store reads the new balance once the running request ends.
+                panel.balance_refresh = true;
+                return;
+            }
+            if let Some(command) = oteryn_client_ui::store::reload_page(panel)
                 && commands.send(PlayCommand::ServerMechanic(command)).is_err()
             {
                 panel.abandon_browse();

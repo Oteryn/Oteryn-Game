@@ -629,3 +629,15 @@ IMPLEMENTATION_AUTHORITY = NONE
 ```
 
 After lawful protected-main integration, Work should mark the architecture decision accepted, close/reconcile #313 as appropriate, allocate Child A, then Child B, then Child C, and only after their protected-main integration and producer-readiness proof re-evaluate the preserved Server Seam.
+
+## Amendment 2026-12-22: signing trust that says the same
+
+All logins share the signing trust, so one login's read used to make the others stale. The owner approved on
+2026-12-22 that the signing-trust guard may have moved forward at `L` if the newer observation says the same:
+same source authority, key, profile and public key, still trusted, revision and time not lower, clock
+uncertainty not larger. The deadline stays that of the observation the login was composed from, so the
+five-second age is not extended. The account, character and runtime guards stay under exact equality.
+
+The stored operation keeps the composed row, because an exact retry compares it. If the trust had moved, the
+row that was current at `L` is recorded in `game_durability_fresh_admission_renewed_trust` under the replay
+key, in the same transaction. No row there means that the trust had not moved.

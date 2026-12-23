@@ -1,4 +1,5 @@
 use super::super::item_ref_admission::NativeItemWeights;
+use super::super::owner_copy::{Part, Whose, Writing};
 use super::*;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
@@ -690,6 +691,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Freeze in the owner before the first storage await. Cancellation leaves
                 // both actor indexes and the identical request available to the lane resolver.
                 let native = self.active_generation?.native_gameplay()?;
+                let _writing = self.trade_writing(&request);
                 let verdict = self
                     .root
                     .exchange_player_trade(
@@ -711,6 +713,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+    /// Drops the worn equipment copies of both traders when the exchange ends.
+    fn trade_writing(&self, request: &PlayerTradeRequest) -> [Writing<'_>; 2] {
+        request.participants.each_ref().map(|participant| {
+            self.states.owner_copies.writing(
+                Whose::Character(*participant.accepted.character_id.as_bytes()),
+                Part::Worn,
+            )
+        })
+    }
+
     fn publish_trade_accept(
         &self,
         prior: &Record,
@@ -770,6 +782,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        let _writing = self.trade_writing(&request);
         let verdict = match self
             .root
             .reconcile_player_trade(self.character, request.clone())

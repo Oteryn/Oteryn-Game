@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.to_blind_the_enemy_quest",
+      "title": "To Blind the Enemy Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/to-blind-the-enemy/mission",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "To Blind the Enemy",
+          "track": "oteryn:quest-progress/to-blind-the-enemy/mission",
+          "start_value": 1,
+          "end_value": 4,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Take Eroth's mirror to the top of Elvenbane's central tower."
+            },
+            {
+              "value": 2,
+              "text": "Use the mirror on the scrying ball."
+            },
+            {
+              "value": 3,
+              "text": "Recover the four tower treasures and report back to Eroth."
+            },
+            {
+              "value": 4,
+              "text": "You blinded the enemy and received Eroth's reward."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

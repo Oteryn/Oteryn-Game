@@ -105,7 +105,7 @@ pub(super) async fn reclaim_character(
         "operation_id": uuid(&id(character)),
         "operation": "INITIAL_CHARACTER_BOOTSTRAP", "account_id": account_text,
         "target_world_id": uuid(&id(world)),
-        "requested_sex":"Male","requested_vocation":"Knight","requested_name": format!("House Reclaimer {}{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
+        "requested_sex":"Male","requested_vocation":"Knight","requested_name": format!("House Reclaimer {}x{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
         "interpretation_context": {"profile_revision":"profile-1", "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "starter_template_revision":"starter-1"},
         "issued_at_source": (now - 1).to_string(), "expires_at_source": (now + 120).to_string(),
@@ -244,7 +244,7 @@ pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestRe
     )))
     .execute(&h.pool)
     .await?;
-    let page = h.root.finalize_character_service_deletion_page(&authority, &h.node, None)
+    let page = h.root.finalize_character_service_deletion_page(&authority, &h.node, None, &Default::default())
         .await.map_err(debug)?;
     assert_eq!(page.finalized, 1);
     assert_eq!(page.failed, 0);

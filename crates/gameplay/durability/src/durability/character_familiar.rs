@@ -1120,7 +1120,7 @@ pub async fn verify_familiar_chain(
     }
     let mut after = "00000000-0000-0000-0000-000000000000".to_owned();
     loop {
-        let rows=sqlx::query("SELECT familiar_occurrence_id::text,command_binding,policy_digest,character_id::text,original_character_revision::text,committed_character_revision::text,state_before::text,state_after::text,content_revision,policy_revision FROM game_character_familiar_receipts WHERE familiar_occurrence_id>$1::uuid ORDER BY familiar_occurrence_id LIMIT 256")
+        let rows=sqlx::query("SELECT familiar_occurrence_id::text,command_binding,policy_digest,character_id::text,original_character_revision::text,committed_character_revision::text,state_before::text,state_after::text,content_revision,policy_revision FROM game_character_familiar_receipts WHERE familiar_occurrence_id>$1::uuid ORDER BY game_character_familiar_receipts.familiar_occurrence_id LIMIT 256")
             .bind(&after).fetch_all(&mut **tx).await?;
         let Some(last) = rows.last() else {
             break;

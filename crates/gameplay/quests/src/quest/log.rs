@@ -15,7 +15,9 @@
 //! - a quest is completed when its state has its completed receipt; one flagged
 //!   `hide_when_completed` then leaves the list;
 //! - a mission is shown while its track lies in `[start_value, end_value]`, and done at
-//!   `end_value`, with the journal entry for the current value;
+//!   `end_value`, or from its `done_from`, with the journal entry for the current value;
+//! - a journal that shows a part of a parent quest is completed when every mission is done, and
+//!   also listed when any mission is;
 //! - an in-progress quest (a state with no completed receipt) resolves against its pinned
 //!   revision; a quest with no state, and a completed one, against the active revision. A pinned
 //!   revision that is not loadable hides the quest (fail closed).
@@ -25,13 +27,12 @@
 //!
 //! The projection uses `std` only; the pure content loader also uses serde and SHA-256.
 
+#[cfg(test)]
 mod civic;
 mod journal_source;
 pub mod loader;
-mod playable_journals;
 mod source_texts;
 mod travelling_trader;
-mod venore_daily;
 
 use std::collections::BTreeMap;
 
@@ -159,6 +160,19 @@ pub enum QuestLogCatalogueError {
     CapacityExceeded,
 }
 
+/// What a journal states about its quest beyond the missions it shows. Entry files set it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct JournalRules {
+    /// The journal shows a part of this quest, on its tracks. It is completed when every mission
+    /// is done, and also listed when any mission is.
+    parent: Option<String>,
+    /// The journal shows only tracks that durability projects from an account grant. No Character
+    /// state completes it: it is completed when every mission's track is at its last value.
+    projected: bool,
+    /// By mission name: the value from which a mission is done while its range goes on.
+    done_from: BTreeMap<String, i64>,
+}
+
 /// The log of one content revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestLogCatalogue {
@@ -167,6 +181,8 @@ pub struct QuestLogCatalogue {
     quests: Vec<QuestLogQuest>,
     /// The declared initial value of every track a quest of the log reads.
     initial: BTreeMap<String, i64>,
+    /// By quest key.
+    rules: BTreeMap<String, JournalRules>,
 }
 
 impl QuestLogCatalogue {
@@ -175,13 +191,27 @@ impl QuestLogCatalogue {
         state: &QuestStateCatalogue,
         quests: Vec<QuestLogQuest>,
     ) -> Result<Self, QuestLogCatalogueError> {
+        Self::with_rules(state, quests, BTreeMap::new())
+    }
+
+    fn with_rules(
+        state: &QuestStateCatalogue,
+        quests: Vec<QuestLogQuest>,
+        rules: BTreeMap<String, JournalRules>,
+    ) -> Result<Self, QuestLogCatalogueError> {
         use QuestLogCatalogueError as E;
         let mut by_key = BTreeMap::new();
         let mut initial = BTreeMap::new();
         for quest in quests {
+            let rule = rules.get(&quest.key);
+            let parent = rule.and_then(|rule| rule.parent.as_deref());
+            let projected = rule.is_some_and(|rule| rule.projected);
+            // A part of a declared quest needs no definition of its own.
             if !valid_quest_key(&quest.key)
-                || (state.definition_hash(&quest.key).is_none()
-                    && !playable_journals::projects_existing_warmaster(state, &quest.key))
+                || state
+                    .definition_hash(&quest.key)
+                    .or_else(|| state.definition_hash(parent?))
+                    .is_none()
             {
                 return Err(E::UnknownQuest(quest.key));
             }
@@ -195,20 +225,14 @@ impl QuestLogCatalogue {
             let mut own = |track: &str| match state.track(track) {
                 Some(declared)
                     if declared.quest == quest.key
-                        || playable_journals::uses_parent_track(
-                            &quest.key,
-                            &declared.quest,
-                            track,
-                        ) =>
+                        || parent.is_some_and(|parent| declared.quest == parent) =>
                 {
                     initial.insert(track.to_owned(), declared.initial);
                     Ok(())
                 }
                 // Voucher progress is a read-only projection of account grants.
                 // It has no durable QuestState writer or definition-pin change.
-                None if quest.key == super::crystal_warlord::QUEST
-                    && super::crystal_warlord::TRACKS.contains(&track) =>
-                {
+                None if projected && super::crystal_warlord::TRACKS.contains(&track) => {
                     initial.insert(track.to_owned(), 0);
                     Ok(())
                 }
@@ -271,6 +295,7 @@ impl QuestLogCatalogue {
             content_revision: state.content_revision().to_owned(),
             quests: by_key.into_values().collect(),
             initial,
+            rules,
         })
     }
 
@@ -289,6 +314,14 @@ impl QuestLogCatalogue {
         self.quests
             .binary_search_by(|quest| quest.key.as_str().cmp(key))
             .ok()
+    }
+
+    fn done_value(&self, quest: &str, mission: &QuestLogMission) -> i64 {
+        self.rules
+            .get(quest)
+            .and_then(|rules| rules.done_from.get(&mission.name))
+            .copied()
+            .unwrap_or(mission.end_value)
     }
 
     /// The copy's value of `track`, or the declared initial value when it has no row. `None`
@@ -474,29 +507,37 @@ impl QuestLogContent {
         index: u32,
     ) -> Option<(&QuestLogCatalogue, &QuestLogQuest, bool)> {
         let active = self.active.quests.get(usize::try_from(index).ok()?)?;
+        let projected = self
+            .active
+            .rules
+            .get(&active.key)
+            .is_some_and(|rules| rules.projected);
         let (catalogue, completed) = match facts.quest_state(&active.key) {
             // The account owns the outfit and both addons. Individual Character
             // exchange receipts do not complete this journal.
-            _ if active.key == super::crystal_warlord::QUEST => (
+            _ if projected => (
                 &self.active,
-                super::crystal_warlord::TRACKS
-                    .iter()
-                    .all(|track| facts.track_value(track) == Some(1)),
+                !active.missions.is_empty()
+                    && active.missions.iter().all(|mission| {
+                        facts.track_value(&mission.track) == Some(mission.end_value)
+                    }),
             ),
             None => (&self.active, false),
             Some(state) if state.completed => (&self.active, true),
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
         };
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
-        let outfit = playable_journals::is_outfit(&quest.key);
+        let part = catalogue
+            .rules
+            .get(&quest.key)
+            .is_some_and(|rules| rules.parent.is_some());
         let reached = |mission: &QuestLogMission| {
-            catalogue.value(facts, &mission.track).is_some_and(|saved| {
-                saved
-                    >= playable_journals::done_value(&quest.key, &mission.track, mission.end_value)
-            })
+            catalogue
+                .value(facts, &mission.track)
+                .is_some_and(|saved| saved >= catalogue.done_value(&quest.key, mission))
         };
         let completed = completed
-            || (outfit && !quest.missions.is_empty() && quest.missions.iter().all(reached))
+            || (part && !quest.missions.is_empty() && quest.missions.iter().all(reached))
             || (quest.key == super::arena_completion::JOURNAL_QUEST
                 && super::arena_completion::JOURNAL_TRACKS
                     .iter()
@@ -514,7 +555,7 @@ impl QuestLogContent {
             })
         } else {
             catalogue.value(facts, track)? >= *at_least
-                || (outfit && quest.missions.iter().any(reached))
+                || (part && quest.missions.iter().any(reached))
         };
         started.then_some((catalogue, quest, completed))
     }
@@ -640,8 +681,7 @@ impl QuestLogContent {
                 index: u32::try_from(position).ok()?,
                 name: mission.name.clone(),
                 text,
-                done: value
-                    >= playable_journals::done_value(&quest.key, &mission.track, mission.end_value),
+                done: value >= catalogue.done_value(&quest.key, mission),
             });
         }
         Some(ProjectedLine {

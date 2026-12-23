@@ -2,7 +2,9 @@
 
 use super::classic_quests_fixtures::{install_with_offsets, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
+use super::quest_blessing_purchase_fixtures::{allow_regular_blessings, seed_purse, total_gold};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::durability::character_progression::INITIAL_CHARACTER_LEVEL;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::starter_grant::StarterTemplate;
 use crate::gameplay_transport::connection::FirstEntryOutcome;
@@ -58,6 +60,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let track = quest.tracks.first().ok_or("route track")?;
 
     prepare_current_session(h).await?;
+    allow_regular_blessings(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -179,21 +182,36 @@ async fn exercise(h: &Harness) -> TestResult {
         initial
     );
     talk(&mut owner, &admitted, wrong_actor, 1099, "bye").await?;
+    let gold = total_gold(
+        visits.iter().map(|callback| &***callback),
+        INITIAL_CHARACTER_LEVEL,
+    )?;
+    seed_purse(h, character, &reward.item, u32::try_from(gold / 100)?).await?;
     for (visit, (callback, npc)) in visits.iter().zip(actors).enumerate() {
-        let command = 1100 + u64::try_from(visit)? * 3;
+        let command = 1100 + u64::try_from(visit)? * 4;
         talk(&mut owner, &admitted, npc, command, "hi").await?;
-        assert_eq!(
-            talk(
-                &mut owner,
-                &admitted,
-                npc,
-                command + 1,
-                &callback.keywords[0]
-            )
-            .await?,
-            callback.reply,
-        );
-        talk(&mut owner, &admitted, npc, command + 2, "bye").await?;
+        let opening = talk(
+            &mut owner,
+            &admitted,
+            npc,
+            command + 1,
+            &callback.keywords[0],
+        )
+        .await?;
+        if callback.blessing_purchase.is_some() {
+            // The first keyword only opens the offer; the confirmed purchase moves the route.
+            let confirmation = talk(&mut owner, &admitted, npc, command + 2, "yes").await?;
+            assert!(
+                confirmation
+                    .iter()
+                    .any(|line| line.contains(&callback.reply[0])),
+                "{}: {opening:?} then {confirmation:?}",
+                callback.key
+            );
+        } else {
+            assert_eq!(opening, callback.reply);
+        }
+        talk(&mut owner, &admitted, npc, command + 3, "bye").await?;
     }
     let before = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
     assert_eq!(

@@ -13,7 +13,7 @@ use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::{
     CharacterAuthorityRecord, ReconciledCharacterAuthority,
 };
-use crate::durability::character_build::{DurableBuildState, NO_VOCATION};
+use crate::durability::character_build::{CharacterCastInputs, DurableBuildState, NO_VOCATION};
 use crate::durability::character_progression::{
     CharacterProgressionState, INITIAL_CHARACTER_LEVEL,
 };
@@ -40,28 +40,21 @@ pub async fn load_character_cast_facts(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     character_id: CharacterId,
 ) -> CastFactsLoad {
-    read_character_cast_facts(root, authority, character_id)
+    root.read_character_cast_inputs(authority, character_id)
         .await
-        .unwrap_or(CastFactsLoad::Unavailable)
+        .map_or(CastFactsLoad::Unavailable, |inputs| {
+            cast_facts(character_id, &inputs)
+        })
 }
 
-/// Preserve classified read failures for callers that diagnose a refused admission.
-pub(super) async fn read_character_cast_facts(
-    root: &DurabilityRoot,
-    authority: &ReconciledCharacterAuthority<'_, '_>,
-    character_id: CharacterId,
-) -> Result<CastFactsLoad, String> {
-    let snapshot = root
-        .read_character_cast_inputs(authority, character_id)
-        .await
-        .map_err(|error| format!("cast_inputs:{error:?}"))?;
-    Ok(facts_from_owned_state(
+pub(super) fn cast_facts(character_id: CharacterId, inputs: &CharacterCastInputs) -> CastFactsLoad {
+    facts_from_owned_state(
         character_id,
-        &snapshot.before,
-        &snapshot.after,
-        &snapshot.build,
-        snapshot.progression.as_ref(),
-    ))
+        &inputs.before,
+        &inputs.after,
+        &inputs.build,
+        inputs.progression.as_ref(),
+    )
 }
 
 fn facts_from_owned_state(

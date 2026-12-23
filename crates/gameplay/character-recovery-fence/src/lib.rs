@@ -152,6 +152,32 @@ impl CharacterRecoveryStore {
             .read()
             .map_err(|_| CharacterRecoveryError::Unavailable)?;
         let process = self.lock(FlockOperation::LockShared)?;
+        self.sealed(generation, process)
+    }
+
+    /// Seal the current record as its only holder. A node keeps its shared seal for
+    /// its whole life, so `Ok(None)` means that a node or another command runs.
+    /// Unlike a recovery it does not wait for them.
+    pub fn seal_exclusive(
+        &self,
+    ) -> Result<Option<SealedCharacterRecoveryFence<'_>>, CharacterRecoveryError> {
+        let generation = self
+            .generation_guard
+            .read()
+            .map_err(|_| CharacterRecoveryError::Unavailable)?;
+        let process = self.open_lock()?;
+        match rustix::fs::flock(&process, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => self.sealed(generation, process).map(Some),
+            Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
+            Err(_) => Err(CharacterRecoveryError::Unavailable),
+        }
+    }
+
+    fn sealed<'a>(
+        &'a self,
+        generation: RwLockReadGuard<'a, ()>,
+        process: File,
+    ) -> Result<SealedCharacterRecoveryFence<'a>, CharacterRecoveryError> {
         let record = self.read_exact()?;
         self.require_configured_identity(&record)?;
         Ok(SealedCharacterRecoveryFence {
@@ -255,6 +281,12 @@ impl CharacterRecoveryStore {
     }
 
     fn lock(&self, operation: FlockOperation) -> Result<File, CharacterRecoveryError> {
+        let file = self.open_lock()?;
+        rustix::fs::flock(&file, operation).map_err(|_| CharacterRecoveryError::Unavailable)?;
+        Ok(file)
+    }
+
+    fn open_lock(&self) -> Result<File, CharacterRecoveryError> {
         let file = match self.open_entry(LOCK_NAME, true, false) {
             Ok(Some(file)) => file,
             Ok(None) => {
@@ -273,7 +305,6 @@ impl CharacterRecoveryStore {
             Err(error) => return Err(error),
         };
         self.ensure_owned(&file)?;
-        rustix::fs::flock(&file, operation).map_err(|_| CharacterRecoveryError::Unavailable)?;
         Ok(file)
     }
 
@@ -552,6 +583,27 @@ mod tests {
         assert_eq!(sealed.record.recovery_generation, 1);
         assert_eq!(sealed.record.recovery_event_id, event(1));
         drop(sealed);
+        fs::remove_dir_all(directory).expect("cleanup");
+    }
+
+    #[test]
+    fn an_exclusive_seal_is_refused_while_another_process_holds_the_fence() {
+        let directory = directory("exclusive");
+        let open = || CharacterRecoveryStore::open(&directory, "scope", "issuer").expect("open");
+        // Two stores stand for two processes: each opens its own lock file.
+        let (node, command) = (open(), open());
+        drop(node.authorize_fresh_store(event(1), 1).expect("authorize"));
+        let running = node.seal_current().expect("shared seal");
+        assert!(command.seal_exclusive().expect("refusal").is_none());
+        drop(running);
+        let alone = command
+            .seal_exclusive()
+            .expect("exclusive seal")
+            .expect("no other holder");
+        assert_eq!(alone.record().recovery_generation, 1);
+        assert!(node.seal_exclusive().expect("refusal").is_none());
+        drop(alone);
+        assert!(node.seal_current().is_ok());
         fs::remove_dir_all(directory).expect("cleanup");
     }
 

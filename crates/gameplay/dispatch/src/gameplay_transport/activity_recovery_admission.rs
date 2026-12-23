@@ -606,6 +606,8 @@ fn matches_candidate(admitted: AdmittedSession, candidate: &ActivityTransferReco
         && fence.connection_generation.get() == candidate.connection_generation
         && admitted.continuity.connection_generation == candidate.connection_generation
         && fence.character_lease_generation == candidate.lease_generation
-        && admitted.continuity.selected_capabilities.as_slice()
-            == candidate.selected_capabilities.as_slice()
+        && admitted
+            .continuity
+            .selected_capabilities
+            .is_exactly(&candidate.selected_capabilities)
 }

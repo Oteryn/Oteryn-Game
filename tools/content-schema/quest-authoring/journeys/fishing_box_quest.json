@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.fishing_box_quest",
+  "coverage": "journey",
+  "scope": "Entry and the box once.",
+  "start": [32017, 31409, -7],
+  "steps": [
+    {"step": "west", "at": [32016, 31409, -7], "tracks": {"oteryn:quest-progress/chosen-source/fishing_box_quest/s1": 1, "oteryn:quest-progress/chosen-source/fishing_box_quest/s1/visited/fishing_box": 1}},
+    {"claim": [32015, 31409, -7], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2853", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3035", "quantity": 5}, {"item": "oteryn:item.tibia.i7158", "quantity": 3}, {"item": "oteryn:item.tibia.i7159", "quantity": 3}]}]}
+  ],
+  "end": {"completes": false, "tracks": {"oteryn:quest-progress/chosen-source/fishing_box_quest/s1": 1, "oteryn:quest-progress/chosen-source/fishing_box_quest/s1/visited/fishing_box": 1}}
+}

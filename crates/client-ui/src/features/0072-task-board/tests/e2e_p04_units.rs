@@ -203,7 +203,7 @@ fn p04_delivery_click_requires_confirmation_and_rejects_a_changed_assignment() -
     super::super::apply_weekly(&mut panel, reply);
     let display = WeeklyDeliveryConfirmation::open(&panel, 0).ok_or("confirmation must open")?;
     assert_eq!(
-        display.prompt(),
+        display.prompt(None),
         "Do you really want to deliver 72x item 813?"
     );
     assert!(!panel.pending);

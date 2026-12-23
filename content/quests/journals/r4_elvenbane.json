@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.elvenbane_quest",
+      "title": "Elvenbane Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/elvenbane/phase",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Elvenbane",
+          "track": "oteryn:quest-progress/elvenbane/phase",
+          "start_value": 0,
+          "end_value": 4,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Find the entrance beneath Elvenbane."
+            },
+            {
+              "value": 1,
+              "text": "You entered the basement. Cross the poison chamber and reach the dragon."
+            },
+            {
+              "value": 2,
+              "text": "You crossed the poison chamber. Defeat the dragon and climb the fortress."
+            },
+            {
+              "value": 3,
+              "text": "You defeated the dragon. Defeat the upper guards, recover all four treasures, and return from the fortress."
+            },
+            {
+              "value": 4,
+              "text": "You defeated the guards, recovered all four treasures, and returned from the fortress."
+            }
+          ]
+        },
+        {
+          "name": "Upper guards: Orc Shaman",
+          "track": "oteryn:quest-progress/elvenbane/orc-shaman",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "Defeat the Orc Shaman guarding the upper fortress."
+        },
+        {
+          "name": "Upper guards: Minotaur Mage",
+          "track": "oteryn:quest-progress/elvenbane/minotaur-mage",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "Defeat the Minotaur Mage guarding the upper fortress."
+        },
+        {
+          "name": "Upper guards: Elf Arcanist",
+          "track": "oteryn:quest-progress/elvenbane/elf-arcanist",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "Defeat the Elf Arcanist guarding the upper fortress."
+        },
+        {
+          "name": "Upper guards: Demon Skeletons",
+          "track": "oteryn:quest-progress/elvenbane/demon-skeleton",
+          "start_value": 1,
+          "end_value": 2,
+          "text": "Defeat the Demon Skeletons guarding the upper fortress."
+        }
+      ]
+    }
+  ]
+}

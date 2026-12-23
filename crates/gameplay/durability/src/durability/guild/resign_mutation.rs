@@ -75,7 +75,7 @@ impl LockedGuild<'_> {
                 return Err(GuildError::NotCurrent);
             }
         }
-        let positions=sqlx::query("SELECT account_id::text,guild_id::text,character_id::text FROM game_account_guild_leadership WHERE account_id IN(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ORDER BY account_id FOR UPDATE")
+        let positions=sqlx::query("SELECT account_id::text,guild_id::text,character_id::text FROM game_account_guild_leadership WHERE account_id IN(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ORDER BY game_account_guild_leadership.account_id FOR UPDATE")
             .bind(accounts[0].as_slice()).bind(accounts[1].as_slice()).fetch_all(&mut **tx).await?;
         if positions.len() != 2 {
             return Err(invalid());

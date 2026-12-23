@@ -204,3 +204,59 @@ fn renderer_startup_reads_engine_applied_by_a_character() -> Result<(), Box<dyn 
     assert_eq!(startup.preferences.graphics.engine, GraphicsEngine::Vulkan);
     Ok(())
 }
+
+/// A resize rebuilds only the backdrop, so it must address the drawn atlas at once.
+#[test]
+fn a_resized_backdrop_addresses_the_grown_atlas() -> Result<(), Box<dyn std::error::Error>> {
+    let mut play = view()?;
+    let mut prefs = play.preferences().clone();
+    let mut saved = serde_json::to_value(prefs.graphics)?;
+    saved["fit_viewport"] = true.into();
+    prefs.graphics = serde_json::from_value(saved)?;
+    play.set_preferences(prefs)?;
+    let width = play.scene().atlas().width();
+    play.set_presentations(vec![oteryn_session::VisibleAppearance {
+        entity: oteryn_session::WorldSpatialEntity {
+            motion: None,
+            display_name: Some(
+                oteryn_session::EntityDisplayName::new("Orc Warlord")
+                    .map_err(|error| format!("{error:?}"))?,
+            ),
+            kind: oteryn_session::EntityKind::Creature,
+            entity: oteryn_session::EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            position: oteryn_session::ActorPosition {
+                x: 101,
+                y: 200,
+                floor: 0,
+            },
+            detail: oteryn_session::EntityDetail::Actor {
+                direction: oteryn_session::StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        },
+        look: None,
+        light: None,
+        forge_stacks: None,
+    }])?;
+    assert!(play.scene().atlas().width() > width);
+    play.set_world_viewport([
+        80 * crate::scene::SCENE_COLUMNS,
+        80 * crate::scene::SCENE_ROWS,
+    ])?;
+    let black = play
+        .scene()
+        .atlas()
+        .uv_rect(oteryn_renderer::world::BLACK_CELL)?;
+    assert!(
+        play.scene()
+            .tiles()
+            .instances()
+            .iter()
+            .all(|tile| tile.uv == black)
+    );
+    Ok(())
+}

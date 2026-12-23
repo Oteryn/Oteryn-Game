@@ -140,6 +140,8 @@ pub(crate) async fn enter_observed(
         channels,
         #[cfg(bevy_shell)]
         roster,
+        #[cfg(bevy_shell)]
+        worlds,
         ..
     } = authorized;
 
@@ -186,6 +188,8 @@ pub(crate) async fn enter_observed(
         channels,
         #[cfg(bevy_shell)]
         roster,
+        #[cfg(bevy_shell)]
+        worlds,
         config,
     };
     let admitted =
@@ -302,6 +306,8 @@ struct NativeAttempt<'a> {
     channels: Vec<crate::character_selection::ChannelChoice>,
     #[cfg(bevy_shell)]
     roster: Vec<crate::character_selection::CharacterRow>,
+    #[cfg(bevy_shell)]
+    worlds: Vec<(String, String)>,
     config: &'a NativeLoginConfig,
 }
 
@@ -425,18 +431,19 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 let root = root.clone();
                 let reconnect_traffic = reconnect_traffic.clone();
                 async move {
-                    let addresses: Vec<_> =
-                        tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
-                            .await?
-                            .collect();
-                    let stream = oteryn_session_tcp::connection::connect_any(
-                        &addresses,
+                    let stream = oteryn_session_tcp::connection::connect_routed(
+                        &endpoint.host,
+                        endpoint.port,
                         &endpoint.tls_server_name,
                         &root,
+                        optimized,
                     )
                     .await
-                    .ok_or(std::io::ErrorKind::NotConnected)?;
-                    Ok(crate::traffic::Counting::new(stream, reconnect_traffic))
+                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected))?;
+                    Ok::<_, std::io::Error>(crate::traffic::Counting::new(
+                        stream,
+                        reconnect_traffic,
+                    ))
                 }
             },
         );
@@ -452,6 +459,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             channels: self.channels.clone(),
             #[cfg(bevy_shell)]
             roster: self.roster.clone(),
+            #[cfg(bevy_shell)]
+            worlds: self.worlds.clone(),
         })
     }
 

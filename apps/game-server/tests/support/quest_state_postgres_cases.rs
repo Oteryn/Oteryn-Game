@@ -254,17 +254,29 @@ async fn expect_rejected(pool: &sqlx::PgPool, case: &str, script: &str, rule: &s
 
 fn run<F>(tag: &'static str, body: F) -> TestResult
 where
-    F: AsyncFnOnce(&Harness) -> TestResult,
+    F: AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
 {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
-    runtime()?.block_on(async move {
-        let harness = Harness::create(admin, tag, true).await?;
-        let outcome = body(&harness).await;
-        harness.cleanup().await?;
-        outcome
-    })
+    // The catalogue and transition futures overflow the default test-thread stack.
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            runtime()
+                .and_then(|runtime| {
+                    runtime.block_on(async move {
+                        let harness = Harness::create(admin, tag, true).await?;
+                        let outcome = body(&harness).await;
+                        harness.cleanup().await?;
+                        outcome
+                    })
+                })
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    Ok(())
 }
 
 /// The root and typed-state successor of one semantic Character transaction.
@@ -1504,8 +1516,7 @@ fn source_death_evidence(
             position,
             dealt_damage: true,
             protected_victory: None,
-            top_damage_character: rule
-                .top_damage_only
+            top_damage_character: (rule.top_damage_only || rule.top_damage_party)
                 .then_some(*fence.character_id.as_bytes()),
         }),
     })
@@ -1615,31 +1626,31 @@ fn source_herald_grouped_writer_death_replay_ineligible_and_stale_session_are_at
             .acquire(CharacterId::from_bytes(id(CHARACTER)).map_err(debug)?)
             .await;
         let started = snapshot(&harness.pool).await?;
-        for top_damage_character in [None, Some(id(99))] {
-            let mut death = source_death_evidence(fence(2)?, source_key)?;
-            let crate::durability::quest_state::native_kills::NativeDeathSource::Source(source) =
-                &mut death.source
-            else {
-                return Err("Herald source proof".into());
-            };
-            source.top_damage_character = top_damage_character;
-            assert_eq!(
-                slot.commit_native_quest_kill(
-                    &harness.root,
-                    &authority,
-                    &harness.node,
-                    fence(2)?,
-                    request.cause,
-                    &death,
-                    Arc::clone(&catalogue),
-                )
-                .await
-                .map_err(debug),
-                Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)),
-                "a missing or other top-damage character cannot receive Herald progress"
-            );
-            assert_eq!(snapshot(&harness.pool).await?, started);
-        }
+        // A party member's evidence names the party's top-damage character, so only the
+        // capture that matched the roster may set it; without it nobody is a recipient.
+        let mut death = source_death_evidence(fence(2)?, source_key)?;
+        let crate::durability::quest_state::native_kills::NativeDeathSource::Source(source) =
+            &mut death.source
+        else {
+            return Err("Herald source proof".into());
+        };
+        source.top_damage_character = None;
+        assert_eq!(
+            slot.commit_native_quest_kill(
+                &harness.root,
+                &authority,
+                &harness.node,
+                fence(2)?,
+                request.cause,
+                &death,
+                Arc::clone(&catalogue),
+            )
+            .await
+            .map_err(debug),
+            Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)),
+            "a death without a proven top-damage party cannot give Herald progress"
+        );
+        assert_eq!(snapshot(&harness.pool).await?, started);
         let first = committed(
             slot.commit_native_quest_kill(
                 &harness.root,

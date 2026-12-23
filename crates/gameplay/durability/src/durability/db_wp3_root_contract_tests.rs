@@ -259,6 +259,7 @@ fn selected_root_profile_is_strict_lazy_and_max_one() -> Result<(), Box<dyn std:
         assert_eq!(options.get_username(), "explicit");
         assert_eq!(options.get_database(), Some("oteryn"));
         assert!(matches!(options.get_ssl_mode(), PgSslMode::VerifyFull));
+        assert_eq!(options.get_options(), Some("-c jit=off"));
         assert!(matches!(
             options.get_authentication_policy(),
             PgAuthenticationPolicy::ScramSha256
@@ -606,5 +607,81 @@ fn boot_pass_deadline_is_bounded_shared_by_clones_and_ends_with_its_guard()
         drop(boot);
         assert_eq!(root.pass_deadline(), DB_PASS_DEADLINE);
     }
+    Ok(())
+}
+
+#[test]
+fn read_connections_are_off_by_default_and_keep_the_transport_policy()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = DurabilityRoot::new(config()?)?;
+    assert!(root.read_pool()?.is_none());
+
+    let root = DurabilityRoot::new(config()?.with_read_connections(6))?;
+    let clone = root.clone();
+    let reads = root.read_pool()?.ok_or("no read pool")?;
+    assert!(std::ptr::eq(reads, clone.read_pool()?.ok_or("no read pool")?));
+    assert_eq!(reads.options().get_max_connections(), 6);
+    assert_eq!(reads.options().get_min_connections(), 0);
+    assert_eq!(reads.size(), 0);
+    assert_eq!(root.pool.options().get_max_connections(), 1);
+    let options = reads.connect_options();
+    assert_eq!(options.get_host(), "db.example");
+    assert!(matches!(options.get_ssl_mode(), PgSslMode::VerifyFull));
+    assert!(matches!(
+        options.get_authentication_policy(),
+        PgAuthenticationPolicy::ScramSha256
+    ));
+    assert!(options.get_ssl_tls13_only());
+    assert!(!options.get_ssl_use_default_roots());
+    assert!(!options.get_ssl_session_resumption());
+    assert!(
+        options
+            .get_options()
+            .is_some_and(|options| options.contains("default_transaction_read_only=on"))
+    );
+    assert!(
+        root.pool
+            .connect_options()
+            .get_options()
+            .is_none_or(|options| !options.contains("default_transaction_read_only"))
+    );
+
+    let root = DurabilityRoot::new(config()?.with_read_connections(u32::MAX))?;
+    let reads = root.read_pool()?.ok_or("no read pool")?;
+    assert_eq!(reads.options().get_max_connections(), MAX_READ_CONNECTIONS);
+    Ok(())
+}
+
+#[tokio::test]
+async fn fixture_pool_close_disables_a_lazy_read_pool() -> Result<(), DurabilityError> {
+    let url = "postgres://localhost/unused";
+    let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(2);
+    let clone = root.clone();
+    let reads = clone.read_pool()?.ok_or(DurabilityError::Unavailable)?;
+    root.close_test_pools().await;
+    assert!(reads.is_closed());
+
+    let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(2);
+    root.close_test_pools().await;
+    assert!(matches!(
+        root.read_pool(),
+        Err(DurabilityError::RootNotReady)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn pooled_read_is_refused_before_the_holder_is_established() -> Result<(), DurabilityError> {
+    let root = DurabilityRoot::connect_test_runtime("postgres://localhost/unused")?
+        .with_test_read_connections(1);
+    let read = root
+        .run_pooled_read(&mut (), |_, _, ()| Box::pin(async { Ok(()) }))
+        .await;
+    assert!(matches!(read, Err(DurabilityError::HolderBusy(_))), "{read:?}");
+    assert_eq!(
+        root.read_pool()?.ok_or(DurabilityError::Unavailable)?.size(),
+        0,
+        "a refused read must not open a connection"
+    );
     Ok(())
 }

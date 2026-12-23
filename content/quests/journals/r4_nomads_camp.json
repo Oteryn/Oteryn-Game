@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.nomads_mini_world_change",
+      "title": "Nomads Mini World Change",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/nomads_mini/stage",
+        "at_least": 0
+      },
+      "missions": [
+        {
+          "name": "Nomad Supply Caches",
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "start_value": 0,
+          "end_value": 5,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Open the ham cache at the camp northeast of Ancient Ruins Tomb."
+            },
+            {
+              "value": 1,
+              "text": "Find the camp northeast of Shadow Tomb when it is active."
+            },
+            {
+              "value": 2,
+              "text": "Open the fish cache at the camp northeast of Shadow Tomb."
+            },
+            {
+              "value": 3,
+              "text": "Find the camp south of Ancient Ruins Tomb when it is active."
+            },
+            {
+              "value": 4,
+              "text": "Open the fur bag cache at the camp south of Ancient Ruins Tomb."
+            },
+            {
+              "value": 5,
+              "text": "You recovered supplies from all three Nomad camps."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

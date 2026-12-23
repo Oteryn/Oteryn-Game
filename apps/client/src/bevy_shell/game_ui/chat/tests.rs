@@ -14,7 +14,7 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
         ChatRoomSet::default(),
         Vec::new(),
     );
-    assert!(submit(&link, 7, 7, Mode::Whisper, "hello").is_some());
+    assert!(submit(&link, 7, 7, Mode::Whisper, "hello", 0).is_some());
     let sent = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
             PlayCommand::ChatComposer(intent, _) => Some(intent),
@@ -28,7 +28,7 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
             text: "hello".into()
         }
     );
-    assert!(submit(&link, 7, 7, Mode::Say, "duplicate").is_none());
+    assert!(submit(&link, 7, 7, Mode::Say, "duplicate", 0).is_none());
     assert!(commands.try_recv().is_err());
     assert!(
         link.chat_panel().lines.is_empty(),
@@ -46,10 +46,10 @@ fn composer_rejects_old_session_and_preserves_rejected_draft() {
         Vec::new(),
     );
     link.chat_text("current session draft".into());
-    assert!(submit(&link, 1, 2, Mode::Say, "old session").is_none());
+    assert!(submit(&link, 1, 2, Mode::Say, "old session", 0).is_none());
     assert_eq!(link.chat_panel().text, "current session draft");
     assert!(commands.try_recv().is_err());
-    assert!(submit(&link, 2, 2, Mode::Say, " ").is_none());
+    assert!(submit(&link, 2, 2, Mode::Say, " ", 0).is_none());
     assert_eq!(link.chat_panel().text, " ");
     assert!(link.chat_panel().feedback.is_some());
 }
@@ -67,7 +67,7 @@ fn selected_channel_controls_the_real_command_destination() -> Result<(), Box<dy
     rooms.insert(ChatRoom::Help);
     crate::play::feature_0007_chat::protocol::bevy_chat_fixture(&outbox, rooms, Vec::new());
     select(&link, &Tab::Channel(ChannelTab::Room(ChatRoom::Help)));
-    assert!(submit(&link, 3, 3, Mode::Say, "help message").is_some());
+    assert!(submit(&link, 3, 3, Mode::Say, "help message", 0).is_some());
     let sent = std::iter::from_fn(|| commands.try_recv().ok())
         .find_map(|command| match command {
             PlayCommand::ChatComposer(intent, _) => Some(intent),
@@ -442,6 +442,8 @@ fn foreground_game_modal_blocks_enter_from_previous_composer_focus()
 }
 
 mod text_input;
+
+mod replaced_draft;
 
 #[test]
 fn chat_input_sends_typing() -> Result<(), Box<dyn std::error::Error>> {
@@ -913,8 +915,11 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
     Ok(())
 }
 
+#[path = "tests/ended_draft.rs"]
+mod ended_draft;
 #[path = "tests/export.rs"]
 mod export;
+mod review;
 
 #[test]
 fn native_refusal_empty_chat_reply_reaches_the_composer()
@@ -940,7 +945,7 @@ fn native_refusal_empty_chat_reply_reaches_the_composer()
             )
             .await?;
             wait_for(|| link.chat_panel().selected).await?;
-            let send = submit(&link, 7, 7, Mode::Whisper, "hello").ok_or("composer send")?;
+            let send = submit(&link, 7, 7, Mode::Whisper, "hello", 0).ok_or("composer send")?;
             let _transport = peer.await??;
             wait_for(|| {
                 send.completion.accepted().is_some()

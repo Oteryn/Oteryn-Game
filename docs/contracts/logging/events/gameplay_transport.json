@@ -78,7 +78,7 @@
         "generation"
       ],
       "codes": [],
-      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census or companion_snapshot_unavailable. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
+      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census, player_hidden, peer_appearance_unavailable, companion_snapshot_unavailable or object_look_unpinned. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
     },
     {
       "event": "arena_portal_gate_busy",
@@ -191,6 +191,17 @@
       ],
       "codes": [],
       "note": "Bestiary or Charm command input guard recovered within its existing budget. Session is the connection trace. Stage is house_transfer_input or activity_transfer_input. Error is the first transient durability error kind and attempts counts all attempts through recovery."
+    },
+    {
+      "event": "coin_transfer_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A coin gift command got no reply. stage names the fixed step: coin_owner, account, detail, balance_amount, gift_review, gift_confirm, confirmed_detail or reply_encode. cause is a closed durability failure kind, invalid_amount or invalid_reply. No identifiers or amounts."
     },
     {
       "event": "combat_hit_modifiers",
@@ -889,6 +900,24 @@
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
     },
     {
+      "event": "owner_watch_replaced",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The proof read of a Channel found another node, registration or ownership generation on its scope. The Channel takes no further step and stops. Logged once per Channel. No player identifiers."
+    },
+    {
+      "event": "owner_watch_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The once-per-second proof read of a Channel failed. Logged once per run of failures; after ten seconds without a successful read the Channel takes no step. Error is a typed failure classification. No player identifiers."
+    },
+    {
       "event": "pale_count_ejection_skipped",
       "level": "warn",
       "span": false,
@@ -940,6 +969,16 @@
       ],
       "codes": [],
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
+    },
+    {
+      "event": "pvp_refresh_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A refresh of the live combat locks refused definitively. stage names the fixed check: stored_state, session_not_current, house_actor, house_fence, character_lease, channel_fence or connection_generation. No identifiers."
     },
     {
       "event": "qualification_logout_release",
@@ -1350,6 +1389,17 @@
       ],
       "codes": [],
       "note": "Store delivery reconciliation could not read a page or confirm an operation. Operation ID is present only for operation-level diagnostics."
+    },
+    {
+      "event": "store_service_unsettled",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "subject",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A paid Store service needs an operator. Subject is the operation or purchase id, or the page (receipts, purchases) that could not be read, reason a fixed code. Logged once per subject and reason in a process."
     },
     {
       "event": "transport_close",

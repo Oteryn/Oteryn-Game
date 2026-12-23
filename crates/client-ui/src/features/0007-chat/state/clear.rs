@@ -10,6 +10,7 @@ pub(super) struct Cutoff {
     channel_notice: Option<u64>,
     npc: u64,
     feedback: Option<String>,
+    motd: Option<String>,
 }
 
 impl ChatPanel {
@@ -22,6 +23,7 @@ impl ChatPanel {
             channel_notice: self.console.channel_notices.last().map(|line| line.serial),
             npc: self.console.npc_serial,
             feedback: self.feedback.clone(),
+            motd: self.guild_motd_notice.clone(),
         };
         self.console.cleared.retain(|old| {
             old.channel != cut.channel || (cut.channel.is_none() && old.tab != cut.tab)
@@ -62,6 +64,9 @@ impl ChatPanel {
         panel.console.npc_lines.drain(..skip);
         if panel.feedback == cut.feedback {
             panel.feedback = None;
+        }
+        if panel.guild_motd_notice == cut.motd {
+            panel.guild_motd_notice = None;
         }
         Cow::Owned(panel)
     }

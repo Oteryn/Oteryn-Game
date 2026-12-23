@@ -1,5 +1,6 @@
 //! Open the retained Forge panel from an authoritative world-item use reply.
 use super::super::input;
+use crate::combat_input::PlayCommand;
 use crate::play::{
     Outbox, Stepper,
     mailbox::{Mailbox, lock},
@@ -90,7 +91,16 @@ pub(in crate::play) async fn try_open(
     };
     reply?;
     if let Some(command) = preview {
-        let result = session.feature(&command).await?;
+        let result = match session.feature(&command).await {
+            Ok(result) => result,
+            Err(error) => {
+                if let SessionError::LogoutInterrupted { sent } = &error {
+                    // The worker settles only the object use.
+                    outbox.settle_interrupted(PlayCommand::Feature(command), *sent);
+                }
+                return Err(error);
+            }
+        };
         outbox.properties_result(&command, &result);
     }
     Ok(UseOutcome::Handled)

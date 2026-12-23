@@ -98,6 +98,9 @@ pub(super) fn setup(
         });
     let harmony =
         super::super::art::fixed(&mut commands, &skins.font, "status-harmony", STATUS_ICON);
+    commands
+        .entity(harmony)
+        .try_insert((HarmonyIcon, Visibility::Inherited));
     let label = commands
         .spawn((MonkLabel, source::text("", font.clone())))
         .try_insert(TextColor(Color::WHITE))

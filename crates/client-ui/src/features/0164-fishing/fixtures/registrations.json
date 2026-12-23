@@ -2,16 +2,23 @@
   {
     "mechanic": "0164-fishing",
     "kind": "handlers",
-    "id": "0164-fishing-unsupported",
-    "status": "unsupported",
-    "reason": "Native use-with sends the fishing attempt and shows the USE result. The server reports missing bait and an unsuccessful cast with the same disposition.",
+    "id": "0164-fishing-handler",
+    "status": "supported",
     "commands": [],
+    "direction": "client_to_server",
+    "capability": 164,
+    "entry_owner": "native",
+    "entry": "features/0015-item-use/input.rs::PlayView::use_with_click",
+    "test": "bevy_shell/game_ui/inventory/world_drag/tests/item_use.rs::native_fishing_use_with_shows_catch_miss_and_refusals",
+    "shared_commands": [
+      2
+    ],
     "not_applicable": {
-      "state": "The carried inventory and map retain the server's inventory and water changes.",
-      "protocol": "Uses existing item-use-with wire.",
-      "view": "The inventory and HUD show fishing feedback.",
-      "input": "Choose Use with on the fishing rod and click the water tile.",
-      "settings": "No fishing settings are exposed."
+      "state": "The USE targeting state retains the rod handle.",
+      "protocol": "Session decodes the negotiated fishing dispositions on core USE.",
+      "view": "Inventory and HUD feedback show the catch, the miss and each refusal.",
+      "input": "Use with on the fishing rod queues core USE on the clicked water tile.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

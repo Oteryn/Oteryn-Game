@@ -672,7 +672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()?,
             ConsumableReceipt::ConditionPotion => self
                 .root
-                .replay_or_fence(
+                .replay_settled_use(
                     crate::durability::command_replay::ReceiptKey {
                         command: reference,
                         command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,

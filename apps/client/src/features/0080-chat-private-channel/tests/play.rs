@@ -510,3 +510,27 @@ fn private_channel_join_and_create_refusals_reach_the_chat_transcript() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn a_refused_leave_or_room_close_reaches_the_chat_feedback() {
+    let (link, _incoming, outbox) = play_channel();
+    let refused = ChatOutcome {
+        command_id: 1,
+        status: CommandStatus::Rejected,
+        disposition: ChatDisposition::Rejected,
+        wait_seconds: 0,
+        result_server_sequence: 1,
+    };
+    let leave = ChatIntent::PrivateChannel(PrivateChannelIntent::Leave { channel_id: 7 });
+    assert!(outbox.chat_private_result(&leave, &refused));
+    assert_eq!(
+        link.chat_panel().feedback.as_deref(),
+        Some("The server rejected the private-channel command")
+    );
+    let close = ChatIntent::CloseRoom(oteryn_session::ChatRoom::Help);
+    outbox.chat_public_result(&close, &refused);
+    assert_eq!(
+        link.chat_panel().feedback.as_deref(),
+        Some("The server rejected the chat command")
+    );
+}

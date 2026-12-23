@@ -812,7 +812,7 @@ fn srx3_plain_corpse_retirement_uses_actual_source_lifetime_postgres() -> TestRe
 #[test]
 fn srx3_hateful_soul_plain_corpse_has_no_invented_expiry_postgres() -> TestResult {
     run_rotten_native_lethal_cases_with_timer(
-        &[(65009, "oteryn:creature.hateful_soul", 0, 1)],
+        &[(65009, "oteryn:creature.hateful_soul", 5580, 1)],
         Some(None),
     )
 }

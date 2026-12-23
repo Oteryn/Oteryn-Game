@@ -493,7 +493,6 @@ async fn late_clock_sample_swing(
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
-    use std::time::Duration;
 
     let now = owner.owner_now().checked_add(3_000_000).map_err(debug)?;
     owner.refresh_attack_weapon_at(player, session, now).await;
@@ -516,8 +515,12 @@ async fn late_clock_sample_swing(
         .await?;
     historical.commit().await?;
 
-    // The normal holder has a shorter SQL budget than this test's clock delay.
-    let _deadline = h.root.boot_pass_deadline(Duration::from_secs(10));
+    // Pass the wall-clock expiry before the read. The read counts its own transit
+    // against the taint, so a delay inside the clock query would expire it.
+    sqlx::query("SELECT pg_sleep_until(to_timestamp($1::bigint::double precision) + interval '2 seconds')")
+        .bind(expiry)
+        .execute(&h.pool)
+        .await?;
     owner.drain_auto_attacks_at(now).await;
     let runtime = owner.runtime.lock().await;
     let source = runtime

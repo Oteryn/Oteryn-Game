@@ -707,14 +707,16 @@ async fn scenario(
         drop(seal);
         return harness.cleanup().await;
     }
-    // Equipment-first refuses without falling through to the closed bag. A reserved
+    // Equipped food is served first, without touching the closed bag. A reserved
     // equipment match is skipped, then a reserved nested source is skipped as well.
     let mut tx = harness.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,2,1,encode($5,'hex')::uuid)")
         .bind(id(120).as_slice()).bind(id(42).as_slice()).bind(food_key).bind(index.revision(food_key).expect("food revision")).bind(id(121).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,1,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
         .bind(id(41).as_slice()).bind(id(120).as_slice()).bind(id(42).as_slice()).bind(id(122).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -723,14 +725,32 @@ async fn scenario(
         command_id,
         item_fence: Some(fence),
     };
+    // The first serving must be digested, or a second long one exceeds the food cap.
+    let serving_seconds = food_override
+        .map(|(_, seconds)| u64::try_from(seconds))
+        .transpose()?
+        .unwrap_or_default();
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(serving_seconds))
+        .expect("clock");
     assert_eq!(
         owner
             .use_item_by_definition(actor, command(5), food_index)
             .await
             .disposition,
-        UseDisposition::NothingToUse
+        UseDisposition::Committed
     );
-    assert_eq!(harness.count("game_item_use_records").await?, 2);
+    assert_eq!(harness.count("game_item_use_records").await?, 3);
+    for (seed, left) in [(100, 2_i64), (120, 1)] {
+        let quantity: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid",
+        )
+        .bind(id(seed).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(quantity, left, "food {seed}");
+    }
     {
         let runtime = owner.runtime.lock().await;
         owner
@@ -744,13 +764,9 @@ async fn scenario(
             .unspendable
             .push(id(120));
     }
-    // Let the first serving expire before the independent reserved-item test.
-    let serving_seconds = food_override
-        .map(|(_, seconds)| u64::try_from(seconds))
-        .transpose()?
-        .unwrap_or_default();
+    // Let both servings expire before the independent reserved-item test.
     owner.clock_origin = std::time::Instant::now()
-        .checked_sub(Duration::from_secs(120 + serving_seconds))
+        .checked_sub(Duration::from_secs(120 + 2 * serving_seconds))
         .expect("clock");
     assert_eq!(
         owner
@@ -759,7 +775,7 @@ async fn scenario(
             .disposition,
         UseDisposition::Committed
     );
-    assert_eq!(harness.count("game_item_use_records").await?, 3);
+    assert_eq!(harness.count("game_item_use_records").await?, 4);
     {
         let runtime = owner.runtime.lock().await;
         owner
@@ -780,7 +796,7 @@ async fn scenario(
             .disposition,
         UseDisposition::NothingToUse
     );
-    assert_eq!(harness.count("game_item_use_records").await?, 3);
+    assert_eq!(harness.count("game_item_use_records").await?, 4);
     match drink_case {
         Some(DrinkCase::Conditions) => {
             test_drink_conditions(&mut owner, &harness, actor, command, index).await?;

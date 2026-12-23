@@ -16,7 +16,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         return route_parameter(authority, actor, admitted, command).await;
     }
     let decoded = actor_spell::decode_spell_cast_intent_selected(
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         command.payload,
     );
     Some({

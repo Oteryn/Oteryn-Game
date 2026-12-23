@@ -1,0 +1,21 @@
+{
+  "mechanic": "0607-quick-loot-destinations",
+  "kind": "handlers",
+  "id": "0607-quick-loot-destinations-distribute",
+  "status": "supported",
+  "commands": [
+    6377
+  ],
+  "direction": "client_to_server",
+  "capability": 607,
+  "entry_owner": "native",
+  "entry": "features/0098-quick-loot/view.rs::PlayLink::send_quick_loot_destination",
+  "test": "bevy_shell/game_ui/quick_loot/tests.rs::manage_containers_distributes_from_a_carried_source_and_reports_result",
+  "not_applicable": {
+    "state": "The managed containers panel keeps the distribution result.",
+    "protocol": "Session sends the distribution on the negotiated capability.",
+    "view": "The Manage Loot Containers window reports the result.",
+    "input": "The window distributes from the chosen carried container.",
+    "settings": "This capability adds no client settings."
+  }
+}

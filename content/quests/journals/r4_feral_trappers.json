@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.feral_trappers_quest",
+      "title": "Feral Trappers Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/m01c-feral-trappers-route",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Crocodile Hunt",
+          "track": "oteryn:quest-progress/m01c-feral-trappers-route",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Defeat 25 crocodiles for the hunting programme."
+            },
+            {
+              "value": 2,
+              "text": "You completed the crocodile hunt."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

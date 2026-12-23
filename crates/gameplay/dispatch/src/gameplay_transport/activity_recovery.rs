@@ -89,6 +89,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(candidate) = retry
             .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(projection_refusal)?;
+                if !handoffs
+                    .observe_transfer_lineage(admitted.game_session_id)
+                    .await
+                    .map_err(projection_refusal)?
+                {
+                    return Ok(None);
+                }
                 handoffs
                     .transfer_recovery(admitted.game_session_id)
                     .await
@@ -107,8 +114,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || candidate.lease_generation != fence.character_lease_generation
             || candidate.account != controller.account_id
             || candidate.current.character_id.as_bytes() != fence.character_id.as_bytes()
-            || candidate.selected_capabilities.as_slice()
-                != admitted.continuity.selected_capabilities.as_slice()
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .is_exactly(&candidate.selected_capabilities)
         {
             return Err(());
         }

@@ -92,7 +92,7 @@ impl<S: SessionStream> Session<S> {
             Some(&old),
         )?;
         let events = replacement_events(&body, expected, &old, &next)?;
-        if self.non_loot_event_count().saturating_add(events.len()) > MAX_QUEUED_EVENTS {
+        if self.bounded_event_count().saturating_add(events.len()) > MAX_QUEUED_EVENTS {
             return Err(SessionError::EventQueueOverflow {
                 limit: MAX_QUEUED_EVENTS,
             });
@@ -281,7 +281,7 @@ impl<S: SessionStream> Session<S> {
     // with its replacement snapshot, on the heap and off that poll frame so the read
     // futures keep their size.
     #[inline(never)]
-    fn start_map_recovery<'a>(
+    pub(super) fn start_map_recovery<'a>(
         &'a mut self,
         request: &'a [u8],
         revision: u64,
@@ -297,11 +297,16 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            if let Some(error) = self.terminal_protocol_error(&envelope)? {
+                return Err(error);
+            }
             match envelope.message_type() {
                 MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
                 MessageType::StateDelta => {
                     let sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(sequence, envelope.payload())?;
+                    let event = self
+                        .apply_pushed_delta(sequence, envelope.payload())
+                        .await?;
                     self.queue_event(event)?;
                 }
                 MessageType::SnapshotBegin => {

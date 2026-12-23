@@ -19,6 +19,8 @@ use tokio::sync::mpsc::UnboundedSender;
 #[derive(Debug)]
 enum PartyExchange {
     Roster {
+        /// A periodic poll: it leaves the feedback of the player's last action in place.
+        quiet: bool,
         automatic: Option<Instant>,
         dispatched_at: Option<Instant>,
     },
@@ -59,6 +61,7 @@ pub(in crate::play) fn submit(
     };
     let exchange = if command.kind == party::COMMAND_TYPE_PARTY_QUERY {
         PartyExchange::Roster {
+            quiet: false,
             automatic: None,
             dispatched_at: None,
         }
@@ -68,6 +71,22 @@ pub(in crate::play) fn submit(
     mailbox
         .register_fifo_exchange(commands, exchange.request())
         .is_some()
+}
+
+/// The periodic roster query of an open party window.
+pub(in crate::play) fn poll(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>) {
+    if !mailbox.party.selected || mailbox.party.pending.is_some() {
+        return;
+    }
+    mailbox.register_fifo_exchange(
+        commands,
+        PartyExchange::Roster {
+            quiet: true,
+            automatic: None,
+            dispatched_at: None,
+        }
+        .request(),
+    );
 }
 
 pub(in crate::play) fn refresh_notice(
@@ -81,6 +100,7 @@ pub(in crate::play) fn refresh_notice(
     mailbox.register_fifo_exchange(
         commands,
         PartyExchange::Roster {
+            quiet: false,
             automatic: Some(now),
             dispatched_at: None,
         }
@@ -167,13 +187,17 @@ impl PartyExchange {
         }
     }
 
-    fn apply_roster(mailbox: &mut Mailbox, response: GatedCommandResult) -> ExchangeReduction {
+    fn apply_roster(
+        mailbox: &mut Mailbox,
+        response: GatedCommandResult,
+    ) -> (bool, ExchangeReduction) {
         let response = PartyResponse {
             status: response.status,
             view: accepted(response.status).then(|| response.payload.clone()),
             operation: response.payload,
         };
-        if mailbox.apply_party_response(&response)
+        let applied = mailbox.apply_party_response(&response);
+        let reduction = if applied
             && mailbox.party_icon_enrichment
             && let Some(state) = mailbox
                 .party
@@ -184,7 +208,8 @@ impl PartyExchange {
             ExchangeReduction::Continue(Self::Icons(state.clone()).request())
         } else {
             ExchangeReduction::Applied
-        }
+        };
+        (applied, reduction)
     }
 }
 
@@ -198,16 +223,23 @@ impl ExchangeProjection for PartyExchange {
             return Self::matches_icons_view(mailbox, state);
         }
         let panel = &mut mailbox.party;
-        if !panel.selected || panel.pending.is_some() {
+        // A player's request supersedes a roster query in flight, whose reply is then dropped.
+        if !panel.selected
+            || panel.busy()
+            || panel.pending.is_some() && !matches!(self, Self::Operation(_))
+        {
             return false;
         }
+        panel.refresh_asked = false;
         match self {
-            Self::Roster { automatic, .. } => {
+            Self::Roster {
+                quiet, automatic, ..
+            } => {
                 if let Some(now) = automatic {
                     if !take_refresh(panel, &mut mailbox.party_notice_refresh, *now) {
                         return false;
                     }
-                } else {
+                } else if !*quiet {
                     panel.awaiting_shared_feedback = false;
                     panel.server_feedback = None;
                     panel.feedback = None;
@@ -215,6 +247,9 @@ impl ExchangeProjection for PartyExchange {
                 panel.pending = Some(PartyCommand::query());
             }
             Self::Operation(command) => {
+                if panel.pending.is_some() {
+                    mailbox.party_notice_refresh.cancel_query();
+                }
                 panel.awaiting_shared_feedback = command.shared_setting().is_some();
                 panel.server_feedback = None;
                 panel.feedback = None;
@@ -274,8 +309,20 @@ impl ExchangeProjection for PartyExchange {
         current: bool,
     ) -> ExchangeReduction {
         match (self, reply) {
-            (Self::Roster { .. }, ExchangeReply::Feature(reply)) if current => {
-                Self::apply_roster(mailbox, reply)
+            (Self::Roster { quiet, .. }, ExchangeReply::Feature(reply)) if current => {
+                let quiet = *quiet && !mailbox.party.refresh_asked;
+                let held = quiet.then_some(mailbox.party.feedback);
+                let accepted = accepted(reply.status);
+                let (applied, reduction) = Self::apply_roster(mailbox, reply);
+                let refused = !accepted || !applied;
+                if let Some(held) = held {
+                    if refused {
+                        mailbox.party.refresh_feedback =
+                            mailbox.party.feedback.map(str::to_owned);
+                    }
+                    mailbox.party.feedback = held;
+                }
+                reduction
             }
             (Self::Operation(command), ExchangeReply::Chat(outcome)) => {
                 Self::apply_operation(mailbox, command, shared_response(&outcome, None), true, current)

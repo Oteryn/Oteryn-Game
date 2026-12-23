@@ -646,6 +646,27 @@ fn premium_evidence(
     }
 }
 
+/// STEP acknowledges the portal tile before its pending publication commits the citizenship
+/// teleport.
+async fn settle_citizen_step(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult<MovementLocalPosition> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    assert!(
+        within_operation(deadline, owner.settle_step_publications(actor, session)).await?,
+        "citizen step publication must settle"
+    );
+    Ok(owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position())
+}
+
 async fn refusal(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -683,6 +704,11 @@ async fn refusal(
         (landed.x, landed.y, landed.floor),
         (actual.x, actual.y, actual.floor)
     );
+    let settled = if matches!(case, Case::AbsentQuest) {
+        settle_citizen_step(owner, actor, session).await?
+    } else {
+        actual
+    };
     let messages = owner.states.chat.drain(session);
     match case {
         Case::MissingTemple => {
@@ -694,7 +720,7 @@ async fn refusal(
             assert!(messages.is_empty(), "{messages:?}");
         }
         Case::AbsentQuest => {
-            assert_eq!((landed.x, landed.y, landed.floor), (8, 11, 7));
+            assert_eq!((settled.x, settled.y, settled.floor), (8, 11, 7));
             assert!(
                 matches!(
                     messages.as_slice(),
@@ -906,9 +932,10 @@ async fn check_matrix(
             let (outcome, _) = owner
                 .ordinary_paced_step(actor, session, StepDirection::East, None, None)
                 .await;
-            let landed = outcome.moved_to.ok_or("citizen step")?.actor_position;
+            outcome.moved_to.ok_or("citizen step")?;
+            let settled = settle_citizen_step(owner, actor, session).await?;
             assert_eq!(
-                (landed.x, landed.y, landed.floor),
+                (settled.x, settled.y, settled.floor),
                 (
                     i32::from(temple.x),
                     i32::from(temple.y),

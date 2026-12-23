@@ -26,8 +26,17 @@ impl Outbox {
             } => Some(result.code),
             _ => None,
         };
+        let mut interrupted = Ok(());
         let query = if matches!(code, Some(1 | 13)) {
-            session.guild(&GuildCommand::ChatOwn).await?
+            match session.guild(&GuildCommand::ChatOwn).await {
+                Ok(own) => own,
+                // The answer stands without the read behind it.
+                Err(error @ SessionError::LogoutInterrupted { .. }) => {
+                    interrupted = Err(error);
+                    reply
+                }
+                Err(error) => return Err(error),
+            }
         } else {
             reply
         };
@@ -38,11 +47,9 @@ impl Outbox {
         } = &query
         {
             let pending = mailbox.guild.pending;
-            let changed_guild = matches!(mailbox.chat.guild, GuildRoomState::Member { guild_id, .. }
-                if own.as_ref().is_some_and(|summary| summary.guild != guild_id));
             oteryn_client_ui::guild::apply_result(&mut mailbox.guild, &query);
             mailbox.guild.pending = pending;
-            if own.is_none() || changed_guild {
+            if own.is_none() {
                 let selected = mailbox.chat.guild_selected;
                 replace_state(&mut mailbox.chat, selected, GuildRoomState::Absent);
             }
@@ -57,8 +64,12 @@ impl Outbox {
             if code == Some(1) {
                 mailbox.chat.text.clear();
             }
-            mailbox.chat.feedback = match code {
+            // The answer may show that the Guild tab ended: then there is nothing to retry.
+            let ended = mailbox.chat.draft_discarded()
+                && !mailbox.chat.console.channels.contains(&oteryn_client_ui::chat::ChannelTab::Guild);
+            let refusal = match code {
                 Some(1) if read => None,
+                Some(13) if read && ended => None,
                 Some(13) if read => {
                     Some(tr!("The Guild changed. Send !setmotd again to retry").into())
                 }
@@ -67,10 +78,11 @@ impl Outbox {
                 }
                 _ => Some(tr!("Guild request refused by the server").into()),
             };
+            mailbox.chat.show_answer(refusal);
         } else if !read {
             mailbox.chat.feedback = Some(tr!("Guild request refused by the server").into());
         }
-        Ok(())
+        interrupted
     }
 
     pub(in crate::play) fn guild_chat_publish(&self, session: &impl Stepper) {
@@ -93,10 +105,13 @@ impl Outbox {
 /// handles joining, leaving and self-removal without a new chat snapshot.
 pub(in crate::play) fn refresh_membership(mailbox: &mut Mailbox) {
     if mailbox.guild.selected && let Some(own) = &mailbox.guild.own {
-        mailbox.chat.guild = oteryn_session::GuildRoomState::Member {
+        let member = GuildRoomState::Member {
             guild_id: own.guild, rank: own.own_rank, motd: own.message.clone(),
         };
+        let selected = mailbox.chat.guild_selected;
+        replace_state(&mut mailbox.chat, selected, member);
     }
+    oteryn_client_ui::chat_guild_guest::close_own_guild(&mut mailbox.chat);
 }
 
 #[cfg(test)]
@@ -116,6 +131,9 @@ mod membership_tests {
     }
 }
 
-#[cfg(all(test, bevy_shell))]
+#[cfg(test)]
+#[path = "tests/guest.rs"]
+mod guest_tests;
+#[cfg(test)]
 #[path = "tests/wire.rs"]
 pub(crate) mod wire_tests;

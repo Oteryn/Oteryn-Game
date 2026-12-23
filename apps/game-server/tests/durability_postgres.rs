@@ -1777,8 +1777,14 @@ fn wp3_shared_root_deadline_retires_and_rearms_on_configured_postgres()
                     result,
                     Err(DurabilityError::RootPassDeadlineExceeded)
                 ));
-                assert!(!root.is_ready());
-                assert!(root.has_ready_demand());
+                // A pass that ends at its deadline without using the holder gives a
+                // healthy holder back, so the next pass needs no new connection.
+                assert!(root.is_ready());
+                assert!(!root.has_ready_demand());
+                assert!(matches!(
+                    root.checkout_semantic_pass().checkout_outcome(),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(_)
+                ));
                 Ok::<(), Box<dyn std::error::Error>>(())
             }
             .await;
@@ -2192,15 +2198,16 @@ fn record_for_actor_epoch_with_protection(
         prepared_deadline,
         protection_entitlement,
     )?;
+    // 9 and 10 differ in their order by number and by text.
     let fnd02 = Fnd02ReconciliationFenceV1::new(
-        CommandId::new(3).map_err(|_error| ReconnectDurabilityErrorV1::InvalidRecord)?,
+        CommandId::new(11).map_err(|_error| ReconnectDurabilityErrorV1::InvalidRecord)?,
         vec![
             PendingCommandReconciliationV1::new(
-                CommandId::new(1).map_err(|_error| ReconnectDurabilityErrorV1::InvalidRecord)?,
+                CommandId::new(9).map_err(|_error| ReconnectDurabilityErrorV1::InvalidRecord)?,
                 PendingCommandDispositionV1::PendingOriginal,
             ),
             PendingCommandReconciliationV1::new(
-                CommandId::new(2).map_err(|_error| ReconnectDurabilityErrorV1::InvalidRecord)?,
+                CommandId::new(10).map_err(|_error| ReconnectDurabilityErrorV1::InvalidRecord)?,
                 PendingCommandDispositionV1::TerminalOutcomeRetained,
             ),
         ],
@@ -3909,7 +3916,7 @@ fn new_epoch_requires_complete_committed_fnd02_fence() -> Result<(), Box<dyn std
                     .to_be_bytes();
                 let changed_next = sqlx::query(
                     "UPDATE game_durability_reconnect_attempts \
-                     SET fnd02_next_command_id = 4 \
+                     SET fnd02_next_command_id = 12 \
                      WHERE game_session_id = encode($1, 'hex')::uuid \
                        AND reconnect_attempt_ref = $2",
                 )
@@ -3929,7 +3936,7 @@ fn new_epoch_requires_complete_committed_fnd02_fence() -> Result<(), Box<dyn std
 
                 sqlx::query(
                     "UPDATE game_durability_reconnect_attempts \
-                     SET fnd02_next_command_id = 3 \
+                     SET fnd02_next_command_id = 11 \
                      WHERE game_session_id = encode($1, 'hex')::uuid \
                        AND reconnect_attempt_ref = $2",
                 )
@@ -3941,7 +3948,7 @@ fn new_epoch_requires_complete_committed_fnd02_fence() -> Result<(), Box<dyn std
                     "UPDATE game_durability_reconnect_pending_commands \
                      SET disposition = 2 \
                      WHERE game_session_id = encode($1, 'hex')::uuid \
-                       AND reconnect_attempt_ref = $2 AND command_id = 1",
+                       AND reconnect_attempt_ref = $2 AND command_id = 9",
                 )
                 .bind(session_id.as_slice())
                 .bind(attempt_ref.as_slice())
@@ -3961,7 +3968,7 @@ fn new_epoch_requires_complete_committed_fnd02_fence() -> Result<(), Box<dyn std
                     "UPDATE game_durability_reconnect_pending_commands \
                      SET disposition = 1 \
                      WHERE game_session_id = encode($1, 'hex')::uuid \
-                       AND reconnect_attempt_ref = $2 AND command_id = 1",
+                       AND reconnect_attempt_ref = $2 AND command_id = 9",
                 )
                 .bind(session_id.as_slice())
                 .bind(attempt_ref.as_slice())

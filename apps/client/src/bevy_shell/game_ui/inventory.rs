@@ -40,6 +40,11 @@ struct Slot {
     destination: Option<ItemMoveDestination>,
 }
 impl Slot {
+    /// A release on the cell the drag started from is not a move.
+    fn holds_the_same_item(&self, other: &Slot) -> bool {
+        self.location == other.location
+            && self.item.map(|item| item.handle) == other.item.map(|item| item.handle)
+    }
     fn current(&self, owner: &HostOwner) -> Option<Option<ItemEntry>> {
         if owner.generation() != self.generation || owner.modal_active() {
             return None;

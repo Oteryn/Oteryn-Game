@@ -47,7 +47,7 @@ fn send(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request:
     {
         mailbox.bar_actions.item_cooldown_read = Some(request);
     } else {
-        mailbox.spell_bar.feedback = "Item cooldown query unavailable; no action sent".into();
+        mailbox.spell_bar.feedback = tr!("Item cooldown query unavailable; no action sent").into();
     }
 }
 pub(super) fn begin(
@@ -62,7 +62,7 @@ pub(super) fn begin(
         return false;
     }
     if !mailbox.bar_actions.item_cooldowns_selected {
-        mailbox.spell_bar.feedback = "Item cooldown data unavailable in this session".into();
+        mailbox.spell_bar.feedback = tr!("Item cooldown data unavailable in this session").into();
         return true;
     }
     let request = ItemCooldownRead {
@@ -82,6 +82,9 @@ pub(super) fn begin(
             } else {
                 mailbox.bar_actions.deferred_item_read = Some(request);
             }
+        } else if activate && pending.slot != slot {
+            // A second press waits for the first one's cooldown read instead of being dropped.
+            mailbox.bar_actions.deferred_item_read = Some(request);
         }
     } else {
         send(mailbox, commands, request);

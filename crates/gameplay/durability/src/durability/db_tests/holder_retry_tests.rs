@@ -1178,3 +1178,112 @@ fn blocked_commit_ends_within_the_pass_deadline() -> TestResult {
         Ok(())
     })
 }
+
+/// Read one number on a read connection, in the transaction every pooled read opens.
+async fn pooled_number(
+    root: &super::DurabilityRoot,
+    sql: &'static str,
+) -> Result<i64, crate::durability::DurabilityError> {
+    root.run_pooled_read(&mut (), move |connection, deadline, ()| {
+        Box::pin(async move {
+            let mut tx = super::begin_observation_transaction(connection, deadline).await?;
+            let value = sqlx::query_scalar(sql).fetch_one(&mut *tx).await?;
+            super::commit_semantic_read(tx, deadline).await?;
+            Ok(value)
+        })
+    })
+    .await
+}
+
+#[test]
+fn pooled_reads_run_beside_a_held_holder_and_cannot_write() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_pool_parallel").await?;
+        let root = ready_root(&url).await?.with_test_read_connections(2);
+        let holder = root.try_acquire_ready()?;
+        // Both reads are open at the same moment while the only write connection is taken.
+        let (first, second) = tokio::join!(
+            pooled_number(&root, "SELECT 1::bigint FROM pg_sleep(0.2)"),
+            pooled_number(&root, "SELECT 2::bigint FROM pg_sleep(0.2)"),
+        );
+        assert_eq!((first?, second?), (1, 2));
+        assert_eq!(root.read_pool()?.ok_or("read pool")?.size(), 2);
+        drop(holder);
+
+        // A transaction opened without a mode of its own is read-only too.
+        let refused = root
+            .run_pooled_read(&mut (), |connection, _, ()| {
+                Box::pin(async move {
+                    let written = sqlx::query("CREATE TABLE read_pool_probe (id integer)")
+                        .execute(&mut **connection)
+                        .await;
+                    Ok(matches!(
+                        &written,
+                        Err(sqlx::Error::Database(error))
+                            if error.code().as_deref() == Some("25006")
+                    ))
+                })
+            })
+            .await?;
+        assert!(refused, "a read connection accepted a write");
+        eprintln!("HOLDER_PG pooled_reads_beside_holder");
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
+}
+
+// Design 4.3: a write whose answer was lost may have committed. A read on another connection
+// must not show the state before it, so reads stop until the holder is replaced.
+#[test]
+fn an_unknown_commit_stops_pooled_reads_until_the_holder_is_replaced() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_pool_unknown").await?;
+        let root = ready_root(&url).await?.with_test_read_connections(1);
+        assert_eq!(pooled_number(&root, "SELECT 1::bigint").await?, 1);
+        let pass = root.try_issue_semantic_pass()?;
+        let (committed, stalled) =
+            super::with_stalled_commit_response(pass.run(move |holder, deadline| {
+                Box::pin(async move {
+                    let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    super::commit_semantic_transaction(tx, deadline).await
+                })
+            }))
+            .await;
+        assert!(stalled, "the pass must reach the stalled COMMIT");
+        assert!(matches!(
+            committed,
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        ));
+        // Nothing awaited since the pass ended, so the replacement cannot have run yet.
+        let read = pooled_number(&root, "SELECT 1::bigint").await;
+        assert!(
+            matches!(read, Err(crate::durability::DurabilityError::HolderBusy(_))),
+            "{read:?}"
+        );
+        assert!(root.maintain_ready_once().await?);
+        assert_eq!(pooled_number(&root, "SELECT 1::bigint").await?, 1);
+        eprintln!("HOLDER_PG pooled_reads_after_unknown_commit");
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
+}
+
+#[test]
+fn deadline_wrappers_keep_the_operation_off_the_callers_stack() {
+    async fn large() -> u8 {
+        let state = [1_u8; 256 * 1024];
+        tokio::task::yield_now().await;
+        state[state.len() - 1]
+    }
+    assert!(std::mem::size_of_val(&large()) >= 256 * 1024);
+    let deadline = tokio::time::Instant::now();
+    let nested = super::outside_holder_deadline(super::with_pass_issuance_deadline(
+        deadline,
+        super::with_holder_deadline(
+            deadline,
+            super::fresh_pass_issuance_deadline(deadline, super::observe_refused_checkout(large())),
+        ),
+    ));
+    let bytes = std::mem::size_of_val(&nested);
+    assert!(bytes < 1024, "nested wrappers hold {bytes} bytes");
+}

@@ -23,6 +23,8 @@ pub enum Intent {
     ItemsPrevious,
     KillCredits(crate::combat_occurrences::Page),
     Appearances,
+    /// Reads the shown gallery page again, keeping its source filter.
+    GalleryRefresh,
     GalleryNext,
     GalleryPrevious,
     GallerySource(Option<cyclopedia_character::gallery::owned::Source>),
@@ -99,6 +101,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     if matches!(
         intent,
         Intent::Appearances
+            | Intent::GalleryRefresh
             | Intent::GalleryNext
             | Intent::GalleryPrevious
             | Intent::GallerySource(_)
@@ -163,6 +166,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
         | Intent::ItemsPrevious
         | Intent::KillCredits(_)
         | Intent::Appearances
+        | Intent::GalleryRefresh
         | Intent::GalleryNext
         | Intent::GalleryPrevious
         | Intent::GallerySource(_)

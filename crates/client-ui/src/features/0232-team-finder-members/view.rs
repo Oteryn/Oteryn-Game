@@ -2,6 +2,11 @@ use super::{
     state::{membership_label, target_label},
     *,
 };
+/// The hint on a later page after the server announced a change.
+#[must_use]
+pub fn outdated_text() -> &'static str {
+    tr!("The list has changed. Refresh to go back to its first page.")
+}
 pub fn panel_text(panel: &Panel) -> String {
     if !panel.selected {
         return tr!("Team discovery is unavailable in this session").into();
@@ -12,6 +17,10 @@ pub fn panel_text(panel: &Panel) -> String {
         "Join team"
     };
     let mut text = format!("Social — {tab}\r\n{}", panel.feedback);
+    if panel.outdated() {
+        text.push_str("\r\n");
+        text.push_str(outdated_text());
+    }
     match &panel.result {
         Some(TeamFinderResult::Browse { listings, .. }) => {
             text.push_str(&format!(

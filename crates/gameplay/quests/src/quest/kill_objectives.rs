@@ -1,58 +1,15 @@
 //! Character-owned native kill objectives, composed with the existing Quest catalogue.
-//! Elvenbane's accepted recipe: authored68/recipes.json:2164-2333. Exact spawn
-//! declarations: spawns-02000-03999.json:1 records26,28,1440; and
-//! spawns-00000-01999.json:1 record1175 (hashes in questpc2/CONTRACT-NOTES.md).
+//! The rows are in `content/quests/kill-objectives/r4_<name>.json`.
 use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 
+mod table;
+use table::Kind;
+pub(super) use table::check;
+
 pub const QUEST: &str = "oteryn:quest.authored.elvenbane_quest";
 pub const PHASE: &str = "oteryn:quest-progress/elvenbane/phase";
-
-/// Player-visible progress for the earned source route and its terminal receipt.
-pub(super) fn journal() -> super::log::QuestLogQuest {
-    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
-    let mut missions = vec![QuestLogMission {
-        name: "Elvenbane".into(),
-        track: PHASE.into(),
-        start_value: 0,
-        end_value: 4,
-        journal: QuestJournal::PerStage(std::collections::BTreeMap::from([
-            (0, JournalText::Text("Find the entrance beneath Elvenbane.".into())),
-            (1, JournalText::Text("You entered the basement. Cross the poison chamber and reach the dragon.".into())),
-            (2, JournalText::Text("You crossed the poison chamber. Defeat the dragon and climb the fortress.".into())),
-            (3, JournalText::Text("You defeated the dragon. Defeat the upper guards, recover all four treasures, and return from the fortress.".into())),
-            (4, JournalText::Text("You defeated the guards, recovered all four treasures, and returned from the fortress.".into())),
-        ])),
-    }];
-    for (objective, name) in OBJECTIVES.iter().skip(1).zip([
-        "Orc Shaman",
-        "Minotaur Mage",
-        "Elf Arcanist",
-        "Demon Skeletons",
-    ]) {
-        if let Some((track, maximum)) = objective.counter {
-            missions.push(QuestLogMission {
-                name: format!("Upper guards: {name}"),
-                track: track.into(),
-                start_value: 1,
-                end_value: maximum,
-                journal: QuestJournal::Fixed(JournalText::Text(format!(
-                    "Defeat the {name} guarding the upper fortress."
-                ))),
-            });
-        }
-    }
-    QuestLogQuest {
-        title: "Elvenbane Quest".into(),
-        key: QUEST.into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((PHASE.into(), 1)),
-        hide_when_completed: false,
-        missions,
-    }
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct KillObjective {
@@ -96,94 +53,53 @@ impl KillObjective {
     }
 }
 
-const fn objective(
-    transition: &'static str,
-    creature: &'static str,
-    counter: Option<(&'static str, i64)>,
-    floor: i16,
-) -> KillObjective {
-    KillObjective {
-        transition,
-        quest: QUEST,
-        phase_track: PHASE,
-        phase_before: if counter.is_none() { 2 } else { 3 },
-        phase_after: 3,
-        creature,
-        counter,
-        minimum: (32580, 31635, floor),
-        maximum: (32600, 31655, floor),
+/// The rows of one kind in the kill-objective entry files, in the order written.
+#[derive(Clone, Copy, Debug)]
+pub struct Objectives(Kind);
+
+/// The `objective` rows.
+pub const OBJECTIVES: Objectives = Objectives(Kind::Objective);
+/// The `party_hunt` rows.
+pub const SPIKE_HUNTS: Objectives = Objectives(Kind::PartyHunt);
+
+impl Objectives {
+    fn rows(self) -> &'static [KillObjective] {
+        match self.0 {
+            Kind::Objective => &table::get().objectives,
+            Kind::PartyHunt => &table::get().party_hunts,
+        }
+    }
+
+    pub fn iter(self) -> std::slice::Iter<'static, KillObjective> {
+        self.rows().iter()
     }
 }
 
-pub const OBJECTIVES: [KillObjective; 5] = [
-    objective(
-        "oteryn:quest-transition/elvenbane/dragon",
-        "oteryn:creature.dragon",
-        None,
-        5,
-    ),
-    objective(
-        "oteryn:quest-transition/elvenbane/orc-shaman",
-        "oteryn:creature.orc_shaman",
-        Some(("oteryn:quest-progress/elvenbane/orc-shaman", 1)),
-        4,
-    ),
-    objective(
-        "oteryn:quest-transition/elvenbane/minotaur-mage",
-        "oteryn:creature.minotaur_mage",
-        Some(("oteryn:quest-progress/elvenbane/minotaur-mage", 1)),
-        4,
-    ),
-    objective(
-        "oteryn:quest-transition/elvenbane/elf-arcanist",
-        "oteryn:creature.elf_arcanist",
-        Some(("oteryn:quest-progress/elvenbane/elf-arcanist", 1)),
-        3,
-    ),
-    objective(
-        "oteryn:quest-transition/elvenbane/demon-skeleton",
-        "oteryn:creature.demon_skeleton",
-        Some(("oteryn:quest-progress/elvenbane/demon-skeleton", 2)),
-        3,
-    ),
-];
+impl IntoIterator for Objectives {
+    type Item = KillObjective;
+    type IntoIter = std::iter::Copied<std::slice::Iter<'static, KillObjective>>;
 
-pub const SPIKE_HUNTS: [KillObjective; 3] = [
-    // Crystal 201189f: the corresponding Spike tier bounds party kill credit.
-    KillObjective {
-        transition: "oteryn:quest-transition/spike/upper/kill",
-        quest: "oteryn:quest.spike_task",
-        phase_track: "oteryn:quest-progress/spike/upper/phase",
-        phase_before: 1,
-        phase_after: 1,
-        creature: "oteryn:creature.demon_skeleton",
-        counter: Some(("oteryn:quest-progress/spike/upper/kills", 7)),
-        minimum: (32008, 32522, 8),
-        maximum: (32365, 32759, 10),
-    },
-    KillObjective {
-        transition: "oteryn:quest-transition/spike/middle/kill",
-        quest: "oteryn:quest.spike_task",
-        phase_track: "oteryn:quest-progress/spike/middle/phase",
-        phase_before: 1,
-        phase_after: 1,
-        creature: "oteryn:creature.crystalcrusher",
-        counter: Some(("oteryn:quest-progress/spike/middle/kills", 7)),
-        minimum: (32100, 32470, 11),
-        maximum: (32380, 32725, 12),
-    },
-    KillObjective {
-        transition: "oteryn:quest-transition/spike/lower/kill",
-        quest: "oteryn:quest.spike_task",
-        phase_track: "oteryn:quest-progress/spike/lower/phase",
-        phase_before: 1,
-        phase_after: 1,
-        creature: "oteryn:creature.drillworm",
-        counter: Some(("oteryn:quest-progress/spike/lower/kills", 7)),
-        minimum: (32120, 32470, 13),
-        maximum: (32345, 32710, 15),
-    },
-];
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter().copied()
+    }
+}
+
+impl IntoIterator for &Objectives {
+    type Item = &'static KillObjective;
+    type IntoIter = std::slice::Iter<'static, KillObjective>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl std::ops::Index<usize> for Objectives {
+    type Output = KillObjective;
+
+    fn index(&self, index: usize) -> &KillObjective {
+        &self.rows()[index]
+    }
+}
 
 pub fn party_hunt(transition: &str) -> Option<&'static KillObjective> {
     SPIKE_HUNTS
@@ -193,8 +109,7 @@ pub fn party_hunt(transition: &str) -> Option<&'static KillObjective> {
 
 pub fn binding(transition: &str) -> Option<KillObjective> {
     OBJECTIVES
-        .iter()
-        .copied()
+        .into_iter()
         .find(|rule| rule.transition == transition)
 }
 

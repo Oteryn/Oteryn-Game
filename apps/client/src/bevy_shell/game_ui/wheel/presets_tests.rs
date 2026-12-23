@@ -190,3 +190,36 @@ fn official_version_one_planner_allocations_import_through_preset_controls() -> 
     );
     Ok(())
 }
+
+/// The Gift of Life status arrives every few seconds and must not interrupt typing.
+#[test]
+fn crv10_typed_wheel_field_keeps_focus_when_the_panel_refreshes() -> TestResult {
+    let (mut app, _commands, outbox) = fixture(model())?;
+    for index in 0..2 {
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &presets::Field)>()
+            .iter(app.world())
+            .find_map(|(entity, field)| (field.0 == index).then_some(entity))
+            .ok_or("preset field")?;
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(entity, FocusCause::Navigated);
+        let mut refreshed = panel(&app)?;
+        refreshed.gift_status = Some((2, index as u64 + 1));
+        publish(&outbox, refreshed);
+        app.update();
+        let focused = app
+            .world()
+            .resource::<InputFocus>()
+            .get()
+            .ok_or("no focus after the refresh")?;
+        assert_eq!(
+            app.world()
+                .get::<presets::Field>(focused)
+                .map(|field| field.0),
+            Some(index)
+        );
+    }
+    Ok(())
+}

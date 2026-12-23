@@ -267,6 +267,12 @@ impl PlayLink {
                 }) {
                     return false;
                 }
+                for slot in [from, to] {
+                    crate::play::feature_0287_actor_spell_catalog::view::manage_archive_slot(
+                        &mut mailbox,
+                        slot,
+                    );
+                }
                 mailbox.spellbook_details.archive.slots.swap(from, to);
                 mailbox.spellbook_details.archive_edit =
                     crate::play::feature_0017_attack::view::next_edit();

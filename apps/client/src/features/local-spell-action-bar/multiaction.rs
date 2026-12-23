@@ -16,7 +16,7 @@ pub(super) fn activate_multi(
         .find(|(_, action)| action_ready(mailbox, action, false))
     else {
         mailbox.spell_bar.feedback =
-            "All multiaction slots are cooling down or unavailable".into();
+            tr!("All multiaction slots are cooling down or unavailable").into();
         return;
     };
     let next = index + 1;
@@ -44,7 +44,9 @@ impl crate::play::Outbox {
         };
         let (commands, mut queued) = tokio::sync::mpsc::unbounded_channel();
         let cursor = std::mem::replace(&mut mailbox.bar_actions.cursor, fallback.cursor);
-        activate_multi(&mut mailbox, &commands, fallback.slot, fallback.next, actions);
+        with_notice(&mut mailbox, |mailbox| {
+            activate_multi(mailbox, &commands, fallback.slot, fallback.next, actions);
+        });
         mailbox.bar_actions.cursor = cursor;
         queued.try_recv().ok()
     }

@@ -70,7 +70,8 @@ pub(super) async fn recover(
     let first_drop: String = sqlx::query_scalar("SELECT to_jsonb(r)::text FROM game_player_death_item_records r WHERE item_instance_id=encode($1,'hex')::uuid")
         .bind(id(75).as_slice()).fetch_one(&h.pool).await?;
     assert!(!items_complete(h, occurrence).await?);
-    assert_eq!(counts(h).await?, (1, 0, 0, 1));
+    // The first loss also mints the corpse that receives both, with its own audit.
+    assert_eq!(counts(h).await?, (1, 0, 0, 2));
     assert_eq!(
         h.root
             .read_item_loop_ground_for_scope(source.runtime_scope)
@@ -121,7 +122,7 @@ pub(super) async fn recover(
     // lifecycle reaches Ground retirement. Both original selected losses must
     // already be complete; the pending temple obligation is still untouched.
     assert!(items_complete(h, occurrence).await?);
-    assert_eq!(counts(h).await?, (2, 1, 0, 2));
+    assert_eq!(counts(h).await?, (2, 1, 0, 3));
     assert_eq!(pending(h).await?, pending_before);
     assert_eq!(sqlx::query_scalar::<_, String>("SELECT to_jsonb(d)::text FROM game_character_death_receipts d WHERE death_occurrence_id=encode($1,'hex')::uuid")
         .bind(occurrence.as_bytes().as_slice()).fetch_one(&h.pool).await?, death_before);
@@ -135,7 +136,7 @@ pub(super) async fn recover(
             .read_item_loop_ground_for_scope(source.runtime_scope)
             .await?
             .len(),
-        2
+        1
     );
     assert!(
         h.root
@@ -196,10 +197,10 @@ pub(super) async fn recover(
         .await
         .map_err(|_| "partial-death lifecycle completion timeout")?
         .map_err(|_| "partial-death lifecycle completion")?;
-    // Two Ground roots (one with a child) need bounded existing owner steps.
+    // One Ground corpse with three contents needs bounded existing owner steps.
     // Subsequent passes also independently discover and release the offline
     // successor. No native actor or client credential is restored.
-    for _ in 0..3 {
+    for _ in 0..4 {
         owner
             .activity_lifecycle_pass()
             .await
@@ -221,7 +222,7 @@ pub(super) async fn recover(
             .session_state(),
         GameSessionState::Terminal
     );
-    assert_eq!(counts(h).await?, (2, 1, 3, 5));
+    assert_eq!(counts(h).await?, (2, 1, 4, 7));
     assert!(
         h.root
             .read_item_loop_ground_for_scope(source.runtime_scope)

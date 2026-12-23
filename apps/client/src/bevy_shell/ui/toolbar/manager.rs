@@ -16,6 +16,9 @@ pub(in crate::bevy_shell) struct Manager {
     root: Option<Entity>,
     snapshot: Option<(u64, Option<Vec<String>>)>,
 }
+/// The scrolled button list, rebuilt after each change.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct ManagerList;
 #[derive(Component, Clone, Copy)]
 enum Edit {
     Toggle(&'static str),
@@ -98,6 +101,7 @@ pub(in crate::bevy_shell) fn project_manager(
     guard: ModalGuard,
     mut state: ResMut<Manager>,
     mut focus: ResMut<bevy::input_focus::InputFocus>,
+    lists: Query<&ScrollPosition, With<ManagerList>>,
 ) {
     if (keys.just_pressed(KeyCode::Escape) && state.root.is_some_and(|root| guard.allows(root)))
         || owner.play.is_none()
@@ -115,6 +119,8 @@ pub(in crate::bevy_shell) fn project_manager(
     if state.open && state.snapshot.as_ref() == Some(&snapshot) {
         return;
     }
+    // The rebuild after a change keeps the scroll offset.
+    let scroll = lists.iter().next().cloned().unwrap_or_default();
     if let Some(root) = state.root.take() {
         focus.clear();
         commands.entity(root).despawn();
@@ -166,6 +172,8 @@ pub(in crate::bevy_shell) fn project_manager(
     commands.entity(panel).add_child(title);
     let list = commands
         .spawn((
+            ManagerList,
+            scroll,
             ScrollArea,
             Node {
                 flex_direction: FlexDirection::Column,

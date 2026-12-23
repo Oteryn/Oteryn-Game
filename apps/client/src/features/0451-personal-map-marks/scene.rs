@@ -36,7 +36,14 @@ impl Scene {
             return Ok(());
         };
         let center = oteryn_renderer::TileCoord::new(map.x, map.y);
-        let atlas = self.world.atlas();
+        // The drawn atlas grows with names, outfits and icons, so it alone gives valid UVs.
+        // Fields are borrowed one by one because `sprites` is written below.
+        let atlas = self
+            .lit_atlas
+            .as_ref()
+            .or(self.presentation_atlas.as_deref())
+            .unwrap_or_else(|| self.world.atlas());
+        let black = atlas.uv_rect(oteryn_renderer::world::BLACK_CELL)?;
         // Sample a single emissive red palette pixel. Do not change builtin atlas layout.
         let cell = u32::from(oteryn_renderer::world::PALETTE_CELL);
         let index = 5 * 36; // red=255, green=blue=0 in the existing six-step palette.
@@ -73,10 +80,6 @@ impl Scene {
             )
         };
         if !lines.is_empty() {
-            let black = self
-                .world
-                .atlas()
-                .uv_rect(oteryn_renderer::world::BLACK_CELL)?;
             self.sprites.push_quad(QuadInstance {
                 position: [0., Self::MINIMAP_CAPTION_TOP as f32],
                 size: [

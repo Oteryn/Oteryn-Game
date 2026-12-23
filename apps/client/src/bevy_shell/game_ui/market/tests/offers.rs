@@ -978,5 +978,7 @@ fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult
 }
 mod catalogue_tier;
 mod character_filter;
+mod open_item;
 mod price_warning;
 mod settlement;
+mod small_findings;

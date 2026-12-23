@@ -245,11 +245,44 @@ async fn play(h: &Harness, catalogue: &Arc<QuestStateCatalogue>, quest: &BoundQu
         owner.admit_premium(id(40), admitted.game_session_id);
     }
     owner.admit_quest_session(&admitted).await;
-    super::qd_world_fixtures::select_talk_capabilities(
-        &owner,
-        &mut admitted,
-        &[3, 4, 6, 11, 12, 14, 15, 16, 18],
-    )?;
+    // This owner has no bundle map, so its own offer lacks NPC service (3) and
+    // every talk command would be refused. Production Worlds always offer it. Map state (18)
+    // and World interaction (11), which needs it, stay out: the owner serves the legacy
+    // overlay domain, and a join that selected 18 is refused.
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[3, 4, 6, 12, 14, 15, 16],
+        )
+        .ok_or("capabilities")?;
+    assert!(
+        admitted.continuity.selected_capabilities.contains(3),
+        "native journeys talk to NPCs"
+    );
+    let blessings: Vec<_> = quest
+        .stages
+        .iter()
+        .filter_map(|stage| match &stage.trigger {
+            Trigger::NpcDialogue { callback, .. } if callback.blessing_purchase.is_some() => {
+                Some(&**callback)
+            }
+            _ => None,
+        })
+        .collect();
+    if !blessings.is_empty() {
+        super::quest_blessing_purchase_fixtures::allow_regular_blessings(h).await?;
+        let gold = super::quest_blessing_purchase_fixtures::total_gold(
+            blessings,
+            crate::durability::character_progression::INITIAL_CHARACTER_LEVEL,
+        )?;
+        super::quest_blessing_purchase_fixtures::seed_purse(
+            h,
+            fence.character_id.as_bytes(),
+            "oteryn:item.tibia.i3035",
+            u32::try_from(gold / 100)?,
+        )
+        .await?;
+    }
     let mut state = BTreeMap::new();
     let mut command = 20_000;
     for stage in &quest.stages {
@@ -260,13 +293,18 @@ async fn play(h: &Harness, catalogue: &Arc<QuestStateCatalogue>, quest: &BoundQu
                     .position(|key| *key == callback.npc)
                     .ok_or("journey NPC")?;
                 let before = reward_quantities(h, callback).await?;
+                let mut words = vec!["hi", callback.keywords[0].as_str()];
+                if callback.blessing_purchase.is_some() {
+                    // The keyword only opens the offer; the confirmed purchase moves the stage.
+                    words.push("yes");
+                }
                 let (disposition, _, _) = super::qengine_rewards_fixtures::wire_conversation(
                     &mut owner,
                     &mut admitted,
                     actors[npc],
                     callback,
                     false,
-                    vec!["hi", &callback.keywords[0]],
+                    words,
                 )
                 .await?;
                 assert_eq!(disposition, NpcIntentDisposition::Ok, "{}", stage.key);

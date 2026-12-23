@@ -13,7 +13,7 @@ impl SessionCommandStream {
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     ) -> Option<()> {
         if command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-            || decode_step_intent_selected(self.selected.as_slice(), command.payload).is_err()
+            || decode_step_intent_selected(&self.selected.to_vec(), command.payload).is_err()
         {
             return None;
         }
@@ -77,10 +77,10 @@ impl SessionIngress {
             )?
         } else {
             let mut payload =
-                encode_step_outcome(pending.selected.as_slice(), StepDisposition::Rejected, 0);
+                encode_step_outcome(&pending.selected.to_vec(), StepDisposition::Rejected, 0);
             append_refusal_detail(
                 &mut payload,
-                pending.selected.as_slice(),
+                &pending.selected.to_vec(),
                 RefusalDetail::of_step(StepDisposition::Rejected),
             );
             (oteryn_protocol_oteryn::CommandStatus::Rejected, payload)

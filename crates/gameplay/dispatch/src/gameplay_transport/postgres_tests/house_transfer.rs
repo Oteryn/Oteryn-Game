@@ -1748,6 +1748,33 @@ async fn wide_house_support(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestR
     Ok(supported)
 }
 
+/// PostgreSQL retains a selection as wide as `SELECTED_CAPACITY` and none wider.
+async fn assert_retained_selection_bound(pool: &sqlx::PgPool, session: &[u8]) -> TestResult {
+    let bound = i32::try_from(crate::gameplay_transport::capabilities::SELECTED_CAPACITY)?;
+    let wide = (1..=bound).collect::<Vec<i32>>();
+    let over = (1..=bound + 1).collect::<Vec<i32>>();
+    const STORE: &str = "UPDATE game_house_transfer_receipts SET selection=$2 \
+        WHERE destination_game_session_id=encode($1,'hex')::uuid RETURNING selection";
+    const VALID: &str = "SELECT game_activity_selection_valid($1::bigint[])";
+    let mut tx = pool.begin().await?;
+    // Receipts are immutable for the runtime; only their CHECK constraints are under test here.
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    let stored: Vec<i32> =
+        sqlx::query_scalar(STORE).bind(session).bind(&wide).fetch_one(&mut *tx).await?;
+    assert_eq!(stored, wide);
+    assert!(sqlx::query_scalar::<_, bool>(VALID).bind(&wide).fetch_one(&mut *tx).await?);
+    assert!(!sqlx::query_scalar::<_, bool>(VALID).bind(&over).fetch_one(&mut *tx).await?);
+    let refused = sqlx::query_scalar::<_, Vec<i32>>(STORE)
+        .bind(session).bind(&over).fetch_one(&mut *tx).await;
+    assert_eq!(
+        refused.err().and_then(|error| error.as_database_error()
+            .and_then(|error| error.constraint().map(str::to_owned))).as_deref(),
+        Some("game_house_transfer_receipts_selection_check"),
+    );
+    tx.rollback().await?;
+    Ok(())
+}
+
 fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -2090,7 +2117,8 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         ).await?;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+        // The entrance is an exact door: a guest also needs its door list.
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) SELECT encode($1,'hex')::uuid,$2,list,encode($3,'hex')::uuid FROM unnest(ARRAY['guest','door:32309:32804:-7']) AS list")
             .bind(source.world_id.as_bytes().as_slice()).bind(HOUSE).bind(id(41).as_slice())
             .execute(&mut *tx).await?;
         tx.commit().await?;
@@ -2322,6 +2350,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         .fetch_one(&h.pool)
         .await?;
         assert!(persisted.iter().copied().map(i64::from).eq(supported.iter().copied().map(i64::from)));
+        assert_retained_selection_bound(&h.pool, admitted.game_session_id.as_bytes().as_slice()).await?;
         eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED saved_house_restore selected={}", persisted.len());
         return Ok(());
     }

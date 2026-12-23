@@ -889,7 +889,7 @@ impl DurabilityRoot {
                              AND base_bundle_digest = $3
                              AND reset_epoch = $4::text::numeric(20,0)
                          ) placements WHERE NOT $7 OR retired_cask
-                         ORDER BY placement_key LIMIT $5",
+                         ORDER BY placements.placement_key LIMIT $5",
                     )
                     .bind(world_id.as_bytes().as_slice())
                     .bind(channel_id.as_bytes().as_slice())

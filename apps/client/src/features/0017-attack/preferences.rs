@@ -85,7 +85,7 @@ pub fn validate_lists(lists: &[BattleListPreferences]) -> bool {
                 && list.search.len() <= 64
                 && !list.search.chars().any(char::is_control)
                 && list.max_health <= 100
-                && list.hidden_vocations.iter().all(|v| (1..=5).contains(v))
+                && list.hidden_vocations.iter().all(|v| *v <= 5)
                 && list.vocation.is_none_or(|family| family <= 5)
                 && !lists[..i]
                     .iter()

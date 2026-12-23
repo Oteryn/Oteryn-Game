@@ -286,6 +286,7 @@ async fn exercise_retirement(pool: &PgPool) -> fixture::TestResult {
         .await?
         .ok_or("missing current retirement cut")?;
     assert_ne!(current, original);
+    cut_follows_the_newest_assignment(pool).await?;
 
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL ROLE oteryn_game_admin_agent")
@@ -348,6 +349,47 @@ async fn exercise_retirement(pool: &PgPool) -> fixture::TestResult {
     .execute(pool)
     .await;
     assert!(incoming.is_err_and(|error| retired_refusal(&error)));
+    Ok(())
+}
+
+/// Revision 100 is newer than 99, but sorts before it as text.
+async fn cut_follows_the_newest_assignment(pool: &PgPool) -> fixture::TestResult {
+    let mut tx = pool.begin().await?;
+    // Two closed scopes without their control history; the transaction is rolled back.
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_runtime_scope_assignments
+            (scope_key, world_id, channel_id, ownership_generation, state,
+             source_revision, decision_identity, operation_key, decided_at)
+         SELECT decode('01', 'hex') || uuid_send($1::text::uuid) || uuid_send(channel),
+                $1::text::uuid, channel, 1, 2, revision, 'adm-g16-cut-' || revision,
+                decode(repeat('00', 32), 'hex'), 1
+         FROM (VALUES ('01946e8e-0ad0-7a00-8000-000000000030'::uuid, 99),
+                      ('01946e8e-0ad0-7a00-8000-000000000031'::uuid, 100)) AS s(channel, revision)",
+    )
+    .bind(WORLD)
+    .execute(&mut *tx)
+    .await?;
+    let read = "SELECT game_admin_world_retirement_cut($1::text::uuid)";
+    let before: Option<Vec<u8>> = sqlx::query_scalar(read)
+        .bind(WORLD)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_runtime_scope_assignments
+         SET source_revision = 101, ownership_generation = 2 WHERE source_revision = 100",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let after: Option<Vec<u8>> = sqlx::query_scalar(read)
+        .bind(WORLD)
+        .fetch_one(&mut *tx)
+        .await?;
+    assert!(before.is_some() && after.is_some());
+    assert_ne!(before, after);
+    tx.rollback().await?;
     Ok(())
 }
 

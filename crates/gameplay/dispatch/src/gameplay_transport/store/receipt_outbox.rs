@@ -9,7 +9,7 @@ use crate::durability::{
     store::{DeliveryReceipt, PaidStoreCosmeticIntent, PendingStorePurchase, PurchaseRequest, StorePurchaseHistoryEntry},
 };
 use crate::native_admission_source::store::{
-    DeliveryIntent, OperationCursor, OperationKind, ProtocolError, PurchaseResult,
+    DeliveryIntent, MAX_BACKOFF, OperationCursor, OperationKind, ProtocolError, PurchaseResult,
     PurchaseStoreOffer,
 };
 use std::time::Duration;
@@ -36,27 +36,48 @@ async fn run_v1_receipt_outbox(
 ) {
     let mut tick = worker_tick();
     let mut cursor = OperationCursor::default();
+    let mut services = super::service_worker::Worker::default();
     loop {
         tick.tick().await;
         publish_pending(root, &mut client).await;
-        let Ok(page) = client.list_pending(&cursor).await else {
+        services.tick(root, authority, &mut client).await;
+        if let Some(delay) = services.paused() {
+            wait(&mut tick, delay);
             continue;
-        };
-        for entry in &page.entries {
-            reconcile_operation(
-                root,
-                Some(authority),
-                None,
-                &mut client,
-                entry.operation_kind,
-                &entry.operation_id,
-            )
-            .await;
         }
-        cursor = page
-            .entries
-            .last()
-            .map_or_else(OperationCursor::default, OperationCursor::from);
+        let page = match client.list_pending(&cursor).await {
+            Ok(page) => page,
+            Err(ProtocolError::RateLimited(delay)) => {
+                wait(&mut tick, delay);
+                continue;
+            }
+            Err(_) => continue,
+        };
+        if page.entries.is_empty() {
+            cursor = OperationCursor::default();
+        }
+        for entry in &page.entries {
+            let id = &entry.operation_id;
+            match entry.operation_kind {
+                OperationKind::Deliver => {
+                    let other = services.deliver_listed(root, authority, &mut client, id).await;
+                    if let Some(intent) = other {
+                        reconcile_delivery(root, Some(authority), None, &mut client, intent).await;
+                    }
+                }
+                OperationKind::RevokeUnclaimed => {
+                    services.refund_listed(root, authority, &mut client, id).await;
+                }
+                kind => {
+                    reconcile_operation(root, Some(authority), None, &mut client, kind, id).await;
+                }
+            }
+            if let Some(delay) = services.paused() {
+                wait(&mut tick, delay);
+                break;
+            }
+            cursor = OperationCursor::from(entry);
+        }
     }
 }
 
@@ -130,6 +151,11 @@ pub async fn run_retained_store_reconciliation(
             tokio::task::yield_now().await;
         }
     }
+}
+
+/// Platform asked for a delay: the next tick comes no earlier.
+fn wait(tick: &mut tokio::time::Interval, delay: Duration) {
+    tick.reset_after(delay.min(MAX_BACKOFF).max(tick.period()));
 }
 
 pub(super) fn worker_tick() -> tokio::time::Interval {
@@ -221,38 +247,40 @@ async fn reconcile_operation(
         }
         OperationKind::Deliver => {
             let intent = client.read_intent(OperationKind::Deliver, id).await.ok()?;
-            let operation = uuid_bytes(id)?;
-            if intent.unit_kind == "PREMIUM_TIME" {
-                return register_premium_delivery(
-                    root,
-                    client,
-                    &intent,
-                    operation,
-                    restore_generation,
-                )
-                .await;
+            reconcile_delivery(root, authority, restore_generation, client, intent).await
+        }
+        _ => None,
+    }
+}
+
+async fn reconcile_delivery(
+    root: &DurabilityRoot,
+    authority: Option<&ReconciledCharacterAuthority<'_, '_>>,
+    restore_generation: Option<u64>,
+    client: &mut StoreClient,
+    intent: DeliveryIntent,
+) -> Option<()> {
+    let operation = uuid_bytes(&intent.operation_id)?;
+    if intent.unit_kind == "PREMIUM_TIME" {
+        return register_premium_delivery(root, client, &intent, operation, restore_generation)
+            .await;
+    }
+    match root.read_retained_store_delivery(operation).await.ok()? {
+        Some(receipt)
+            if intent.account_id == receipt.account_id
+                && intent.entitlement_id == receipt.fulfilment_unit_id =>
+        {
+            publish_delivery(root, client, &intent, &receipt).await.ok()?;
+            if authority.is_some() {
+                let _ = root.mark_store_receipt_acknowledged(operation).await;
             }
-            match root.read_retained_store_delivery(operation).await.ok()? {
-                Some(receipt)
-                    if intent.account_id == receipt.account_id
-                        && intent.entitlement_id == receipt.fulfilment_unit_id =>
-                {
-                    publish_delivery(root, client, &intent, &receipt)
-                        .await
-                        .ok()?;
-                    if authority.is_some() {
-                        let _ = root.mark_store_receipt_acknowledged(operation).await;
-                    }
-                    Some(())
-                }
-                None if restore_generation.is_some() => {
-                    publish_restore_conflict(root, client, &intent, restore_generation?).await
-                }
-                None if !root.has_store_restore_conflict(operation).await.ok()? => {
-                    recover_cosmetic(root, authority?, client, intent).await
-                }
-                _ => None,
-            }
+            Some(())
+        }
+        None if restore_generation.is_some() => {
+            publish_restore_conflict(root, client, &intent, restore_generation?).await
+        }
+        None if !root.has_store_restore_conflict(operation).await.ok()? => {
+            recover_cosmetic(root, authority?, client, intent).await
         }
         _ => None,
     }
@@ -490,4 +518,30 @@ async fn retain_cosmetic_answer(
     .await
     .ok()?;
     Some(())
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::{MAX_BACKOFF, wait, worker_tick};
+    use std::time::Duration;
+
+    #[tokio::test(start_paused = true)]
+    async fn the_worker_waits_as_long_as_platform_asked() {
+        let mut tick = worker_tick();
+        tick.tick().await;
+        let period = tick.period();
+        for (asked, waited) in [
+            (Duration::ZERO, period),
+            (period * 3, period * 3),
+            (MAX_BACKOFF * 2, MAX_BACKOFF.max(period)),
+        ] {
+            let start = tokio::time::Instant::now();
+            wait(&mut tick, asked);
+            tick.tick().await;
+            assert_eq!(start.elapsed(), waited);
+        }
+        let start = tokio::time::Instant::now();
+        tick.tick().await;
+        assert_eq!(start.elapsed(), period);
+    }
 }

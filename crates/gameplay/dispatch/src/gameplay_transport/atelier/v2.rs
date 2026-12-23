@@ -72,7 +72,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 FencedWheelChange::RecordedRefusal(mut bytes, reason) => {
                     append_command_refusal_detail(
                         &mut bytes,
-                        admitted.continuity.selected_capabilities.as_slice(),
+                        &admitted.continuity.selected_capabilities.to_vec(),
                         wheel_refusal(reason),
                     );
                     return board_wire_reply(bytes);
@@ -286,7 +286,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             AtelierWireReply::RefusedPayload(mut bytes, reason) => {
                 append_command_refusal_detail(
                     &mut bytes,
-                    admitted.continuity.selected_capabilities.as_slice(),
+                    &admitted.continuity.selected_capabilities.to_vec(),
                     reason,
                 );
                 AtelierWireReply::Payload(bytes)
@@ -369,7 +369,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         if let Some(reason) = refusal {
             append_command_refusal_detail(
                 &mut bytes,
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
                 reason,
             );
         }
@@ -393,7 +393,7 @@ fn recorded_atelier_board(mut bytes: Vec<u8>, admitted: AdmittedSession) -> Atel
         return AtelierWireReply::Unavailable;
     };
     if detail.is_some()
-        && !command_refusal_detail_selected(admitted.continuity.selected_capabilities.as_slice())
+        && !command_refusal_detail_selected(&admitted.continuity.selected_capabilities.to_vec())
     {
         bytes.truncate(bytes.len() - MAX_REFUSAL_DETAIL_BYTES);
     }

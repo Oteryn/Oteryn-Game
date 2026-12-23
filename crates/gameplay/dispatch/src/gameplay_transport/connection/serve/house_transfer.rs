@@ -941,7 +941,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                         | oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                 )
-                && super::super::gameplay_idle::meaningful(command, selected.as_slice());
+                && super::super::gameplay_idle::meaningful(command, &selected);
             if recovering && replayed.is_none() && replay.is_none() {
                 drop(permit.take());
             }
@@ -1547,18 +1547,18 @@ enum PodiumTurn {
     ReadComplete(Dispatch),
 }
 
-async fn with_issued_command<F: std::future::Future>(
+/// `with_command_write` boxes the command, so a caller holds a pointer to it.
+fn with_issued_command<F: std::future::Future>(
     write: WriteState,
     session: GameSessionId,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     future: F,
-) -> (F::Output, WriteState) {
+) -> impl Future<Output = (F::Output, WriteState)> {
     crate::gameplay_transport::with_wire_identity(
         session,
         command,
         crate::gameplay_transport::with_command_write(write, future),
     )
-    .await
 }
 
 impl PodiumWalk {

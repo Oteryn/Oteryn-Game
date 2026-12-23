@@ -1,6 +1,10 @@
 //! Refresh the derived contribution under the current Character and physical actor fences.
+use super::super::owner_copy::DiscoveryCopy;
 use super::*;
 use crate::foundation::{ExactActorRef, GameSessionId};
+
+/// Reads of one refresh while other writers keep changing the row.
+const DISCOVERY_READS: u8 = 3;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Installs the local movement contribution and returns the earned reward for the tooltip.
@@ -9,59 +13,77 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<u16> {
+        let copies = &self.states.owner_copies;
+        if let Some(copy) = copies.discovery(session) {
+            return self.apply_discovery_speed(actor, session, &copy).await;
+        }
         {
             let mut runtime = self.runtime.lock().await;
             runtime.owner_fence().ok()?;
             runtime.set_player_discovery_speed(actor, session, 0).ok()?;
         }
-        let mut fence =
-            super::super::character_gameplay_fence::current(self, session, false).await?;
-        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        fence.expected_character_revision = slot.cursor(self.root, self.character).await.ok()?;
-        let (position, map, area) = {
-            let mut runtime = self.runtime.lock().await;
-            let binding = runtime.binding();
-            if runtime.owner_fence().is_err()
-                || binding.runtime_scope() != fence.runtime_scope
-                || binding.scope_generation() != fence.scope_ownership_generation
-                || !runtime
-                    .player_control_facts(actor, session)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return None;
-            }
-            // Never carry an old area's contribution across a physical boundary or a failed read.
-            runtime.set_player_discovery_speed(actor, session, 0).ok()?;
-            let snapshot = runtime.read_actor_position(actor).ok()?;
-            let Some(map_position) =
-                super::super::bundle_map_position(&mut runtime, self.movement_cells(), actor)
-            else {
-                return Some(0);
+        if self.bundle_map().is_none() {
+            return Some(0);
+        }
+        for _ in 0..DISCOVERY_READS {
+            let note = copies.note(session);
+            let mut fence =
+                super::super::character_gameplay_fence::current(self, session, false).await?;
+            let row = {
+                let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+                fence.expected_character_revision =
+                    slot.cursor(self.root, self.character).await.ok()?;
+                self.root
+                    .read_cyclopedia_discovery(self.character, self.holder, fence)
+                    .await
+                    .ok()?
             };
-            let table = &map_position.map.overlay.base().subareas;
-            let membership = table
-                .resolve(
-                    u16::try_from(map_position.at.x).ok()?,
-                    u16::try_from(map_position.at.y).ok()?,
-                    i8::try_from(map_position.at.floor).ok()?,
-                )
-                .map(|(area, _)| area);
-            (snapshot, map_position.map, membership)
-        };
-        let subareas = discovery_roster(map);
-        let (earned, active) = self
-            .root
-            .read_cyclopedia_speed(self.character, self.holder, fence, &subareas, area)
-            .await
-            .ok()?;
+            // A discovery written during the read makes the row old.
+            if copies.unmoved(note) {
+                let copy = std::sync::Arc::new(DiscoveryCopy { fence, row });
+                let earned = self.apply_discovery_speed(actor, session, &copy).await?;
+                copies.install_discovery(note, copy);
+                return Some(earned);
+            }
+        }
+        None
+    }
+
+    /// Derives the contribution at the actor's current cell. Every refusal leaves none: an old
+    /// area's contribution is never carried across a physical boundary or a failed read.
+    async fn apply_discovery_speed(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        copy: &DiscoveryCopy,
+    ) -> Option<u16> {
         let mut runtime = self.runtime.lock().await;
-        if runtime.owner_fence().is_err()
-            || runtime.binding().runtime_scope() != fence.runtime_scope
-            || runtime.binding().scope_generation() != fence.scope_ownership_generation
-            || runtime.read_actor_position(actor).ok()? != position
-        {
+        runtime.owner_fence().ok()?;
+        let binding = runtime.binding();
+        let current = binding.runtime_scope() == copy.fence.runtime_scope
+            && binding.scope_generation() == copy.fence.scope_ownership_generation;
+        // Also refuses an actor under a control loss.
+        runtime.set_player_discovery_speed(actor, session, 0).ok()?;
+        if !current {
             return None;
         }
+        let Some(position) =
+            super::super::bundle_map_position(&mut runtime, self.movement_cells(), actor)
+        else {
+            return Some(0);
+        };
+        let area = position
+            .map
+            .overlay
+            .base()
+            .subareas
+            .resolve(
+                u16::try_from(position.at.x).ok()?,
+                u16::try_from(position.at.y).ok()?,
+                i8::try_from(position.at.floor).ok()?,
+            )
+            .map(|(area, _)| area);
+        let (earned, active) = copy.row.speed(&discovery_roster(position.map), area)?;
         runtime
             .set_player_discovery_speed(actor, session, active)
             .ok()?;

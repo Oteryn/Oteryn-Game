@@ -484,6 +484,10 @@ impl<S: SessionStream> Session<S> {
                 self.inventory_npc_purchase_ids.clear();
                 if let Some(attribution) = delta.npc_purchase_attribution {
                     self.inventory_npc_purchase_ids.extend(attribution.command_ids());
+                    let delivered = &mut self.delivered_npc_purchases;
+                    delivered.extend_from_slice(&self.inventory_npc_purchase_ids);
+                    let excess = delivered.len().saturating_sub(MAX_DELIVERED_NPC_PURCHASES);
+                    delivered.drain(..excess);
                 }
                 self.inventory = Some(value.clone());
                 self.inventory_revision = new_revision;

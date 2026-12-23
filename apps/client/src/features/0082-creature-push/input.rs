@@ -112,6 +112,9 @@ impl PlayView {
                                             ),
                                         );
                                     }
+                                    oteryn_client_ui::target_move::cancel(
+                                        &mut lock(&link.mailbox).target_walk,
+                                    );
                                     self.inputs.retain(|input| {
                                         !matches!(
                                             input,

@@ -37,6 +37,8 @@ pub(super) struct Ledger {
     pub(super) debits: Vec<u64>,
     pub(super) intents: BTreeMap<String, serde_json::Value>,
     pub(super) receipts: usize,
+    /// The refused SERVICE operations whose price went back to the buyer, with the code.
+    pub(super) refunds: BTreeMap<String, String>,
     pub(super) fail_receipt: bool,
     pub(super) lose_next_delivery_receipt_ack: bool,
     pub(super) recovery_generation: Option<String>,
@@ -227,6 +229,31 @@ impl StoreTransport for FakePlatform {
                     && request["recovery_generation"] != generation.as_str()
                 {
                     return Box::pin(async { Err(TransportFailure::Conflict) });
+                }
+                if request["outcome"] == "REJECTED"
+                    && ledger.intents[request["operation_id"].as_str().expect("operation")]["unit_kind"] == "SERVICE"
+                {
+                    // A refused SERVICE unit is refunded once; it is not a delivery.
+                    let operation = request["operation_id"].as_str().expect("operation");
+                    let code = request["result_code"].as_str().expect("refusal code");
+                    // The refusals that the contract gives a SERVICE delivery.
+                    assert!(
+                        [
+                            "STORE_SERVICE_NAME_UNAVAILABLE", "STORE_SERVICE_ALREADY_OWNED",
+                            "STORE_SERVICE_LIMIT_REACHED", "STORE_SERVICE_TARGET_INELIGIBLE",
+                            "STORE_LINE_REVOKED",
+                        ].contains(&code),
+                        "{code}"
+                    );
+                    if ledger.refunds.insert(operation.into(), code.into()).is_none() {
+                        let price: u64 = ledger.answers.values()
+                            .find(|(_, answer)| answer["units"][0]["delivery_operation_id"] == operation)
+                            .and_then(|(_, answer)| answer["total_price"].as_str()?.parse().ok())
+                            .expect("the order of a refused unit");
+                        ledger.balance += price;
+                    }
+                    ledger.receipt_ready.notify_one();
+                    return Box::pin(async { Ok(br#"{"contract_version":1,"result":"accepted"}"#.to_vec()) });
                 }
                 if request["outcome"] == "REJECTED" {
                     assert!(ledger.reopened);
@@ -497,7 +524,18 @@ pub(super) fn platform_intent(request: &serde_json::Value, operation: &str, orde
         }
         _ => ("oteryn.store.item_grant", "item:test"),
     };
-    serde_json::json!({"contract_version":1,"operation_kind":"DELIVER","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","source_revision":"1","operation_id":operation,"order_id":order,"entitlement_id":operation,"account_id":request["account_id"],"product_id":product,"product_version":"1","unit_kind":unit_kind,"catalog_revision":request["catalog_revision"],"offer_key":request["offer_key"],"grant_key":grant,"grant_revision":"1","quantity":1,"issued_at_source":"1","audience":"OTERYN_GAME_STORE"})
+    let mut intent = serde_json::json!({"contract_version":1,"operation_kind":"DELIVER","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","source_revision":"1","operation_id":operation,"order_id":order,"entitlement_id":operation,"account_id":request["account_id"],"product_id":product,"product_version":"1","unit_kind":unit_kind,"catalog_revision":request["catalog_revision"],"offer_key":request["offer_key"],"grant_key":grant,"grant_revision":"1","quantity":1,"issued_at_source":"1","audience":"OTERYN_GAME_STORE"});
+    if unit_kind == "SERVICE" {
+        // A SERVICE intent names its catalogue unit and the purchase it belongs to.
+        let unit = crate::gameplay_transport::store::platform_unit(revision, key).expect("catalogue unit");
+        for field in ["product_id", "product_version", "grant_key", "grant_revision"] {
+            intent[field] = unit[field].clone();
+        }
+        for field in ["purchase_request_id", "character_id", "world_id"] {
+            intent[field] = request[field].clone();
+        }
+    }
+    intent
 }
 
 pub(super) fn platform_bytes(v: &serde_json::Value) -> Vec<u8> {
@@ -511,6 +549,8 @@ pub(super) fn platform_bytes(v: &serde_json::Value) -> Vec<u8> {
         "contract_version operation_kind issuer_authority source_revision operation_id delivery_operation_id entitlement_id account_id product_id product_version unit_kind grant_key grant_revision quantity issued_at_source audience"
     } else if v.get("operation_kind").is_some() && v.get("issuer_authority").is_none() {
         "operation_kind operation_id source_revision"
+    } else if v["unit_kind"] == "SERVICE" && v.get("issuer_authority").is_some() {
+        "contract_version operation_kind issuer_authority source_revision operation_id order_id purchase_request_id entitlement_id account_id character_id world_id product_id product_version unit_kind catalog_revision offer_key grant_key grant_revision quantity issued_at_source audience"
     } else if v.get("operation_kind").is_some() {
         "contract_version operation_kind issuer_authority source_revision operation_id order_id entitlement_id account_id product_id product_version unit_kind catalog_revision offer_key grant_key grant_revision quantity issued_at_source audience"
     } else if v["operation"] == "PurchaseStoreOfferV1" {

@@ -20,7 +20,7 @@ fn visible(entities: &[WorldSpatialEntity], target: EntityRef, players_only: boo
     })
 }
 
-fn handles(command: &FeatureCommand) -> bool {
+pub(in crate::play) fn handles(command: &FeatureCommand) -> bool {
     matches!(
         (command.capability, command.kind),
         (
@@ -31,6 +31,22 @@ fn handles(command: &FeatureCommand) -> bool {
             COMMAND_TYPE_FOLLOW_STATE | COMMAND_TYPE_MANA_SHIELD_REMAINING,
         )
     )
+}
+
+/// Lets a query without an answer be asked again; the confirmed values stay.
+pub(in crate::play) fn query_dropped(mailbox: &mut Mailbox, command: &FeatureCommand) {
+    match command.kind {
+        COMMAND_TYPE_PLAYER_STATUS_QUERY => {
+            if let Some(target) = decode_player_status_query(&command.payload) {
+                mailbox.player_status.finish(target, None);
+            }
+        }
+        COMMAND_TYPE_FOLLOW_STATE => mailbox.actor_live_state.follow_pending = false,
+        kind => {
+            debug_assert_eq!(kind, COMMAND_TYPE_MANA_SHIELD_REMAINING);
+            mailbox.actor_live_state.shield_pending = false;
+        }
+    }
 }
 
 #[cfg(bevy_shell)]

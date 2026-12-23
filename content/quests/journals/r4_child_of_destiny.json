@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.child_of_destiny_quest",
+      "title": "Child of Destiny Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/engenc/child/phase",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Combat Training",
+          "track": "oteryn:quest-progress/engenc/child/phase",
+          "start_value": 1,
+          "end_value": 6,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Defeat a Party Skeleton to finish Neill's first lesson."
+            },
+            {
+              "value": 2,
+              "text": "Hit a Party Skeleton with a Mean Paladin Spear."
+            },
+            {
+              "value": 3,
+              "text": "Hit a Party Skeleton with a Lightest Magic Missile Rune."
+            },
+            {
+              "value": 4,
+              "text": "Speak to Salbra about training."
+            },
+            {
+              "value": 5,
+              "text": "Speak to the Destiny Seer about the festival."
+            },
+            {
+              "value": 6,
+              "text": "You completed your training and received the Seer's provisions."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

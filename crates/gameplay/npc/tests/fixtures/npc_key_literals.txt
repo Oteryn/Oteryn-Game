@@ -1,0 +1,8 @@
+npc_talk.rs 78
+npc_talk/isle_of_evil.rs 2
+npc_talk/literal_contacts.rs 20
+npc_talk/ordinary.rs 1
+npc_talk/quest_merchant.rs 5
+npc_talk/world_change_journals.rs 7
+npc_voice.rs 4
+quest_greetings.rs 13

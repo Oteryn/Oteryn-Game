@@ -27,7 +27,7 @@ Done once by the owner. The workflow never creates or changes it, and fails if i
    | `BASE/run`, `BASE/log` | 1001 | 0700 | pid file, control socket, `current-node-id`, service log |
    | `BASE/projection` | 1001 | 0700 | `epoch-fence` (Character projection epoch fence F, 0600, 1001), outside the Character fence directory and its backups; no component of its path may be a symbolic link |
    | `BASE/db` | n/a | n/a | PostgreSQL volume |
-   | `ROOT_BASE`, `ROOT_BASE/bin`, `ROOT_BASE/ops` | root | 0755 / 0755 / 0700 | `bin/oteryn-game-ops`, `ops/ops.toml` (0600), control `pg-password`, `projection-pg-password` (0600), `db-ca.pem` |
+   | `ROOT_BASE`, `ROOT_BASE/bin`, `ROOT_BASE/ops` | root | 0755 / 0755 / 0700 | `bin/oteryn-game-ops`, `ops/ops.toml` (0600), control `pg-password`, `projection-pg-password` (0600), `store-services-pg-password` (0600), `db-ca.pem` |
 
 3. **Config.** Copy `ops.toml.template` to `ROOT_BASE/ops/ops.toml` (root, 0600), `report.toml.template` to `ROOT_BASE/ops/report.toml` (root, 0600) and `node.toml.template` to `BASE/node/node.toml` (1001, 0600) and fill the placeholders (see "NAS values"). No secret is in the repository or the workflow.
 4. **Ops binary (root).** Install `oteryn-game-ops` from a release bundle: `install -o root -g root -m 0755 oteryn-game-ops ROOT_BASE/bin/`. Upgrade it the same way. Each deploy prints `OPS_SHA256_INSTALLED` and `OPS_SHA256_BUNDLE` in its summary and **fails before any install or migration** if the installed ops binary or wrapper differs from the bundle, so upgrade both as root before deploying a new bundle; compare with `sha256sum ROOT_BASE/bin/oteryn-game-ops` against the `bin/oteryn-game-ops` of the bundle you trust (the artifact `game-preprod-bundle`, whose `SHA256SUMS` lists it).
@@ -55,7 +55,7 @@ Known: DB `transport_ip` 172.30.187.2, `port` 5432, `tls_server_name` "oteryn-ga
 | --- | --- |
 | `<BASE>`, `<ROOT_BASE>`, `<RUNNER_UID>`, `<DB_IP>`, `<DB_PORT>`, `<DB_TLS_SERVER_NAME>` | the known values above |
 | `<DB_NAME>` | the database the owner created in step 1 |
-| `<CONTROL_ROLE>`, `<RUNTIME_ROLE>` | the login roles created in step 1 (members of `oteryn_game_control` and `oteryn_game_runtime`); passwords go only into the `pg-password` files |
+| `<CONTROL_ROLE>`, `<RUNTIME_ROLE>` | the login roles created in step 1 (members of `oteryn_game_control` and `oteryn_game_runtime`); passwords go only into the `pg-password` files, and the runtime password also into `ROOT_BASE/ops/store-services-pg-password` (root, 0600) for `character restore-services` |
 | `<WORLD_ID>`, `<CHANNEL_ID>` | `[scope] world_id` / `channel_id` of `preprod-topology.toml`: issued once by the Platform Registry (UUIDv7, D855), distinct and permanent, never owner-chosen; the ops control role needs scope grants for exactly that pair (`game_control_scope_grants`, operations 1 to 4, as `run.sh` inserts) |
 | `<LISTEN_ADDRESS>`, `<GAME_PORT>` | the NAS LAN address and the port the owner exposes for the Game client |
 | gameplay `certificate_chain_file`, `private_key_file` | a TLS end-entity (not CA) certificate with `serverAuth` for the name clients use, placed by the owner as `BASE/node/secrets/gameplay.crt` and `gameplay.key` (0600) |
@@ -141,6 +141,15 @@ for the ops root and `2` for the projection ops root.
 On a slot’s first fenced rollout, stop the old unfenced binary and drain its
 PostgreSQL sessions before starting the replacement. Set PostgreSQL
 `max_prepared_transactions` to `0` for this database server.
+
+### Durability read connections
+
+`database.read_connections` (optional, default `6`, at most `32`) is the number of
+connections a node opens for login reads beside its one write connection and its one
+receipt-publisher connection. PostgreSQL `max_connections` must leave room for them for
+every node on the server. `0` sends every read through the write connection again; it is
+the way back if the read connections cause trouble. A binary from before this setting
+refuses a configuration file that contains it, so remove the line before going back to one.
 
 ## Health check
 

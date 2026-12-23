@@ -144,7 +144,7 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
         &authority, &h.node, "CancelCharacterDeletion", &operation,
         source_revision, Input::Intent(&raw),
     ).await?.is_none());
-    let finalized = h.root.finalize_character_service_deletion_page(&authority, &h.node, None)
+    let finalized = h.root.finalize_character_service_deletion_page(&authority, &h.node, None, &Default::default())
         .await?.finalized;
     let (lifecycle, finalized_at, finalize_exists): (i16, Option<i64>, bool) = sqlx::query_as(
         "SELECT r.lifecycle,d.finalized_at,EXISTS (
@@ -179,7 +179,7 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
     );
 
     stage.set("finalization after the honoured cancel");
-    let finalized = h.root.finalize_character_service_deletion_page(&authority, &h.node, None)
+    let finalized = h.root.finalize_character_service_deletion_page(&authority, &h.node, None, &Default::default())
         .await?.finalized;
     let (lifecycle, schedule_exists, finalize_exists, cancel_exists): (i16, bool, bool, bool) =
         sqlx::query_as(

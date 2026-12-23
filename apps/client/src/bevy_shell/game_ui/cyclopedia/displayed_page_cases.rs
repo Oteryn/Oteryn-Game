@@ -132,22 +132,28 @@ impl Surface {
             }
             .encode()
             .map_err(|e| format!("{e:?}"))?,
-            Self::Deaths => TabView::RecentDeaths(vec![(1234, marker)])
+            Self::Deaths => TabView::RecentDeaths(vec![(1234, marker); 20])
                 .encode_extended(&TabExtension {
                     vocation_id: None,
-                    deaths: Some(vec![DeathDetails {
-                        level: 80,
-                        killer: "Rat".into(),
-                        most_damage: "Rat".into(),
-                        unjustified: false,
-                    }]),
+                    deaths: Some(vec![
+                        DeathDetails {
+                            level: 80,
+                            killer: "Rat".into(),
+                            most_damage: "Rat".into(),
+                            unjustified: false,
+                        };
+                        20
+                    ]),
                 })
                 .map_err(|e| format!("{e:?}"))?,
-            Self::Pvp => TabView::RecentPvpKills(vec![(
-                1234,
-                oteryn_client_runtime::cyclopedia_character::KillStatus::Unjustified,
-                marker,
-            )])
+            Self::Pvp => TabView::RecentPvpKills(vec![
+                (
+                    1234,
+                    oteryn_client_runtime::cyclopedia_character::KillStatus::Unjustified,
+                    marker,
+                );
+                20
+            ])
             .encode()
             .map_err(|e| format!("{e:?}"))?,
         })

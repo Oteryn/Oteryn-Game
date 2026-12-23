@@ -341,7 +341,16 @@ pub(super) async fn bewitched(
     h: &Harness,
     callback: &Callback,
 ) -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_gameplay_quests::quest::{bewitched::{FAVOUR, FIREWOOD}, reward_callbacks::StateMutation};
+    // The ingredient USE names a carried item and a map object; its session negotiates both.
+    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    capabilities.extend([3, 4, 6, 11, 15, 18]);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+            .ok_or("Bewitched item use capabilities")?;
     let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
     let starts_at: i64 = sqlx::query_scalar(
         "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",

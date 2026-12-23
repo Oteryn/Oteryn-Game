@@ -18,12 +18,17 @@ impl Outbox {
     ) {
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.item_forge;
-        let pair = panel.submitted.is_some_and(|request| request.operation.requires_pair());
+        let paid = panel.submitted.filter(|request| {
+            request.operation != oteryn_client_runtime::cui3::item_forge::Operation::QueryHistory
+        });
         oteryn_client_ui::item_forge::apply_result(panel, response);
-        if pair && panel.retry.is_none() {
+        // A conversion changes items too, even when its reply arrives after a timeout.
+        if paid.is_some() && panel.retry.is_none() {
+            panel.preview.refresh = true;
+        }
+        if paid.is_some_and(|request| request.operation.requires_pair()) && panel.retry.is_none() {
             panel.preview.items.clear();
             panel.preview.page = None;
-            panel.preview.refresh = true;
             panel.tier_effects.clear();
         }
     }

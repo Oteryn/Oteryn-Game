@@ -223,6 +223,8 @@ pub(super) async fn project(
     for kind in CounterKind::ALL {
         let value = values[kind.index()];
         if kind == CounterKind::Thornfire && day.thornfire_stage == 0 {
+            // The first roll and a stored day must project the same unbound counter.
+            day.counter_generations[kind.index()] = 0;
             continue;
         }
         if value.epoch != day.reset_epoch {

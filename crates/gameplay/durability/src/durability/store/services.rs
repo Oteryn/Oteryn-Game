@@ -3,7 +3,10 @@ use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::CurrentCharacterGameplayFence,
-    db::{begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations},
+    db::{
+        begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+        lock_admission_relations,
+    },
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use super::codec::{uuid_string, uuid_v7};
@@ -11,9 +14,9 @@ use super::storage::{account_matches, assert_store_fence, lookup_delivery, write
 use super::{
     DeliveryIdentity, DeliveryReceipt, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
 };
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{Postgres, Row, Transaction, types::Uuid};
 
-const STORE_CAP: i16 = 50;
+pub(super) const STORE_CAP: i16 = 50;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(try_from = "i16")]
@@ -90,7 +93,7 @@ impl StoreService {
         }
     }
 
-    fn amount(self) -> i16 {
+    pub(super) fn amount(self) -> i16 {
         match self {
             Self::PreyWildcards { count } => count.quantity(),
             Self::XpBoost { tier } => tier,
@@ -180,7 +183,8 @@ impl DurabilityRoot {
                             Some(service)
                         }
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    // A read: a refused forged replay must not look like an issued write.
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(service))
                 })
             })
@@ -213,7 +217,7 @@ impl DurabilityRoot {
                     )
                     .await?
                     .map(|(_, tier)| tier);
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(tier))
                 })
             })
@@ -242,7 +246,14 @@ impl DurabilityRoot {
                     if let Err(error) = lock_scope(&mut tx, &fence, &node, &request).await {
                         return Ok(Err(error));
                     }
-                    let state = match super::purchase::record_request(&mut tx, &request).await {
+                    let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
+                    let state = match super::purchase::record_request_at(
+                        &mut tx,
+                        &request,
+                        Some(world),
+                    )
+                    .await
+                    {
                         Ok(state) => state,
                         Err(error) => return Ok(Err(error)),
                     };
@@ -584,7 +595,7 @@ async fn reserve(
 }
 
 /// Only an accepted operation of this exact reserved request can settle or replay the grant.
-async fn settlement_state(
+pub(super) async fn settlement_state(
     tx: &mut Transaction<'_, Postgres>,
     request: &PurchaseRequest,
     identity: &DeliveryIdentity,

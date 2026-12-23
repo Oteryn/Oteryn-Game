@@ -166,6 +166,7 @@ mod npc_trade_command;
 mod npc_travel;
 mod npc_voice;
 mod outburst_entry;
+mod owner_copy;
 mod paced_movement;
 pub mod party_command;
 mod party_kill_settlement;
@@ -307,7 +308,8 @@ pub use seam_rooms::SeamRooms;
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
 pub use store::{
-    StorePurchaseMode, drain_prey_store_recovery, prey_store_price_list_pair,
+    ReopenedStoreServices, StorePurchaseMode, StoreServiceRestoreError, drain_prey_store_recovery,
+    prey_store_price_list_pair, reopened_store_services, restore_store_services,
     run_prey_store_recovery, run_retained_store_reconciliation,
     run_store_delivery_status_reconciliation, run_store_receipt_outbox, with_store_offer,
 };
@@ -316,9 +318,7 @@ use crate::achievement_catalogue::AccountAchievementsRequest;
 use crate::content::NativeEntryMovementCells;
 use crate::domain;
 use crate::durability::DurabilityRoot;
-use crate::durability::admission_authority_guards::{
-    AdmissionGuardStore, GuardPublicationDisposition,
-};
+use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
@@ -334,7 +334,8 @@ use crate::foundation::admission_authority_publication::{
 };
 use crate::foundation::fnd04_verifier::{
     Fnd04ConsumerError, FreshDurabilityCurrentAuthorityV1, FreshDurabilityTrustContext,
-    fresh_grant_signing_key_id, recovery_source_sealed, verify_fresh_grant_durability_v1,
+    check_fresh_grant_alone_v1, fresh_grant_signing_key_id, recovery_source_sealed,
+    verify_fresh_grant_durability_v1,
 };
 use crate::foundation::fresh_admission_durability::{
     FreshAdmissionCommitAuthorizationV1, FreshAdmissionCommitRequestV1,
@@ -382,14 +383,25 @@ use {
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
 
-/// Registered Server Seam hard maximum of pre-admission connections. Admitted
-/// connections stay inside the same budget: no separate maximum is registered.
+/// Registered Server Seam hard maximum of pre-admission connections
+/// (`NET03-PREADMISSION-CONNECTIONS`). A player who is online holds none of them.
 pub const MAX_CONNECTIONS: usize = 256;
+/// Registered hard maximum of all open connections of one node, the players online included
+/// (`NET03-NODE-CONNECTIONS`).
+pub const MAX_NODE_CONNECTIONS: usize = 2 * MAX_CONNECTIONS;
 /// Registered Server Seam hard maximum of concurrent handshake/auth units.
 pub const MAX_HANDSHAKE_UNITS: usize = 64;
+/// Largest entry frame that waits for its admission without a handshake unit. A bootstrap with
+/// the largest admission material and capability list fits. All pre-admission connections
+/// together retain at most 8 MiB this way; a larger frame keeps its unit.
+const MAX_ENTRY_FRAME_WITHOUT_UNIT: usize = 32 * 1024;
 
 /// Pause after a listener accept error before accepting again.
 const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);
+
+/// Longest time a peer keeps its handshake unit for the TLS handshake, and again for the body
+/// of a large entry frame.
+const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Caller-supplied listener budgets. Values may reduce, never exceed, the
 /// registered maxima; the entry deadline has no default.
@@ -398,9 +410,25 @@ pub struct ListenerLimits {
     connections: usize,
     handshake_units: usize,
     entry_deadline: Duration,
+    handshake_deadline: Duration,
 }
 
 impl ListenerLimits {
+    /// Another bound than [`HANDSHAKE_DEADLINE`] on the time a peer keeps its handshake unit.
+    #[must_use]
+    pub fn with_handshake_deadline(self, handshake_deadline: Duration) -> Option<Self> {
+        (!handshake_deadline.is_zero()).then_some(Self {
+            handshake_deadline,
+            ..self
+        })
+    }
+
+    /// Whether one more connection may be accepted, with `open` connections of which
+    /// `entering` are not past their admission.
+    fn has_room(&self, open: usize, entering: usize) -> bool {
+        entering < self.connections && open < 2 * self.connections
+    }
+
     pub fn new(
         connections: usize,
         handshake_units: usize,
@@ -413,6 +441,7 @@ impl ListenerLimits {
             connections,
             handshake_units,
             entry_deadline,
+            handshake_deadline: HANDSHAKE_DEADLINE,
         })
     }
 }
@@ -522,12 +551,16 @@ pub struct GameplayListenerConfig {
     pub server_motd: String,
     pub certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
     pub private_key: rustls::pki_types::PrivateKeyDer<'static>,
-    /// At most the registered 256.
+    /// Connections before admission, at most the registered 256. As many players again may be
+    /// online without taking a place from the next login.
     pub max_connections: usize,
     /// At most the registered 64.
     pub max_handshake_units: usize,
-    /// Bound on TLS plus the entry frame for one connection.
+    /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
     pub entry_deadline: Duration,
+    /// Bound on TLS, or on the body of a large entry frame, while the connection holds a
+    /// handshake unit.
+    pub handshake_deadline: Duration,
 }
 
 #[derive(Debug)]
@@ -1665,21 +1698,34 @@ fn operation_deadline(window: Duration) -> tokio::time::Instant {
     crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
 }
 
-async fn with_fresh_command_window<F: std::future::Future>(operation: F) -> F::Output {
-    let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
-    crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
-        deadline,
-        crate::durability::fresh_pass_issuance_deadline(deadline, operation),
-    ))
-    .await
+fn with_fresh_command_window<F: std::future::Future>(
+    operation: F,
+) -> impl std::future::Future<Output = F::Output> {
+    let operation = Box::pin(operation);
+    async move {
+        let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+        crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
+            deadline,
+            crate::durability::fresh_pass_issuance_deadline(deadline, operation),
+        ))
+        .await
+    }
 }
 
-async fn within_operation<F: std::future::Future>(
+/// Boxed before the timeout wraps it, so a caller holds a pointer and not three copies of
+/// the operation (`crate::durability::with_holder_deadline`).
+fn within_operation<F: std::future::Future>(
     deadline: tokio::time::Instant,
     operation: F,
-) -> Result<F::Output, tokio::time::error::Elapsed> {
-    crate::durability::with_holder_deadline(deadline, tokio::time::timeout_at(deadline, operation))
+) -> impl std::future::Future<Output = Result<F::Output, tokio::time::error::Elapsed>> {
+    let operation = Box::pin(operation);
+    async move {
+        crate::durability::with_holder_deadline(
+            deadline,
+            tokio::time::timeout_at(deadline, operation),
+        )
         .await
+    }
 }
 
 struct HolderAttempt {
@@ -1739,31 +1785,30 @@ async fn without_command_parking<F: std::future::Future>(follow_up: F) -> F::Out
         .await
 }
 
-async fn detect_parked_command<T>(
+fn detect_parked_command<T>(
     attempt: impl std::future::Future<Output = T>,
-) -> Result<T, HolderBusy> {
-    holder_attempt(false, attempt).await
+) -> impl std::future::Future<Output = Result<T, HolderBusy>> {
+    holder_attempt(false, attempt)
 }
 
-async fn holder_attempt<T>(
+fn holder_attempt<T>(
     guarded: bool,
     attempt: impl std::future::Future<Output = T>,
-) -> Result<T, HolderBusy> {
-    PARK_COMMAND
-        .scope(
-            HolderAttempt {
-                guarded,
-                busy: std::cell::Cell::new(None),
-            },
-            async {
-                let result = attempt.await;
-                match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
-                    Some(busy) => Err(busy),
-                    None => Ok(result),
-                }
-            },
-        )
-        .await
+) -> impl std::future::Future<Output = Result<T, HolderBusy>> {
+    let attempt = Box::pin(attempt);
+    PARK_COMMAND.scope(
+        HolderAttempt {
+            guarded,
+            busy: std::cell::Cell::new(None),
+        },
+        async move {
+            let result = attempt.await;
+            match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
+                Some(busy) => Err(busy),
+                None => Ok(result),
+            }
+        },
+    )
 }
 
 /// The one mapping of a holder checkout error. A refused checkout
@@ -2103,17 +2148,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         on_retry();
         match self.root {
             Some(root) => {
-                let waiter = self.waiter.get_or_init(|| {
-                    let ticket = root.holder_waiter_by(self.deadline);
+                // Another operation of this owner can have the owner's ticket now and end
+                // before this one, so having got none is not remembered.
+                if self.waiter.get().is_none()
+                    && let Some(ticket) = root.holder_waiter_by(self.deadline)
+                {
+                    let _ = self.waiter.set(Some(ticket));
                     #[cfg(test)]
-                    if ticket.is_some() {
-                        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
-                            let _ = registrations.send(RopeHolderRegistration::Inner);
-                        });
-                    }
-                    ticket
-                });
-                if waiter.is_none() && !root.has_holder_waiter() {
+                    let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+                        let _ = registrations.send(RopeHolderRegistration::Inner);
+                    });
+                }
+                if self.waiter.get().is_none() && !root.has_holder_waiter() {
                     return false;
                 }
                 #[cfg(test)]

@@ -299,7 +299,7 @@ pub(super) fn render(
             right,
             key,
             panel,
-            selected,
+            book_definition.map(|definition| (definition, caption.as_str())),
             selected_offer,
             sell,
             drafts,

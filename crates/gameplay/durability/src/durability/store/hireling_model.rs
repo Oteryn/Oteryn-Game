@@ -36,6 +36,17 @@ impl HirelingStoreAction {
         }
     }
 
+    /// The purchase binding of this confirmed customization of `quote`.
+    #[must_use]
+    pub fn purchase_binding(&self, quote: &[u8]) -> Option<Vec<u8>> {
+        let customization = serde_json::to_vec(self).ok()?;
+        let mut binding = quote.to_vec();
+        binding.extend(b"\0hireling-v1\0");
+        binding.extend(u32::try_from(customization.len()).ok()?.to_be_bytes());
+        binding.extend(customization);
+        Some(binding)
+    }
+
     pub(super) const fn kind(&self) -> i16 {
         match self {
             Self::Hire { .. } => 1,

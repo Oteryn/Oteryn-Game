@@ -185,7 +185,16 @@ fn unissued_refusal(
             })
             .map_err(|_| "chat_refusal_encoding")?,
         ),
+        // A peer without command refusal details keeps the generic busy refusal.
+        oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+            if !oteryn_protocol_oteryn::refusal_detail::command_refusal_detail_selected(
+                &selected.to_vec(),
+            ) =>
+        {
+            ParkedCommandExit::Unregistered
+        }
         oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+        | oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
         | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
             use oteryn_protocol_oteryn::{
                 attack::{AttackIntentDisposition, encode_attack_intent_result},
@@ -196,7 +205,7 @@ fn unissued_refusal(
             } else {
                 Vec::new()
             };
-            append_command_refusal_detail(&mut payload, selected.as_slice(), RefusalDetail::Busy);
+            append_command_refusal_detail(&mut payload, &selected.to_vec(), RefusalDetail::Busy);
             ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
         }
         oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY

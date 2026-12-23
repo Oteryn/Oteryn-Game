@@ -28,7 +28,6 @@ pub(super) struct PartyDock;
 #[derive(Clone)]
 pub(in crate::bevy_shell) struct Target {
     generation: u64,
-    tile: TileCoord,
     entity: EntityRef,
     name: Option<String>,
     snapshot: PartyPanel,
@@ -43,7 +42,7 @@ impl Target {
 }
 fn invite_allowed(panel: &PartyPanel) -> bool {
     panel.selected
-        && panel.pending.is_none()
+        && !panel.busy()
         && panel
             .state
             .as_ref()
@@ -69,7 +68,6 @@ pub(in crate::bevy_shell) fn context(owner: &HostOwner, tile: TileCoord) -> Opti
     let (entity, name) = play.view.party_context_target(tile)?;
     Some(Target {
         generation: owner.generation(),
-        tile,
         entity,
         name,
         snapshot,
@@ -82,13 +80,7 @@ pub(in crate::bevy_shell) fn invite(owner: &HostOwner, target: &Target) -> bool 
     let Some(play) = &owner.play else {
         return false;
     };
-    if play.view.party_target(target.tile) != Some(target.entity) {
-        return false;
-    }
-    play.link.party_action_bound(
-        &target.snapshot,
-        PartyViewAction::Request(Intent::Invite(target.entity)),
-    )
+    play.view.party_invite(&play.link, target.entity)
 }
 #[derive(Resource, Default)]
 struct State {
@@ -107,7 +99,7 @@ struct Control {
     serial: u64,
     kind: Kind,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Close,
     Refresh,
@@ -131,11 +123,13 @@ pub(super) fn install(app: &mut App) {
             rename::finish.after(bevy::text::EditableTextSystems),
         );
 }
+// The paired dock and control queries are one system parameter; a `SystemParam` type adds nothing.
+#[allow(clippy::type_complexity)]
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
-    docks: Query<Entity, With<PartyDock>>,
+    (docks, controls): (Query<Entity, With<PartyDock>>, Query<(Entity, &Control)>),
     mut state: ResMut<State>,
     mut focus: ResMut<bevy::input_focus::InputFocus>,
     (time, mut artwork, mut images): (Res<Time>, ResMut<combat::Artwork>, ResMut<Assets<Image>>),
@@ -157,8 +151,7 @@ fn project(
                 && shown.selected
                 && shown.pending.is_none()
             {
-                play.link
-                    .party_action_bound(shown, PartyViewAction::Request(Intent::Refresh));
+                play.link.party_poll();
                 panel = Some(play.link.party_panel());
             }
         }
@@ -176,7 +169,7 @@ fn project(
         _ => Vec::new(),
     };
     if state.generation == owner.generation()
-        && state.snapshot == panel
+        && same_display(&mut state.snapshot, &mut panel)
         && state.outgoing == outgoing
     {
         return;
@@ -196,6 +189,15 @@ fn project(
             state.rename_pending = false;
         }
     }
+    // A control outlives the rebuild under its identity, so a press held across a refresh
+    // still releases on the same action and member.
+    let mut kept = Vec::new();
+    if state.generation == owner.generation() {
+        for (entity, control) in &controls {
+            commands.entity(entity).remove::<ChildOf>();
+            kept.push((control.kind, entity));
+        }
+    }
     if let Some(root) = state.root.take() {
         commands.entity(root).despawn();
     }
@@ -204,6 +206,9 @@ fn project(
     state.snapshot = panel;
     state.outgoing = outgoing;
     let (Some(panel), Ok(dock)) = (&state.snapshot, docks.single()) else {
+        for (_, entity) in kept {
+            commands.entity(entity).despawn();
+        }
         return;
     };
     let portraits = artwork.images(panel, &mut images);
@@ -215,7 +220,11 @@ fn project(
         panel,
         &state.outgoing,
         &portraits,
+        &mut kept,
     );
+    for (_, entity) in kept {
+        commands.entity(entity).despawn();
+    }
     if panel.selected {
         let rename = *state
             .rename
@@ -223,6 +232,28 @@ fn project(
         commands.entity(root).add_child(rename.row);
     }
     state.root = Some(root);
+}
+/// Whether the dock would show both views alike: a roster query in flight and its arrival
+/// time change nothing. The ignored fields are set aside for the comparison and restored.
+fn same_display(shown: &mut Option<PartyPanel>, next: &mut Option<PartyPanel>) -> bool {
+    let (Some(shown), Some(next)) = (shown.as_mut(), next.as_mut()) else {
+        return shown.is_none() && next.is_none();
+    };
+    let aside = |panel: &mut PartyPanel| {
+        let pending = if panel.busy() {
+            None
+        } else {
+            panel.pending.take()
+        };
+        (pending, panel.received_at.take())
+    };
+    let (shown_aside, next_aside) = (aside(shown), aside(next));
+    let same = shown == next;
+    for (panel, (pending, received_at)) in [(shown, shown_aside), (next, next_aside)] {
+        panel.pending = pending.or(panel.pending.take());
+        panel.received_at = received_at;
+    }
+    same
 }
 fn member_click(
     mut event: On<PointerClick>,

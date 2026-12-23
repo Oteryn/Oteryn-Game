@@ -744,7 +744,8 @@ impl DurabilityRoot {
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
         let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
-        self.commit_quest_inner_resolved(
+        // Every quest writer holds this future, so the transaction stays on the heap.
+        Box::pin(self.commit_quest_inner_resolved(
             authority,
             node,
             fence,
@@ -765,7 +766,7 @@ impl DurabilityRoot {
             source_action,
             reward_callbacks,
             world_callbacks,
-        )
+        ))
         .await
     }
 
@@ -2204,7 +2205,7 @@ impl DurabilityRoot {
                                 "SELECT reward_occurrence_id::text \
                                    FROM game_character_quest_xp_obligations \
                                   WHERE character_id = encode($1,'hex')::uuid \
-                                  ORDER BY reward_occurrence_id",
+                                  ORDER BY game_character_quest_xp_obligations.reward_occurrence_id",
                             )
                             .bind(id)
                             .fetch_all(&mut *tx)
