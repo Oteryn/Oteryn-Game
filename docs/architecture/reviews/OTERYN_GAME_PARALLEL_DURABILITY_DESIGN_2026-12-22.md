@@ -756,6 +756,14 @@ Each stage can be shipped alone. "Way back" says what taking it back needs.
 Stages 4 and 4b change nothing visible. They prove with tests on two connections that the gate, the order
 and the change of owner hold, before a second connection exists in production.
 
+**Gate for stage 5: memory locks inside an open transaction.** Some code takes the lock of the runtime, the
+spell states, the attack state or the door again while its transaction is open. An audit found no deadlock
+today, but only because there is one write connection: a second checkout answers "busy" at once. With two,
+one transaction can hold a row and wait for the memory lock while the other holds the memory lock and waits
+for the row. Before the second write connection, list every such place and either prove its order against
+5.3 or move the lock out of the transaction. The audit is `ARCH-SPELL-LOCK-2` (branch `-s2t12`). It applies
+to stage 6 for each module too.
+
 T needs the character queue first. It was planned in stage 2, but the locked entry read (4.2) left it
 without a user there, so it is proposed as the first part of T. Today the single listener task keeps results of one
 character in order by accident. With one task per connection only the queue does. M depends on no other
