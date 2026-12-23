@@ -26,7 +26,14 @@ pub(in crate::gameplay_transport) enum KillDrainError {
 }
 
 impl KillDrainError {
+    #[cfg_attr(test, track_caller)]
     pub(in crate::gameplay_transport) fn local((): ()) -> Self {
+        // Test builds name the refusing site: every local refusal reports the same error.
+        #[cfg(test)]
+        eprintln!(
+            "diag kill_drain local at {}",
+            std::panic::Location::caller()
+        );
         Self::Unavailable(crate::durability::DurabilityError::Unavailable)
     }
 
@@ -44,7 +51,13 @@ impl KillDrainError {
 }
 
 impl From<crate::durability::DurabilityError> for KillDrainError {
+    #[cfg_attr(test, track_caller)]
     fn from(error: crate::durability::DurabilityError) -> Self {
+        #[cfg(test)]
+        eprintln!(
+            "diag kill_drain error={error:?} at {}",
+            std::panic::Location::caller()
+        );
         match error.holder_busy() {
             Some(busy) => Self::Busy(busy),
             None => Self::Unavailable(error),
@@ -53,12 +66,14 @@ impl From<crate::durability::DurabilityError> for KillDrainError {
 }
 
 impl From<crate::durability::character_progression::CharacterProgressionError> for KillDrainError {
+    #[cfg_attr(test, track_caller)]
     fn from(error: crate::durability::character_progression::CharacterProgressionError) -> Self {
         super::kill_reward::progression_failure(error).into()
     }
 }
 
 impl From<crate::durability::item_mint::ItemMintError> for KillDrainError {
+    #[cfg_attr(test, track_caller)]
     fn from(error: crate::durability::item_mint::ItemMintError) -> Self {
         match error {
             crate::durability::item_mint::ItemMintError::Unavailable(error) => error.into(),
@@ -68,12 +83,14 @@ impl From<crate::durability::item_mint::ItemMintError> for KillDrainError {
 }
 
 impl From<crate::durability::spell_item_transaction::SpellItemError> for KillDrainError {
+    #[cfg_attr(test, track_caller)]
     fn from(error: crate::durability::spell_item_transaction::SpellItemError) -> Self {
         super::spell_item_durability_error(error).into()
     }
 }
 
 impl From<()> for KillDrainError {
+    #[cfg_attr(test, track_caller)]
     fn from(error: ()) -> Self {
         Self::local(error)
     }

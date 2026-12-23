@@ -6,6 +6,15 @@ use oteryn_protocol_oteryn::inventory_capacity::{
     CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
 };
 
+/// Test builds name the exit that hides the capacity; production builds only return `None`.
+macro_rules! no_capacity {
+    ($reason:literal) => {{
+        #[cfg(test)]
+        eprintln!("diag inventory_capacity none reason={}", $reason);
+        None
+    }};
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The destination item fence identifies the House instance. Supply its origin
     /// Channel only for the actor that the live House currently holds.
@@ -48,18 +57,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .selected_capabilities
             .contains(CAPABILITY_INVENTORY_CAPACITY_V1)
         {
-            return None;
+            return no_capacity!("capability_not_selected");
         }
-        let fence = admitted.item_fence?;
+        let Some(fence) = admitted.item_fence else {
+            return no_capacity!("no_item_fence");
+        };
         if fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
         {
-            return None;
+            return no_capacity!("fence_session_or_generation_mismatch");
         }
-        let scoped = self.resolve_runtime_view(admitted).await.ok()?;
+        let Ok(scoped) = self.resolve_runtime_view(admitted).await else {
+            return no_capacity!("runtime_view_unresolved");
+        };
         let owner = scoped.as_ref().unwrap_or(self);
-        let native = owner.active_generation?.native_gameplay()?;
-        let actor = admitted.runtime_actor?;
+        let Some(native) = owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return no_capacity!("no_native_gameplay");
+        };
+        let Some(actor) = admitted.runtime_actor else {
+            return no_capacity!("no_runtime_actor");
+        };
         // Capacity can be the first Premium consumer at entry, especially when
         // the session's Wheel projection is deferred. Settle delivery before
         // the read-only transaction samples the live, account-keyed view.
@@ -81,14 +101,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The advisory read can wait on storage while other actors use their clocks.
         let (house, revision, weights) = {
             let (runtime, states) = owner.runtime_with_spell_states().await;
-            let house = live_scope(&runtime, &states)?;
+            let Some(house) = live_scope(&runtime, &states) else {
+                return no_capacity!("live_scope_before_read");
+            };
             let clocks = timed.imbuement_clocks();
             let clock = clocks.get(&fence.game_session_id);
             let weights = NativeItemWeights(native).for_pickup(owner, fence.game_session_id);
             (house, clock.map(|clock| clock.revision), weights)
         };
         let house_origin = house.then(|| *admitted.channel_id.as_bytes());
-        let (capacity, carried) = AdmissionRetryBudget::for_command(owner.root)
+        let read = AdmissionRetryBudget::for_command(owner.root)
             .retry_command_guard(async || {
                 owner
                     .root
@@ -101,11 +123,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
             })
-            .await
-            .ok()??;
+            .await;
+        #[cfg(test)]
+        if let Err(error) = &read {
+            eprintln!("diag inventory_capacity read_error={error:?}");
+        }
+        let Some((capacity, carried)) = read.ok().flatten() else {
+            return no_capacity!("read_refused_or_absent");
+        };
         let (runtime, states) = owner.runtime_with_spell_states().await;
-        if live_scope(&runtime, &states)? != house {
-            return None;
+        if live_scope(&runtime, &states) != Some(house) {
+            return no_capacity!("live_scope_changed_after_read");
         }
         let clocks = timed.imbuement_clocks();
         if clocks
@@ -113,7 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|clock| clock.revision)
             != revision
         {
-            return None;
+            return no_capacity!("imbuement_clock_revision_changed");
         }
         Some((capacity, carried))
     }

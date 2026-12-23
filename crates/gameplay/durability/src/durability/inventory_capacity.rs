@@ -41,6 +41,11 @@ impl DurabilityRoot {
                         observe_session_fence(&mut tx, &fence, &node).await?.is_ok()
                     };
                     if !current {
+                        #[cfg(any(test, feature = "test-support"))]
+                        eprintln!(
+                            "diag read_inventory_capacity none reason=fence_not_current house={}",
+                            house_origin.is_some()
+                        );
                         tx.rollback().await?;
                         return Ok(None);
                     }
@@ -48,18 +53,26 @@ impl DurabilityRoot {
                         observe_transfer_capacity_centi_oz(&mut tx, fence.character_id, weights)
                             .await?;
                     let world = *fence.runtime_scope.world_id().as_bytes();
-                    let carried =
-                        match observe_carried_weight(&mut tx, fence.character_id, world, weights)
-                            .await
-                        {
-                            Ok(carried) => carried,
-                            Err(LoopError::Durability(error)) => return Err(error),
-                            Err(LoopError::Database(error)) => return Err(error.into()),
-                            Err(_) => {
-                                tx.rollback().await?;
-                                return Ok(None);
-                            }
-                        };
+                    let carried = match observe_carried_weight(
+                        &mut tx,
+                        fence.character_id,
+                        world,
+                        weights,
+                    )
+                    .await
+                    {
+                        Ok(carried) => carried,
+                        Err(LoopError::Durability(error)) => return Err(error),
+                        Err(LoopError::Database(error)) => return Err(error.into()),
+                        Err(_) => {
+                            #[cfg(any(test, feature = "test-support"))]
+                            eprintln!(
+                                "diag read_inventory_capacity none reason=carried_weight_refused"
+                            );
+                            tx.rollback().await?;
+                            return Ok(None);
+                        }
+                    };
                     tx.rollback().await?;
                     Ok(Some((capacity, carried)))
                 })

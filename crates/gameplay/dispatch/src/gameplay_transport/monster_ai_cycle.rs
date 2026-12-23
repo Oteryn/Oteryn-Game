@@ -35,9 +35,15 @@ impl NativeAiLastPhase<'_> {
         self.phase.set(phase);
     }
 }
+/// Where the last monster owner turn returned, for failure output.
+#[cfg(test)]
+static LAST_NATIVE_AI_PHASE: std::sync::Mutex<&'static str> = std::sync::Mutex::new("none");
 #[cfg(test)]
 impl Drop for NativeAiLastPhase<'_> {
     fn drop(&mut self) {
+        if let Ok(mut last) = LAST_NATIVE_AI_PHASE.lock() {
+            *last = self.phase.get();
+        }
         if let Some(room) = self.room {
             super::monster_profile_cycle::native_owner_turn(room, self.phase.get(), "return");
         }
@@ -200,9 +206,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(KillOutcome::Idle);
         };
-        for _ in 0..TURNS {
+        for _turn in 0..TURNS {
             let permit = self.spell_lane_permit().await?;
             Box::pin(self.drain_monster_melee_with_permit(permit, self.owner_now())).await?;
+            #[cfg(test)]
+            eprintln!(
+                "diag head_source_death turn={_turn} returned_at={}",
+                LAST_NATIVE_AI_PHASE.lock().map_or("poisoned", |last| *last),
+            );
             match self.runtime.lock().await.next_source_creature_death() {
                 Ok(Some(current)) if current == head => {}
                 Ok(_) => return Ok(KillOutcome::Worked),
