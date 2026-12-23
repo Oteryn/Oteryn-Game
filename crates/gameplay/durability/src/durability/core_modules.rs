@@ -448,6 +448,18 @@ impl DurabilityError {
         matches!(self, Self::RootNotReady | Self::HolderBusy(_))
     }
 
+    /// The fixed log token of a failure that repeating the same work cannot change. Busy, lock,
+    /// timeout, connection and unknown-outcome failures are `None`: they can pass on a retry.
+    #[must_use]
+    pub const fn permanent_reason(&self) -> Option<&'static str> {
+        match self {
+            Self::InvalidStoredState => Some("invalid_stored_state"),
+            Self::SchemaIncompatible(_) => Some("schema_incompatible"),
+            Self::InvalidConfiguration => Some("invalid_configuration"),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn holder_busy(&self) -> Option<HolderBusy> {
         classify_checkout_error(self)
