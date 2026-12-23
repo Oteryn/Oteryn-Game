@@ -73,8 +73,10 @@ pub(super) async fn reconcile(
         Ok(removal) => removal,
         Err(error) => {
             // A view observation parks on a busy holder instead of reading it as unobservable.
-            let _ = super::super::browse_field::PARK_ON_FENCE_CONTENTION
-                .try_with(|()| super::super::flag_checkout(error));
+            if let crate::durability::map_item_mint::MapItemMintError::Unavailable(error) = error {
+                let _ = super::super::browse_field::PARK_ON_FENCE_CONTENTION
+                    .try_with(|()| super::super::flag_checkout(error));
+            }
             return false;
         }
     };
