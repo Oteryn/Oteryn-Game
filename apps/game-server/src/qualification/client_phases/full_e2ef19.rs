@@ -180,10 +180,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
-    let a = connect_character(clients, 0xe1, 0).await?;
-    let mut a = provisioning::provision_profile(a, clients, 0, 100, "knight").await?;
-    let b = connect_character(clients, 0xe2, 1).await?;
-    let mut b = provisioning::provision_profile(b, clients, 1, 100, "knight").await?;
+    character_prep::prepare_build(clients, 0, 100, "knight").await?;
+    character_prep::prepare_build(clients, 1, 100, "knight").await?;
+    let mut a = connect_character(clients, 0xe1, 0).await?;
+    let mut b = connect_character(clients, 0xe2, 1).await?;
     let result: TestResult = async {
         let a_name = own_name(&a)?;
         let b_name = own_name(&b)?;

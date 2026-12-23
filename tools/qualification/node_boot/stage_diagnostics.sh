@@ -219,7 +219,7 @@ def report(line):
             reason = detail
         error = provision_error.fullmatch(reason)
         safe.append(('reason', error[1] if error else reason if reason in provision_reasons else 'unclassified'))
-        if fields.get('profile') in {'explorer', 'knight', 'druid', 'paladin', 'sorcerer', 'monk', 'knight-underlevel'}:
+        if fields.get('profile') in {'explorer', 'knight', 'druid', 'paladin', 'sorcerer', 'monk', 'knight-underlevel', 'knight-level8'}:
             safe.append(('profile', fields['profile']))
     for key in ('source', 'caller'):
         value = fields.get(key, '')
