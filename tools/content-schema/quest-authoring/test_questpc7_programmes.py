@@ -234,7 +234,8 @@ class QuestPc7QuestRewards(unittest.TestCase):
         ]
         ritual_routes = [r for r in rows if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]]
         self.assertEqual(len(ritual_routes), 2 * len(programme.ZELOS_TUNNELS) + 4)
-        self.assertEqual(len(rows), 23 + len(ritual_routes))
+        # 23 journey rows plus the four source boss levers.
+        self.assertEqual(len(rows), 27 + len(ritual_routes))
         lever = next(r for r in rows if r["key"].endswith("-zelos-lever"))
         self.assertEqual(lever["effects"]["encounter"]["phase"], "king_zelos")
         self.assertEqual(lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER))
@@ -1510,7 +1511,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         unrelated = [row for row in original if row["quest"] != feaster.QUEST]
         # merge base 107, q115 train 1 +64, q115 train 3 +55 (non-Feaster
         # rows of questpc7-world-callbacks.json, counted at each head).
-        self.assertEqual(len(unrelated), 226)
+        # The four Grave Danger boss levers and the crackler room lever add five.
+        self.assertEqual(len(unrelated), 231)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1532,8 +1534,8 @@ class FeasterRouteOwnership(unittest.TestCase):
             "callbacks"
         ]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        # The 226 unrelated rows plus the 11 Feaster world callbacks.
-        self.assertEqual((len(main), len(phase)), (237, 2))
+        # The 231 unrelated rows plus the 11 Feaster world callbacks.
+        self.assertEqual((len(main), len(phase)), (242, 2))
         self.assertEqual(
             main, [row for row in unchanged if row["key"] not in self.KEYS]
         )
@@ -1542,8 +1544,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        # The 237 main rows plus the 2 phase rows, all keys distinct.
-        self.assertEqual(len(main_keys | phase_keys), 239)
+        # The 242 main rows plus the 2 phase rows, all keys distinct.
+        self.assertEqual(len(main_keys | phase_keys), 244)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(
             result["content/world/placements/index.json"], b"fixture index"

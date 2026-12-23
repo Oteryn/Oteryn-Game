@@ -484,14 +484,6 @@
         "y": 31481,
         "floor": -13
       },
-      "guardian": {
-        "position": {
-          "x": 33456,
-          "y": 31473,
-          "floor": -13
-        },
-        "respawn_ms": 60000
-      },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
@@ -516,14 +508,6 @@
         "y": 31449,
         "floor": -13
       },
-      "guardian": {
-        "position": {
-          "x": 33488,
-          "y": 31441,
-          "floor": -13
-        },
-        "respawn_ms": 60000
-      },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
@@ -547,14 +531,6 @@
         "x": 33432,
         "y": 31481,
         "floor": -13
-      },
-      "guardian": {
-        "position": {
-          "x": 33424,
-          "y": 31473,
-          "floor": -13
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
@@ -680,14 +656,6 @@
         "x": 33404,
         "y": 32651,
         "floor": -6
-      },
-      "guardian": {
-        "position": {
-          "x": 33396,
-          "y": 32643,
-          "floor": -6
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",

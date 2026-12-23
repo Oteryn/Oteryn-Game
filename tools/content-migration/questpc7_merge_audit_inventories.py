@@ -83,7 +83,15 @@ def check_callback_inventory(root=ROOT):
     if (len(train3) != 55 or hashlib.sha256(train3_bytes).hexdigest()
             != '65beadc774c320935c9d438de01e82d5e8ce1a66c8cba33569e8989e038a013f'):
         raise ValueError('QUESTPC7_CALLBACK_TRAIN3_KEYSET')
-    present = present - blood_brothers - train3
+    # The Grave Danger boss levers and the crackler room lever are one exact cohort.
+    boss_levers = {
+        *(f'oteryn:quest-callback/questpc7-grave-{name}-lever'
+          for name in ('azaram', 'krule', 'osam', 'scarlett')),
+        'oteryn:quest-callback/questpc7-heart-crackler-lever',
+    }
+    if not boss_levers <= main:
+        raise ValueError('QUESTPC7_CALLBACK_BOSS_LEVERS')
+    present = present - blood_brothers - train3 - boss_levers
     sign_keys = {f'oteryn:quest-callback/questpc7-goblin-sign-{i}' for i in range(1, 4)}
     pond_keys = {'oteryn:quest-callback/questpc7-goblin-pond'} & present
     trunk_keys = {f'oteryn:quest-callback/questpc7-goblin-trunk-{i}{suffix}'
@@ -98,7 +106,7 @@ def check_callback_inventory(root=ROOT):
     # Hero of Rathleton shared machines add 45 main-owner callbacks.
     expected = 151 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main - blood_brothers - train3), len(phase), len(present)) != (163, 2, expected)
+            or (len(main - blood_brothers - train3 - boss_levers), len(phase), len(present)) != (163, 2, expected)
             or expected != 165):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
@@ -134,10 +142,10 @@ def check_callback_inventory(root=ROOT):
         'let callbacks = parse(source)?;',
         'let phase_callbacks = parse(include_str!(',
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
-        # The Rust counts include the 55 q115 train 3 callbacks.
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (237, 2));',
+        # The Rust counts include the 55 q115 train 3 callbacks and five boss levers.
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (242, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 239);',
+        'assert_eq!(keys.len() + phase_keys.len(), 244);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')
