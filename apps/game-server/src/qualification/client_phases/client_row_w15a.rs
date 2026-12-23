@@ -1,5 +1,5 @@
-//! W15a client replay capture: an ordinary player queries the quest journal (`List`, the first
-//! listed `Quest` line and `Track`) and the raw `QuestLog` delta payloads the server sent are
+//! W15a client replay capture: an ordinary player queries the quest journal (`List` and the first
+//! listed `Quest` line), tracks that quest's first mission, and the raw `QuestLog` delta payloads the server sent are
 //! written byte for byte, together with the snapshot the join delivered. The native quest log
 //! reducer (`crates/client-runtime/src/features/0016-quest-log/state.rs`) consumes them in
 //! `tests/e2e_w15a.rs`. The query for an unlisted quest is refused with an empty reply.
@@ -83,6 +83,30 @@ async fn query(
     })
 }
 
+/// Sends one mission tracking command and returns the raw delta the server published.
+async fn track(
+    client: &mut DevClientSession,
+    pair: journal::TrackedMission,
+) -> TestResult<RawDelta> {
+    settle_rate(client).await?;
+    let payload = journal::encode_quest_mission_track(&[pair])
+        .map_err(|error| format!("quest mission track encode: {error:?}"))?;
+    let reply = journal::send(client.session_mut(), &payload).await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("track={pair:?} reply={reply:?}").into());
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(journal::STATE_DOMAIN_QUEST_LOG, 1)
+        .await?;
+    Ok(RawDelta {
+        server_sequence: delta.server_sequence,
+        base_revision: delta.base_revision,
+        new_revision: delta.new_revision,
+        payload: delta.payload,
+    })
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     // The journal lists started quests only; a fresh Character has none.
     super::quest_sweep::seed_started_quest(clients, 1, CORE_QUEST).await?;
@@ -113,10 +137,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         Some(journal::QuestLogView::Line(line)) if line.quest_index == index => line,
         other => return Err(format!("step=line index={index} view={other:?}").into()),
     };
-    let tracked = query(
+    // The session selects mission tracking, so the server takes missions, not quest indexes.
+    let mission_index = line
+        .missions
+        .first()
+        .ok_or_else(|| format!("step=track index={index} quest has no mission"))?
+        .mission_index;
+    let tracked = track(
         &mut client,
-        &journal::QuestLogQuery::Track {
-            quest_indexes: vec![index],
+        journal::TrackedMission {
+            quest_index: index,
+            mission_index,
         },
     )
     .await?;
