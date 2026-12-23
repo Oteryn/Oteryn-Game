@@ -225,6 +225,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     let selected = admitted.continuity.selected_capabilities;
     let mut staged = admitted;
     let mut snapshot_started = false;
+    // Names the read that refused the join; the client is told only the code.
+    let mut stage = "scope_ack";
     let bootstrap = async {
         let (_, projection) = authority
             .house_scope_ack(staged)
@@ -237,6 +239,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
         let actor = staged.runtime_actor.ok_or(ServeEnd::Disconnected)?;
+        stage = "services";
         let (mut services, mut item_domains) =
             house_hireling::State::prepare(authority, actor, &mut staged).await?;
         if selected.domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY) {
@@ -253,6 +256,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             );
             staged.continuity.overlay_revision = 0;
         }
+        stage = "cooldowns";
         super::cooldowns::snapshot(
             authority,
             &staged,
@@ -260,7 +264,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &mut item_domains,
         )
         .await?;
+        stage = "cyclopedia_tracker";
         cyclopedia_tracker::snapshot(authority, staged, &mut item_domains).await?;
+        stage = "quick_loot";
         crate::gameplay_transport::quick_loot::append_filter_snapshot(
             authority,
             staged,
@@ -268,6 +274,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await
         .map_err(|()| ServeEnd::Disconnected)?;
+        stage = "snapshot";
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
             revision: 1,
@@ -296,10 +303,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &domains,
         )
         .map_err(|_| ServeEnd::Disconnected)?;
+        stage = "snapshot_fence";
         let fence = authority
             .join_snapshot_fence(actor, staged)
             .await
             .ok_or(ServeEnd::Disconnected)?;
+        stage = "snapshot_write";
         write_join_snapshot(stream, fence, &snapshot, &mut snapshot_started, policy)
             .await
             .ok_or(ServeEnd::Disconnected)?
@@ -338,6 +347,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             ready
         }
         Some(Err(_)) | None if join_deadline.is_some() && !snapshot_started => {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=join_preparation_refused reason_code={} cause=house_{stage}",
+                FoundationProtocolError::SessionJoinUnavailable.code(),
+            ));
             return Err(Box::new(
                 join_unavailable_by(stream, admitted, generation, join_deadline).await,
             ));
