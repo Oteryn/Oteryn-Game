@@ -382,13 +382,25 @@ pub(super) fn project(
             width: percent(100.),
             min_height: px(FILTER),
             flex_shrink: 0.,
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(1.),
+            flex_direction: FlexDirection::Column,
             row_gap: px(1.),
             ..default()
         })
         .id();
     order.push(filters);
+    // The reference client's two rows: players, vocations and summons, then the creature and
+    // membership filters. The menu button ends the first row.
+    let [first_row, second_row] = [(); 2].map(|()| {
+        let row = commands
+            .spawn(Node {
+                width: percent(100.),
+                column_gap: px(1.),
+                ..default()
+            })
+            .id();
+        commands.entity(filters).add_child(row);
+        row
+    });
     let vocation_filter = |family, key, abbreviation, label| {
         (
             Command::BattleFilter(Filter::Vocation(family)),
@@ -403,6 +415,17 @@ pub(super) fn project(
             "battle-filter-players",
             current.is_some_and(|list| list.players),
             None,
+        ),
+        vocation_filter(4, "battle-filter-knight", "K", "Hide knights"),
+        vocation_filter(3, "battle-filter-paladin", "P", "Hide paladins"),
+        vocation_filter(2, "battle-filter-druid", "D", "Hide druids"),
+        vocation_filter(1, "battle-filter-sorcerer", "S", "Hide sorcerers"),
+        vocation_filter(5, "battle-filter-monk", "M", "Hide monks"),
+        (
+            Command::BattleFilter(Filter::Summons),
+            "battle-filter-summons",
+            current.is_some_and(|list| list.hide_summons),
+            Some((tr!("Summon filter abbreviation"), tr!("Hide summons"))),
         ),
         (
             Command::BattleFilter(Filter::Npcs),
@@ -437,17 +460,6 @@ pub(super) fn project(
             current.is_some_and(|list| list.guild == GuildFilter::OutsideGuild),
             Some((tr!("Guild filter abbreviation"), tr!("Hide guild members"))),
         ),
-        (
-            Command::BattleFilter(Filter::Summons),
-            "battle-filter-summons",
-            current.is_some_and(|list| list.hide_summons),
-            Some((tr!("Summon filter abbreviation"), tr!("Hide summons"))),
-        ),
-        vocation_filter(1, "battle-filter-sorcerer", "S", "Hide sorcerers"),
-        vocation_filter(2, "battle-filter-druid", "D", "Hide druids"),
-        vocation_filter(3, "battle-filter-paladin", "P", "Hide paladins"),
-        vocation_filter(4, "battle-filter-knight", "K", "Hide knights"),
-        vocation_filter(5, "battle-filter-monk", "M", "Hide monks"),
         (Command::BattleMenu, "battle-sort", menu.0, None),
     ] {
         if matches!(command, Command::BattleFilter(_))
@@ -490,7 +502,15 @@ pub(super) fn project(
                     node.margin = UiRect::left(Val::Auto);
                 }
             });
-        commands.entity(filters).add_child(slot);
+        let second = matches!(
+            command,
+            Command::BattleFilter(
+                Filter::Npcs | Filter::Monsters | Filter::NonSkull | Filter::Party | Filter::Guild
+            )
+        );
+        commands
+            .entity(if second { second_row } else { first_row })
+            .add_child(slot);
     }
     if menu.0 {
         let entries = commands

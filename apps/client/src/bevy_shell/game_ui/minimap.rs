@@ -371,13 +371,15 @@ fn navigation_controls(
             node.left = px(0.);
         });
     commands.entity(viewport).add_child(float);
+    // Row by row: the left column is the reference's zoom-out, zoom-in, map; the floor
+    // controls and the centre button keep the right column.
     for (key, action) in [
+        ("minimap-zoom-out", Some(Nav::ZoomOut)),
         ("minimap-floor-up", Some(Nav::FloorUp)),
         ("minimap-zoom-in", Some(Nav::ZoomIn)),
         ("minimap-floor-down", Some(Nav::FloorDown)),
-        ("minimap-zoom-out", Some(Nav::ZoomOut)),
-        ("minimap-centre", Some(Nav::Centre)),
         ("minimap-full-map", None),
+        ("minimap-centre", Some(Nav::Centre)),
     ] {
         let button = art::fixed(commands, &skins.font, key, Vec2::splat(20.));
         commands

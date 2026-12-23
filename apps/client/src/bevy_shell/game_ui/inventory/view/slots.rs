@@ -2,6 +2,13 @@
 use super::*;
 use oteryn_client_ui::container_tree::pages::PageAction;
 
+/// The size of the minimise and maximise button.
+const MINIMISE: f32 = 12.;
+/// The Blessings button fits beside the minimise button, over the left column.
+const BLESSINGS: Vec2 = Vec2::new(20., 12.);
+/// How far the side slot columns start below the top of the equipment area.
+const SIDE_OFFSET: f32 = 12.;
+
 pub(super) fn equipment_grid(
     commands: &mut Commands,
     skins: &Skins,
@@ -29,14 +36,7 @@ pub(super) fn equipment_grid(
         ))
         .id();
     commands.entity(parent).add_child(area);
-    let toggle = commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            right: px(if minimised { 0. } else { -12. }),
-            top: px(0.),
-            ..default()
-        })
-        .id();
+    let toggle = corner(commands, px(0.), Val::Auto);
     commands.entity(area).add_child(toggle);
     art_button(
         commands,
@@ -48,11 +48,13 @@ pub(super) fn equipment_grid(
         } else {
             "inventory-minimise"
         },
-        Vec2::splat(12.),
+        Vec2::splat(MINIMISE),
     );
     if minimised {
         let column = commands
             .spawn(Node {
+                // Clear of the maximise button in the top left corner.
+                margin: UiRect::left(px(MINIMISE)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(2.),
                 ..default()
@@ -63,40 +65,69 @@ pub(super) fn equipment_grid(
         stat_box(commands, skins, column, "Cap", &cap);
         return;
     }
-    let grid = commands
-        .spawn(Node {
-            width: px(EQUIPMENT.x),
-            display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::px(3, 34.),
-            column_gap: px(3.),
-            row_gap: px(3.),
-            align_content: AlignContent::Start,
-            ..default()
-        })
+    // Three columns as in the reference client: the side columns start below the buttons in
+    // the top corners and end in the Soul and Cap boxes.
+    let row = commands
+        .spawn((
+            Node {
+                width: px(EQUIPMENT.x),
+                column_gap: px(3.),
+                align_items: AlignItems::FlexStart,
+                ..default()
+            },
+            // The row lies over the minimise button and must not take its clicks.
+            Pickable::IGNORE,
+        ))
         .id();
-    commands.entity(area).add_child(grid);
-    // Necklace / head / backpack, right hand / body / left hand, ring / legs / ammunition,
-    // Soul / feet / Cap.
-    for (position, index) in [
-        Some(1),
-        Some(0),
-        Some(2),
-        Some(4),
-        Some(3),
-        Some(5),
-        Some(8),
-        Some(6),
-        Some(9),
-        None,
-        Some(7),
-        None,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if let Some((index, slot)) =
-            index.and_then(|index| snapshot.slots.get(index).map(|slot| (index, slot)))
-        {
+    commands.entity(area).add_child(row);
+    type Column<'a> = (&'a [usize], Option<(&'a str, &'a str)>);
+    let columns: [Column; 3] = [
+        (&[1, 4, 8], Some(("Soul", &soul))),
+        (&[0, 3, 6, 7], None),
+        (&[2, 5, 9], Some(("Cap", &cap))),
+    ];
+    for (indices, stat) in columns {
+        let column = commands
+            .spawn((
+                Node {
+                    width: px(34.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(2.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id();
+        commands.entity(row).add_child(column);
+        if stat.is_some() {
+            let spacer = commands
+                .spawn((
+                    Node {
+                        height: px(SIDE_OFFSET),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .id();
+            commands.entity(column).add_child(spacer);
+        }
+        for &index in indices {
+            let Some(slot) = snapshot.slots.get(index) else {
+                let empty = commands
+                    .spawn((
+                        Node {
+                            width: px(34.),
+                            height: px(34.),
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ))
+                    .id();
+                commands.entity(column).add_child(empty);
+                continue;
+            };
             let location = match slot.destination {
                 ItemMoveDestination::Equipment(slot) => Location::Equipment(slot),
                 _ => Location::Inventory,
@@ -104,7 +135,7 @@ pub(super) fn equipment_grid(
             let cell = slot_node(
                 commands,
                 skins,
-                grid,
+                column,
                 Slot {
                     generation: snapshot.generation,
                     location,
@@ -117,52 +148,45 @@ pub(super) fn equipment_grid(
             commands
                 .entity(cell)
                 .try_insert(super::super::expiry::EquipmentCell);
-        } else {
-            let cell = commands
-                .spawn((
-                    Node {
-                        width: px(34.),
-                        height: px(34.),
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::End,
-                        ..default()
-                    },
-                    Pickable::IGNORE,
-                ))
-                .id();
-            commands.entity(grid).add_child(cell);
-            if position == 9 {
-                stat_box(commands, skins, cell, "Soul", &soul);
-            } else {
-                stat_box(commands, skins, cell, "Cap", &cap);
-            }
+        }
+        if let Some((caption, value)) = stat {
+            stat_box(commands, skins, column, caption, value);
         }
     }
-    let buttons = commands
+    // Blessings beside the minimise button, the store inbox in the top right corner.
+    for (button, key, size, left, right) in [
+        (
+            WidgetButton::Blessings,
+            "inventory-blessings",
+            BLESSINGS,
+            px(MINIMISE + 2.),
+            Val::Auto,
+        ),
+        (
+            WidgetButton::Purse,
+            "inventory-purse",
+            SMALL_BUTTON,
+            Val::Auto,
+            px(0.),
+        ),
+    ] {
+        let holder = corner(commands, left, right);
+        commands.entity(area).add_child(holder);
+        art_button(commands, skins, holder, button, key, size);
+    }
+}
+
+/// A holder pinned to the top of the equipment area.
+fn corner(commands: &mut Commands, left: Val, right: Val) -> Entity {
+    commands
         .spawn(Node {
-            width: px(EQUIPMENT.x),
-            column_gap: px(3.),
-            justify_content: JustifyContent::SpaceBetween,
+            position_type: PositionType::Absolute,
+            left,
+            right,
+            top: px(0.),
             ..default()
         })
-        .id();
-    commands.entity(parent).add_child(buttons);
-    art_button(
-        commands,
-        skins,
-        buttons,
-        WidgetButton::Blessings,
-        "inventory-blessings",
-        SMALL_BUTTON,
-    );
-    art_button(
-        commands,
-        skins,
-        buttons,
-        WidgetButton::Purse,
-        "inventory-purse",
-        SMALL_BUTTON,
-    );
+        .id()
 }
 
 #[allow(clippy::too_many_arguments)] // One bounded authoritative view is rendered without inventing a second model.

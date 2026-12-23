@@ -46,10 +46,10 @@ struct OptionsState {
     generation: Option<u64>,
     /// Bumped by a page section's edit so the page is rebuilt from the edited draft.
     revision: u64,
-    /// The key binding selected on the General Hotkeys page.
+    /// The action search and the key binding selected on the pages that list bindings.
     search: String,
     binding: Option<&'static str>,
-    /// The help topic shown on the Misc page.
+    /// The help topic shown on the Help page.
     help_topic: Option<crate::play::help::Topic>,
 }
 #[derive(Resource)]
@@ -160,6 +160,8 @@ fn activate(
         Control::Page(page) => {
             state.page = page;
             state.choice = None;
+            // A selection never follows to a page that does not list it.
+            state.binding = None;
         }
         Control::Choice(id) => {
             state.choice = if state.choice == Some(id) {
@@ -203,11 +205,22 @@ fn reset_sections(
         draft.screenshots.clone_from(&defaults.screenshots);
     }
     if page == Page::GeneralHotkeys {
-        draft.keybindings.clone_from(&defaults.keybindings);
+        // The action bar keys have their own page and stay as they are.
+        draft
+            .keybindings
+            .retain(|id, _| keys::on_action_bar_page(id));
         draft
             .secondary_keybindings
-            .clone_from(&defaults.secondary_keybindings);
+            .retain(|id, _| keys::on_action_bar_page(id));
         draft.hotkey_contexts.clone_from(&defaults.hotkey_contexts);
+    }
+    if page == Page::ActionBarHotkeys {
+        draft
+            .keybindings
+            .retain(|id, _| !keys::on_action_bar_page(id));
+        draft
+            .secondary_keybindings
+            .retain(|id, _| !keys::on_action_bar_page(id));
         draft.action_keys.clone_from(&defaults.action_keys);
     }
     if page == Page::Interface {
@@ -257,6 +270,7 @@ fn toggle(
                 Page::Basic
             };
             state.choice = None;
+            state.binding = None;
         }
         Control::Check(id) => {
             let generation = owner.generation();

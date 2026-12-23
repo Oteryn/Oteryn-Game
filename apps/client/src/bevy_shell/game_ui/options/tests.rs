@@ -166,7 +166,7 @@ fn closed_or_stale_options_controls_do_not_write_into_the_current_owner() -> Tes
 #[test]
 fn supported_field_ranges_round_trip_without_truncation_and_ids_are_unique() {
     let mut ids = std::collections::BTreeSet::new();
-    for page in Page::ADVANCED {
+    for &page in Page::CATEGORIES.into_iter().flatten() {
         for row in metadata::rows(page) {
             assert!(ids.insert(row.id), "duplicate editable field {}", row.id);
             let mut p = crate::play::ReferencePreferences::default();
@@ -351,6 +351,7 @@ fn remember_device_checkbox_keeps_the_session_and_persists_the_login_choices() -
 }
 #[test]
 fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
+    const ACTION_BAR: &str = "local-spell-action-bar-spell-1";
     let mut app = app(Page::GeneralHotkeys, None)?;
     let defaults = crate::play::ReferencePreferences::default();
     app.world_mut()
@@ -360,6 +361,8 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
                 .insert("0165-hireling-open".into(), "CTRL+ALT+SHIFT+F11".into());
             p.secondary_keybindings
                 .insert("0165-hireling-open".into(), "CTRL+ALT+SHIFT+F10".into());
+            p.keybindings
+                .insert(ACTION_BAR.into(), "CTRL+ALT+SHIFT+F8".into());
             p.action_keys.0.insert(35, "CTRL+ALT+SHIFT+F9".into());
             p.hotkey_contexts.chat_on = !p.hotkey_contexts.chat_on;
             p.audio_device = "Headset".into();
@@ -376,6 +379,7 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
         Page::Sound,
         Page::Hud,
         Page::Interface,
+        Page::ActionBarHotkeys,
     ] {
         app.world_mut().resource_mut::<OptionsState>().page = page;
         let revision = app.world().resource::<OptionsState>().revision;
@@ -385,6 +389,14 @@ fn page_reset_restores_the_section_editors_of_its_page() -> TestResult {
             revision,
             "{page:?} rebuilds its sections"
         );
+        if page == Page::GeneralHotkeys {
+            let owner = app.world().non_send::<HostOwner>();
+            let draft = owner.preferences_draft().ok_or("draft")?;
+            assert!(!draft.keybindings.contains_key("0165-hireling-open"));
+            // The other page owns these; this one does not even list them.
+            assert!(draft.keybindings.contains_key(ACTION_BAR));
+            assert!(draft.action_keys.0.contains_key(&35));
+        }
     }
     let owner = app.world().non_send::<HostOwner>();
     let draft = owner.preferences_draft().ok_or("draft")?;

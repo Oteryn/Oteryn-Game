@@ -797,6 +797,21 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .map(|(entity, _)| entity)
             .ok_or("widget button")
     };
+    // Minimise and Blessings sit in the top left corner, the store inbox in the top right.
+    for (wanted, left, right) in [
+        (super::view::WidgetButton::Minimise, px(0.), Val::Auto),
+        (super::view::WidgetButton::Blessings, px(14.), Val::Auto),
+        (super::view::WidgetButton::Purse, Val::Auto, px(0.)),
+    ] {
+        let entity = button(&mut app, wanted)?;
+        let holder = app.world().get::<ChildOf>(entity).ok_or("holder")?.parent();
+        let node = app.world().get::<Node>(holder).ok_or("holder node")?;
+        assert_eq!(
+            (node.position_type, node.left, node.right, node.top),
+            (PositionType::Absolute, left, right, px(0.)),
+            "{wanted:?}"
+        );
+    }
     let blessings = button(&mut app, super::view::WidgetButton::Blessings)?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: blessings });
@@ -806,6 +821,23 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .blessings
     );
     let minimise = button(&mut app, super::view::WidgetButton::Minimise)?;
+    // The slot row is drawn over the button; it and its columns must let the click through.
+    let equipment = *named(&mut app, "Equipment").first().ok_or("equipment")?;
+    let world = app.world();
+    let row = world
+        .get::<Children>(equipment)
+        .ok_or("equipment children")?
+        .iter()
+        .find(|child| {
+            world
+                .get::<Node>(*child)
+                .is_some_and(|node| node.position_type == PositionType::Relative)
+        })
+        .ok_or("slot row")?;
+    let columns = world.get::<Children>(row).ok_or("slot columns")?.iter();
+    for over in columns.chain([row]) {
+        assert_eq!(world.get::<Pickable>(over), Some(&Pickable::IGNORE));
+    }
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: minimise });
     app.update();

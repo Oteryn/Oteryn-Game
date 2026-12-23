@@ -549,6 +549,9 @@ mod gift_of_life_replacement_tests {
         };
         // Mount the advanced navigation before dispatching its page action.
         app.update();
+        let interface = named(&mut app, "options.page.Interface")?;
+        app.world_mut().trigger(Activate { entity: interface });
+        app.update();
         let action_bars = named(&mut app, "options.page.ActionBars")?;
         app.world_mut().trigger(Activate {
             entity: action_bars,

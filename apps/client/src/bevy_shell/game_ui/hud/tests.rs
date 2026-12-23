@@ -202,6 +202,56 @@ fn absent_vitals_show_unknown_instead_of_claiming_full_health() -> TestResult {
 }
 
 #[test]
+fn analytics_selector_is_one_full_width_column_in_reference_order() -> TestResult {
+    use oteryn_client_ui::analyser::Tool;
+    let (mut app, _commands, _outbox) = app()?;
+    let first = app
+        .world_mut()
+        .query::<(Entity, &HudAction)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| {
+            matches!(action.command, Command::Analyser(Tool::Session)).then_some(entity)
+        })
+        .ok_or("hunting session selector")?;
+    let column = app.world().get::<ChildOf>(first).ok_or("column")?.parent();
+    assert_eq!(
+        app.world()
+            .get::<Node>(column)
+            .ok_or("column")?
+            .flex_direction,
+        FlexDirection::Column
+    );
+    let mut order = Vec::new();
+    for button in app.world().get::<Children>(column).ok_or("buttons")? {
+        assert_eq!(
+            app.world().get::<Node>(*button).ok_or("button")?.width,
+            percent(100.)
+        );
+        let action = app.world().get::<HudAction>(*button).ok_or("action")?;
+        match action.command {
+            Command::Analyser(tool) => order.push(tool),
+            _ => return Err("only analyser selectors belong in the column".into()),
+        }
+    }
+    assert_eq!(order.len(), Tool::ALL.len());
+    assert_eq!(
+        order[..9],
+        [
+            Tool::Session,
+            Tool::Loot,
+            Tool::Supplies,
+            Tool::Impact,
+            Tool::Input,
+            Tool::Experience,
+            Tool::LootTracker,
+            Tool::Party,
+            Tool::Bosses,
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn analyser_selection_uses_retained_session_counters() -> TestResult {
     let (mut app, _commands, _outbox) = app()?;
     let button = app
@@ -430,6 +480,63 @@ fn follow_from_battle_row_while_look_is_pending() -> TestResult {
 }
 
 include!("hud_projection_tests.rs");
+
+#[test]
+fn combat_column_follows_the_reference_order() -> TestResult {
+    let (mut app, _, _) = app()?;
+    let column = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "Combat controls").then_some(entity))
+        .ok_or("combat column")?;
+    let parts: Vec<Entity> = app
+        .world()
+        .get::<Children>(column)
+        .ok_or("combat parts")?
+        .iter()
+        .collect();
+    let [modes, secure, pvp, stop] = parts[..] else {
+        return Err("stance columns, secure mode, PvP modes and Stop".into());
+    };
+    let command = |entity: Entity| {
+        app.world()
+            .get::<HudAction>(entity)
+            .map(|action| action.command)
+    };
+    assert!(matches!(command(secure), Some(Command::Secure(_))));
+    assert!(matches!(command(stop), Some(Command::Stop)));
+    let commands_in = |grid: Entity| -> Vec<Command> {
+        app.world()
+            .get::<Children>(grid)
+            .into_iter()
+            .flatten()
+            .filter_map(|child| command(*child))
+            .collect()
+    };
+    assert!(matches!(
+        commands_in(modes)[..],
+        [
+            Command::Fight(FightMode::Offensive),
+            Command::Fight(FightMode::Balanced),
+            Command::Fight(FightMode::Defensive),
+            Command::Chase(ChaseMode::Stand),
+            Command::Chase(ChaseMode::Chase),
+            Command::ToggleExpert,
+        ]
+    ));
+    // Column by column: dove over yellow hand, white hand over red fist.
+    assert!(matches!(
+        commands_in(pvp)[..],
+        [
+            Command::Expert(0),
+            Command::Expert(2),
+            Command::Expert(1),
+            Command::Expert(3),
+        ]
+    ));
+    Ok(())
+}
 
 #[test]
 fn expert_mode_control_toggles_only_the_four_inventory_modes() -> TestResult {
@@ -785,6 +892,54 @@ fn battle_unarmed_primary_click_toggles_attack() -> TestResult {
         }
         assert!(commands.try_recv().is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn battle_header_filters_form_the_two_reference_rows() -> TestResult {
+    let (mut app, _, outbox) = app()?;
+    outbox.bevy_hud_fixture(&[row(7)], None);
+    app.update();
+    let mut names = app.world_mut().query::<(Entity, &Name, &HudAction)>();
+    let players = names
+        .iter(app.world())
+        .find_map(|(entity, name, _)| (name.as_str() == "battle-filter-players").then_some(entity))
+        .ok_or("players filter")?;
+    let first = app.world().get::<ChildOf>(players).ok_or("row")?.parent();
+    let filters = app.world().get::<ChildOf>(first).ok_or("filters")?.parent();
+    let rows: Vec<Vec<String>> = app
+        .world()
+        .get::<Children>(filters)
+        .ok_or("rows")?
+        .iter()
+        .map(|row| {
+            app.world()
+                .get::<Children>(row)
+                .into_iter()
+                .flatten()
+                .filter_map(|slot| app.world().get::<Name>(*slot))
+                .map(|name| name.as_str().to_owned())
+                .collect()
+        })
+        .collect();
+    let expected: [&[&str]; 2] = [
+        &[
+            "players", "knight", "paladin", "druid", "sorcerer", "monk", "summons", "sort",
+        ],
+        &["npcs", "monsters", "non-skull", "party", "guild"],
+    ];
+    let expected: Vec<Vec<String>> = expected
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|name| match *name {
+                    "sort" => "battle-sort".to_owned(),
+                    name => format!("battle-filter-{name}"),
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows, expected);
     Ok(())
 }
 

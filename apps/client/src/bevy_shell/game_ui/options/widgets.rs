@@ -195,10 +195,75 @@ pub(super) fn setup(
         let entity = button(&mut commands, &skins, caption, 50., control, id);
         commands.entity(footer).add_child(entity);
     }
+    let line = commands
+        .spawn((
+            Name::new("options.footer.line"),
+            Node {
+                width: percent(100.),
+                height: px(2.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.13, 0.13, 0.13)),
+        ))
+        .id();
     commands
         .entity(panel)
-        .add_children(&[body, feedback, footer]);
+        .add_children(&[body, feedback, line, footer]);
     commands.insert_resource(check_skins);
+}
+/// One accordion category: its own button, and its other pages only while one of them is open.
+/// The open page has a right arrow, a closed category with more pages a down arrow.
+pub(super) fn category(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    pages: &[Page],
+    current: Page,
+    advanced: bool,
+) {
+    let expanded = pages.contains(&current);
+    let group = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(group);
+    let shown = if expanded { pages.len() } else { 1 };
+    for &page in pages.iter().take(shown) {
+        let entity = button(
+            commands,
+            skins,
+            page.label(advanced),
+            115.,
+            Control::Page(page),
+            &format!("options.page.{page:?}"),
+        );
+        let arrow = if page == current {
+            commands.entity(entity).try_insert(bevy::ui::Checked);
+            Some("►")
+        } else {
+            (!expanded && pages.len() > 1).then_some("▼")
+        };
+        if let Some(arrow) = arrow {
+            let mark = commands
+                .spawn((
+                    Name::new("options.navigation.arrow"),
+                    source::text(arrow, source::font(skins.font.clone(), false)),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: px(4.),
+                        ..default()
+                    },
+                ))
+                .id();
+            commands.entity(entity).add_child(mark);
+        }
+        commands.entity(group).add_child(entity);
+    }
 }
 pub(super) fn button(
     commands: &mut Commands,
@@ -311,9 +376,6 @@ pub(super) fn page(
             .id();
         commands.entity(parent).add_child(status);
     }
-    if page == Page::Misc {
-        super::minimap_transfer::build(commands, parent, skins);
-    }
     if page == Page::Sound {
         super::audio_device::build(commands, parent, skins, draft);
     }
@@ -324,9 +386,19 @@ pub(super) fn page(
         super::conditions::build(commands, parent, skins, draft);
         super::order::build(commands, parent, skins, draft);
     }
-    if page == Page::Misc {
-        super::transfer::build(commands, parent, skins);
+    if page == Page::Help {
         super::guide::build(commands, parent, skins, help);
+        super::transfer::build(commands, parent, skins);
+        super::minimap_transfer::build(commands, parent, skins);
+    }
+    if page == Page::Shortcuts {
+        super::section::label(
+            commands,
+            parent,
+            skins,
+            "In a world, choose which control buttons are shown, and their order, with the Edit \
+             (Manage Buttons) button beside them in the sidebar.",
+        );
     }
     if page == Page::Screenshots {
         super::screenshots::build(commands, parent, skins, draft);
@@ -334,11 +406,21 @@ pub(super) fn page(
     if page == Page::Diagnostics {
         crate::bevy_shell::diagnostics::options_section(commands, parent, skins);
     }
-    if page == Page::GeneralHotkeys {
+    if page.edits_hotkey_set() {
         super::profiles::build(commands, parent, skins, draft);
-        super::keys::build(commands, parent, skins, draft, binding, search);
     }
-    if page == Page::Controls {
+    if page.lists_bindings() {
+        let action_bar = page == Page::ActionBarHotkeys;
+        super::keys::build(
+            commands,
+            parent,
+            skins,
+            draft,
+            (action_bar, binding),
+            search,
+        );
+    }
+    if page == Page::CustomHotkeys {
         super::super::hotkeys::build(commands, parent, skins);
     }
     for row in metadata::rows(page) {

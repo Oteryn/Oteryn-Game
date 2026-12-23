@@ -146,13 +146,12 @@ pub(super) fn setup(
     let tools = commands
         .spawn(Node {
             width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(2.),
+            flex_direction: FlexDirection::Column,
             row_gap: px(2.),
             ..default()
         })
         .id();
-    for tool in oteryn_client_ui::analyser::Tool::ALL {
+    for tool in selector_tools() {
         let selector = button(
             &mut commands,
             &skins,
@@ -161,6 +160,10 @@ pub(super) fn setup(
             tool.title(),
             78.,
         );
+        commands
+            .entity(selector)
+            .entry::<Node>()
+            .and_modify(|mut node| node.width = percent(100.));
         commands.entity(tools).add_child(selector);
     }
     let text = commands
@@ -178,6 +181,31 @@ pub(super) fn setup(
     commands
         .entity(sidebar.analytics)
         .add_children(&[tools, text]);
+}
+
+/// The analytics selector's buttons: the reference client's set in its order, then the
+/// tools only Oteryn has.
+pub(super) fn selector_tools() -> Vec<oteryn_client_ui::analyser::Tool> {
+    use oteryn_client_ui::analyser::Tool;
+    const REFERENCE: [Tool; 9] = [
+        Tool::Session,
+        Tool::Loot,
+        Tool::Supplies,
+        Tool::Impact,
+        Tool::Input,
+        Tool::Experience,
+        Tool::LootTracker,
+        Tool::Party,
+        Tool::Bosses,
+    ];
+    REFERENCE
+        .into_iter()
+        .chain(
+            Tool::ALL
+                .into_iter()
+                .filter(|tool| !REFERENCE.contains(tool)),
+        )
+        .collect()
 }
 
 /// The combat column of the inventory widget, docked at the right of the equipment.
@@ -205,11 +233,6 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         ))
         .id();
     commands.entity(equipment).add_child(column);
-    let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
-    commands
-        .entity(stop)
-        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
-    commands.entity(column).add_child(stop);
     let grid = |commands: &mut Commands, rows: u16| {
         commands
             .spawn(Node {
@@ -223,25 +246,35 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
             })
             .id()
     };
+    // The reference client's order: the stance columns, the full width PvP secure mode
+    // button, the expert PvP modes and Stop last.
     let modes = grid(commands, 3);
-    let pvp = grid(commands, 2);
-    let toggle = button(
+    let secure = button(
         commands,
         skins,
         0,
-        Command::ToggleExpert,
+        Command::Secure(true),
         "PvP",
         COMBAT_COLUMN,
     );
-    commands.entity(toggle).try_insert((
+    commands.entity(secure).try_insert((
         CombatControl,
         BorderColor::all(Color::NONE),
-        Name::new("Show expert PvP controls"),
+        Name::new("Secure mode"),
     ));
+    let icon = super::super::art::fixed(commands, &skins.font, "combat-secure", Vec2::splat(12.));
+    commands.entity(secure).insert_children(0, &[icon]);
+    let pvp = grid(commands, 2);
     commands
         .entity(pvp)
         .try_insert((ExpertControls, Name::new("Expert PvP controls")));
-    commands.entity(column).add_children(&[modes, toggle, pvp]);
+    let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
+    commands
+        .entity(stop)
+        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
+    commands
+        .entity(column)
+        .add_children(&[modes, secure, pvp, stop]);
     for (parent, command, key) in [
         (
             modes,
@@ -260,10 +293,9 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         ),
         (modes, Command::Chase(ChaseMode::Stand), "combat-stand"),
         (modes, Command::Chase(ChaseMode::Chase), "combat-chase"),
-        (modes, Command::Secure(true), "combat-secure"),
         (pvp, Command::Expert(0), "combat-pvp-dove"),
-        (pvp, Command::Expert(1), "combat-pvp-whitehand"),
         (pvp, Command::Expert(2), "combat-pvp-yellowhand"),
+        (pvp, Command::Expert(1), "combat-pvp-whitehand"),
         (pvp, Command::Expert(3), "combat-pvp-redfist"),
     ] {
         let slot = super::super::art::fixed(commands, &skins.font, key, Vec2::splat(COMBAT_BUTTON));
@@ -284,4 +316,19 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
             });
         commands.entity(parent).add_child(slot);
     }
+    // The expert toggle ends the stand and chase column.
+    let toggle = button(
+        commands,
+        skins,
+        0,
+        Command::ToggleExpert,
+        "Ex",
+        COMBAT_BUTTON,
+    );
+    commands.entity(toggle).try_insert((
+        CombatControl,
+        BorderColor::all(Color::NONE),
+        Name::new("Show expert PvP controls"),
+    ));
+    commands.entity(modes).add_child(toggle);
 }
