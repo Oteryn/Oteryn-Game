@@ -195,6 +195,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let mut owner = deps.owner(&harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
+    super::first_step_statics::load_first_step_statics(&owner)?;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     let (current, _) = FreshAdmissionStore::from_root(harness.root.clone())

@@ -81,7 +81,8 @@ fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
                 &request,
             )
             .await?;
-            assert_eq!(body, [0x08, 2, 0x10, 2, 0x2a, 1, title.id()]);
+            // The payload is the refusal code (TitleIneligible, 2) and then the title.
+            assert_eq!(body, [0x08, 2, 0x10, 2, 0x2a, 2, 2, title.id()]);
             let result = decode_command_result(&body).map_err(debug)?;
             assert_eq!(result.status, CommandStatus::Rejected);
             assert_eq!(decode_ineligible_title(result.payload), Some(title));

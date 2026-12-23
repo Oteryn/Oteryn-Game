@@ -203,8 +203,9 @@ async fn assert_rotations(
         })
         .collect::<Vec<_>>();
     instances.sort_unstable();
+    // The drawer (79) may rotate into its wardrobe in place (items.xml:35424-35427).
     let mut expected = (71..=77)
-        .chain([82, 83])
+        .chain([79, 82, 83])
         .map(|item| (id(item), 1))
         .collect::<Vec<_>>();
     expected.sort_unstable();
@@ -259,7 +260,7 @@ async fn assert_rotations(
         sqlx::query_scalar("SELECT count(*) FROM game_item_consume_transform_records")
             .fetch_one(&h.pool)
             .await?;
-    assert_eq!(receipts, 14, "thirteen turns and one cupboard write");
+    assert_eq!(receipts, 15, "fourteen turns and one cupboard write");
     for (item, expected) in [
         (71, (2358, 5)),
         (72, (2453, 3)),
@@ -505,24 +506,29 @@ async fn assert_cupboard_resume(
         rotate_wire(owner, &mut successor, &cupboard).await?,
         Reply::Applied(UseDisposition::StaleState)
     );
-    // Crystal 201189f8 data/items/items.xml:35414-35428 maps the drawer
-    // to a wardrobe of different capacity, so the placed transform is excluded.
-    for (item, refusal) in [
-        (79, UseDisposition::NothingToUse),
-        (80, UseDisposition::NotPossible), // The carried backpack has no House placement.
-    ] {
-        let before = item_state(h, item).await?;
-        let request = Request::Rotate(Target::Item {
-            item: id(item),
-            expected_revision: 1,
-        });
-        assert_eq!(
-            rotate_wire(owner, &mut successor, &request).await?,
-            Reply::Applied(refusal),
-            "item {item}"
-        );
-        assert_eq!(item_state(h, item).await?, before);
-    }
+    // The placed drawer turns into its wardrobe (items.xml:35424-35427).
+    let request = Request::Rotate(Target::Item {
+        item: id(79),
+        expected_revision: 1,
+    });
+    assert_eq!(
+        rotate_wire(owner, &mut successor, &request).await?,
+        Reply::Applied(UseDisposition::Committed),
+        "item 79"
+    );
+    assert_eq!(item_state(h, 79).await?, (key(17356), 2));
+    // The carried backpack has no House placement.
+    let before = item_state(h, 80).await?;
+    let request = Request::Rotate(Target::Item {
+        item: id(80),
+        expected_revision: 1,
+    });
+    assert_eq!(
+        rotate_wire(owner, &mut successor, &request).await?,
+        Reply::Applied(UseDisposition::NotPossible),
+        "item 80"
+    );
+    assert_eq!(item_state(h, 80).await?, before);
     let command = successor.continuity.next_command_id;
     let (status, projection) = super::guild_wire_fixtures::exchange(
         owner,

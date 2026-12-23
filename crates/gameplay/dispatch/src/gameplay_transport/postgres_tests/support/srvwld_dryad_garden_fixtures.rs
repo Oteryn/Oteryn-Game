@@ -46,8 +46,9 @@ pub(super) async fn exercise(
         .await
         .ok_or("presentation cursor")?;
     let disposition = if busy_holder {
-        // Keep the primary holder checked out across both probes. This callback
-        // has no durable quest mutation, so it can complete before the holder returns.
+        // Keep the primary holder checked out across both probes. The callback has no durable
+        // quest mutation, but its movement policy is read through the holder: the USE parks
+        // with nothing written, and the connection repeats the same command afterwards.
         owner.root.await_ready().await?;
         let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let command = UseCommand {
@@ -56,10 +57,14 @@ pub(super) async fn exercise(
             item_fence: admitted.item_fence,
         };
         let harvest = owner.use_event_world_object(actor, command, target.clone()).await;
-        let result = owner.use_object(actor, command, target).await;
+        let parked = crate::gameplay_transport::detect_parked_command(
+            owner.use_object(actor, command, target.clone()),
+        )
+        .await;
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert!(matches!(harvest, Ok(None)), "harvest probe intercepted a quest portal: {harvest:?}");
-        result.disposition
+        assert!(parked.is_err(), "a busy holder parks the portal USE, it does not refuse it");
+        owner.use_object(actor, command, target).await.disposition
     } else {
         let reply = wire(
             owner,

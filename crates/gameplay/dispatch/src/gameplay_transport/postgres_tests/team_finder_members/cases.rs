@@ -909,9 +909,13 @@ pub(super) async fn lapse(
     assert_eq!(h.count("game_team_finder_leader_listings").await?, 1);
     assert_eq!(h.count("game_team_finder_members").await?, 0);
     assert_eq!(
-        owner
-            .team_finder_leader(leader.admitted, upsert_id, Some(LISTING))
-            .await,
+        // Three live peers share the holder with this replay.
+        super::support::as_command(owner, async || {
+            owner
+                .team_finder_leader(leader.admitted, upsert_id, Some(LISTING))
+                .await
+        })
+        .await?,
         Some(true),
     );
     assert_eq!(h.count("game_team_finder_active_listings").await?, 0);

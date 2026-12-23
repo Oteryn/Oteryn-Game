@@ -2318,10 +2318,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        let before = current_write();
         if let Some(outcome) = self
             .use_cosmetic_item_impl(actor, command, intent.clone(), source)
             .await
-            .map_err(legacy_error)?
+            .map_err(|()| match current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => legacy_error(()),
+            })?
         {
             return Ok(Some(outcome));
         }

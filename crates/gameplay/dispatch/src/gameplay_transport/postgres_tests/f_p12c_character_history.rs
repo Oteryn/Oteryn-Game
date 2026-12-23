@@ -285,7 +285,10 @@ async fn capture_extended_death(
     let (at, level): (i64, i64) = sqlx::query_as(
         "SELECT committed_at,level_before FROM game_character_death_receipts WHERE death_occurrence_id=encode($1,'hex')::uuid",
     ).bind(id(90).as_slice()).fetch_one(&h.pool).await?;
-    let expected = TabView::RecentDeaths(vec![(at, format!("Died at Level {level} by Pvpci"))])
+    // The summary names the PvP causes and then the top damage dealer not already listed
+    // (durability/cyclopedia_character.rs, DEATHS_SQL).
+    let summary = format!("Died at Level {level} by Pvpci and Pvpcj");
+    let expected = TabView::RecentDeaths(vec![(at, summary)])
         .encode_extended(&TabExtension {
             vocation_id: None,
             deaths: Some(vec![DeathDetails {

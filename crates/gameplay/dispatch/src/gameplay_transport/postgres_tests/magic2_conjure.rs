@@ -16,6 +16,7 @@ use crate::gameplay_transport::spell_access_facts::{
 use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms};
 use crate::spell::cast::CharacterCastFacts;
 use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -359,7 +360,7 @@ async fn scenario(
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
     let intent = find(match case {
         ConjureCase::FullBag | ConjureCase::MissingReagent => 3198,
-        ConjureCase::MissingBackpack => 3447,
+        ConjureCase::MissingBackpack => 21470,
         ConjureCase::CooldownProbe => 3174,
         ConjureCase::Relog { .. } | ConjureCase::WandWire { .. } => 25760,
     })?;
@@ -438,6 +439,11 @@ async fn scenario(
             relog::expire_saved_cooldowns(&h).await?;
         }
         let deps = Dependencies::with_content(channel_pin(), room.clone(), native.spell_book().clone())?;
+        // Channel boot installs these in production (channel_boot.rs); the Sorcerer's familiar
+        // Login needs them.
+        native
+            .install_companion_policies(&mut *deps.runtime.lock().await)
+            .map_err(debug)?;
         let mut fresh = deps.owner(&h, &authority);
         fresh.active_generation = Some(active);
         fresh.rooms = owner.rooms.clone();

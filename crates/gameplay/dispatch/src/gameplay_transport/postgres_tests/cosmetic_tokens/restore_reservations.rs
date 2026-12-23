@@ -61,7 +61,18 @@ pub(super) async fn prepare(
     for (index, command) in purchase_commands(
         cosmetic.clone(), 80, first.operation_id, second.operation_id,
     )?.into_iter().enumerate() {
-        super::super::store_fixtures::serve_uncertain(owner, admitted, command).await?;
+        // With the accepted answer retained, the refused grant of a SERVICE offer
+        // (charm expansion and three Hireling services) answers that the purchase
+        // is still being processed; without this capability that has no payload.
+        if !matches!(snapshot, Snapshot::Sent) && matches!(index, 1 | 3..) {
+            let replies = super::super::store_fixtures::serve(owner, admitted, &[command]).await?;
+            assert_eq!(
+                replies,
+                [(crate::foundation::CommandStatus::Rejected, Vec::new())]
+            );
+        } else {
+            super::super::store_fixtures::serve_uncertain(owner, admitted, command).await?;
+        }
         *admitted = super::super::store_fixtures::fresh_store_session(harness, owner, *admitted, 190 + u8::try_from(index)?).await?.0;
     }
     if matches!(snapshot, Snapshot::Sent) {

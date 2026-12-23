@@ -568,6 +568,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         enter_logout_stage("release_retry_wait");
                         acknowledgement.finished = true;
                         drop(acknowledgement);
+                        // A familiar save that met a busy holder keeps its exact original. Only
+                        // the preflight of the next logout, or the control loss, may resolve it:
+                        // each attempt here is another actor end, and all of them would refuse.
+                        if self
+                            .states
+                            .spell_states
+                            .lock()
+                            .await
+                            .has_retained_familiar_logout(actor, session)
+                        {
+                            break;
+                        }
                         let remaining = budget
                             .deadline
                             .saturating_duration_since(tokio::time::Instant::now());

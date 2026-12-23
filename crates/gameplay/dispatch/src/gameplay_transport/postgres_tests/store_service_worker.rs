@@ -86,6 +86,29 @@ async fn settle(h: &Harness) -> TestResult {
     assert!(!refunded.reserved().await?);
     assert_eq!(platform.receipts().len(), 1);
 
+    // Platform takes a unit back. One that was not delivered never will be, and one
+    // that was delivered stays with its buyer.
+    let returned = unit(80);
+    returned.reserve(true).await?;
+    {
+        let mut script = platform.0.lock().expect("script");
+        script.unlisted = vec![known.intent(revision()), returned.intent(revision())];
+        script.listed = vec![known.refund_intent(), returned.refund_intent()];
+    }
+    outbox(h, &authority, &platform, 4).await?;
+    assert_eq!(
+        platform.receipts()[1..],
+        [
+            (known.refund().into(), "STORE_LINE_ALREADY_CLAIMED".into()),
+            (returned.refund().into(), "STORE_OK".into()),
+            (returned.operation().into(), "STORE_LINE_REVOKED".into()),
+        ]
+    );
+    assert!(!returned.reserved().await?);
+    assert_eq!(wildcards(h).await?, 5);
+
+    // This reservation stays pending, so it comes last: an account holds one
+    // pending Prey wildcard purchase per world (4227).
     // A conflict may hide an accepted purchase, so the reservation stays and the
     // same worker does not ask again.
     let lost = unit(75);
@@ -122,27 +145,6 @@ async fn settle(h: &Harness) -> TestResult {
     );
     assert!(lost.reserved().await?);
     assert_eq!(wildcards(h).await?, 5);
-
-    // Platform takes a unit back. One that was not delivered never will be, and one
-    // that was delivered stays with its buyer.
-    let returned = unit(80);
-    returned.reserve(true).await?;
-    {
-        let mut script = platform.0.lock().expect("script");
-        script.unlisted = vec![known.intent(revision()), returned.intent(revision())];
-        script.listed = vec![known.refund_intent(), returned.refund_intent()];
-    }
-    outbox(h, &authority, &platform, 4).await?;
-    assert_eq!(
-        platform.receipts()[1..],
-        [
-            (known.refund().into(), "STORE_LINE_ALREADY_CLAIMED".into()),
-            (returned.refund().into(), "STORE_OK".into()),
-            (returned.operation().into(), "STORE_LINE_REVOKED".into()),
-        ]
-    );
-    assert!(!returned.reserved().await?);
-    assert_eq!(wildcards(h).await?, 5);
     eprintln!("STORE_SERVICE_WORKER_CASE_COMPLETED");
     Ok(())
 }
@@ -166,7 +168,12 @@ async fn successors(h: &Harness) -> TestResult {
     let platform = Platform::default();
     let mut client = platform.client();
 
-    let (unknown, refunded) = (unit(60), unit(65));
+    // An account holds one pending Prey wildcard purchase per world (4227).
+    let elsewhere = Unit {
+        world: id(61),
+        ..unit(60)
+    };
+    let (unknown, refunded) = (elsewhere, unit(65));
     unknown.reserve(true).await?;
     refunded.reserve(true).await?;
     unknown
@@ -359,7 +366,12 @@ async fn restore(h: &Harness) -> TestResult {
 
     // Platform refunded a reopened unit. It is closed here without a receipt, and the
     // next one is still settled.
-    let (gone, live) = (unit(85), unit(90));
+    // Both are pending at once: an account holds one Prey wildcard purchase per world.
+    let elsewhere = Unit {
+        world: id(86),
+        ..unit(85)
+    };
+    let (gone, live) = (elsewhere, unit(90));
     gone.reserve(true).await?;
     live.reserve(true).await?;
     {

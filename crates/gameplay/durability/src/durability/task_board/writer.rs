@@ -251,6 +251,9 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Ok(outcome));
             }
+            // The Store service guards (4119) match rows by the top-level transaction id, so the
+            // delivery rows below must not be written inside the savepoint.
+            sqlx::query("RELEASE SAVEPOINT task_board_effects").execute(&mut **tx).await?;
             view.reroll_tokens = view.reroll_tokens.checked_sub(u64::from(effects.reroll_tokens_spent))
                 .and_then(|value| value.checked_add(u64::from(effects.reroll_tokens_granted)))
                 .ok_or(DurabilityError::InvalidStoredState)?;

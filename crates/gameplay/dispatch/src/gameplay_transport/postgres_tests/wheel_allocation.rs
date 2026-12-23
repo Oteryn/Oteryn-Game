@@ -1107,6 +1107,14 @@ async fn gift_battle_relogin(
     set_time(hit_at);
     assert_eq!(status(admitted).await?, (3, remaining.div_ceil(1_000)));
 
+    // A status read reloads the effects of a current allocation, so unallocate that too.
+    let allocation = owner
+        .states
+        .wheel_sessions
+        .lock()
+        .map_err(|_| "Wheel sessions")?
+        .remove(&session)
+        .ok_or("current Wheel allocation")?;
     let (effects, battle_until) = {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -1122,6 +1130,12 @@ async fn gift_battle_relogin(
     let enabled_at = hit_at + 2_000_000;
     set_time(enabled_at);
     assert_eq!(status(admitted).await?, (0, 0));
+    owner
+        .states
+        .wheel_sessions
+        .lock()
+        .map_err(|_| "Wheel sessions")?
+        .insert(session, allocation);
     {
         let runtime = owner.runtime.lock().await;
         owner.states.spell_states.lock().await.get_mut(&runtime, actor, session)

@@ -895,7 +895,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         let result = result.map_err(|end| {
                             super::command::retain_guard_refusal(&mut commands, &admitted, command, write, end)
                         })?;
-                        if !owner_classifies_commit && Instant::now() >= deadline {
+                        // A busy holder that used the whole window keeps its busy refusal, as on a
+                        // Channel; only item moves and podium reads still treat it as expired.
+                        let holder_busy = matches!(result, GuardOutcome::HolderBusy)
+                            && !is_item_move
+                            && !podium_read;
+                        if !owner_classifies_commit && !holder_busy && Instant::now() >= deadline {
                             GuardOutcome::Deadline
                         } else {
                             result

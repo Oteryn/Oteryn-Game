@@ -1425,6 +1425,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
     tokio::time::pause();
     let started = Instant::now();
     session.serene = Some(interval_at(started + SERENE_EVALUATION, SERENE_EVALUATION));
+    let passed = tokio::sync::Notify::new();
     let mut refresh = std::pin::pin!(async {
         loop {
             let Some(cadence) = session.serene.as_mut() else {
@@ -1437,6 +1438,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
             {
                 return Err("refresh vitals");
             }
+            passed.notify_one();
         }
     });
     let mut mana = paid_mana;
@@ -1448,13 +1450,20 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
             .store(second * 1_000_000 + 1, Ordering::Relaxed);
         // Sample just after each scheduled tick to allow for timer rounding.
         let sample = SERENE_EVALUATION * second as u32 + std::time::Duration::from_millis(1);
-        advance(sample - started.elapsed()).await;
-        let completed =
-            std::future::poll_fn(|cx| std::task::Poll::Ready(refresh.as_mut().poll(cx))).await;
-        if let std::task::Poll::Ready(result) = completed {
-            result?;
-            return Err("vitals refresh loop ended".into());
+        advance(sample.saturating_sub(started.elapsed())).await;
+        let sampled = started.elapsed();
+        // The pass makes PostgreSQL round trips (I10a splash expiry), so it runs on the
+        // live clock: a paused clock skips to their deadlines while they are in flight.
+        tokio::time::resume();
+        tokio::select! {
+            biased;
+            result = &mut refresh => {
+                result?;
+                return Err("vitals refresh loop ended".into());
+            }
+            () = passed.notified() => {}
         }
+        tokio::time::pause();
         while let Some(size) = tokio::select! {
             biased;
             size = client.read_u32() => Some(size?),
@@ -1472,7 +1481,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
                             .map_err(|_| "decode published vitals")?
                             .mana;
                     if current > mana {
-                        published.push(started.elapsed());
+                        published.push(sampled);
                         mana = current;
                     }
                 }

@@ -399,6 +399,16 @@ fn changes_carried_items(callback: &Callback) -> bool {
 fn callbacks() -> &'static [Callback] {
     world_callbacks::embedded_callbacks().unwrap_or_default()
 }
+
+/// Parses the static tables that the first STEP of a Channel reads. Boot calls
+/// this, so no player pays the parse while a STEP holds the durability holder,
+/// and broken callback content refuses the boot instead of leaving no callbacks.
+pub fn load_step_content() -> Result<(), String> {
+    world_callbacks::embedded_callbacks()?;
+    crate::movement::speed::StepSpeedTable::embedded()
+        .map(|_| ())
+        .ok_or_else(|| "step speed table".to_owned())
+}
 #[cfg(test)]
 pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::Error> {
     #[derive(serde::Deserialize)]
@@ -944,6 +954,13 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                             if callback.key == encounter::thalassara_access::PORTAL {
                                 return encounter::thalassara_access::matches_open_portal(
                                     map, key, id,
+                                );
+                            }
+                            if callback.key == encounter::thalassara_access::EXIT {
+                                return encounter::thalassara_access::matches_exit(
+                                    map,
+                                    key,
+                                    binding.appearance,
                                 );
                             }
                             map.facts
@@ -4480,20 +4497,37 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                     .as_ref()
                     .is_some_and(|source| tile(source.position) == at)
         };
+        // A guard selected by position proves no native binding. The authored
+        // teleport on its tile would carry the player past it, so the guard owns
+        // the tile whenever it moves the admitted player itself.
+        let raw_teleport = map.floors.teleport(at).is_some();
+        let position_source = |c: &Callback| {
+            raw_teleport
+                && player_step(c)
+                && guarded(c)
+                && (c.teleport.is_some()
+                    || c.effects
+                        .encounter
+                        .as_ref()
+                        .is_some_and(|encounter| !encounter.players.is_empty()))
+                && c.selector.position.is_some_and(|source| tile(source) == at)
+        };
         if !self.callbacks.iter().any(|c| {
             native_source(c)
+                || position_source(c)
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key)
                     .is_some_and(|b| tile(b.position) == at)
         }) {
             return false;
         }
         self.unique_step(at).is_some_and(|(c, key, ordinal, id)| {
-            (native_source(c)
-                && (c.effects.step_in_transition.is_some()
-                    || c.selector.native.as_ref().is_some_and(|source| {
-                        source.ordinal == ordinal
-                            && native_source_matches(map, c, key, id, source.appearance)
-                    })))
+            position_source(c)
+                || (native_source(c)
+                    && (c.effects.step_in_transition.is_some()
+                        || c.selector.native.as_ref().is_some_and(|source| {
+                            source.ordinal == ordinal
+                                && native_source_matches(map, c, key, id, source.appearance)
+                        })))
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key).is_some_and(
                     |b| {
                         map.facts.quest_callback_native_teleport(

@@ -1,5 +1,5 @@
 use super::super::chat_world_fixture as world;
-use super::super::fixture::{Harness, debug, id, join_two, run};
+use super::super::fixture::{Harness, debug, id, run};
 use super::super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::chat::relay::{RelayKey, RelayKeyRing};
 use crate::durability::guild_chat_fixture as characters;
@@ -175,9 +175,14 @@ async fn scenario(admin: String) -> TestResult {
                 stop.cancel();
                 result
             };
-            let ((), result) =
-                tokio::time::timeout(Duration::from_secs(90), join_two(listener, exercise)).await?;
-            result?;
+            // A stopped relay stays pending for its serving owner, so only the exercise ends.
+            tokio::time::timeout(Duration::from_secs(90), async {
+                tokio::select! {
+                    result = exercise => result,
+                    () = listener => Err("VIP presence relay ended".into()),
+                }
+            })
+            .await??;
         }
         h.cleanup().await?;
     }
