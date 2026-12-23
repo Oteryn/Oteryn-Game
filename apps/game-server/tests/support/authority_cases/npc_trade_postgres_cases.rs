@@ -685,6 +685,61 @@ fn the_database_refuses_an_unproven_trade() -> TestResult {
     })
 }
 
+// Crystal 201189f8 npc.cpp skips an item with a forge tier when it sells to an NPC.
+#[test]
+fn a_forged_item_in_the_backpack_is_never_sold() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let harness = Harness::create(admin, "npcforged").await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        equip(&harness, &authority).await?;
+        let plain = give(&harness, &authority, SWORD, 100, 202).await?;
+        let forged = give(&harness, &authority, SWORD, 1, 203).await?;
+        sqlx::query(
+            "INSERT INTO game_item_tiers(item_instance_id,tier) VALUES(encode($1,'hex')::uuid,2)",
+        )
+        .bind(forged.as_slice())
+        .execute(&harness.pool)
+        .await?;
+
+        // The plain stack covers 100 units, never the forged item's unit too.
+        let before = footprint(&harness).await?;
+        match commit(&harness, &authority, trade(10, NpcTradeSide::Sell, 101, 4)?).await {
+            Err(NpcTradeError::ItemNotFound) => {}
+            other => return Err(format!("expected ItemNotFound, got {other:?}").into()),
+        }
+        assert_eq!(footprint(&harness).await?, before);
+        let sold = match harness
+            .root
+            .commit_npc_sell_all(
+                &authority,
+                &harness.node,
+                fence()?,
+                trade(30, NpcTradeSide::Sell, 1, 4)?,
+            )
+            .await
+            .map_err(debug)?
+        {
+            NpcTradeOutcome::Committed(sold) => sold,
+            other => return Err(format!("expected a fresh commit, got {other:?}").into()),
+        };
+        assert_eq!(sold.total_gold_units, 400);
+        assert_eq!(harness.item_state(plain).await?, (0, 2));
+        assert_eq!(harness.item_state(forged).await?, (1, 1));
+
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
 #[test]
 fn sell_all_sells_every_stack_once_replays_and_then_finds_nothing() -> TestResult {
     let Some(admin) = configured_admin() else {

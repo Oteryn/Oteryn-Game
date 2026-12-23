@@ -35,7 +35,11 @@ pub enum ItemFluidOutcome {
     AlreadyCommitted,
 }
 
-/// A donor splash (Crystal `fluids.lua:66-81`) placed on the selected map tile.
+/// Pools one Channel tick may move to their next stage or remove (migration 5225).
+const SPLASH_DECAY_BATCH: i64 = 64;
+
+/// A donor splash (Crystal `fluids.lua:66-81`) placed on the selected map tile. It starts as
+/// item 2886 for 45 seconds; `expire_item_fluid_splashes` owns the later stages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemFluidSplash {
     pub placement: Vec<u8>,
@@ -160,6 +164,12 @@ impl DurabilityRoot {
 
     /// Periodic Channel tick owner for donor splash expiry. Reads never perform this mutation:
     /// an invalid or out-of-range USE_WITH therefore cannot change durable map state.
+    ///
+    /// The import's `items.xml:6170-6181` decays 2886 (45 s) to 2887 (45 s) to 2888 (600 s) to
+    /// nothing. Each stage starts when the one before it ended, not when this tick runs, so
+    /// after a pause or a restart a pool goes to the stage it would have now, or is removed.
+    /// One tick takes at most `SPLASH_DECAY_BATCH` overdue pools, the oldest first. Returns how
+    /// many pools changed stage or were removed.
     pub async fn expire_item_fluid_splashes(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -174,10 +184,48 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let deleted = sqlx::query("DELETE FROM game_item_fluid_splashes WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND expires_at<=clock_timestamp()")
-                        .bind(world.as_slice()).bind(channel.as_slice()).execute(&mut **tx).await?.rows_affected();
+                    let changed: i64 = sqlx::query_scalar(
+                        "WITH due AS (
+                           SELECT transaction_id,splash_item_id,expires_at AS ended,
+                                  statement_timestamp()-expires_at AS overdue
+                             FROM game_item_fluid_splashes
+                            WHERE world_id=encode($1,'hex')::uuid
+                              AND channel_id=encode($2,'hex')::uuid
+                              AND expires_at<=statement_timestamp()
+                            ORDER BY expires_at,transaction_id LIMIT $3 FOR UPDATE SKIP LOCKED
+                         ), next AS (
+                           SELECT due.transaction_id,stage.item,due.ended+stage.delay AS starts,
+                                  stage.lasts
+                             FROM due JOIN (VALUES
+                               (2886,2887,interval '0 seconds',interval '45 seconds'),
+                               (2886,2888,interval '45 seconds',interval '600 seconds'),
+                               (2887,2888,interval '0 seconds',interval '600 seconds')
+                             ) AS stage(source,item,delay,lasts)
+                               ON stage.source=due.splash_item_id AND due.overdue>=stage.delay
+                              AND due.overdue<stage.delay+stage.lasts
+                         ), advanced AS (
+                           UPDATE game_item_fluid_splashes AS pool
+                              SET splash_item_id=next.item,created_at=next.starts,
+                                  expires_at=next.starts+next.lasts
+                             FROM next WHERE pool.transaction_id=next.transaction_id
+                           RETURNING 1
+                         ), gone AS (
+                           DELETE FROM game_item_fluid_splashes AS pool USING due
+                            WHERE pool.transaction_id=due.transaction_id AND NOT EXISTS(
+                              SELECT 1 FROM next WHERE next.transaction_id=due.transaction_id)
+                           RETURNING 1
+                         )
+                         SELECT (SELECT count(*) FROM advanced)+(SELECT count(*) FROM gone)",
+                    )
+                    .bind(world.as_slice())
+                    .bind(channel.as_slice())
+                    .bind(SPLASH_DECAY_BATCH)
+                    .fetch_one(&mut **tx)
+                    .await?;
+                    let changed =
+                        u64::try_from(changed).map_err(|_| DurabilityError::InvalidStoredState)?;
                     tx.commit(deadline).await?;
-                    Ok(Ok(deleted))
+                    Ok(Ok(changed))
                 })
             })
             .await?
@@ -223,7 +271,7 @@ impl DurabilityRoot {
             s.placement.is_empty()
                 || s.fluid_subtype == 0
                 || s.splash_item_id != 2886
-                || s.lifetime_millis != 10_000
+                || s.lifetime_millis != 45_000
         }) {
             return Err(ItemUseError::InvalidInput);
         }

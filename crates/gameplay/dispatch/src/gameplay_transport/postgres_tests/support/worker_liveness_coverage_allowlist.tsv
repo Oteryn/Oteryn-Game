@@ -46,8 +46,8 @@ transferred loss history locked	crates/gameplay/durability/src/durability/fresh_
 try lock job book	crates/gameplay/durability/src/durability/market/book.rs:22	Acquires a single market book lock. Its locked-book behavior needs a separate settlement fixture.
 unacknowledged lineage	crates/gameplay/durability/src/durability/activity_handoff/transfer_recovery.rs:524	Reads a single transfer lineage within recovery. A successor case needs a recovery owner fixture.
 verify	crates/gameplay/durability/src/durability/offline_training_state.rs:109	Validates one Character offline-training chain. Needs a caller-level recovery case.
-verify all character proficiency histories	crates/gameplay/durability/src/durability/character_authority.rs:1703	Walks proficiency histories within one authority validation. Needs a caller-level recovery case.
-verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1665	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
+verify all character proficiency histories	crates/gameplay/durability/src/durability/character_authority.rs:1709	Walks proficiency histories within one authority validation. Needs a caller-level recovery case.
+verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1671	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
 verify familiar chain	crates/gameplay/durability/src/durability/character_familiar.rs:1085	Validates one Character familiar chain. Needs a caller-level recovery case.
 verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:255	Validates one familiar group history. Needs a caller-level recovery case.
 verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3304	Validates one spell item history. Needs a caller-level recovery case.

@@ -138,7 +138,7 @@ fn a_map_source_fill_persists_the_donor_fluid_subtype() -> TestResult {
 }
 
 #[test]
-fn pouring_on_ground_persists_a_ten_second_donor_splash_and_empties_container() -> TestResult {
+fn pouring_on_ground_empties_the_container_and_the_splash_decays_in_donor_stages() -> TestResult {
     run(async |admin| {
         let used = Use::create(admin, "fluid_ground_splash").await?;
         println!("POSTGRES_STARTED item_use_fluid_ground_splash");
@@ -151,7 +151,7 @@ fn pouring_on_ground_persists_a_ten_second_donor_splash_and_empties_container() 
             placement: b"test-ground".to_vec(),
             fluid_subtype: MANA,
             splash_item_id: 2886,
-            lifetime_millis: 10_000,
+            lifetime_millis: 45_000,
         };
         assert_eq!(
             used.splash_fluid(&empty, splash).await.map_err(debug)?,
@@ -159,7 +159,7 @@ fn pouring_on_ground_persists_a_ten_second_donor_splash_and_empties_container() 
         );
         assert_eq!(used.fluid_of(VIAL).await?, None);
         let row: (i16, i32, bool) = sqlx::query_as(
-            "SELECT fluid_subtype,splash_item_id, expires_at BETWEEN clock_timestamp()+interval '9 seconds' AND clock_timestamp()+interval '10 seconds' FROM game_item_fluid_splashes WHERE transaction_id=encode($1,'hex')::uuid")
+            "SELECT fluid_subtype,splash_item_id, expires_at BETWEEN clock_timestamp()+interval '44 seconds' AND clock_timestamp()+interval '45 seconds' FROM game_item_fluid_splashes WHERE transaction_id=encode($1,'hex')::uuid")
             .bind(id(174).as_slice()).fetch_one(&used.harness.pool).await?;
         assert_eq!(row, (i16::from(MANA), 2886, true));
         let seal = used.harness.recovery.seal_current().map_err(debug)?;
@@ -184,35 +184,19 @@ fn pouring_on_ground_persists_a_ten_second_donor_splash_and_empties_container() 
             .await
             .map_err(debug)?;
         assert!(active.iter().any(|row| row.placement == b"test-ground"));
-        // Age the splash past its lifetime. Both stamps move together because the table
-        // requires expires_at = created_at + 10 seconds.
-        sqlx::query("UPDATE game_item_fluid_splashes SET created_at=created_at-interval '11 seconds',expires_at=expires_at-interval '11 seconds' WHERE transaction_id=encode($1,'hex')::uuid")
-            .bind(id(174).as_slice()).execute(&used.harness.pool).await?;
-        // A map/object read filters an expired object but never writes. The periodic Channel
-        // tick below is the durable decay owner.
-        assert!(
-            used.harness
-                .root
-                .refresh_item_fluid_splashes(
-                    &authority,
-                    *world_id.as_bytes(),
-                    *channel_id.as_bytes(),
-                )
-                .await
-                .map_err(debug)?
-                .is_empty()
-        );
-        let still_stored: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM game_item_fluid_splashes WHERE transaction_id=encode($1,'hex')::uuid",
-        )
-        .bind(id(174).as_slice())
-        .fetch_one(&used.harness.pool)
-        .await?;
-        assert_eq!(
-            still_stored, 1,
-            "map/object reads do not perform decay writes"
-        );
-        assert_eq!(
+        // Both stamps move together because the table keeps each stage's donor length.
+        let age = async |seconds: i32| -> TestResult {
+            let aged = sqlx::query("UPDATE game_item_fluid_splashes SET created_at=created_at-make_interval(secs=>$2),expires_at=expires_at-make_interval(secs=>$2) WHERE transaction_id=encode($1,'hex')::uuid")
+                .bind(id(174).as_slice()).bind(f64::from(seconds)).execute(&used.harness.pool).await?;
+            assert_eq!(aged.rows_affected(), 1);
+            Ok(())
+        };
+        // (stage item, end of the stage in microseconds)
+        let stage = async || -> TestResult<Option<(i32, i64)>> {
+            Ok(sqlx::query_as("SELECT splash_item_id,(extract(epoch FROM expires_at)*1000000)::bigint FROM game_item_fluid_splashes WHERE transaction_id=encode($1,'hex')::uuid")
+                .bind(id(174).as_slice()).fetch_optional(&used.harness.pool).await?)
+        };
+        let tick = async || {
             used.harness
                 .root
                 .expire_item_fluid_splashes(
@@ -221,16 +205,67 @@ fn pouring_on_ground_persists_a_ten_second_donor_splash_and_empties_container() 
                     *channel_id.as_bytes(),
                 )
                 .await
-                .map_err(debug)?,
-            1
+                .map_err(debug)
+        };
+        let shown = async || {
+            used.harness
+                .root
+                .refresh_item_fluid_splashes(
+                    &authority,
+                    *world_id.as_bytes(),
+                    *channel_id.as_bytes(),
+                )
+                .await
+                .map_err(debug)
+        };
+        let end = |seconds: i64, from: i64| from + seconds * 1_000_000;
+        let (_, first_end) = stage().await?.ok_or("poured splash")?;
+        assert_eq!(tick().await?, 0, "a running stage is not touched");
+
+        age(46).await?;
+        // A map/object read filters an expired object but never writes. The periodic Channel
+        // tick below is the durable decay owner.
+        assert!(shown().await?.is_empty());
+        assert_eq!(
+            stage().await?,
+            Some((2886, end(-46, first_end))),
+            "map/object reads do not perform decay writes"
         );
-        let expired: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM game_item_fluid_splashes WHERE transaction_id=encode($1,'hex')::uuid",
-        )
-        .bind(id(174).as_slice())
-        .fetch_one(&used.harness.pool)
-        .await?;
-        assert_eq!(expired, 0, "periodic decay removes the splash");
+        // Donor stages (imports/canary/items-xml/items.xml:6170-6181): 2886 for 45 seconds,
+        // 2887 for 45 seconds, 2888 for 600 seconds. Each one starts where the last one ended.
+        assert_eq!(tick().await?, 1);
+        assert_eq!(stage().await?, Some((2887, end(-46 + 45, first_end))));
+        let active = shown().await?;
+        assert_eq!(active.len(), 1);
+        assert_eq!(
+            (active[0].splash_item_id, active[0].fluid_subtype),
+            (2887, MANA)
+        );
+        // No tick for 100 seconds: the last stage keeps only the time it has left.
+        age(100).await?;
+        assert_eq!(tick().await?, 1);
+        assert_eq!(
+            stage().await?,
+            Some((2888, end(-146 + 45 + 600, first_end)))
+        );
+        assert_eq!(tick().await?, 0);
+        age(600).await?;
+        assert_eq!(tick().await?, 1);
+        assert_eq!(stage().await?, None, "periodic decay removes the splash");
+
+        // One tick takes a bounded number of overdue pools; the next one takes the rest.
+        let mut tx = used.harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_item_fluid_transitions(transaction_id,game_session_id,command_id,character_id,item_instance_id,fluid_before,fluid_after) SELECT game_character_uuid_v7(),game_session_id,1000+n,character_id,item_instance_id,fluid_before,fluid_after FROM game_item_fluid_transitions,generate_series(1,65) AS n WHERE transaction_id=encode($1,'hex')::uuid")
+            .bind(id(174).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_fluid_splashes(transaction_id,item_instance_id,world_id,channel_id,placement,fluid_subtype,splash_item_id,created_at,expires_at) SELECT transaction_id,item_instance_id,encode($1,'hex')::uuid,encode($2,'hex')::uuid,'\\x01'::bytea,fluid_before,2886,statement_timestamp()-interval '1 hour',statement_timestamp()-interval '1 hour'+interval '45 seconds' FROM game_item_fluid_transitions WHERE command_id>1000")
+            .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        assert_eq!(tick().await?, 64);
+        assert_eq!(tick().await?, 1);
+        assert_eq!(tick().await?, 0);
         drop(authority);
         drop(seal);
         used.cleanup().await

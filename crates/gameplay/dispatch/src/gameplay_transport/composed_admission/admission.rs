@@ -78,13 +78,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // This read follows another durable pass, which may retire the holder.
         // Resolve the ban from current truth within the same admission budget;
         // transient holder absence is not an authenticated grant verdict.
+        // The ban answer also counts a Namelock. A namelocked character goes
+        // on: the check behind the verified grant refuses it with its own
+        // authenticated answer, and the commit refuses it again.
         if budget
             .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(|_| Unavailable)?;
-                self.root
+                let banned = self
+                    .root
                     .staff_admission_banned(self.character, record.account_id, character_id)
                     .await
-                    .map_err(|_| Unavailable)
+                    .map_err(|_| Unavailable)?;
+                if !banned {
+                    return Ok(false);
+                }
+                let namelocked = self
+                    .root
+                    .character_namelocked(self.character, character_id)
+                    .await
+                    .map_err(|_| Unavailable)?;
+                Ok(!namelocked)
             })
             .await?
         {
