@@ -7,7 +7,7 @@ use oteryn_dev_client::native_session::SessionEvent;
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::client_runtime::task_board;
 use task_board::task_board::full::{
-    Bounty, ListSlot, Reply, Request, ShopOffer, TalismanPath, Weekly, decode_reply, encode_request,
+    Bounty, ListSlot, Reply, Request, ShopOffer, TalismanPath, Weekly, encode_request,
 };
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
@@ -64,8 +64,9 @@ pub(super) async fn send_live(
         ));
         return Err(format!("task-board action={action} status={:?}", result.status).into());
     }
-    let reply =
-        decode_reply(&result.payload).map_err(|error| format!("reply decode: {error:?}"))?;
+    // The server encodes the markers and daily-bounty fields this session negotiated.
+    let reply = task_board::decode_full_reply(&result.payload, client.selected_capabilities())
+        .map_err(|error| format!("reply decode: {error:?}"))?;
     if reply.refusal != 0 {
         evidence(&format!(
             "P04_REFUSAL action={action} selection={selection} command_id={} server_sequence={} refusal={}",
