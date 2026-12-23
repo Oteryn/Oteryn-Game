@@ -375,6 +375,11 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+christmas_rows() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
+  node_boot_row_selection christmas
+}
+
 # Later probes start new server incarnations and truncate node_log. Preserve the first failed
 # incarnation, so cleanup uploads the log that explains the failure and not a later clean shutdown.
 save_failed_node_log() {

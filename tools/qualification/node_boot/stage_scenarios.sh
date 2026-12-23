@@ -124,9 +124,9 @@ node_complete_assignment() {
   node_deployment_grants
   ops content activate --request content-1.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty
   ops content activate --request content-1.json
-  local w19a
-  w19a="$(w19a_rows)"
-  if [[ -n "$w19a" ]]; then
+  local christmas
+  christmas="$(christmas_rows)"
+  if [[ -n "$christmas" ]]; then
     local christmas_epoch
     christmas_epoch="$({
       echo 'PREPARE node_boot_christmas(UUID, UUID, TEXT, TEXT) AS'
@@ -147,7 +147,7 @@ node_complete_assignment() {
     "$node_log" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" "$NODE_PID" || return 1
   if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
-  if [[ -n "$w19a" ]]; then
+  if [[ -n "$christmas" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1
   fi
@@ -172,7 +172,7 @@ node_complete_assignment() {
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
     } | psql_admin oteryn_node_boot)"
-    if [[ -n "${w19a:-}" ]]; then
+    if [[ -n "${christmas:-}" ]]; then
       [[ "$epoch_result" == $'f\nf' ]] || fail "Christmas fixture epoch zero replay"
       evidence "world_epoch_history=0 source=qualification_fixture replay=idempotent"
     else

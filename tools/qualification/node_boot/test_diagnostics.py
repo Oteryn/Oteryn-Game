@@ -1010,7 +1010,7 @@ sleep() { :; }
             function(name)
             for name in (
                 "node_boot_row_selection",
-                "w19a_rows",
+                "christmas_rows",
                 "node_exited",
                 "node_running",
                 "await_log",
@@ -1069,7 +1069,7 @@ sleep() { :; }
                 "trap 'echo \"${result:-}\"' EXIT",
                 'stage() { echo "ran $1"; }',
                 function("node_boot_row_selection"),
-                function("w19a_rows"),
+                function("christmas_rows"),
                 dispatch,
                 "fi",
             )
@@ -1079,6 +1079,8 @@ sleep() { :; }
             ("13:1", "", True),
             ("12:1", "", False),
             ("216:1", "", False),
+            ("265:1", "", False),
+            ("332:1", "", False),
             ("+12:1", "", False),
             ("0:18446744073709551615", "", False),
             ("12:1", "christmas_epoch_1", True),

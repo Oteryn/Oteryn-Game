@@ -67,7 +67,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
 
     def check_ready(self, extra_log='', setup=None, first_read='', exit_code=None):
         start = '  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))'
-        end = '  if [[ -n "$w19a" ]]; then'
+        end = '  if [[ -n "$christmas" ]]; then'
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'node.log'
             log.write_text(extra_log + ready_log())
@@ -129,7 +129,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
             script = '\n'.join(function(name) for name in (
                 'fail', 'node_exited', 'node_running', 'psql_admin', 'assert_ready_activation', 'soulpit_instance_enabled',
             ))
-            stage = section('  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))', '  if [[ -n "$w19a" ]]; then')
+            stage = section('  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))', '  if [[ -n "$christmas" ]]; then')
             started = time.monotonic()
             result = bash(script + """
                 set -Eeuo pipefail
