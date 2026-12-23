@@ -456,6 +456,16 @@ fn logout_owner(
             })
 }
 
+/// Separates the durability failure that a read-only retry classifies from every other refusal.
+fn familiar_read<T>(
+    read: Result<T, CharacterProgressionError>,
+) -> Result<Result<T, CharacterProgressionError>, DurabilityError> {
+    match read {
+        Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+        read => Ok(read),
+    }
+}
+
 fn same_familiar_writer(
     original: CurrentCharacterGameplayFence,
     mut current: CurrentCharacterGameplayFence,
@@ -882,26 +892,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(profile) = self.first_active_familiar_profile() else {
             return FamiliarLogoutSave::NotApplicable;
         };
-        let fence = match self.familiar_logout_fence(session, end).await.into_save() {
-            Ok(fence) => fence,
-            Err(save) => return save,
-        };
-        let Ok(Some(progression)) = self
-            .root
-            .read_character_progression(self.character, fence.character_id)
-            .await
-        else {
-            return FamiliarLogoutSave::Unknown;
-        };
-        let Ok(loaded) = self
-            .root
-            .read_character_familiar_state(self.character, fence.character_id)
-            .await
-        else {
-            return FamiliarLogoutSave::Unknown;
-        };
-        let Ok(unix) = self.root.read_familiar_unix_time(self.character).await else {
-            return FamiliarLogoutSave::Unknown;
+        // Nothing is written yet, and no lane or runtime lock is held. The previous release step
+        // still returns the holder when these reads start, so each waits for it: a refused read
+        // restarted the whole release attempt, which met the same return again until the logout
+        // deadline cut an attempt short.
+        let (fence, progression, loaded, unix) = {
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let budget = AdmissionRetryBudget {
+                deadline: budget
+                    .deadline
+                    .min(tokio::time::Instant::now() + super::super::COMMAND_HOLDER_WINDOW),
+                ..budget
+            };
+            let fence = match budget
+                .retry_durability("familiar_logout_fence", || {
+                    self.read_familiar_logout_fence(session, end)
+                })
+                .await
+                .unwrap_or(FamiliarFenceRead::Unavailable)
+                .into_save()
+            {
+                Ok(fence) => fence,
+                Err(save) => return save,
+            };
+            let Ok(Ok(Some(progression))) = budget
+                .retry_durability("familiar_logout_progression", || async {
+                    familiar_read(
+                        self.root
+                            .read_character_progression(self.character, fence.character_id)
+                            .await,
+                    )
+                })
+                .await
+            else {
+                return FamiliarLogoutSave::Unknown;
+            };
+            let Ok(Ok(loaded)) = budget
+                .retry_durability("familiar_logout_state", || async {
+                    familiar_read(
+                        self.root
+                            .read_character_familiar_state(self.character, fence.character_id)
+                            .await,
+                    )
+                })
+                .await
+            else {
+                return FamiliarLogoutSave::Unknown;
+            };
+            let Ok(Ok(unix)) = budget
+                .retry_durability("familiar_logout_clock", || async {
+                    familiar_read(self.root.read_familiar_unix_time(self.character).await)
+                })
+                .await
+            else {
+                return FamiliarLogoutSave::Unknown;
+            };
+            (fence, progression, loaded, unix)
         };
         let runtime = self.runtime.lock().await;
         let _measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
