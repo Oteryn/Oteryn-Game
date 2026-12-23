@@ -797,7 +797,8 @@ async fn seed_full_census(
     tx.commit().await?;
     // The pass carries the ordinary pass deadline, so its `transaction_timeout` says nothing
     // about the budget. Measure the whole settlement transaction at COMMIT instead.
-    sqlx::query("CREATE FUNCTION assert_auction_pass_budget() RETURNS trigger LANGUAGE plpgsql AS $$
+    sqlx::query(
+        "CREATE FUNCTION assert_auction_pass_budget() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
             IF current_setting('transaction_timeout') = '0' THEN
                 RAISE EXCEPTION 'auction settlement runs without a transaction deadline';
@@ -808,8 +809,10 @@ async fn seed_full_census(
                     clock_timestamp() - transaction_timestamp();
             END IF;
             RETURN NEW;
-        END $$")
-        .execute(&h.pool).await?;
+        END $$",
+    )
+    .execute(&h.pool)
+    .await?;
     sqlx::query(
         "CREATE TRIGGER assert_auction_pass_deadline BEFORE INSERT ON game_house_settlement_steps
         FOR EACH ROW EXECUTE FUNCTION assert_auction_pass_budget()",
