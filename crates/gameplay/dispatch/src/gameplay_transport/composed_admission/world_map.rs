@@ -87,13 +87,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.runtime
                 .lock()
                 .await
-                .positioned_melee_census()
+                .positioned_melee_player_census()
                 .ok()
                 .and_then(|census| {
                     census
                         .into_iter()
                         .find(|(a, _, _)| *a == actor)
-                        .and_then(|(_, _, session)| session)
+                        .map(|(_, _, session)| session)
                 })
         } else {
             None
@@ -439,11 +439,11 @@ fn source_icons(
     let icons: Vec<_> = match kind {
         world_spatial::VisibleKind::Player => {
             let keys = runtime.rotten_blood_keyed_icons(actor).unwrap_or_default();
-            let hazard = runtime.positioned_actor_census().ok().and_then(|census| {
+            let hazard = runtime.positioned_player_census().ok().and_then(|census| {
                 let (_, _, session) = census
                     .iter()
                     .find(|(candidate, _, _)| *candidate == actor)?;
-                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, (*session)?)
+                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, *session)
             });
             project_player_source_icons(keys, hazard, torment, red_shield)
         }

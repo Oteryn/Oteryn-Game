@@ -69,7 +69,7 @@ pub async fn read_current_soul_war_taints_in_transaction(
         return Err(DurabilityError::Unavailable);
     }
     let current = runtime
-        .positioned_melee_census()
+        .positioned_melee_player_census()
         .map_err(|_| DurabilityError::Unavailable)?;
     let owned_count = current.len();
     let current = current
@@ -81,7 +81,7 @@ pub async fn read_current_soul_war_taints_in_transaction(
         || actors.len() > current.len()
         || actors.iter().any(|(actor, session)| {
             !identities.insert(actor.placement_identity())
-                || current.get(&actor.placement_identity()) != Some(&(*actor, Some(*session)))
+                || current.get(&actor.placement_identity()) != Some(&(*actor, *session))
         })
     {
         return Err(DurabilityError::Unavailable);

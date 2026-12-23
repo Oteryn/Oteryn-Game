@@ -61,7 +61,9 @@ pub fn plan_fiendish_tick(
         .filter(|c| c.eligible && c.alive && !selected.contains(&c.spawn_identity))
         .map(|c| c.spawn_identity)
         .collect();
-    eligible.sort_unstable_by_key(|id| {
+    // One draw per candidate: a plain sort key is hashed again at every comparison, a quarter of
+    // a second for the World's creatures.
+    eligible.sort_by_cached_key(|id| {
         let draw: [u8; 32] = Sha256::new()
             .chain_update(b"FORGECREATURE/fiend-selection/v1")
             .chain_update(world_seed.to_be_bytes())
