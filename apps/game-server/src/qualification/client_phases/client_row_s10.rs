@@ -11,12 +11,18 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("S10_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "S10_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
 fn identity(npc: EntityRef) -> String {
-    let hex: String = npc.identity.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex: String = npc
+        .identity
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("{hex}:{}", npc.generation)
 }
 
@@ -69,7 +75,11 @@ async fn talk(
         }
     };
     if previous.is_some_and(|new| new != delta.base_revision) {
-        return Err(format!("step={text} conversation revision gap at {}", delta.base_revision).into());
+        return Err(format!(
+            "step={text} conversation revision gap at {}",
+            delta.base_revision
+        )
+        .into());
     }
     *previous = Some(delta.new_revision);
     let conversation = wire::decode_npc_conversation(&delta.payload)
@@ -101,7 +111,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_character(clients, 0x42, 1).await?;
     // Rashid stands at today's weekday destination, not at his compiled placement.
     let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
     let target = super::full_row_w05c::destination_tile(
@@ -109,6 +118,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             elapsed.as_millis(),
         )?),
     );
+    // Rashid's weekday stop has no walking route from town, so the capture starts beside it.
+    let beside = super::character_prep::interaction_start(world, target, 3)
+        .ok_or_else(|| format!("no walkable start beside Rashid at {target:?}"))?;
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(beside.x),
+            y: i32::from(beside.y),
+            floor: -i16::from(beside.floor),
+        },
+    )
+    .await?;
+    let mut client = connect_character(clients, 0x42, 1).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     let mut previous = None;
     let result: TestResult<String> = async {
@@ -124,11 +146,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 break delta;
             }
         };
-        let window = qualification_npc_trade_window(
-            &window_delta.payload,
-            client.selected_capabilities(),
-        )
-            .map_err(|error| format!("step=trade window: {error:?}"))?;
+        let window =
+            qualification_npc_trade_window(&window_delta.payload, client.selected_capabilities())
+                .map_err(|error| format!("step=trade window: {error:?}"))?;
         let revision = match window.open {
             Some((opened, revision)) if opened == actor => revision,
             other => return Err(format!("step=trade window opened {other:?}").into()),
@@ -148,7 +168,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 offer.side, offer.item_definition_ref, offer.count, offer.unit_price
             ));
         }
-        capture("s10-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
+        capture(
+            "s10-capabilities.txt",
+            &client_npc_shop::capture_capabilities(client.selected_capabilities()),
+        );
         capture("s10-trade-window.bin", &window_delta.payload);
         expected.push_str(&format!(
             "trade\t{}\t{}\t{}\t{}\t{}\t{}\n",
@@ -171,7 +194,24 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    let outcome =
+        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+            .await;
+    let restored = reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await;
+    if let Err(error) = restored {
+        evidence(&format!(
+            "ROW_FIXTURE_RESTORE_ERROR row=S10.client error={error}"
+        ));
+    }
+    match outcome {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=S10.client status=CAPTURED evidence={observed}"
         )),
