@@ -285,10 +285,6 @@ async fn buy(
     .await
 }
 
-fn distance(a: ActorPosition, b: ActorPosition) -> u32 {
-    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
-}
-
 pub(super) fn frame_follows_result(frame: u64, result: u64) -> bool {
     frame > result
 }

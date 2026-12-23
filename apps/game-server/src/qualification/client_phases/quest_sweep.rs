@@ -2634,7 +2634,7 @@ fn plan<'a>(
         checks.push(Check {
             isolated: false,
             name: format!("callback.{}", row_key(name)),
-            action: Action::Missing(*reason),
+            action: Action::Missing(reason),
         });
     }
     for claim in &quest.claims {

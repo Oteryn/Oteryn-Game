@@ -245,7 +245,7 @@ async fn replay_original(directory: &Path, expected: &str) -> TestResult {
     if std::fs::read_to_string(directory.join("p11-provenance.json"))? != expected {
         return Err("P11 capture provenance differs from this run's live verdict".into());
     }
-    let metadata: serde_json::Value = serde_json::from_str(&expected)?;
+    let metadata: serde_json::Value = serde_json::from_str(expected)?;
     let character: [u8; 16] = serde_json::from_value(metadata["character"].clone())?;
     let transcript = std::fs::read(directory.join("p11-frames.bin"))?;
     let malformed = std::fs::read(directory.join("p11-malformed-frames.bin"))?;

@@ -2046,9 +2046,11 @@ async fn experience_loss(
 /// XP and level before, then after, and the blessings held at the death.
 type StoredDeath = ((u64, u32), (u64, u32), Vec<String>);
 
+type DeathRow = (i64, i64, i64, i64, i64, Vec<String>, Vec<String>);
+
 async fn death_receipts(clients: &SeamClients<'_>, character: &[u8], count: usize) -> TestResult<Vec<StoredDeath>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let rows: Vec<(i64, i64, i64, i64, i64, Vec<String>, Vec<String>)> = sqlx::query_as(
+    let rows: Vec<DeathRow> = sqlx::query_as(
         "SELECT experience_before, level_before, experience_after, level_after, experience_lost,
                 blessings_before, blessings_after
          FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid

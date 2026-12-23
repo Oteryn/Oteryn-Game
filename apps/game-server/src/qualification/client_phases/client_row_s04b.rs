@@ -69,8 +69,7 @@ async fn channel_list(
                 SessionEvent::ChatChannelList(delta) => Some(delta.value),
                 _ => None,
             })
-            .filter(|list| awaited(list))
-            .next_back()
+            .rfind(|list| awaited(list))
     })
     .await
 }

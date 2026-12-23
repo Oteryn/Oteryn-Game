@@ -155,7 +155,7 @@ pub(super) async fn run(
     let mut step = "ground-inventory";
     let started = std::time::Instant::now();
     let result = match &world {
-        Ok(world) => inventory_journey(&mut client, clients, *world, &mut step).await,
+        Ok(world) => inventory_journey(&mut client, clients, world, &mut step).await,
         Err(error) => Err(error.to_string().into()),
     };
     report(I01, step, started, &result);
@@ -163,7 +163,7 @@ pub(super) async fn run(
     let mut step = "reach-imbuement-shrine";
     let started = std::time::Instant::now();
     let result = match &world {
-        Ok(world) => imbuement_journey(&mut client, clients, *world, &mut step).await,
+        Ok(world) => imbuement_journey(&mut client, clients, world, &mut step).await,
         Err(error) => Err(error.to_string().into()),
     };
     report(I16, step, started, &result);

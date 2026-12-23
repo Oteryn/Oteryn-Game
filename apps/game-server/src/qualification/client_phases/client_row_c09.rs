@@ -13,7 +13,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     )
     .await;
     match result {
-        Ok(Ok(())) => evidence(&format!("e2e_all scenario=C09.client status=CAPTURED")),
+        Ok(Ok(())) => evidence("e2e_all scenario=C09.client status=CAPTURED"),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=C09.client status=FAIL evidence={error}"
         )),
