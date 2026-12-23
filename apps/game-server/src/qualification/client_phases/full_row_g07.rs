@@ -60,8 +60,8 @@ async fn exchange(
 /// A wooden chair, rotatable as placed House furniture.
 const CHAIR_KEY: &str = "oteryn:item.tibia.i2358";
 
-/// The authored House starts unfurnished and no client command places carried
-/// Items in a House, so one chair is seeded into its custody rows, as W18 does.
+/// The run listed no rotatable furniture in the authored House and a Ground drop
+/// is not supported there, so one chair is seeded into its custody rows, as W18 does.
 async fn place_fixture_chair(clients: &SeamClients<'_>) -> TestResult {
     use full_row_g01::HOUSE;
     let house = full_row_g01::authored_house()?;
@@ -85,7 +85,7 @@ async fn place_fixture_chair(clients: &SeamClients<'_>) -> TestResult {
     character_prep::declare_seeded(
         "G07.full",
         "one wooden chair i2358 placed in the owned House",
-        "no client command places a carried Item in a House",
+        "no rotatable furniture listed and a Ground drop in a House is not supported",
     );
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut tx = database.begin().await?;
