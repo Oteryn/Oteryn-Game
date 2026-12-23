@@ -324,7 +324,8 @@ async fn input_item_seed(
             TypedDefinitionRef,
         },
         item_transfer::{
-            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
+            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRefusal,
+            ItemTransferRequest,
         },
     };
     use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
@@ -424,38 +425,48 @@ async fn input_item_seed(
                 .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
         ))
     };
-    let mut transfer = owner
-        .root
-        .freeze_item_transfer(
-            owner.character,
-            owner.holder,
-            fence,
-            ItemTransferRequest {
-                weight_generation_digest: native.source_digest(),
-                command: command(0)?,
-                source_item_instance_id: item.item_instance_id,
-                destination: ItemTransferDestination::MainBackpack,
-                item: facts,
-                backpack: Some(
-                    generation_item_facts(
-                        native,
-                        &TypedDefinitionRef {
-                            family: "Item".into(),
-                            production_key: "oteryn:item.tibia.i2854".into(),
-                            revision_ref: "definition-r1".into(),
-                        },
-                    )
+    let request = |backpack: &TypedDefinitionRef| -> TestResult<_> {
+        Ok(ItemTransferRequest {
+            weight_generation_digest: native.source_digest(),
+            command: command(0)?,
+            source_item_instance_id: item.item_instance_id,
+            destination: ItemTransferDestination::MainBackpack,
+            item: facts.clone(),
+            backpack: Some(
+                generation_item_facts(native, backpack)
                     .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
-                ),
-                content_revision: "content-1".into(),
-                ruleset_revision: "ruleset-1".into(),
-                sim_revision: "sim-1".into(),
-            },
-            &NativeItemWeights(native),
-        )
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+            ),
+            content_revision: "content-1".into(),
+            ruleset_revision: "ruleset-1".into(),
+            sim_revision: "sim-1".into(),
+        })
+    };
     let weights = NativeItemWeights(native);
+    let freeze = async |request: ItemTransferRequest| {
+        owner
+            .root
+            .freeze_item_transfer(owner.character, owner.holder, fence, request, &weights)
+            .await
+    };
+    let standard = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i2854".into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let mut transfer = match freeze(request(&standard)?).await {
+        // The Character wears another main backpack: freeze with that definition.
+        Err(ItemTransferError::Refused(ItemTransferRefusal::DefinitionMismatch)) => {
+            let worn = owner
+                .root
+                .read_character_backpack(owner.character, fence.character_id)
+                .await
+                .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?
+                .ok_or("main backpack")?;
+            freeze(request(&worn.backpack.definition)?).await
+        }
+        outcome => outcome,
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let commit = async |transfer: &mut _| {
         owner
             .root
