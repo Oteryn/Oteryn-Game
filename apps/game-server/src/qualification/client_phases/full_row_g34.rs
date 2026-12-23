@@ -160,20 +160,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         before.push(value);
     }
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("step=walk;observed=npc-not-visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     for text in ["hi", "addon"] {
         let reply = runtime::talk(
             client.session_mut(),

@@ -1,7 +1,7 @@
 //! G18 house podium preview (capability 150, command 739).
 //! 1. Admit the node-boot character (no house is needed for a preview).
 //! 2. Request a preview of a creature key authored in the content: the server must answer with
-//!    non-zero look data and echo the requested direction.
+//!    the outfit look its authored presentation binds and echo the requested direction.
 //! 3. Request an unknown key: the server must answer with the explicit "unknown content" reply.
 
 use super::*;
@@ -83,6 +83,29 @@ async fn finish(client: &mut DevClientSession) -> TestResult {
 
 const CAPABILITY: u32 = 150;
 const CREATURE: &str = "oteryn:creature.rat";
+const CREATURE_PRESENTATION: &str = "oteryn:presentation.creature.rat";
+
+const PRESENTATIONS: &str = include_str!(
+    "../../../../../content/presentations/definitions/presentations-01000-01499.json"
+);
+
+/// The outfit look the authored presentation `key` binds.
+fn authored_look(key: &str) -> TestResult<u32> {
+    let shard: serde_json::Value = serde_json::from_str(PRESENTATIONS)?;
+    let binding = shard["records"]
+        .as_array()
+        .and_then(|records| {
+            records
+                .iter()
+                .find(|record| record["definition"]["identity"]["key"].as_str() == Some(key))
+        })
+        .and_then(|record| record["authoring"]["profile"]["asset_binding"].as_str())
+        .ok_or("step=preview observed=no-authored-presentation")?;
+    Ok(binding
+        .strip_prefix("canary.appearance:outfit/")
+        .ok_or("step=preview observed=presentation-is-not-an-outfit")?
+        .parse()?)
+}
 
 async fn artwork(
     client: &mut DevClientSession,
@@ -109,8 +132,9 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
         )
         .into());
     };
-    if known.direction != 2 || known.looks == [0, 0] {
-        return Err(format!("step=preview observed={known:?}").into());
+    let look = authored_look(CREATURE_PRESENTATION)?;
+    if known.object || known.direction != 2 || known.looks != [look; 2] {
+        return Err(format!("step=preview observed={known:?};needed=authored-look-{look}").into());
     }
     if artwork(client, 3, 2, "oteryn:creature.no-such-creature")
         .await?
@@ -141,6 +165,11 @@ mod tests {
         );
         assert!(!compact(&"x ".repeat(500)).contains(' '));
         assert!(compact(&"y".repeat(900)).len() <= 400);
+    }
+
+    #[test]
+    fn the_authored_rat_presentation_binds_an_outfit() {
+        assert!(authored_look(CREATURE_PRESENTATION).is_ok_and(|look| look > 0));
     }
 
     #[test]

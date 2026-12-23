@@ -1,5 +1,6 @@
 //! G02: named Wheel builds and code exchange (apps/client 0148-wheel-allocation presets).
-//! 1. Admit the node-boot character and refresh the native Wheel panel from the server.
+//! 1. Admit the row's own Premium Character, give it the level 100 sorcerer build and the King
+//!    Tibianus promotion when absent, and refresh the native Wheel panel from the server.
 //! 2. Propose a build in the panel, export its `OW1:` code, store it in a named preset, save the
 //!    preset book to disk and load it back (client-local exchange), then reset the proposal and
 //!    import the code from the reloaded preset.
@@ -15,9 +16,13 @@ use oteryn_protocol_oteryn::wheel::CAPABILITY_WHEEL_ALLOCATION_V1;
 const CORE_SLOT: usize = 20;
 const POINTS: u16 = 10;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients, world, npcs))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "named-build-code-saved-and-durable".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -51,7 +56,13 @@ async fn press(
         return Err(format!("step={step} observed=status:{:?}", response.status).into());
     }
     if !apply_result(panel, &response) {
-        return Err(format!("step={step} observed=view-not-applied:{:?}", panel.feedback).into());
+        return Err(format!(
+            "step={step} observed=view-not-applied:{:?};atelier={:?};atelier-reply={:?}",
+            panel.feedback,
+            panel.atelier_feedback,
+            response.atelier.as_ref().map(|reply| reply.as_ref().map(Vec::len))
+        )
+        .into());
     }
     Ok(())
 }
@@ -73,8 +84,26 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xe1).await?;
+async fn journey(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult {
+    let accounts = [required("NODE_BOOT_G02_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let mut client = connect_character(clients, 0xe1, 0).await?;
+    // The Wheel needs a promoted Character above level 50; the account's Premium is seeded.
+    if full_row_p20::promotion_for(clients, &characters[0])
+        .await?
+        .is_none()
+    {
+        client = full_row_g23::provision_promoted(client, clients, world, npcs).await?;
+    }
     let mut panel = admitted_panel(&client);
     if !panel.selected {
         return Err("step=admit observed=wheel-capability-not-selected".into());
@@ -127,7 +156,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     logout(&mut client).await?;
     drop(client);
 
-    let mut fresh = connect_world(clients, 0xe2).await?;
+    let mut fresh = connect_character(clients, 0xe2, 0).await?;
     let mut again = admitted_panel(&fresh);
     press(&mut fresh, &mut again, Intent::Refresh, 3, "fresh-refresh").await?;
     let durable = again

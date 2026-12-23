@@ -98,7 +98,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     let payload = chat::encode_chat_line(&line).map_err(|error| format!("step=encode {error:?}"))?;
     capture("w23-line.bin", &payload);
     capture("w23-expected.txt", format!("speaker=Game\ntext={wanted}\n").as_bytes());
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("town={}", selected.town))
 }
 

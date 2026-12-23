@@ -49,8 +49,6 @@ impl Row {
         evidence(&format!("C09_CHECK {step} PASS observed={observed:?}"));
     }
     fn finish(self, result: TestResult) {
-        let result: TestResult =
-            result.and(Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into()));
         for step in STEPS {
             if !self.passed.contains(step) {
                 evidence(&format!("C09_CHECK {step} FAIL assertion-not-completed"));
@@ -84,9 +82,12 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(300), journey(&mut row, clients))
-        .await
-        .unwrap_or_else(|_| Err("timeout waiting for required C09 server reply/delta".into()));
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(300),
+        with_platform_admission(journey(&mut row, clients)),
+    )
+    .await
+    .unwrap_or_else(|_| Err("timeout waiting for required C09 server reply/delta".into()));
     row.finish(result);
 }
 
@@ -412,23 +413,6 @@ async fn wait_regeneration(
     }
 }
 
-async fn accepted_logout(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) => return Ok(()),
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. }) => {}
-            _ => return Err(format!("logout reply={reply:?}").into()),
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("logout remained refused; last={reply:?}").into());
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-        client.take_events();
-    }
-}
-
 pub(super) async fn food_remaining(
     client: &mut DevClientSession,
     after_result: Option<u64>,
@@ -582,7 +566,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
     let durable_quantity = quantity(&client, meat)?;
     let old_session = client.join_snapshot().game_session_id;
-    accepted_logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
     let mut client = connect_world(clients, 0xd9).await?;
     let fed_after = food_remaining(&mut client, None).await?;
@@ -611,7 +595,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ),
     );
     let unspent_meat = prove_full_stomach(&mut client, meat).await?;
-    accepted_logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     row.pass("full-stomach-refusal", unspent_meat);
     Ok(())
 }

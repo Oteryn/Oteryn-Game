@@ -251,6 +251,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         if channel_list(&mut a, "channel-close-list").await?.own_channel.is_some() { return Err("channel-close:own-channel-still-listed".into()); }
         row.pass("channel-close");
 
+        // Open a channel again, so the relog has one that must not come back.
+        accepted(&mut a, ChatIntent::PrivateChannel(PrivateChannelIntent::Create), "relog-channel-create").await?;
+        channel_list(&mut a, "relog-channel-list").await?.own_channel
+            .ok_or("relog-channel-create:accepted-but-own-channel-absent")?;
         logout(&mut a).await?;
         a = connect_character(clients, 0xe3, 0).await?;
         if channel_list(&mut a, "relog-transient-list").await?.own_channel.is_some() { return Err("relog-transient:channel-replayed".into()); }

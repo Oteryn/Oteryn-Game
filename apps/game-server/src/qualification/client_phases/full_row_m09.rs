@@ -131,6 +131,20 @@ async fn settle(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// Settle until the awaited state is served; the caller's own check still judges the result.
+async fn settle_until(
+    client: &mut DevClientSession,
+    done: impl Fn(&DevClientSession) -> bool,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        settle(client).await?;
+        if done(client) || tokio::time::Instant::now() >= deadline {
+            return Ok(());
+        }
+    }
+}
+
 fn objects(bytes: &[u8]) -> TestResult<Vec<MapObject>> {
     let mut found = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
@@ -244,23 +258,7 @@ async fn buy(
             continue;
         };
         walk(client, world, &path).await?;
-        let actor = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entry| {
-                    entry.kind == oteryn_dev_client::EntityKind::Npc
-                        && vendor.placements.iter().any(|p| {
-                            entry.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entry| entry.entity)
-            .ok_or("step 1 vendor actor missing after walk")?;
+        let actor = npc_lookup::live_npc(client, world, vendor).await?;
         for text in ["hi", "trade"] {
             let reply = shop::talk(
                 client.session_mut(),
@@ -325,7 +323,10 @@ async fn buy(
                 )
                 .into());
             }
-            settle(client).await?;
+            settle_until(client, |client| {
+                purchase_observed(before, units(client, wanted), credit)
+            })
+            .await?;
             if !purchase_observed(before, units(client, wanted), credit) {
                 return Err(format!(
                     "step 1 BUY delta missing for {key}: before={before} after={}",
@@ -349,7 +350,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let index = provisioning::item_index()?;
-    let mut client = connect_world(clients, 0xb9).await?;
+    character_prep::declare_seeded(
+        "M09.full",
+        "2 carried platinum coins",
+        "the fishing rod costs more than the starter gold",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xb9, &[(3035, 2)]).await?;
     let rod_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3483", 1).await?;
     let worm_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3492", 1).await?;
     let fish_ref = reference(&index, 3578)?;
@@ -389,7 +396,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             MapUseTarget::Object(target(world, water.1)?),
         )
         .await?;
-        settle(&mut client).await?;
+        if reply == (CommandStatus::Accepted, UseDisposition::Committed) {
+            settle_until(&mut client, |client| {
+                units(client, worm_ref) + 1 == worms && units(client, fish_ref) == fish + 1
+            })
+            .await?;
+        } else {
+            settle(&mut client).await?;
+        }
         match reply {
             (CommandStatus::Accepted, UseDisposition::NothingToUse) if units(&client, worm_ref) == worms && units(&client, fish_ref) == fish => {}
             (CommandStatus::Accepted, UseDisposition::Committed) if units(&client, worm_ref) + 1 == worms && units(&client, fish_ref) == fish + 1 => { committed = Some((attempt, reply)); break; }
@@ -421,7 +435,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 },
             ),
         }).await?;
-        settle(&mut client).await?;
+        let remaining = before.checked_sub(u64::from(bait.count.get()));
+        settle_until(&mut client, |client| Some(units(client, worm_ref)) == remaining).await?;
         if moved.outcome != oteryn_dev_client::ItemMoveOutcome::Moved
             || units(&client, worm_ref) != before - u64::from(bait.count.get())
         {
@@ -473,7 +488,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let before_other = non_leather_inventory(&client, leather)?;
     let before_skin = inventory_signature(&client)?;
     let skin_reply = use_on(&mut client, knife.handle, MapUseTarget::Item(corpse_handle)).await?;
-    settle(&mut client).await?;
+    if skin_reply == (CommandStatus::Accepted, UseDisposition::Committed) {
+        settle_until(&mut client, |client| {
+            inventory_signature(client)
+                .is_ok_and(|after| skin_yield_matches(&before_skin, &after, leather.get()))
+                && client
+                    .world_entities()
+                    .and_then(|entities| entities.iter().find(|entry| entry.entity == corpse.entity))
+                    .copied()
+                    .and_then(object_definition)
+                    == Some(spent)
+        })
+        .await?;
+    } else {
+        settle(&mut client).await?;
+    }
     let after_skin = inventory_signature(&client)?;
     let skin_error = if skin_reply == (CommandStatus::Accepted, UseDisposition::Committed) {
         let spent_definition = client
@@ -540,10 +569,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step 5 logout refused".into());
     }
     drop(client);
-    let fresh = connect_world(clients, 0xba).await?;
-    if fresh.join_snapshot().game_session_id == old_session
-        || inventory_signature(&fresh)? != durable
-    {
+    let mut fresh = connect_world(clients, 0xba).await?;
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    let relogged = inventory_signature(&fresh)?;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut fresh).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
+    if fresh_session == old_session || relogged != durable {
         return Err(
             "step 5 fresh admission changed durable M09 custody or reused the session".into(),
         );

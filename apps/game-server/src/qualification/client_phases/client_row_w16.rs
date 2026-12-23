@@ -4,7 +4,7 @@
 //! payloads (`Session::read_gated_delta`) that the session replay consumes
 //! (`crates/session/src/tests/e2e_w16.rs`).
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
 
 const NPC: &str = "oteryn:npc.wayland_smythers";
@@ -94,7 +94,10 @@ async fn talk(
     ))
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(
+    clients: &SeamClients<'_>,
+    fixture: &mut super::character_prep::PositionFixture,
+) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let npc = metadata
@@ -109,7 +112,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         y: i32::from(placement.y),
         floor: -i16::from(placement.floor),
     };
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    // The NPC is farther from town than one TARGET_WALK covers, so the row starts nearby.
     let mut client = connect_world(clients, 0x89).await?;
+    let at = super::character_prep::npc_fixture_tile(world, npc)
+        .ok_or("step=fixture no walkable start outside speech range")?;
+    fixture.relocate(clients, &mut client, at, NPC).await?;
     let walk = client.session_mut().target_walk(target).await?;
     if walk.status != CommandStatus::Accepted {
         return Err(format!("step=target-walk status={:?}", walk.status).into());
@@ -125,15 +139,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .find(|entry| entry.kind == EntityKind::Npc && entry.position == target)
-        })
-        .map(|entry| entry.entity)
-        .ok_or("W16 client capture: Wayland Smythers not visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     let mut expected = String::new();
     let mut failure = None;
     for step in STEPS {
@@ -145,16 +151,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             }
         }
     }
-    let _ = client.session_mut().logout().await;
+    let released = super::full_row_p05::logout_after_combat(&mut client).await;
     if let Some(error) = failure {
         return Err(error);
     }
+    released?;
     capture("w16-expected.txt", expected.as_bytes());
     Ok(format!("frames={}", STEPS.len()))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    fixture: &mut super::character_prep::PositionFixture,
+) {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients, fixture))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W16.client status=CAPTURED evidence={observed}"
         )),

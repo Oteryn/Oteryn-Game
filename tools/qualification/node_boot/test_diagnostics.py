@@ -17,15 +17,21 @@ from node_boot_test_support import read_runner, ready_log
 
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_provisioning_diagnostics import LogoutDiagnosticsTests, ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
+from test_row_fixtures import RowFixtureTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
+    ClassARowWiringTests,
+    CloudRunSummaryTests,
     ControlSocketPeerTests,
     FailureSummaryTests,
     TimelineTests,
     KnobTests,
+    NodeSignalTests,
     PgObserveTests,
+    PgSamplerLifecycleTests,
     ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
+    SecretLoggingTests,
     StageDumpTests,
     WorldFixtureTests,
 )
@@ -197,6 +203,37 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
             self.assertIn(f"event={event} failure_stage={stage}", result.stdout)
         self.assertIn("event=logout_busy failure_stage=release_retry_lifted elapsed_ms=900 observed_ms=", result.stdout)
         self.assertNotIn("secret", result.stdout)
+
+    def test_every_emitted_release_stage_is_kept_without_sensitive_fields(self):
+        monitor = function("start_runtime_diagnostics").split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        prefix = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
+        # The attempt stages a logout reports as Busy, and the unfenced retry.
+        source = (Path(__file__).resolve().parents[3] / "crates/gameplay/dispatch/src/"
+                  "gameplay_transport/composed_admission/release.rs").read_text()
+        stages = set(re.findall(r'ReleaseAttempt::Retry\("(release_[a-z_]+)"\)', source))
+        self.assertIn("release_drome_sync", stages)
+        self.assertIn("release_fence_wait", stages)
+        self.assertIn("release_death_save", stages)
+        stages.add("release_retry_unfenced")
+        lines = [
+            f"oteryn-game-server event=logout_busy stage={stage} waiter=secret holder_trace=secret "
+            "account=secret"
+            for stage in sorted(stages)
+        ]
+        lines.append("oteryn-game-server event=logout_busy stage=release_secret")
+        # Stay under the per-event quota: one monitor per group of stages.
+        reported = ""
+        for start in range(0, len(lines), 8):
+            script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines[start:start + 8])
+            reported += subprocess.run(
+                [sys.executable, "-c", script, "unused", "test", "1", "0"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+        for stage in stages:
+            self.assertIn(f"event=logout_busy failure_stage={stage} observed_ms=", reported)
+        self.assertNotIn("secret", reported)
 
     def test_loss_publication_and_grace_keep_only_fixed_results_and_stages(self):
         monitor = function("start_runtime_diagnostics").split(
@@ -523,6 +560,7 @@ for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_de
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
+                    "save_failed_node_log",
                     "stage",
                 ]
             )
@@ -726,6 +764,51 @@ class KnownFailRowsTests(unittest.TestCase):
         self.assertEqual(self.rows(log, "FAIL", known), ("Q01a.full", "C01.full"))
         self.assertEqual(self.rows(log, "PASS", known)[1], "C03.full")
 
+    def split(self, verdict, known):
+        """The new and the known failures that the stage gate sees for one row."""
+        found = []
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "stage.log").write_text(
+                f"SEAM_EVIDENCE e2e_all scenario=Q01a.full status=FAIL seconds=1 {verdict}\n")
+            Path(tmp, "known.txt").write_text(known + "\n")
+            for mode in ("new", "known"):
+                found.append(subprocess.run(
+                    ["bash", "-c", function("stage_fail_rows")
+                     + '\nstage_fail_rows "$1/stage.log" "$1/known.txt" "$2"', "x", tmp, mode],
+                    capture_output=True, text=True, check=True).stdout.strip())
+        return tuple(found)
+
+    def test_another_assertion_in_the_same_phase_is_a_new_failure(self):
+        known = "Q01a.full assertion at Q01a/trade; loot-count:-2--expected-3"
+        end = "cause=assertion root=Q01a/trade"
+        hidden, new = ("", "Q01a.full"), ("Q01a.full", "")
+        for verdict, expected in (
+            (f"evidence=loot count: 2, expected 3 {end}", hidden),
+            (f"evidence=loot count: 1, expected 3 {end}", new),
+            (f"evidence=no reachable boundary {end}", new),
+            (end, new),
+            ("evidence=loot count: 2, expected 3 cause=assertion root=Q01a/greet", new),
+            ("evidence=loot count: 2, expected 3 cause=deadline root=Q01a/trade", new),
+        ):
+            with self.subTest(verdict=verdict):
+                self.assertEqual(self.split(verdict, known), expected)
+
+    def test_an_entry_without_text_matches_only_a_verdict_without_text(self):
+        known, end = "Q01a.full assertion at Q01a/trade", "cause=assertion root=Q01a/trade"
+        self.assertEqual(self.split(end, known), ("", "Q01a.full"))
+        self.assertEqual(self.split(f"evidence=anything {end}", known), ("Q01a.full", ""))
+
+    def test_only_a_text_cut_at_the_seed_length_matches_a_longer_verdict(self):
+        end = "cause=assertion root=Q01a/trade"
+        entry = "Q01a.full assertion at Q01a/trade; "
+        self.assertEqual(
+            self.split(f"evidence={'a' * 200} {end}", entry + "a" * 140), ("", "Q01a.full"))
+        self.assertEqual(
+            self.split(f"evidence={'a' * 200} {end}", entry + "a" * 139), ("Q01a.full", ""))
+        self.assertEqual(
+            self.split(f"evidence={'a' * 139}b{'a' * 60} {end}", entry + "a" * 140),
+            ("Q01a.full", ""))
+
     def test_missing_list_hides_nothing(self):
         log = "SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1\n"
         self.assertEqual(self.rows(log, "FAIL", ""), ("C01.full", ""))
@@ -747,6 +830,7 @@ class KnownFailRowsTests(unittest.TestCase):
             (
                 "set -Eeuo pipefail",
                 'WORK=$1; VARS=/dev/null; GAME_SOURCE=$2; node_log="$WORK/node.log"',
+                'failed_node_log="$WORK/failed-node.log"',
                 "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
                 "declare -A STATUS=(); ORDER=()",
@@ -759,6 +843,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 function("stage_fail_rows"),
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
+                function("save_failed_node_log"),
                 function("stage"),
                 "stage seam_stages -- printf '%s\\n' \"$4\"",
                 'echo "verdict=${STATUS[seam_stages]}"',
@@ -832,9 +917,18 @@ ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01; G23_ACCOUNT=g23
-C20D_ACCOUNT=c20d; E03_CLIENT_ACCOUNT=e03; I08_ACCOUNT=i08; C20B_ACCOUNT=c20b
+C20D_ACCOUNT=c20d; E03_CLIENT_ACCOUNT=e03; I08_ACCOUNT=i08; C20B_ACCOUNT=c20b; I17_ACCOUNT=i17; P22D_CLIENT_ACCOUNT=p22dclient
+G02_ACCOUNT=g02
+W02_ACCOUNT=w02; W03_ACCOUNT=w03; W13_ACCOUNT=w13; W23_ACCOUNT=w23; W15D_ACCOUNT=w15d; W21_ACCOUNT=w21
 C11_ACCOUNT_ID=c11; P04_ACCOUNT_ID=p04; P04_399_ACCOUNT_ID=p04399; P04_400_ACCOUNT_ID=p04400
 C05_EXIVA_ACCOUNT=c05exiva; C05_TARGET_ACCOUNT=c05target; C06_CASTER_ACCOUNT=c06caster
+E2EF5_CASTER_ACCOUNT=e2ef5caster; C17D_ACCOUNT=c17d; C20A_ACCOUNT=c20a; P10_ACCOUNT=p10; W09_ACCOUNT=w09; W15C_ACCOUNT=w15c; C19B_SORCERER_ACCOUNT=c19b_sorcerer; C19B_DRUID_ACCOUNT=c19b_druid; C19B_PALADIN_ACCOUNT=c19b_paladin; C19B_KNIGHT_ACCOUNT=c19b_knight; C19B_MONK_ACCOUNT=c19b_monk; C07_ACCOUNT=c07
+C02_SORCERER_ACCOUNT=c02s; C02_DRUID_ACCOUNT=c02d; C08_ACCOUNT=c08; C10_ACCOUNT=c10; C17B_ACCOUNT=c17b
+P17_CASTER_ACCOUNT=p17; P06_ACCOUNT=p06; P01_ACCOUNT=p01; P22D_ACCOUNT=p22d; P07_ACCOUNT=p07; P02_ACCOUNT=p02; P18_ACCOUNT=p18
+S13_CASTER_ACCOUNT=s13caster
+S13C_ACCOUNT=s13c; M11B_ACCOUNT=m11b; M11B_CLIENT_ACCOUNT=m11b_client; I19_ACCOUNT=i19; S04C_ACCOUNT=s04c; S04C_CLIENT_ACCOUNT=s04c_client
+C13_OWNER_ACCOUNT=c13_owner; M01_WALKER_ACCOUNT=m01_walker; M01_PEER_ACCOUNT=m01_peer; C03_CLIENT_ACCOUNT=c03_client; C20A_CLIENT_ACCOUNT=c20a_client; E05_SELLER_ACCOUNT=e05_seller; E05_BUYER_ACCOUNT=e05_buyer; E04_FIRST_ACCOUNT=e04_first; E04_SECOND_ACCOUNT=e04_second; P14_CLIENT_ACCOUNT=p14_client
+C17A_CLIENT_ACCOUNT=c17a_client; C17B_CLIENT_ACCOUNT=c17b_client; C17D_CLIENT_ACCOUNT=c17d_client; S13_CLIENT_CASTER_ACCOUNT=s13_client_caster; S05_BIDDER_ACCOUNT=s05_bidder; N04_REPORTER_ACCOUNT=n04_reporter
 C06_PEER_ACCOUNT=c06peer; C12_MONK_ACCOUNT=c12monk; G13_MONK_ACCOUNT=g13monk; WORK=$PWD
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
@@ -880,7 +974,7 @@ sleep() { :; }
     def test_assignment_waits_for_rendered_christmas_epoch(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$1; node_log=$2
+GAME_SOURCE=$1; node_log=$2; WORK=${2%/*}; NODE_PID=1
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
 WORLD_REGIONS=126,125
 NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
@@ -916,6 +1010,8 @@ sleep() { :; }
             for name in (
                 "node_boot_row_selection",
                 "w19a_rows",
+                "node_exited",
+                "node_running",
                 "await_log",
                 "assert_ready_activation",
                 "soulpit_instance_enabled",

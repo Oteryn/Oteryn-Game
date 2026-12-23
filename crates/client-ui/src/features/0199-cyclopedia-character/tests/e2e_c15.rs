@@ -83,6 +83,7 @@ fn e2e_c15_replays_hunt_and_offline_recovery_payloads() -> Result<(), Box<dyn st
     };
     for ((payload, values), selected) in payloads.into_iter().zip(expected).zip(selections) {
         panel.extensions = selected.extensions;
+        panel.movement_speed_selected = selected.movement_speed;
         if request(&mut panel, Intent::Tab).is_none() || !apply_result(&mut panel, &reply(payload))
         {
             return Err("C15 payload was not applied".into());

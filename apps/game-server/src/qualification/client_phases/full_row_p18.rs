@@ -169,15 +169,18 @@ fn validate_history(step: &str, observation: &Observation, applied: &[&Observati
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-7 ordinary logout refused".into());
-    }
-    Ok(())
+    full_row_p05::logout_after_combat(client).await
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // An untouched Character, so the first Forge history is empty whatever ran before.
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P18_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut client = connect_world(clients, 0xd8).await?;
     let session = client.join_snapshot().game_session_id;
     let first_history = command(&mut client, Operation::QueryHistory, [0; 16], None, 50).await?;

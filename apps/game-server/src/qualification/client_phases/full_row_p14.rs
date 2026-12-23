@@ -118,10 +118,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             )
             .into());
         }
-        let reply = client.session_mut().logout().await?;
-        if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("step=statue-refusal logout={reply:?}").into());
-        }
+        full_row_p05::logout_after_combat(&mut client)
+            .await
+            .map_err(|error| format!("step=statue-refusal logout={error}"))?;
         return Err("step=offline-statue-training observed=authored-statue-refused-without-state-change need=current-Premium-and-unlocked-character; source:crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:481".into());
     }
     if selected.disposition != 3 || selected.revision == 0 || selected.pool_seconds == 0 {
@@ -171,11 +170,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
     ));
     let book = probe_training_book(&mut fresh, world, &bytes, &index).await;
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
-    }
+    full_row_p05::logout_after_combat(&mut fresh)
+        .await
+        .map_err(|error| {
+            format!("step=final-logout observed={error} need=accepted-ordinary-logout")
+        })?;
     book
 }
 

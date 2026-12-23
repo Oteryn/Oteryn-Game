@@ -6,6 +6,8 @@ umask 077
 readonly GAME_PLATFORM_SHA=6b122337fbf36339d9cb845c70d049a50b357ca9
 readonly GAME_SOURCE="$(git rev-parse --show-toplevel)"
 fail() { printf 'GAME_PLATFORM_RESULT=FAIL flow=preflight reason=%s\n' "$1" > "$GAME_PLATFORM_RESULT_FILE"; exit 1; }
+# A caller that publishes logs names their directory; without one they stay private.
+readonly PUBLISHED_LOG_DIR="${NODE_BOOT_FAILURE_LOG_DIR:-}"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/game-platform.XXXXXX")"
 export GAME_PLATFORM_RESULT_FILE="$scratch/result"
 export NODE_BOOT_FAILURE_LOG_DIR="$scratch/diagnostics"
@@ -25,6 +27,10 @@ cleanup() {
     cp "$scratch/node-boot.log" "$diagnostics/node-boot.log"
     cp -R "$scratch/diagnostics/." "$diagnostics/"
     printf 'GAME_PLATFORM_DIAGNOSTICS=%s\n' "$diagnostics"
+    if [[ -n "$PUBLISHED_LOG_DIR" ]]; then
+      mkdir -p "$PUBLISHED_LOG_DIR"
+      cp -R "$diagnostics/." "$PUBLISHED_LOG_DIR/"
+    fi
   fi
   rm -rf -- "$scratch"
 }

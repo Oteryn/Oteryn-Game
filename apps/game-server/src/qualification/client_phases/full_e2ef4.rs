@@ -84,6 +84,28 @@ const S18: &[&str] = &[
     "fresh-login",
 ];
 
+/// Reports every row as failed when the journey could not start.
+pub(super) fn fail_rows(error: &(dyn std::error::Error + 'static)) {
+    for (id, actions) in [
+        ("E01", E01),
+        ("E03", E03),
+        ("E04", E04),
+        ("E05", E05),
+        ("E07", E07),
+        ("S01", S01),
+        ("S03", S03),
+        ("S09", S09),
+        ("S18", S18),
+    ] {
+        Row::new("E2EF4", id, actions)
+            .evidence(EVIDENCE, EVIDENCE)
+            .gap_lines()
+            .finish(&Err(verdict::not_started("journey-started", error)));
+    }
+}
+
+/// Every row reports its own verdict. The result covers only the fixture left
+/// behind: a missing recovery admission or a failed walk back to the entry tile.
 pub(super) async fn run(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -91,7 +113,7 @@ pub(super) async fn run(
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
     rat_xp: i64,
-) {
+) -> TestResult {
     let mut previous_session = client
         .as_ref()
         .map(|active| active.join_snapshot().game_session_id);
@@ -195,24 +217,21 @@ pub(super) async fn run(
     row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
-    if crate::node::qualification_operator_uid().is_some()
-        && let Err(error) =
-            recover_primary(client, clients, &mut previous_session, "lifecycle").await
-    {
-        evidence(&format!("E2EF4_GAP lifecycle recovery admission: {error}"));
-        return;
+    if crate::node::qualification_operator_uid().is_some() {
+        recover_primary(client, clients, &mut previous_session, "lifecycle")
+            .await
+            .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
     }
-    let Some(client) = client.as_mut() else {
-        return;
-    };
+    let client = client
+        .as_mut()
+        .ok_or("journey deadline closed the connection; final logout unproven")?;
     // Restore the entry position expected by the pre-existing world phases.
-    if let Err(error) = town(client, world).await {
-        evidence(&format!("E2EF4_GAP return {error}"));
-    }
+    town(client, world)
+        .await
+        .map_err(|error| format!("return: {error}").into())
 }
 
-// Use the ordinary reference verifier admission, including its terminal-release gate.
-// This allows the next row to run but does not qualify Platform-issued admission.
+// Use an ordinary fresh admission, including its terminal-release gate, so the next row can run.
 async fn recover_primary(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -221,7 +240,7 @@ async fn recover_primary(
 ) -> TestResult {
     if client.is_none() {
         if crate::node::qualification_operator_uid().is_none() {
-            return Err(platform_admission_gap());
+            return Err("F4 recovery needs the node's operator control socket".into());
         }
         let predecessor = previous.ok_or("F4 recovery has no predecessor session")?;
         let fresh = connect_world(clients, 0x89).await?;
@@ -446,7 +465,7 @@ async fn shop_row(
     (result.and(back), reusable)
 }
 
-async fn approach_sam(
+pub(super) async fn approach_sam(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
@@ -815,7 +834,6 @@ async fn trade(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
-    evidence(&format!("E2EF4_GAP E04 {}", platform_admission_gap()));
     use oteryn_dev_client::{
         client_runtime::player_trade as runtime, client_ui::player_trade as ui,
     };
@@ -958,18 +976,20 @@ async fn trade(
             "logout-race",
             format!("accept={:?} logout={:?} both-inventories-exact", accept.result, logout.result),
         );
-        Err(platform_admission_gap())
+        Ok(())
     }
     .await;
     if peer_logged_out {
         return result;
     }
-    keep_alive(client, return_to_pz(&mut peer, world)).await?;
+    // Log the peer out even when it could not get back; that error is reported after.
+    let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
         keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("trade peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
+    returned?;
     result
 }
 
@@ -1098,11 +1118,11 @@ async fn fund_market(
     if needed == 0 {
         return Ok(());
     }
-    let gap = "market-funding: no reachable authored banker Paulie for earned gold deposit; source:content/world/npc-placements/placements-00000-00055.json:1";
+    let gap = "market-funding: no reachable authored Thais banker Naji for earned gold deposit; source:content/world/npc-placements/placements-00500-00999.json";
     let banker = npcs
         .npcs
         .iter()
-        .find(|npc| npc.key == "oteryn:npc.paulie")
+        .find(|npc| npc.key == "oteryn:npc.naji")
         .ok_or(gap)?;
     if route(world, tile(client.world_spatial().actor_position)?, |at| {
         banker
@@ -1158,7 +1178,6 @@ async fn market(
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
-    evidence(&format!("E2EF4_GAP E05 {}", platform_admission_gap()));
     use oteryn_dev_client::{client_runtime::market as runtime, client_ui::market as ui};
     // The row walked to the depot locker before this journey.
     let mut panel = ui::MarketPanel {
@@ -1342,7 +1361,7 @@ async fn market_settle(
         return Err("history: exact settled unit missing from a participant's history".into());
     }
     row.pass("history", "both-histories-contain-exact-settled-offer");
-    Err(platform_admission_gap())
+    Ok(())
 }
 
 fn settled_offer(
@@ -1549,9 +1568,8 @@ async fn storage(
         return Err("fresh-session stash differs from committed withdrawal".into());
     }
     evidence(
-        "E2EF4_OBSERVATION E07 Game verifier probe retained exact inventory and stash quantities after reconnect",
+        "E2EF4_OBSERVATION E07 fresh session retained exact inventory and stash quantities after reconnect",
     );
-    evidence(&format!("E2EF4_GAP E07 {}", platform_admission_gap()));
     Err(
         "inbox: need delivered mail or market item and retrieve from real Inbox search results; source:crates/protocol-oteryn/src/depot_search.rs:51"
             .into(),
@@ -1700,12 +1718,14 @@ async fn party(
     if result.is_err() {
         let _ = send(client, Some(PartyIntent::Leave)).await;
     }
-    keep_alive(client, return_to_pz(&mut peer, world)).await?;
+    // Log the peer out even when it could not get back; that error is reported after.
+    let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
         keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
+    returned?;
     result
 }
 
@@ -1770,10 +1790,7 @@ async fn logout_peer(
     {
         return Err("fresh-login-position: saved PZ tile or session mismatch".into());
     }
-    evidence(
-        "E2EF4_OBSERVATION S09 Game verifier probe retained the saved PZ position after reconnect",
-    );
-    evidence(&format!("E2EF4_GAP S09 {}", platform_admission_gap()));
+    evidence("E2EF4_OBSERVATION S09 fresh session retained the saved PZ position after reconnect");
 
     let probes: TestResult = async {
         let from = tile(peer.world_spatial().actor_position)?;
@@ -1825,7 +1842,11 @@ async fn logout_peer(
     }.await;
     if let Err(error) = &probes {
         evidence(&format!("E2EF4_GAP S09 {error}"));
-        // An unexpected accepted logout already released this session.
+        // Best effort: an unexpected accepted logout already released this session.
+        match fixture_logout_retrying_busy(&mut peer).await {
+            Ok((_, reply, ..)) => evidence(&format!("E2EF4_OBSERVATION S09 cleanup: {reply}")),
+            Err(error) => evidence(&format!("E2EF4_GAP S09 cleanup: {error}")),
+        }
         return probes;
     }
     return_to_pz(&mut peer, world).await?;
@@ -1874,7 +1895,6 @@ async fn speech(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
 ) -> TestResult {
-    evidence(&format!("E2EF4_GAP S18 {}", platform_admission_gap()));
     use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
     let mut peer = keep_alive(client, connect_character(clients, 0x86, 0)).await?;
     let journey: TestResult = async {
@@ -1950,10 +1970,7 @@ async fn speech(
             break;
         }
     }
-    evidence(
-        "E2EF4_GAP S18 yell-level-premium: need level-eligible yell and both under-level premium states; source:crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:837",
-    );
-    Err(platform_admission_gap())
+    Err("yell-level-premium: need level-eligible yell and both under-level premium states; source:crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:837".into())
 }
 
 fn heard(
@@ -2147,10 +2164,6 @@ pub(super) async fn keep_alive<T>(
     .await
 }
 
-pub(super) fn platform_admission_gap() -> Box<dyn std::error::Error> {
-    "platform-admission: Platform-issued peer and fresh grants unavailable in the reference World harness; source:apps/game-server/src/qualification.rs:2720".into()
-}
-
 #[test]
 fn parked_session_is_serviced_until_operation_completes() -> TestResult {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -2238,8 +2251,14 @@ async fn verify_primary<T>(
     }
 }
 
-fn require_platform_admission(result: TestResult) -> TestResult {
-    result.and_then(|()| Err(platform_admission_gap()))
+pub(super) fn require_platform_admission(result: TestResult) -> TestResult {
+    result.and_then(|()| {
+        if platform_admission_active() {
+            Ok(())
+        } else {
+            Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into())
+        }
+    })
 }
 
 #[cfg(test)]
@@ -2270,8 +2289,13 @@ mod review_regressions {
     }
 
     #[test]
-    fn review_fixture_only_success_cannot_qualify_platform_admission() {
+    fn review_fixture_only_success_cannot_qualify_platform_admission() -> TestResult {
         assert!(require_platform_admission(Ok(())).is_err());
+        tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(with_platform_admission(async {
+                require_platform_admission(Ok(()))
+            }))
     }
 
     #[test]

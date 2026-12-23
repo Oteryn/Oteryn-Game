@@ -3,8 +3,7 @@
 //! inventory views are session-owned and re-encoded with the production encoder (C09/I11 practice).
 use super::*;
 use oteryn_dev_client::client_runtime::npc_shop as runtime;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
-use oteryn_protocol_oteryn::item_view;
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
 use std::collections::BTreeMap;
 
@@ -34,8 +33,7 @@ fn pairs(client: &DevClientSession) -> String {
 
 pub(super) fn encoded(client: &DevClientSession) -> TestResult<Vec<u8>> {
     let inventory = client.inventory().ok_or("inventory absent")?;
-    item_view::encode_character_inventory(inventory)
-        .map_err(|error| format!("inventory encode: {error:?}").into())
+    super::client_row_w15b::encode_inventory(inventory, client.selected_capabilities())
 }
 
 pub(super) fn coin_refs() -> TestResult<[std::num::NonZeroU32; 3]> {
@@ -96,17 +94,6 @@ async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> Te
         .map_err(|error| format!("step=talk-{text} observed=malformed-conversation:{error:?}").into())
 }
 
-fn visible_npc(client: &DevClientSession, npc: &oteryn_world_bundle::npc::Npc) -> Option<EntityRef> {
-    client.world_entities()?.iter().find(|entity| {
-        entity.kind == EntityKind::Npc
-            && npc.placements.iter().any(|placement| {
-                entity.position.x == i32::from(placement.x)
-                    && entity.position.y == i32::from(placement.y)
-                    && entity.position.floor == -i16::from(placement.floor)
-            })
-    }).map(|entity| entity.entity)
-}
-
 pub(super) async fn approach(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -119,7 +106,7 @@ pub(super) async fn approach(
         })
     }).ok_or_else(|| format!("step=walk-npc observed=no-route:{}", npc.key))?;
     walk(client, world, &path).await?;
-    visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key).into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 async fn find_exchange_npc(
@@ -134,7 +121,7 @@ async fn find_exchange_npc(
             continue;
         };
         walk(client, world, &path).await?;
-        let actor = visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key))?;
+        let actor = npc_lookup::live_npc(client, world, npc).await?;
         let greeting = talk(client, actor, "hi").await?;
         attempted.push(format!("{}:hi={:?}", npc.key, greeting.lines));
         let reply = talk(client, actor, "change gold").await?;
@@ -175,7 +162,7 @@ async fn earn_gold(
             continue;
         };
         walk(client, world, &path).await?;
-        let actor = visible_npc(client, npc).ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key))?;
+        let actor = npc_lookup::live_npc(client, world, npc).await?;
         let greeting = talk(client, actor, "hi").await?;
         let trade = talk(client, actor, "trade").await?;
         attempts.push(format!("{}:hi={:?}:trade={:?}", npc.key, greeting.lines, trade.lines));
@@ -263,6 +250,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step=gold-to-platinum observed=reply:{:?},coins:{platinum:?}", reply.lines).into());
     }
     let after_pairs = pairs(&client);
+    capture(
+        "e02-session.txt",
+        super::client_row_w15b::session_capabilities(client.selected_capabilities()).as_bytes(),
+    );
     capture("e02-before.bin", &before_payload);
     capture("e02-after.bin", &encoded(&client)?);
     capture(

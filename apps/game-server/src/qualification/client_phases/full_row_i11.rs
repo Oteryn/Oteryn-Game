@@ -350,10 +350,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step-3_observed=unsupported-use-mutated-inventory".into());
     }
     logout(&mut client).await?;
-    let reloaded = connect_character(clients, 0xb9, 0).await?;
-    if quantity(&reloaded, dough)? != before_dough - 1
-        || quantity(&reloaded, bread)? != before_bread + 1
-    {
+    let mut reloaded = connect_character(clients, 0xb9, 0).await?;
+    let dough_after = quantity(&reloaded, dough)?;
+    let bread_after = quantity(&reloaded, bread)?;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut reloaded).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
+    if dough_after != before_dough - 1 || bread_after != before_bread + 1 {
         return Err("step-4_observed=baked-quantities-not-durable".into());
     }
     Ok(())

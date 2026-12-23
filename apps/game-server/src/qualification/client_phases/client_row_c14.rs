@@ -8,11 +8,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return;
     };
-    if let Err(error) = verdict::observe(capture(clients, Path::new(&path))).await {
-        evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=C14.client status=CAPTURE-WRITE-ERROR evidence={}",
-            error.to_string().replace(['\n', '\r'], " ")
-        ));
+    match verdict::observe(capture(clients, Path::new(&path))).await {
+        Ok(()) => evidence(
+            "e2e_all scenario=C14.client status=CAPTURED evidence=skill-display-and-spell-catalog",
+        ),
+        Err(error) => evidence(&format!(
+            "e2e_all scenario=C14.client status=FAIL evidence={error}"
+        )),
     }
 }
 
@@ -49,6 +51,18 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
         .ok_or("C14 raw spell-catalog snapshot was absent")?
         .payload
         .clone();
+    // A fresh character has neither: without the progression this capture proves nothing.
+    if display.experience == 0 || !catalog.entries.iter().any(|entry| entry.learned) {
+        return Err(verdict::HarnessError::boxed(
+            verdict::Cause::Precondition {
+                name: "earned-progression".into(),
+            },
+            format!(
+                "C14 character shows no earned progression: {}",
+                expected(&display, &catalog.entries).trim_end()
+            ),
+        ));
+    }
 
     std::fs::write(path.join("c14-skill-display.bin"), &reply.payload)?;
     std::fs::write(path.join("c14-spell-catalog.bin"), catalog_payload)?;
@@ -56,6 +70,7 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
         path.join("c14-expected.txt"),
         expected(&display, &catalog.entries),
     )?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

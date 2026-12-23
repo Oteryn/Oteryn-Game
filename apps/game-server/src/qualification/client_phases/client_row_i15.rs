@@ -25,7 +25,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let active = provisioning::item_reference(&provisioning::item_index()?, 3088)?;
-    let mut client = connect_world(clients, 0xb2).await?;
+    let mut client = super::client_row_i05::wear_energy_ring(clients, 0xb2).await?;
     let result: TestResult = async {
         let equipped = client.inventory().ok_or("I15 inventory absent")?.equipment.iter().any(|entry| {
             entry.slot == items::EquipmentSlot::Ring && entry.item.item_definition_ref == active

@@ -69,6 +69,16 @@ pub(super) async fn seed_opening_gold(clients: &SeamClients<'_>) -> TestResult {
     scheduled_expiry::seed_gold(clients).await
 }
 
+/// Add declared bank gold to character `index` for a row that spends it.
+pub(super) async fn deposit_bank_gold(
+    clients: &SeamClients<'_>,
+    index: usize,
+    row: &str,
+    amount: i64,
+) -> TestResult {
+    scheduled_expiry::deposit_gold(clients, index, row, amount).await
+}
+
 pub(super) async fn bank_balance(clients: &SeamClients<'_>, index: usize) -> TestResult<u64> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let amount: i64 = sqlx::query_scalar(
@@ -110,6 +120,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
             definitions.push(row.definition);
         }
+        verdict::Harness::global().progress("market-wares-page");
         if count < 32 {
             break;
         }
@@ -130,6 +141,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("E06 step 2: definition={definition} observed={reply:?}").into());
         }
+        verdict::Harness::global().progress("market-book");
     }
     evidence("E06_CHECK step=2 status=PASS all-advertised-books-accepted");
 

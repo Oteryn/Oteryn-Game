@@ -54,6 +54,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The served rune needs level 15, which the row budget cannot earn.
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_C07_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "C07.full",
+        "level-300-sorcerer",
+        "Fire Field rune level and magic level exceed the row budget",
+    );
+    character_prep::prepare_build(clients, 1, 300, "w09-aid-audit").await?;
     let mut client = connect_world(clients, 0xc7)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
@@ -223,7 +237,7 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oter
     let path = route_to_vendor(tile(client.world_spatial().actor_position)?, npc)
         .ok_or("step=acquire observed=no-route-from-hunting-ground need=compiled-vendor-route")?;
     walk(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|es| es.iter().find(|e| e.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| e.position.x == i32::from(p.x) && e.position.y == i32::from(p.y) && e.position.floor == -i16::from(p.floor)))).map(|e| e.entity).ok_or("step=acquire observed=vendor-not-visible need=npc-entity-delta")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("step=acquire-{text} observed={reply:?} need=Ok").into()); }
@@ -250,7 +264,9 @@ async fn use_rune(client: &mut DevClientSession, reference: std::num::NonZeroU32
 
 async fn inventory_count(client: &mut DevClientSession, reference: std::num::NonZeroU32, expected: u64) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop { for event in client.take_events() { if let SessionEvent::Inventory(delta) = event && quantity(client, reference)? == expected { return Ok(delta.server_sequence); } } if tokio::time::Instant::now() >= deadline { return Err(format!("step=inventory-delta observed={} need={expected}", quantity(client, reference)?).into()); } client.service_liveness(Duration::from_millis(20)).await?; }
+    // The count only changes through a pushed delta. The event itself may already have been
+    // drained by the map-delta wait, so the state is what is awaited.
+    loop { client.take_events(); if quantity(client, reference)? == expected { return Ok(client.last_server_sequence()); } if tokio::time::Instant::now() >= deadline { return Err(format!("step=inventory-delta observed={} need={expected}", quantity(client, reference)?).into()); } client.service_liveness(Duration::from_millis(20)).await?; }
 }
 async fn later_frame(client: &mut DevClientSession) -> TestResult { client.service_liveness(Duration::from_millis(100)).await.map_err(Into::into) }
 fn field_actor_interferes(

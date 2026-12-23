@@ -58,18 +58,126 @@ async fn purchase_journal_stage(url: &str, request_id: &[u8; 16]) -> &'static st
     }
 }
 
+const COSMETIC_CATEGORY: &str = "consumables.blessings";
+const COSMETIC_OFFER: &str = "store:blessing:twist_of_fate";
+
+/// Platform sells no COSMETIC unit (it has no Game-facing entitlement reader), so the
+/// purchase must be refused without a debit or a delivery.
+async fn cosmetic_refusal(client: &mut DevClientSession, url: &str) -> TestResult {
+    let page = catalogue(client, COSMETIC_CATEGORY).await?;
+    let offer = page
+        .offers
+        .iter()
+        .find(|offer| offer.offer_key == COSMETIC_OFFER)
+        .ok_or_else(|| format!("store catalogue missing {COSMETIC_OFFER}"))?;
+    if offer.price == 0 || offer.price > page.total_coins || offer.currency != "TIBIA_COIN" {
+        return Err(format!(
+            "store invalid quote {offer:?}, balance={}",
+            page.total_coins
+        )
+        .into());
+    }
+    // A UUIDv7 distinct from the ITEM purchase, which uses the session id itself.
+    let mut request_id = *client.join_snapshot().game_session_id.as_bytes();
+    request_id[15] ^= 0xff;
+    let result = purchase(client, url, &page, offer, request_id).await?;
+    if !matches!(
+        result,
+        wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::PurchaseDisabled,
+            order_id: None,
+            operation_id: None,
+        }
+    ) {
+        return Err(format!("store expected PurchaseDisabled, observed {result:?}").into());
+    }
+    let after = catalogue(client, COSMETIC_CATEGORY).await?;
+    if after.total_coins != page.total_coins || after.catalog_revision != page.catalog_revision {
+        return Err(format!(
+            "store refused purchase changed quote or balance: before={}/{}, after={}/{}",
+            page.catalog_revision, page.total_coins, after.catalog_revision, after.total_coins
+        )
+        .into());
+    }
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    let delivered: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM store_delivery_receipts WHERE purchase_request_id = $1::uuid)",
+    )
+    .bind(uuid_text(&request_id))
+    .fetch_one(&mut db)
+    .await?;
+    if delivered {
+        return Err("store refused purchase produced a delivery receipt".into());
+    }
+    evidence(&format!(
+        "mechanic=store step=cosmetic-refusal offer={COSMETIC_OFFER} code=PurchaseDisabled debit=0 delivery=none"
+    ));
+    Ok(())
+}
+
+async fn purchase(
+    client: &mut DevClientSession,
+    url: &str,
+    page: &wire::StoreCataloguePage,
+    offer: &wire::StoreOffer,
+    request_id: [u8; 16],
+) -> TestResult<wire::StorePurchaseResult> {
+    let offer_key = offer.offer_key.as_str();
+    let sent = command(
+        client,
+        wire::COMMAND_TYPE_STORE_PURCHASE,
+        wire::encode_purchase_request(&wire::StorePurchaseRequest {
+            purchase_request_id: request_id,
+            offer_key: offer.offer_key.clone(),
+            catalog_revision: page.catalog_revision.clone(),
+            price: offer.price,
+            currency: offer.currency.clone(),
+            requested_name: None,
+        }),
+    )
+    .await;
+    let bytes = match sent {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let stage = purchase_journal_stage(url, &request_id).await;
+            return Err(format!(
+                "store purchase offer={offer_key} journal={stage} failed: {error}"
+            )
+            .into());
+        }
+    };
+    wire::decode_purchase_result(&bytes)
+        .map_err(|error| format!("store purchase decode: {error:?}").into())
+}
+
+/// The ITEM delivery and the COSMETIC refusal are separate checks: each runs and reports.
 pub(super) async fn store(
     client: &mut DevClientSession,
     url: &str,
     world_bundle: bool,
 ) -> TestResult {
-    // The entry-room fixture has no native item definitions. A blessing uses the
-    // same Store debit and receipt path, with a character entitlement as its effect.
-    let (category, offer_key) = if world_bundle {
-        ("consumables.exercise-weapons", "store:exercise-sword")
+    let delivery = if world_bundle {
+        item_delivery(client, url).await
     } else {
-        ("consumables.blessings", "store:blessing:twist_of_fate")
+        // The entry-room fixture has no native item definitions, so no ITEM offer can be
+        // delivered here; the world-bundle run proves ITEM delivery.
+        evidence("mechanic=store step=item-delivery status=not-run needed=native-item-definitions");
+        Ok(())
     };
+    let refusal = cosmetic_refusal(client, url).await;
+    match (delivery, refusal) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) => Err(format!("store item delivery: {error}").into()),
+        (Ok(()), Err(error)) => Err(format!("store cosmetic refusal: {error}").into()),
+        (Err(delivery), Err(refusal)) => Err(format!(
+            "store item delivery: {delivery}; store cosmetic refusal: {refusal}"
+        )
+        .into()),
+    }
+}
+
+async fn item_delivery(client: &mut DevClientSession, url: &str) -> TestResult {
+    let (category, offer_key) = ("consumables.exercise-weapons", "store:exercise-sword");
     let page = catalogue(client, category).await?;
     let offer = page
         .offers
@@ -93,33 +201,9 @@ pub(super) async fn store(
         offer.price
     ));
 
-    // This journey submits exactly one purchase per admitted session.
+    // One ITEM purchase per admitted session.
     let request_id = *client.join_snapshot().game_session_id.as_bytes();
-    let purchase = command(
-        client,
-        wire::COMMAND_TYPE_STORE_PURCHASE,
-        wire::encode_purchase_request(&wire::StorePurchaseRequest {
-            purchase_request_id: request_id,
-            offer_key: offer.offer_key.clone(),
-            catalog_revision: page.catalog_revision.clone(),
-            price: offer.price,
-            currency: offer.currency.clone(),
-            requested_name: None,
-        }),
-    )
-    .await;
-    let bytes = match purchase {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            let stage = purchase_journal_stage(url, &request_id).await;
-            return Err(format!(
-                "store purchase offer={offer_key} journal={stage} failed: {error}"
-            )
-            .into());
-        }
-    };
-    let result = wire::decode_purchase_result(&bytes)
-        .map_err(|error| format!("store purchase decode: {error:?}"))?;
+    let result = purchase(client, url, &page, offer, request_id).await?;
     let (wire::StorePurchaseCode::Accepted, Some(order), Some(operation)) =
         (result.code, result.order_id, result.operation_id)
     else {
@@ -181,16 +265,12 @@ pub(super) async fn store(
                      FROM store_delivery_receipts r JOIN store_receipt_outbox o USING (operation_id)
                      LEFT JOIN game_item_instances i USING (item_instance_id)
                      WHERE r.operation_id = $1::uuid AND r.result = 'COMMITTED'
-                       AND r.purchase_request_id IS NOT DISTINCT FROM $2::uuid",
+                       AND r.purchase_request_id IS NULL",
                 )
                 .bind(&operation_id)
-                .bind((!world_bundle).then(|| uuid_text(&request_id)))
                 .fetch_one(&mut db)
                 .await?;
-            if item.as_deref() != world_bundle.then_some("oteryn:item.tibia.i28552")
-                || entitlement.as_deref()
-                    != (!world_bundle).then_some("store-blessing:oteryn:blessing.twist_of_fate")
-            {
+            if item.as_deref() != Some("oteryn:item.tibia.i28552") || entitlement.is_some() {
                 return Err(
                     format!("store unexpected delivery for operation={operation_id}").into(),
                 );

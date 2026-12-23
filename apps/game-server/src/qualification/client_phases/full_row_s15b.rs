@@ -274,7 +274,8 @@ async fn walk_during_fresh_protection(
     Ok(())
 }
 
-async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+/// Leaves the fight for a protection zone first, so no creature renews the in-fight lock.
+pub(super) async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let refuge = town_action_route(world, from, |at| {
         world

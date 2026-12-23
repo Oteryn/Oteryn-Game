@@ -61,19 +61,33 @@ async fn shelter_from_rope_combat(
         })
         .collect();
     // The shortest route crosses two authored Spider spawn cells. Use the
-    // same-floor path east of the rope mouth with room to pass outside melee.
-    let step = |at, direction| {
-        destination(world, at, direction).filter(|next| {
-            next.floor == landing.floor
-                && spiders
-                    .iter()
-                    .all(|spider| spider.x.abs_diff(next.x).max(spider.y.abs_diff(next.y)) > 2)
-        })
+    // same-floor path that keeps the widest distance from them the map allows.
+    let step = |clearance: u16| {
+        let spiders = &spiders;
+        move |at, direction| {
+            destination(world, at, direction).filter(|next| {
+                next.floor == landing.floor
+                    && spiders.iter().all(|spider| {
+                        spider.x.abs_diff(next.x).max(spider.y.abs_diff(next.y)) >= clearance
+                    })
+            })
+        }
     };
-    let shelter = route_with_landings(landing, |at| is_logout_rest_tile(world, at), |_| true, step)
+    let (clearance, shelter) = [3, 2, 1, 0]
+        .into_iter()
+        .find_map(|clearance| {
+            route_with_landings(
+                landing,
+                |at| is_logout_rest_tile(world, at),
+                |_| true,
+                step(clearance),
+            )
+            .map(|path| (clearance, path))
+        })
         .ok_or("M07 landing has no route to protection")?;
+    let step = step(clearance);
     evidence(&format!(
-        "E2EF1_LOGOUT_SHELTER row=M07 from={landing:?} steps={}",
+        "E2EF1_LOGOUT_SHELTER row=M07 from={landing:?} clearance={clearance} steps={}",
         shelter.len()
     ));
     walk_with_landings(client, &shelter, step).await?;

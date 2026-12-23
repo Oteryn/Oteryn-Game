@@ -4,7 +4,7 @@
 //! payloads (`Session::read_gated_delta`) that the session replay consumes
 //! (`crates/session/src/tests/e2e_s16a.rs`).
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -148,20 +148,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .ok_or("S16a client capture: Oressa unreachable")?;
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Npc
-                    && oressa.placements.iter().any(|place| {
-                        entity.position.x == i32::from(place.x)
-                            && entity.position.y == i32::from(place.y)
-                            && entity.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entity| entity.entity)
-        .ok_or("S16a client capture: Oressa not visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, oressa).await?;
     let mut expected = String::new();
     let mut previous = None;
     let mut failure = None;

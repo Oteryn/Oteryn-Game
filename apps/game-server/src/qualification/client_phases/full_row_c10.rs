@@ -131,7 +131,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let generation = load_world_generation(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let world = &generation.bundle;
-    let mut client = connect_world(clients, 0xca)
+    // Soul conjures start at level 14 and consume a blank rune.
+    character_prep::declare_seeded("C10", "level-14-sorcerer-blank-runes", "conjure for a soul debit");
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_C10_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    character_prep::prepare_build(clients, 1, 14, "c10-soul").await?;
+    let mut client = character_prep::connect_world_with_items(clients, 0xca, &[(3147, 2)])
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
     let spell = soul_spell(&mut client).await?;
@@ -384,7 +390,7 @@ fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan> {
 
 type AuthoredHouse = (u32, String, TilePos);
 
-fn authored_houses() -> TestResult<Vec<AuthoredHouse>> {
+pub(super) fn authored_houses() -> TestResult<Vec<AuthoredHouse>> {
     let mut houses = Vec::new();
     for body in [
         include_str!("../../../../../content/houses/houses-00000-00499.json"),

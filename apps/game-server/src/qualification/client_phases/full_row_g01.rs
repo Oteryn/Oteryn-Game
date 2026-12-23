@@ -1,8 +1,14 @@
 //! G01: house controls in the production session (apps/client feature 0049-house).
 //! 1. Admit the node-boot character; require the HOUSE capability in the negotiated session.
-//! 2. Drive the native house panel (`client_ui::house`) and find the served owned row.
-//! 3. Set the guest list through the panel and re-query to prove the ACL revision advances.
-//! 4. Log out, freshly admit, re-query and require the durable ACL revision/ownership to agree.
+//! 2. Drive the native house panel (`client_ui::house`) and find the served owned row,
+//!    following the catalogue cursor.
+//! 3. Set the guest list, the subowner list and the entrance door list through the panel; each
+//!    must advance the ACL revision served by the catalogue.
+//! 4. Schedule a move-out two days ahead, require it in the catalogue, then cancel it.
+//! 5. Log out, freshly admit, re-query and require the durable ACL revision/ownership to agree.
+//!
+//! The row still ends FAIL: kick and leave need a second character inside the house runtime,
+//! and bidding needs an auctionable house.
 //!
 //! The disposable qualification database starts this journey with the authored house settled.
 use super::*;
@@ -16,15 +22,14 @@ use sqlx::Connection;
 
 pub(super) const HOUSE: &str = "oteryn:content.house.upper_swamp_lane_4";
 
+const NEEDED: &str = "needed:kick-and-leave-driver-inside-the-house-and-auctionable-house-bid;proven=guests,subowners,door,move-out";
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(75), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(())) => (
-            "PASS",
-            "house-controls-durable-after-fresh-admission".to_owned(),
-        ),
+        Ok(Ok(())) => ("FAIL", NEEDED.to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
     };
@@ -48,6 +53,106 @@ async fn send(
     let reply = raw_feature::send(client.session_mut(), &command).await?;
     panel.apply(&command, &reply);
     Ok(reply)
+}
+
+/// Send one panel control and require the server to apply it.
+async fn control(
+    client: &mut DevClientSession,
+    panel: &mut panel_ui::Panel,
+    step: &str,
+    action: &Action,
+) -> TestResult {
+    let reply = send(client, panel, Some(action), false).await?;
+    let (disposition, _) = house::result(&reply.payload)?;
+    if reply.status != CommandStatus::Accepted
+        || disposition != oteryn_protocol_oteryn::house::HouseDisposition::Ok as u64
+    {
+        return Err(format!("step={step} observed={:?}/{disposition}", reply.status).into());
+    }
+    Ok(())
+}
+
+/// Subowner and door lists, then a scheduled and cancelled move-out. Returns the last
+/// ACL revision.
+async fn other_controls(
+    client: &mut DevClientSession,
+    panel: &mut panel_ui::Panel,
+    guest: [u8; 16],
+    mut revision: u64,
+) -> TestResult<u64> {
+    // The authored door beside the entrance, on the positive wire floor.
+    let door = |revision| Action::Door {
+        x: 32360,
+        y: 32253,
+        floor: 7,
+        revision,
+        members: vec![guest],
+    };
+    for step in ["set-subowners", "set-door"] {
+        let action = if step == "set-door" {
+            door(revision)
+        } else {
+            Action::Subowners(vec![guest])
+        };
+        control(client, panel, step, &action).await?;
+        let served = find_house(client, panel).await?;
+        revision = served.filter(|served| *served > revision).ok_or_else(|| {
+            format!("step={step} observed=acl:{served:?};needed=above-{revision}")
+        })?;
+    }
+    let due = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis(),
+    )? + 2 * 86_400_000;
+    control(client, panel, "move-out", &Action::Notice(due)).await?;
+    let scheduled = find_house(client, panel)
+        .await
+        .map(|_| panel.page.rows.get(panel.index).and_then(|row| row.notice));
+    // Cancel before judging, so a failed check leaves no pending move-out for later rows.
+    control(client, panel, "cancel-move-out", &Action::Cancel).await?;
+    let scheduled = scheduled?;
+    if scheduled != Some(due) {
+        return Err(format!("step=move-out observed={scheduled:?};needed={due}").into());
+    }
+    let after = find_house(client, panel).await?;
+    let notice = panel.page.rows.get(panel.index).and_then(|row| row.notice);
+    if notice.is_some() {
+        return Err(format!("step=cancel-move-out observed={notice:?};needed=none").into());
+    }
+    after.ok_or_else(|| "step=cancel-move-out observed=house-not-served".into())
+}
+
+/// Reads the town catalogue page by page until the authored house is served as owned, leaves
+/// the panel selected on it and returns its ACL revision.
+async fn find_house(
+    client: &mut DevClientSession,
+    panel: &mut panel_ui::Panel,
+) -> TestResult<Option<u64>> {
+    let mut next = false;
+    loop {
+        let previous = panel.page.cursor.clone();
+        let reply = send(client, panel, None, next).await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(format!("step=catalogue observed={:?}", reply.status).into());
+        }
+        let found = panel
+            .page
+            .rows
+            .iter()
+            .position(|row| row.house == HOUSE && row.owned);
+        if let Some(index) = found {
+            panel.index = index;
+            return Ok(Some(panel.page.rows[index].acl_revision));
+        }
+        if panel.page.cursor.is_none() {
+            return Ok(None);
+        }
+        if next && panel.page.cursor == previous {
+            return Err("step=catalogue observed=cursor-did-not-advance".into());
+        }
+        next = true;
+    }
 }
 
 pub(super) fn authored_house() -> TestResult<serde_json::Value> {
@@ -179,17 +284,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .as_str()
         .ok_or("house fixture town")?;
     panel.town = town.into();
-    let query = send(&mut client, &mut panel, None, false).await?;
-    if query.status != CommandStatus::Accepted {
-        return Err(format!("step=catalogue observed={:?}", query.status).into());
-    }
-    panel.index = panel
-        .page
-        .rows
-        .iter()
-        .position(|row| row.house == HOUSE && row.owned)
+    let before = find_house(&mut client, &mut panel)
+        .await?
         .ok_or("step=catalogue observed=authored-house-not-served-as-owned")?;
-    let before = panel.page.rows[panel.index].acl_revision;
     evidence("G01_CHECK step=served-ownership status=PASS");
     let reply = send(
         &mut client,
@@ -209,15 +306,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    send(&mut client, &mut panel, None, false).await?;
-    if !panel
-        .page
-        .rows
-        .iter()
-        .any(|row| row.house == HOUSE && row.owned && row.acl_revision == revision)
-    {
+    if find_house(&mut client, &mut panel).await? != Some(revision) {
         return Err("step=set-guests observed=acl-revision-missing-from-catalogue".into());
     }
+    let revision = other_controls(&mut client, &mut panel, guest, revision).await?;
     let (result, detail, _, _) = logout_once(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
@@ -227,13 +319,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut again = panel_ui::Panel::default();
     again.admitted(*world.as_bytes(), fresh.selected_capabilities());
     again.town = town.into();
-    send(&mut fresh, &mut again, None, false).await?;
-    let durable = again
-        .page
-        .rows
-        .iter()
-        .find(|row| row.house == HOUSE && row.owned)
-        .map(|row| row.acl_revision);
+    let durable = find_house(&mut fresh, &mut again).await?;
     let (result, detail, _, _) = fixture_logout_retrying_busy(&mut fresh).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());

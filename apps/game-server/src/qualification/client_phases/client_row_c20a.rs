@@ -80,6 +80,8 @@ fn stats_panel<S: SessionStream>(session: &Session<S>) -> CyclopediaCharacterPan
             vocation: capabilities.contains(&wire::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
             death_details: capabilities.contains(&wire::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1),
         },
+        movement_speed_selected: general_stats::Selection::from_capabilities(capabilities)
+            .movement_speed,
         ..Default::default()
     }
 }
@@ -126,6 +128,15 @@ async fn capture_journey(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C20A_CLIENT_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let directory =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20a capture directory missing")?;
     let directory = Path::new(&directory);
@@ -374,9 +385,9 @@ async fn capture_journey(
     let encounter_idle_end = encounter_wire.inbound_len()?;
     let after_payload = stats(client.session_mut(), &mut stats_view, AFTER).await?;
     // The registered client replay reads the two GeneralStats payloads and their values.
-    let vocation = general_stats::selected(&client);
-    general_stats::record_selection("c20a-before.bin", &before_payload, vocation)?;
-    general_stats::record_selection("c20a-after.bin", &after_payload, vocation)?;
+    let selection = general_stats::selected(&client);
+    general_stats::record_selection("c20a-before.bin", &before_payload, selection)?;
+    general_stats::record_selection("c20a-after.bin", &after_payload, selection)?;
     std::fs::write(directory.join("c20a-before.bin"), &before_payload)?;
     std::fs::write(directory.join("c20a-after.bin"), &after_payload)?;
     std::fs::write(

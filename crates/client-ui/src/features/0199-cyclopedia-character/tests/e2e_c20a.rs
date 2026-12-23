@@ -64,6 +64,7 @@ fn e2e_c20a_replays_death_experience_payloads() -> Result<(), Box<dyn std::error
         selected: true,
         tab: CharacterTab::GeneralStats,
         extensions: selections[0].extensions,
+        movement_speed_selected: selections[0].movement_speed,
         ..Default::default()
     };
     apply(&mut panel, before, 1)?;
@@ -72,6 +73,7 @@ fn e2e_c20a_replays_death_experience_payloads() -> Result<(), Box<dyn std::error
     assert!(visible.contains(&format!("Experience: {before_xp}")));
     assert!(visible.contains(&format!("Level: {before_level}")));
     panel.extensions = selections[1].extensions;
+    panel.movement_speed_selected = selections[1].movement_speed;
     apply(&mut panel, after, 2)?;
     selection::check(&panel, selections[1]);
     let visible = panel.result.as_deref().ok_or("missing after view")?;

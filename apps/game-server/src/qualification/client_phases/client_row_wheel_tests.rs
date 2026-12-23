@@ -399,7 +399,9 @@ async fn exchange(n02: bool, resource_reply: ResourceReply) -> TestResult {
                 let mut session = connect(&capture_capabilities()).await?;
                 client_row_p07::capture_journey(&mut session, &capture, &diagnostic).await
             } else {
-                client_row_p06::capture_journey(connect, |session| session, &capture, &diagnostic).await
+                client_row_p06::capture_journey(connect, |session| session, &capture, &diagnostic)
+                    .await
+                    .map(|(_, expected)| expected)
             }
         },
         peer(server, fresh_server, n02, resource_reply),

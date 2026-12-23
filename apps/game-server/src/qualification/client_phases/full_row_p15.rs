@@ -97,20 +97,26 @@ async fn command(
             &payload,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "server command status={:?}; need=accepted exercise reply",
-            reply.status
-        )
-        .into());
-    }
-    decode_result(&reply.payload).ok_or_else(|| {
+    let decoded = decode_result(&reply.payload).ok_or_else(|| {
         format!(
             "malformed training reply={:?}; need=TrainingResult",
             reply.payload
         )
-        .into()
-    })
+    })?;
+    // A refusal is a rejected command that carries the inert result.
+    let expected = if decoded == wire::TrainingResult::REFUSED {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if reply.status != expected {
+        return Err(format!(
+            "server command status={:?}; need={expected:?} exercise reply",
+            reply.status
+        )
+        .into());
+    }
+    Ok(decoded)
 }
 
 fn push_varint(out: &mut Vec<u8>, mut value: u64) {
@@ -367,11 +373,9 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
         .into());
     }
     verdict.pass(5, stopped);
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout reply refused; need=accepted durable save".into());
-    }
+    full_row_p05::logout_after_combat(&mut client)
+        .await
+        .map_err(|error| format!("logout={error}; need=accepted durable save"))?;
     drop(client);
     let mut client = connect_character(clients, 0xb6, 0).await?;
     let (weapon, _, _) = carried_weapon(&client)?;
@@ -394,8 +398,7 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
         );
     }
     verdict.pass(6, restored);
-    let _ = client.session_mut().logout().await?;
-    Ok(())
+    full_row_p05::logout_after_combat(&mut client).await
 }
 
 #[cfg(test)]

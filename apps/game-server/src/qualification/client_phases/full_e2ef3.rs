@@ -274,13 +274,14 @@ async fn open_backpack(client: &mut oteryn_dev_client::DevClientSession) -> Test
         .and_then(|inventory| inventory.main_backpack)
         .ok_or("E2EF3 backpack missing")?;
     request_container_open(client, backpack.handle).await?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(
             tree::STATE_DOMAIN_CONTAINER_VIEWS,
             tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
+        ),
+    )
+    .await??;
     let views = selected_container_views(client.selected_capabilities(), &delta.payload)
         .map_err(|error| format!("container delta: {error:?}"))?;
     let view = views

@@ -26,6 +26,8 @@ mod mp;
 #[path = "quest_sweep.rs"]
 mod quest_sweep;
 pub(in crate::qualification) use mp::legacy_d150;
+#[path = "npc_lookup.rs"]
+mod npc_lookup;
 #[path = "npc_sweep.rs"]
 mod npc_sweep;
 
@@ -79,6 +81,8 @@ include!("client_row_i13_mount.rs");
 include!("client_row_i14_mount.rs");
 include!("client_row_i15_mount.rs");
 include!("client_row_i16_mount.rs");
+include!("client_row_i17_mount.rs");
+include!("client_row_i18_mount.rs");
 include!("client_row_m01_mount.rs");
 include!("client_row_m02_mount.rs");
 include!("client_row_m03_mount.rs");
@@ -121,6 +125,7 @@ include!("client_row_p09_mount.rs");
 include!("client_row_p10_mount.rs");
 include!("client_row_p11_mount.rs");
 include!("client_row_p12a_mount.rs");
+include!("client_row_p12b_mount.rs");
 include!("client_row_p12c_mount.rs");
 include!("client_row_p13_mount.rs");
 include!("client_row_p14_mount.rs");
@@ -131,6 +136,7 @@ include!("client_row_p18_mount.rs");
 include!("client_row_p19_mount.rs");
 include!("client_row_p20_mount.rs");
 include!("client_row_p21_mount.rs");
+include!("client_row_p22_mount.rs");
 include!("client_row_p23c_mount.rs");
 include!("client_row_s01_mount.rs");
 include!("client_row_s02_mount.rs");
@@ -155,6 +161,14 @@ include!("client_row_s08_mount.rs");
 include!("client_row_s13c_mount.rs");
 include!("client_row_s13b_mount.rs");
 include!("client_row_s13a_mount.rs");
+include!("client_row_s14a_mount.rs");
+include!("client_row_s14b_mount.rs");
+include!("client_row_s14c_mount.rs");
+include!("client_row_s15a_mount.rs");
+include!("client_row_s17a_mount.rs");
+include!("client_row_s17b_mount.rs");
+include!("client_row_s17c_mount.rs");
+include!("client_row_s19_mount.rs");
 include!("client_row_s15b_mount.rs");
 include!("client_row_s04c_mount.rs");
 include!("client_row_s07_mount.rs");
@@ -172,10 +186,15 @@ include!("client_row_w17_mount.rs");
 include!("client_row_w19a_mount.rs");
 include!("client_row_w20a_mount.rs");
 include!("client_row_w20b_mount.rs");
+include!("client_row_w21_mount.rs");
 include!("client_row_w22a_mount.rs");
 include!("client_row_w22b_mount.rs");
 include!("client_row_w23_mount.rs");
 include!("client_row_w24_mount.rs");
+include!("client_row_w_world_mount.rs");
+include!("client_row_w_npc_mount.rs");
+include!("client_row_w_panels_mount.rs");
+include!("client_row_w_use_mount.rs");
 include!("client_row_n07a_mount.rs");
 include!("client_row_n07b_mount.rs");
 include!("client_row_n07c_mount.rs");
@@ -346,6 +365,8 @@ include!("native_content.rs");
 mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
+#[path = "pvp_fixture.rs"]
+mod pvp_fixture;
 include!("quest_journal.rs");
 #[path = "spatial_basis.rs"]
 mod spatial_basis;
@@ -1246,6 +1267,8 @@ pub(super) async fn journeys(
         ChannelId::decode(&clients.channel)?,
     )?;
     let world = &generation.bundle;
+    // Parses the creature catalogue now, before any session is admitted.
+    creature_sweep::display_name("oteryn:creature.rat")?;
     evidence(&format!(
         "world_loader state=booted duration_ms={} start={TOWN:?}",
         started.elapsed().as_millis()
@@ -1259,6 +1282,9 @@ pub(super) async fn journeys(
         let [_, _, sweep] = extra_world_fixtures(clients, packet_clients).await?;
         return interaction_sweep::run(&sweep.clients(clients), world, &bytes).await;
     }
+    // A fixture left behind between groups fails the stage at its end, after
+    // the rows that do not need it had their turn.
+    let mut packets_released: TestResult = Ok(());
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;
@@ -1286,7 +1312,7 @@ pub(super) async fn journeys(
         mod full_e2ef6;
         let verified_deaths = include!("full_e2ef6_mount.rs");
         if groups.runs("rows") {
-            release_row_characters(clients).await?;
+            packets_released = packets_released.and(all_characters_released(clients).await);
             if e2e_row_selected(1) {
                 verdict::indexed("C03.full", async {
                     full_row_c03::run_packet(clients).await;
@@ -1310,6 +1336,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(4) {
+                // Requires current Premium.
                 verdict::indexed("C06.full", async {
                     full_row_c06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1317,6 +1344,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(5) {
+                // Requires current Premium.
                 verdict::indexed("C02.full", async {
                     full_row_c02::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1380,20 +1408,10 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(14) {
-                character_prep::indexed_with_position_restore(
-                    "W23.full",
-                    clients,
-                    1,
-                    async |fixture| full_row_w23::run_packet(clients, fixture).await,
-                )
-                .await?;
+                full_row_w23::run_packet("W23.full", clients).await;
             }
             if e2e_row_selected(15) {
-                verdict::indexed("W15d.full", async {
-                    full_row_w15d::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w15d::run_packet("W15d.full", clients).await;
             }
             if e2e_row_selected(16) {
                 character_prep::indexed_with_position_restore(
@@ -1402,7 +1420,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w15a::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(17) {
                 character_prep::indexed_with_position_restore(
@@ -1411,7 +1429,7 @@ pub(super) async fn journeys(
                     W10_CHARACTER,
                     async |fixture| full_row_w10::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(18) {
                 verdict::indexed("W08.full", async {
@@ -1442,7 +1460,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(22) {
-                full_row_w11::run_packet("W11.full", clients).await?;
+                full_row_w11::run_packet("W11.full", clients).await;
             }
             if e2e_row_selected(23) {
                 verdict::indexed("W05a.full", async {
@@ -1452,11 +1470,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(24) {
-                verdict::indexed("W03.full", async {
-                    full_row_w03::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w03::run_packet("W03.full", clients).await;
             }
             if e2e_row_selected(25) {
                 verdict::indexed("W01a.full", async {
@@ -1510,6 +1524,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(32) {
+                // Requires current Premium.
                 verdict::indexed("P07.full", async {
                     full_row_p07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1530,14 +1545,10 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w16::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(35) {
-                verdict::indexed("W13.full", async {
-                    full_row_w13::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w13::run_packet("W13.full", clients).await;
             }
             if e2e_row_selected(36) {
                 // Requires current Premium.
@@ -1554,7 +1565,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w05c::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(38) {
                 verdict::indexed("W04.full", async {
@@ -1564,13 +1575,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(39) {
-                character_prep::indexed_with_position_restore(
-                    "W02.full",
-                    clients,
-                    1,
-                    async |fixture| full_row_w02::run_packet(clients, fixture).await,
-                )
-                .await?;
+                full_row_w02::run_packet("W02.full", clients).await;
             }
             if e2e_row_selected(40) {
                 verdict::indexed("W01c.full", async {
@@ -1726,6 +1731,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(61) {
+                // Requires current Premium.
                 verdict::indexed("P02.full", async {
                     full_row_p02::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1733,6 +1739,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(62) {
+                // Requires current Premium.
                 verdict::indexed("P01.full", async {
                     full_row_p01::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1790,6 +1797,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(70) {
+                // Requires current Premium.
                 verdict::indexed("M11b.full", async {
                     full_row_m11b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1818,6 +1826,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(74) {
+                // Requires current Premium.
                 verdict::indexed("C17b.full", async {
                     full_row_c17b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1825,6 +1834,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(75) {
+                // Requires current Premium.
                 verdict::indexed("C10.full", async {
                     full_row_c10::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1866,7 +1876,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_m10::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(81) {
                 verdict::indexed("M09.full", async {
@@ -1890,6 +1900,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(84) {
+                // Requires current Premium.
                 verdict::indexed("C08.full", async {
                     full_row_c08::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1897,16 +1908,25 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(85) {
-                full_e2ef19::run_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("S04b.full", async {
+                    full_e2ef19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(86) {
-                full_e2ef18::run_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("C14.full", async {
+                    full_e2ef18::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(87) {
-                full_e2ef20::run_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("E02.full", async {
+                    full_e2ef20::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(88) {
                 verdict::indexed("C01.client", async {
@@ -1923,6 +1943,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(90) {
+                // Requires current Premium.
                 verdict::indexed("C03.client", async {
                     client_row_c03::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1951,8 +1972,11 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(227) {
-                client_row_c07::run_client_packet(clients).await;
-                release_row_characters(clients).await?;
+                verdict::indexed("C07.client", async {
+                    client_row_c07::run_client_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(94) {
                 verdict::indexed("C09.client", async {
@@ -1983,6 +2007,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(98) {
+                // Requires current Premium.
                 verdict::indexed("C13.client", async {
                     client_row_c13::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2017,7 +2042,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| client_row_c16b::run_packet(clients, world, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(103) {
                 verdict::indexed("C16c.client", async {
@@ -2034,6 +2059,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(105) {
+                // Requires current Premium.
                 verdict::indexed("C17a.client", async {
                     client_row_c17a::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2041,6 +2067,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(106) {
+                // Requires current Premium.
                 verdict::indexed("C17b.client", async {
                     client_row_c17b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2048,6 +2075,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(107) {
+                // Requires current Premium.
                 verdict::indexed("C17d.client", async {
                     client_row_c17d::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2069,6 +2097,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(228) {
+                // Requires current Premium.
                 verdict::indexed("C20a.client", async {
                     client_row_c20a::run_packet(clients, world, &metadata.spawns).await;
                     release_row_characters(clients).await
@@ -2305,6 +2334,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(139) {
+                // Requires current Premium.
                 verdict::indexed("M11b.client", async {
                     client_row_m11b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2375,6 +2405,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(149) {
+                // Requires current Premium.
                 verdict::indexed("E05.client", async {
                     client_row_e05::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2382,6 +2413,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(150) {
+                // Requires current Premium.
                 verdict::indexed("E06.client", async {
                     client_row_e06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2445,6 +2477,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(159) {
+                // Requires current Premium.
                 verdict::indexed("P04.client", async {
                     client_row_p04::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2487,6 +2520,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(165) {
+                // Requires current Premium.
                 verdict::indexed("P10.client", async {
                     client_row_p10::run_packet(clients, world).await;
                     release_row_characters(clients).await
@@ -2524,6 +2558,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(170) {
+                // Requires current Premium.
                 verdict::indexed("P14.client", async {
                     client_row_p14::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2544,7 +2579,7 @@ pub(super) async fn journeys(
                     0,
                     async |fixture| client_row_p16::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(173) {
                 verdict::indexed("P17.client", async {
@@ -2760,6 +2795,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(203) {
+                // Requires current Premium.
                 verdict::indexed("S04c.client", async {
                     client_row_s04c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2837,10 +2873,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(214) {
-                verdict::indexed("W16.client", async {
-                    client_row_w16::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
+                // Requires current Premium.
+                character_prep::indexed_with_position_restore(
+                    "W16.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_w16::run_packet(clients, fixture).await,
+                )
                 .await;
             }
             if e2e_row_selected(215) {
@@ -2931,16 +2970,12 @@ pub(super) async fn journeys(
         if groups.runs("f5") {
             full_e2ef5::run(clients, world).await;
         }
-        for index in 0..clients.accounts.len() {
-            wait_character_released(clients, index).await?;
-        }
+        packets_released = packets_released.and(all_characters_released(clients).await);
         if groups.runs("f4") {
             include!("full_e2ef4_mount.rs");
         }
         // F4 can drop its socket; require terminal release before the next journey.
-        for index in 0..clients.accounts.len() {
-            wait_character_released(clients, index).await?;
-        }
+        packets_released = packets_released.and(all_characters_released(clients).await);
         if groups.runs("rows") {
             if e2e_row_selected(233) {
                 verdict::indexed("G01.full", async {
@@ -2950,8 +2985,9 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(234) {
+                // Requires current Premium.
                 verdict::indexed("G02.full", async {
-                    full_row_g02::run_packet(clients).await;
+                    full_row_g02::run_packet(clients, world, &metadata.npcs).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -3140,10 +3176,12 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(261) {
-                verdict::indexed("G29.full", async {
-                    full_row_g29::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
+                character_prep::indexed_with_position_restore(
+                    "G29.full",
+                    clients,
+                    0,
+                    async |fixture| full_row_g29::run_packet(clients, fixture).await,
+                )
                 .await;
             }
             if e2e_row_selected(262) {
@@ -3230,7 +3268,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_i17d::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(274) {
                 verdict::indexed("I18a.full", async {
@@ -3254,6 +3292,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(277) {
+                // Requires current Premium.
                 verdict::indexed("I19.full", async {
                     full_row_i19::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3289,6 +3328,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(282) {
+                // Requires current Premium.
                 verdict::indexed("P22d.full", async {
                     full_row_p22d::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3394,6 +3434,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(297) {
+                // Requires current Premium.
                 verdict::indexed("W09.full", async {
                     full_row_w09::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3402,7 +3443,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(298) {
                 // Requires current Premium.
-                full_row_w15c::run_packet("W15c.full", clients).await?;
+                full_row_w15c::run_packet("W15c.full", clients).await;
             }
             if e2e_row_selected(299) {
                 verdict::indexed("W19b.full", async {
@@ -3418,7 +3459,7 @@ pub(super) async fn journeys(
                     1,
                     async |fixture| full_row_w19c::run_packet(clients, fixture).await,
                 )
-                .await?;
+                .await;
             }
             if e2e_row_selected(301) {
                 verdict::indexed("W19d.full", async {
@@ -3435,11 +3476,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(303) {
-                verdict::indexed("W21.full", async {
-                    full_row_w21::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w21::run_packet("W21.full", clients).await;
             }
             if e2e_row_selected(304) {
                 verdict::indexed("G37.full", async {
@@ -3456,20 +3493,253 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(306) {
+                // Requires current Premium.
                 verdict::indexed("E04.client", async {
                     client_row_e04::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
+            if e2e_row_selected(307) {
+                verdict::indexed("I17a.client", async {
+                    client_row_i17::run_row(clients, client_row_i17::Row::Carried).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(308) {
+                verdict::indexed("I17b.client", async {
+                    client_row_i17::run_row(clients, client_row_i17::Row::Toggle).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(309) {
+                verdict::indexed("I17c.client", async {
+                    client_row_i17::run_row(clients, client_row_i17::Row::Hands).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(310) {
+                verdict::indexed("I17d.client", async {
+                    client_row_i17::run_row(clients, client_row_i17::Row::Jewelry).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(311) {
+                verdict::indexed("I18a.client", async {
+                    client_row_i18::run_row(clients, client_row_i18::Row::Walk).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(312) {
+                verdict::indexed("I18b.client", async {
+                    client_row_i18::run_row(clients, client_row_i18::Row::Transfer).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(313) {
+                verdict::indexed("I18c.client", async {
+                    client_row_i18::run_row(clients, client_row_i18::Row::Parent).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(314) {
+                verdict::indexed("I19.client", async {
+                    client_row_i18::run_row(clients, client_row_i18::Row::Recipes).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(315) {
+                verdict::indexed("P12b.client", async {
+                    client_row_p12b::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(316) {
+                verdict::indexed("P22a.client", async {
+                    client_row_p22::run_row(clients, client_row_p22::Row::Membership).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(317) {
+                verdict::indexed("P22b.client", async {
+                    client_row_p22::run_row(clients, client_row_p22::Row::KillGate).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(318) {
+                verdict::indexed("P22c.client", async {
+                    client_row_p22::run_row(clients, client_row_p22::Row::Persistence).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(319) {
+                verdict::indexed("P22d.client", async {
+                    client_row_p22::run_row(clients, client_row_p22::Row::LiveRefresh).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(320) {
+                verdict::indexed("S14a.client", async {
+                    client_row_s14a::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(321) {
+                verdict::indexed("S14b.client", async {
+                    client_row_s14b::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(322) {
+                verdict::indexed("S14c.client", async {
+                    client_row_s14c::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(323) {
+                verdict::indexed("S15a.client", async {
+                    client_row_s15a::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(324) {
+                verdict::indexed("S17a.client", async {
+                    client_row_s17a::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(325) {
+                verdict::indexed("S17b.client", async {
+                    client_row_s17b::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(326) {
+                verdict::indexed("S17c.client", async {
+                    client_row_s17c::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(327) {
+                verdict::indexed("S19.client", async {
+                    client_row_s19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(328) {
+                verdict::indexed("W07.client", async {
+                    client_row_w_use::run_w07(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(329) {
+                verdict::indexed("W19b.client", async {
+                    client_row_w_use::run_w19b(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(330) {
+                verdict::indexed("W19d.client", async {
+                    client_row_w_use::run_w19d(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(331) {
+                verdict::indexed("W19e.client", async {
+                    client_row_w_use::run_w19e(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(332) {
+                verdict::indexed("W05d.client", async {
+                    client_row_w_panels::run_w05d(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(333) {
+                verdict::indexed("W08.client", async {
+                    client_row_w_panels::run_w08(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(334) {
+                client_row_w21::run_packet("W21.client", clients).await;
+            }
+            if e2e_row_selected(335) {
+                character_prep::indexed_with_position_restore(
+                    "W19c.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_w_npc::run_w19c(clients, fixture).await,
+                )
+                .await;
+            }
+            if e2e_row_selected(336) {
+                // Requires current Premium.
+                character_prep::indexed_with_position_restore(
+                    "W15c.client",
+                    clients,
+                    1,
+                    async |fixture| client_row_w_npc::run_w15c(clients, fixture).await,
+                )
+                .await;
+            }
+            if e2e_row_selected(337) {
+                verdict::indexed("W06.client", async {
+                    client_row_w_world::run_w06(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(338) {
+                verdict::indexed("W09.client", async {
+                    client_row_w_world::run_w09(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(339) {
+                verdict::indexed("W18.client", async {
+                    client_row_w_world::run_w18(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
         }
-        for index in 0..clients.accounts.len() {
-            wait_character_released(clients, index).await?;
+        packets_released = packets_released.and(all_characters_released(clients).await);
+        if packets_released.is_ok() {
+            evidence(&format!(
+                "world_fixture role=packets phase=terminal_release accounts={}",
+                clients.accounts.len()
+            ));
         }
-        evidence(&format!(
-            "world_fixture role=packets phase=terminal_release accounts={}",
-            clients.accounts.len()
-        ));
     }
     let mp_selected = groups.runs("mp");
     let sweep_selected = groups.runs("creature_sweep")
@@ -3478,41 +3748,78 @@ pub(super) async fn journeys(
     let npc_selected = groups.opted_in("npc_sweep");
     let quest_selected = groups.runs("quest_sweep")
         && std::env::var("NODE_BOOT_E2E_ONLY").is_ok_and(|list| !list.trim().is_empty());
+    // A failed sweep fails the stage at its end; the other groups still run.
+    let mut sweeps: TestResult = Ok(());
+    let mut swept = |group: &str, result: TestResult| {
+        if let Err(error) = &result {
+            evidence(&format!("e2e_groups {group}=failed error={error}"));
+        }
+        if sweeps.is_ok() {
+            sweeps = result;
+        }
+    };
     if mp_selected || sweep_selected || interaction_selected || npc_selected || quest_selected {
-        let [mp_first, mp_second, sweep] = extra_world_fixtures(clients, packet_clients).await?;
-        if sweep_selected {
-            creature_sweep::run(&sweep.clients(clients), world, &generation.rewards).await?;
-        }
-        if interaction_selected {
-            interaction_sweep::run(&sweep.clients(clients), world, &bytes).await?;
-        }
-        if npc_selected {
-            npc_sweep::run(&sweep.clients(clients), world).await?;
-        }
-        if quest_selected {
-            quest_sweep::run(&sweep.clients(clients), world, &metadata.npcs).await?;
-        }
-        if mp_selected {
-            mp::run(
-                &mp_first.clients(clients),
-                &mp_second.clients(clients),
-                world,
-                &metadata.manifest.subareas,
-            )
-            .await;
+        match extra_world_fixtures(clients, packet_clients).await {
+            Err(error) => swept("extra_fixtures", Err(error)),
+            Ok([mp_first, mp_second, sweep]) => {
+                let sweep = sweep.clients(clients);
+                if sweep_selected {
+                    swept(
+                        "creature_sweep",
+                        creature_sweep::run(&sweep, world, &generation.rewards).await,
+                    );
+                }
+                if interaction_selected {
+                    swept(
+                        "interaction_sweep",
+                        interaction_sweep::run(&sweep, world, &bytes).await,
+                    );
+                }
+                if npc_selected {
+                    swept("npc_sweep", npc_sweep::run(&sweep, world).await);
+                }
+                if quest_selected {
+                    swept(
+                        "quest_sweep",
+                        quest_sweep::run(&sweep, world, &metadata.npcs).await,
+                    );
+                }
+                if mp_selected {
+                    mp::run(
+                        &mp_first.clients(clients),
+                        &mp_second.clients(clients),
+                        world,
+                        &metadata.manifest.subareas,
+                    )
+                    .await;
+                }
+            }
         }
     }
     // The core/profile pair has not inherited packet movement, loot or death.
     if !groups.runs("core") {
         evidence("e2e_groups core=skipped");
-        return Ok(());
+        return packets_released.and(sweeps);
     }
     let profile_result = profile_journey(clients, world, &bytes, &metadata.spawns).await;
     if let Err(error) = &profile_result {
         evidence(&format!("world_profile state=failed error={error}"));
         // The profile peer can still occupy the cell used by core's saved-position check.
         wait_character_released(clients, 0).await?;
+        // An aborted journey leaves the character where it stood, or at the default home when it
+        // died there; neither need have a walking route to town. The failure is already recorded.
+        place_released_in_town(clients, 0).await?;
     }
+    // The core character starts with one quest, so its journal check compares stored state.
+    let started_quest = match quest_sweep::seed_started_quest(clients, 1, CORE_QUEST).await {
+        Ok(index) => Some(index),
+        Err(error) => {
+            evidence(&format!(
+                "world_fixture role=core phase=seed_quest error={error}"
+            ));
+            None
+        }
+    };
     let mut client = connect_world(clients, 0x71).await?;
     for capability in [17, 18, 151, 152, 153, 179, 230] {
         if !client.selected_capabilities().contains(&capability) {
@@ -3539,56 +3846,180 @@ pub(super) async fn journeys(
         format!("required core has no return route to town: from={from:?} to={TOWN:?}")
     })?;
     walk(&mut client, world, &back).await?;
-    client = character_core(client, clients, world).await?;
+    client = character_core(client, clients, world, started_quest).await?;
     client = include!("full_e2ef3_registration.rs");
     client = floor_journey(client, clients, world).await?;
-    client_guild::guild(&mut client).await?;
-    client_party::party(&mut client).await?;
-    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
-    let buddy: String = sqlx::query_scalar(
-        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-    )
-    .bind(clients.characters[0].as_slice())
-    .fetch_one(&mut connection)
-    .await?;
-    client_vip::add(&mut client, &buddy).await?;
-    client_player_trade::pair(&mut client, clients).await?;
-    client_prey::prey(&mut client).await?;
-    client_task_board::task_board(&mut client).await?;
-    client_imbue::imbue(&mut client).await?;
-    client_hireling::hireling(&mut client).await?;
-    client_browse_field::browse_field(&mut client).await?;
-    client_daily_boost::daily_boost(&mut client).await?;
-    let path = route(world, TOWN, |at| near_locker(world, at))
-        .ok_or("town has no reachable authored depot locker")?;
-    walk(&mut client, world, &path).await?;
-    client_depot_search::depot_search(&mut client).await?;
-    client_stash::stash(&mut client).await?;
-    client_market::market(&mut client).await?;
-    shop_journey(&mut client, world, &metadata.npcs, clients).await?;
-    client_hotkey_equip::hotkey_equip(&mut client).await?;
-    client_item_forge::item_forge(&mut client).await?;
-    client_store::store(&mut client, clients.url, true).await?;
-    let after = destination(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        StepDirection::West,
-    )
-    .map(|at| ActorPosition {
-        x: i32::from(at.x),
-        y: i32::from(at.y),
-        floor: -i16::from(at.floor),
+    // The core mechanics are independent: a failing one is recorded and the rest still run.
+    let mut results = client_dev_client::MechanicResults::default();
+    let mut blocked_by = None;
+    macro_rules! core_mechanic {
+        ($mechanic:literal, $operation:expr) => {
+            if blocked_by.is_some() {
+                client_dev_client::keep_going(&mut results, $mechanic, blocked_by, Ok(()));
+            } else {
+                // The core has no watchdog, and probes keep resetting a read's deadline.
+                let deadline = Duration::from_secs(600);
+                let bounded = Box::pin(async {
+                    let result: TestResult = $operation.await;
+                    result
+                });
+                let (operation, cancelled): (TestResult, bool) =
+                    match tokio::time::timeout(deadline, bounded).await {
+                        Ok(result) => (result, false),
+                        Err(_) => (Err("mechanic exceeded its 600s deadline".into()), true),
+                    };
+                let failed =
+                    client_dev_client::keep_going(&mut results, $mechanic, None, operation);
+                // A cancelled command may still answer on this session.
+                if failed && (cancelled || !client.session_mut().is_usable()) {
+                    blocked_by = Some($mechanic);
+                }
+            }
+        };
+    }
+    core_mechanic!("guild", client_guild::guild(&mut client));
+    core_mechanic!("party", client_party::party(&mut client));
+    // The modules skip in the entry room, which offers none of these. The bundle
+    // World offers them and the client supports them, so the core requires them.
+    let offered = client.selected_capabilities().to_vec();
+    let needs = |capability: u32| -> TestResult {
+        if offered.contains(&capability) {
+            return Ok(());
+        }
+        Err(format!("needed: capability {capability} selected on the bundle World").into())
+    };
+    core_mechanic!("vip", async {
+        needs(43)?;
+        let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+        let buddy: String = sqlx::query_scalar(
+            "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut connection)
+        .await?;
+        client_vip::add(&mut client, &buddy).await
     });
-    client = client_disconnect_resume::recover(client, clients, after).await?;
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-    client_hunt::hunt(&mut client).await?;
-    travel_to_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.poison_spider",
-    )
-    .await?;
+    core_mechanic!("player_trade", async {
+        needs(60)?;
+        client_player_trade::pair(&mut client, clients).await
+    });
+    core_mechanic!("prey", client_prey::prey(&mut client));
+    core_mechanic!("task_board", async {
+        needs(72)?;
+        client_task_board::task_board(&mut client).await
+    });
+    core_mechanic!("imbue", async {
+        needs(68)?;
+        client_imbue::imbue(&mut client).await
+    });
+    core_mechanic!("hireling", async {
+        needs(165)?;
+        client_hireling::hireling(&mut client).await
+    });
+    core_mechanic!(
+        "browse_field",
+        client_browse_field::browse_field(&mut client)
+    );
+    core_mechanic!("daily_boost", client_daily_boost::daily_boost(&mut client));
+    core_mechanic!("depot_search", async {
+        let from = tile(client.world_spatial().actor_position)?;
+        let path = route(world, from, |at| near_locker(world, at))
+            .ok_or("town has no reachable authored depot locker")?;
+        walk(&mut client, world, &path).await?;
+        client_depot_search::depot_search(&mut client).await
+    });
+    core_mechanic!("stash", async {
+        needs(62)?;
+        client_stash::stash(&mut client).await
+    });
+    core_mechanic!("market", async {
+        needs(63)?;
+        client_market::market(&mut client).await
+    });
+    core_mechanic!(
+        "npc_shop",
+        shop_journey(&mut client, world, &metadata.npcs, clients)
+    );
+    core_mechanic!(
+        "hotkey_equip",
+        client_hotkey_equip::hotkey_equip(&mut client)
+    );
+    core_mechanic!("item_forge", client_item_forge::item_forge(&mut client));
+    core_mechanic!("store", client_store::store(&mut client, clients.url, true));
+    let core = if let Some(prerequisite) = blocked_by {
+        for mechanic in ["disconnect_resume", "hunt", "death"] {
+            client_dev_client::keep_going(&mut results, mechanic, Some(prerequisite), Ok(()));
+        }
+        client_dev_client::mechanics_failed(results)
+    } else {
+        core_combat(client, clients, world, &metadata.spawns, results).await
+    };
+    if let Err(error) = &core {
+        evidence(&format!("e2e_groups core=failed error={error}"));
+    }
+    profile_result.and(core).and(packets_released).and(sweeps)
+}
+
+/// The end of the core: it replaces the connection, fights and dies, so it runs last.
+async fn core_combat(
+    client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    mut results: client_dev_client::MechanicResults,
+) -> TestResult {
+    let resumed = async {
+        let after = destination(
+            world,
+            tile(client.world_spatial().actor_position)?,
+            StepDirection::West,
+        )
+        .map(|at| ActorPosition {
+            x: i32::from(at.x),
+            y: i32::from(at.y),
+            floor: -i16::from(at.floor),
+        });
+        client_disconnect_resume::recover(client, clients, after).await
+    }
+    .await;
+    let mut client = match resumed {
+        Ok(client) => client,
+        Err(error) => {
+            client_dev_client::keep_going(&mut results, "disconnect_resume", None, Err(error));
+            for mechanic in ["hunt", "death"] {
+                client_dev_client::keep_going(
+                    &mut results,
+                    mechanic,
+                    Some("disconnect_resume"),
+                    Ok(()),
+                );
+            }
+            return client_dev_client::mechanics_failed(results);
+        }
+    };
+    let hunt = async {
+        travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await?;
+        client_hunt::hunt(&mut client).await
+    }
+    .await;
+    if client_dev_client::keep_going(&mut results, "hunt", None, hunt)
+        && !client.session_mut().is_usable()
+    {
+        client_dev_client::keep_going(&mut results, "death", Some("hunt"), Ok(()));
+        return client_dev_client::mechanics_failed(results);
+    }
+    let death = core_death(client, clients, world, spawns).await;
+    client_dev_client::keep_going(&mut results, "death", None, death);
+    client_dev_client::mechanics_failed(results)
+}
+
+async fn core_death(
+    mut client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    travel_to_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
     client_death::death(&mut client, clients).await?;
     let respawn = client.world_spatial().actor_position;
     let old_session = client.join_snapshot().game_session_id;
@@ -3618,9 +4049,37 @@ pub(super) async fn journeys(
         "mechanic=death state=relogged position={respawn:?} health={}",
         client.actor_vitals().ok_or("death relog vitals")?.health
     ));
+    Ok(())
+}
 
-    drop(client);
-    profile_result
+/// Save the town start as the offline position of a released character.
+async fn place_released_in_town(clients: &SeamClients<'_>, index: usize) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let changed = sqlx::query(
+        "UPDATE game_character_last_positions AS p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions AS s
+               WHERE s.character_id=p.character_id AND s.world_id=p.world_id AND s.session_state<>3
+           )",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(TOWN.x))
+    .bind(i32::from(TOWN.y))
+    .bind(i32::from(-TOWN.floor))
+    .execute(&mut db)
+    .await?
+    .rows_affected();
+    db.close().await?;
+    if changed != 1 {
+        return Err(format!("core fixture placement changed {changed} saved positions").into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT role=core cause=profile-journey-failed position={TOWN:?}"
+    ));
+    Ok(())
 }
 
 async fn profile_journey(
@@ -3986,25 +4445,29 @@ async fn character_admission_token(
     tag: u8,
     index: usize,
 ) -> TestResult<String> {
-    Ok(if requires_platform_grant(&clients.accounts[index]) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-        let (nonce, attempt) = fresh_grant_material(tag)?;
-        let grant = Grant {
-            signing: clients.signing,
-            key_id: clients.key_id,
-            account_id: &clients.accounts[index],
-            character_id: clients.characters[index],
-            world_id: clients.world,
-            channel_id: clients.channel,
-            security_generation: generation,
-            scope_generation: clients.scope_generation,
-            nonce,
-            attempt,
-        };
-        sign_grant(&grant, now_seconds()?)
-    })
+    let platform = platform_admission_active();
+    Ok(
+        if platform || requires_platform_grant(&clients.accounts[index]) {
+            platform_row_grant(clients, index).await?
+        } else {
+            let generation =
+                platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+            let (nonce, attempt) = fresh_grant_material(tag)?;
+            let grant = Grant {
+                signing: clients.signing,
+                key_id: clients.key_id,
+                account_id: &clients.accounts[index],
+                character_id: clients.characters[index],
+                world_id: clients.world,
+                channel_id: clients.channel,
+                security_generation: generation,
+                scope_generation: clients.scope_generation,
+                nonce,
+                attempt,
+            };
+            sign_grant(&grant, now_seconds()?)
+        },
+    )
 }
 
 fn character_join_request<'a>(
@@ -4098,11 +4561,16 @@ async fn travel_to_spawn(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
 ) -> TestResult {
+    let name = creature_sweep::display_name(creature)?;
     let from = tile(client.world_spatial().actor_position)?;
     let path = authored_spawn_path(world, from, spawns, creature)
         .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk_town_actions(client, world, &path).await?;
-    for _ in 0..32 {
+    // An earlier hunt may have killed the only one in view: its point fills again after the
+    // authored minute. Only that species counts, whatever else is visible.
+    let respawned = tokio::time::Instant::now() + Duration::from_secs(70);
+    let mut steps = 0;
+    while steps < 32 {
         let here = client.world_spatial().actor_position;
         let target = client
             .world_entities()
@@ -4110,8 +4578,8 @@ async fn travel_to_spawn(
                 entities
                     .iter()
                     .filter(|entry| {
-                        entry.kind == oteryn_dev_client::EntityKind::Creature
-                            && entry.position.floor == here.floor
+                        entry.position.floor == here.floor
+                            && creature_sweep::creature_named(entry, name)
                     })
                     .min_by_key(|entry| {
                         entry
@@ -4121,8 +4589,16 @@ async fn travel_to_spawn(
                             .max(entry.position.y.abs_diff(here.y))
                     })
             })
-            .copied()
-            .ok_or("spawn route has no visible creature")?;
+            .copied();
+        let Some(target) = target else {
+            if tokio::time::Instant::now() >= respawned {
+                return Err(format!("spawn route has no visible {creature}").into());
+            }
+            verdict::Harness::global().bounded_wait(respawned, "spawn-respawn");
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        };
+        steps += 1;
         let target = tile(target.position)?;
         let path = route(world, tile(here)?, |at| {
             at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
@@ -4225,46 +4701,9 @@ async fn shop_journey(
     npcs: &oteryn_world_bundle::npc::Table,
     clients: &SeamClients<'_>,
 ) -> TestResult<()> {
-    let basis = spatial_basis::current(client)?;
-    let Some(npc) = npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.sam") else {
-        evidence(
-            "mechanic=npc_shop skipped=authored_shop_npc_missing content_id=oteryn:npc.sam source=content/npcs/definitions/index.json:1",
-        );
-        return Ok(());
-    };
-    let from = tile(client.world_spatial().actor_position)?;
-    let Some(path) = route(world, from, |at| {
-        npc.placements.iter().any(|placement| {
-            placement.floor == at.floor
-                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
-        })
-    }) else {
-        evidence(
-            "mechanic=npc_shop skipped=no_route_to_authored_shop_within_town_budget content_id=oteryn:npc.sam source=apps/game-server/src/qualification/client_phases/world.rs:126",
-        );
-        return Ok(());
-    };
-    walk(client, world, &path).await?;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|placement| {
-                        entity.position.x == i32::from(placement.x)
-                            && entity.position.y == i32::from(placement.y)
-                            && entity.position.floor == basis.floor(placement.floor)
-                    })
-            })
-        })
-        .copied();
-    let Some(target) = target else {
-        evidence(
-            "mechanic=npc_shop skipped=authored_shop_has_no_visible_actor_at_placement content_id=oteryn:npc.sam source=crates/protocol-oteryn/src/world_spatial_entities.rs:105",
-        );
-        return Ok(());
-    };
-    client_npc_shop::transact(client, target.entity, clients).await
+    // Sam wanders, so his actor is matched within his authored radius, not on his placement.
+    let sam = full_e2ef4::approach_sam(client, world, npcs).await?;
+    client_npc_shop::transact(client, sam, clients).await
 }
 
 #[test]
@@ -4887,6 +5326,21 @@ async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResu
         .into());
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+tokio::task_local! {
+    /// Set while a journey must prove Platform-issued admission.
+    static PLATFORM_ADMISSION: ();
+}
+
+/// Runs `journey` with every admission issued by the Platform instead of the local signer.
+/// An account the Platform cannot log in fails its admission; there is no fallback.
+pub(super) async fn with_platform_admission<T>(journey: impl Future<Output = T>) -> T {
+    PLATFORM_ADMISSION.scope((), Box::pin(journey)).await
+}
+
+pub(super) fn platform_admission_active() -> bool {
+    PLATFORM_ADMISSION.try_with(|()| ()).is_ok()
 }
 
 pub(super) fn requires_platform_grant(account: &str) -> bool {

@@ -13,7 +13,7 @@ use oteryn_protocol_oteryn::cast;
 use tokio_rustls::rustls::pki_types::ServerName;
 
 /// The viewer's first frame, a cast Join with a ticket Platform never issued, on the real
-/// listener. Returns the session error of the refused join.
+/// listener. Returns the connection close that refused the join.
 async fn viewer_join(clients: &SeamClients<'_>) -> TestResult<String> {
     let connector =
         crate::qualification::connector(clients.certificate, &crate::qualification::EXACT)?;
@@ -29,7 +29,18 @@ async fn viewer_join(clients: &SeamClients<'_>) -> TestResult<String> {
     .await
     {
         Ok(_) => Err("step=viewer-join;observed=joined-with-an-unissued-ticket".into()),
-        Err(error) => Ok(format!("{error:?}")),
+        // The server refuses by closing without a frame. A timeout or any other error is not
+        // a refusal.
+        Err(error @ SessionError::SessionUnusable) => Ok(format!("{error:?}")),
+        Err(SessionError::Io(error))
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
+            ) =>
+        {
+            Ok(format!("{error:?}"))
+        }
+        Err(error) => Err(format!("step=viewer-join;observed={error:?}").into()),
     }
 }
 

@@ -156,6 +156,7 @@ fn observes_attack_damage(event: &SessionEvent, target: EntityRef) -> bool {
 pub(super) async fn kill_and_open(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    hunter: usize,
     key: &str,
     name: &str,
 ) -> TestResult<Vec<ItemEntry>> {
@@ -201,7 +202,7 @@ pub(super) async fn kill_and_open(
     let death = committed_hunt_death(
         client,
         clients,
-        Some(clients.characters[HUNTER]),
+        Some(clients.characters[hunter]),
         key,
         target.entity,
         deadline,
@@ -334,7 +335,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat", "Rat").await?;
     row.pass("walk-to-rat", "STEP replies moved to authored rat spawn");
     let mut attempts = 1_u8;
-    let mut entries = kill_and_open(&mut client, clients, "oteryn:creature.rat", "Rat").await?;
+    let mut entries = kill_and_open(&mut client, clients, HUNTER, "oteryn:creature.rat", "Rat").await?;
     row.pass(
         "attack-and-death",
         "ATTACK accepted and damage/removal/corpse frames received",
@@ -364,7 +365,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             }
         }
         attempts += 1;
-        entries = kill_and_open(&mut client, clients, "oteryn:creature.rat", "Rat").await?;
+        entries = kill_and_open(&mut client, clients, HUNTER, "oteryn:creature.rat", "Rat").await?;
     }
     if entries.is_empty() {
         return Err(format!("step-3-empty-chance-roll-observed-after-attempts={attempts}").into());

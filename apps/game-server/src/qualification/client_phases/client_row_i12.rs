@@ -192,6 +192,7 @@ async fn refine(
         snapshot.revision,
         &delta,
     )?;
+    super::harness_support::asserted_session_logout(&mut client, clients.url).await?;
     Ok("committed-inventory-delta-captured".into())
 }
 

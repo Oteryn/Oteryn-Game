@@ -346,13 +346,15 @@ async fn stats(bot: &mut Bot<'_, '_>) -> TestResult<(u64, u32, Option<u8>)> {
 
 async fn read_stats(bot: &mut Bot<'_, '_>) -> TestResult<(u64, u32, Option<u8>)> {
     let client = bot.client()?;
+    let selection = general_stats::selected(client);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         limit: 50,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(

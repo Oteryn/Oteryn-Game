@@ -8,10 +8,19 @@ type TestError = Box<dyn std::error::Error>;
 
 #[test]
 fn c06_real_payloads_replay_into_client_inventory_and_vitals() -> Result<(), TestError> {
-    let (inventory_payload, vitals_payload, expected) =
+    let (selected, inventory_payload, vitals_payload, expected) =
         if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
             let path = std::path::Path::new(&path);
             (
+                crate::tests::replay_session::captured_capabilities(
+                    &path.join("c06-session.txt"),
+                    &[
+                        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                        item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+                        item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+                    ],
+                )
+                .map_err(|error| error.to_string())?,
                 std::fs::read(path.join("c06-inventory.bin"))?,
                 std::fs::read(path.join("c06-vitals.bin"))?,
                 std::fs::read_to_string(path.join("c06-expected.txt"))?,
@@ -29,6 +38,7 @@ fn c06_real_payloads_replay_into_client_inventory_and_vitals() -> Result<(), Tes
                 death_occurrence_id: None,
             };
             (
+                vec![item_view::CAPABILITY_ITEM_VIEW_MOVE_V1],
                 item_view::encode_character_inventory(&inventory)
                     .map_err(|error| format!("{error:?}"))?,
                 actor_spell::encode_actor_vitals(&vitals).map_err(|error| format!("{error:?}"))?,
@@ -36,7 +46,7 @@ fn c06_real_payloads_replay_into_client_inventory_and_vitals() -> Result<(), Tes
             )
         };
     let body = snapshot_body(&inventory_payload, &vitals_payload)?;
-    let state = SnapshotState::decode(&body, 41, &[4], None, None)?;
+    let state = SnapshotState::decode(&body, 41, &selected, None, None)?;
     let values = expected
         .split_whitespace()
         .map(str::parse::<u32>)
@@ -65,7 +75,7 @@ fn c06_real_payloads_replay_into_client_inventory_and_vitals() -> Result<(), Tes
     let mut invalid = vitals_payload;
     invalid.push(0);
     let invalid_body = snapshot_body(&inventory_payload, &invalid)?;
-    assert!(SnapshotState::decode(&invalid_body, 42, &[4], None, Some(&state)).is_err());
+    assert!(SnapshotState::decode(&invalid_body, 42, &selected, None, Some(&state)).is_err());
     assert_eq!(retained.actor_vitals, state.actor_vitals);
     assert_eq!(retained.inventory, state.inventory);
     Ok(())

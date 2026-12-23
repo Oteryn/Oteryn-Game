@@ -8,23 +8,22 @@ import re
 import stat
 import subprocess
 import sys
+import time
+
+from matrix import (
+    INLINE_REPLAYS, SCENARIO, TERMINAL, accepted_skip, group_rows, journey_groups,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
+# A replay that hangs, build included, ends its own row and not the shard.
+REPLAY_SECONDS = 1500
 PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 # A selector body may open with line comments (for example a Premium requirement).
 ROW = re.compile(
     r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\s*)*'
-    r'(?:(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w11::run_packet|full_row_w15c::run_packet)'
+    r'(?:verdict::indexed|character_prep::indexed_with_position_restore|(?:full|client)_row_\w+::run_packet)'
     r'\(\s*"([A-Za-z0-9]+\.(?:full|client))"'
-    r'|(\w+::\w+)\(clients\))'
 )
-# These older indexed call sites invoke their reporters directly.
-LEGACY_REPORTERS = {
-    "full_e2ef19::run_packet": "S04b.full",
-    "full_e2ef18::run_packet": "C14.full",
-    "full_e2ef20::run_packet": "E02.full",
-    "client_row_c07::run_client_packet": "C07.client",
-}
 SERVER_ROW = re.compile(
     r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
@@ -34,6 +33,13 @@ PACKAGES = (
     "apps/client", "crates/session", "crates/client-ui", "crates/client-runtime",
     "crates/client-domain", "tools/dev-client",
 )
+# The game server library holds the replays of its own observer rows. They run from
+# the staged library test binary, or from cargo when the run built nothing ahead.
+SERVER_PACKAGE = "oteryn-game-server"
+SERVER_REPLAYS = "apps/game-server/src/qualification"
+# A passing replay must also have printed this line. The S19 test returns early
+# without a capture directory, and the marker shows that it did not.
+REPLAY_MARKERS = {"e2e_s19_observer_typing_replay": r"^QUALIFICATION_REPLAY_HEAD=[0-9a-f]{40}$"}
 
 
 def selected_rows(batch):
@@ -54,10 +60,7 @@ def selected_rows(batch):
     else:
         raise ValueError("invalid OTERYN_E2E_ROW_BATCH")
     source = (PHASES / "world.rs").read_text()
-    rows = {
-        int(index): scenario or LEGACY_REPORTERS[reporter]
-        for index, scenario, reporter in ROW.findall(source)
-    }
+    rows = {int(index): scenario for index, scenario in ROW.findall(source)}
     if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
     return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
@@ -82,8 +85,17 @@ def batch_failure(cause, scenario=None):
     return 1
 
 
-def validate_rows(selected, registered, verdicts):
+def unaccepted_skips(log):
+    return sorted({
+        match[1] for match in SCENARIO.finditer(log.read_text(errors="replace"))
+        if match[2] == "SKIPPED" and not accepted_skip(match[1], match[4])
+    })
+
+
+def validate_rows(selected, registered, verdicts, skips):
     failed = 0
+    for scenario in skips:
+        failed = batch_failure("unaccepted-skip", scenario)
     for scenario in sorted(selected):
         count = len(verdicts.get(scenario, []))
         if count != 1:
@@ -92,6 +104,22 @@ def validate_rows(selected, registered, verdicts):
     if os.environ.get("NODE_BOOT_E2E_ONLY", "").strip() == "rows":
         for scenario in sorted((verdicts.keys() & registered) - selected):
             failed = batch_failure("unexpected-verdict", scenario)
+    return failed
+
+
+def validate_groups(log, selection):
+    """The journey groups of a World run: every row they declare, and no unexplained skip."""
+    selected = ",".join(name.strip() for name in selection.split(",") if name.strip())
+    item = {"entry": "node_boot", "world": True, "env": {"NODE_BOOT_E2E_ONLY": selected}}
+    reported = {
+        match[1] for match in SCENARIO.finditer(log.read_text(errors="replace"))
+        if match[2] in TERMINAL
+    }
+    failed = 0
+    for scenario in unaccepted_skips(log):
+        failed = batch_failure("unaccepted-skip", scenario)
+    for scenario in sorted(group_rows(item, journey_groups()) - reported):
+        failed = batch_failure("missing-group-row", scenario)
     return failed
 
 
@@ -116,11 +144,12 @@ def replay_targets():
             named.setdefault(row, []).append(test)
     wanted = {test for tests in named.values() for test in tests}
     definitions = {}
-    for package in PACKAGES:
-        for path in sorted((ROOT / package / "src").rglob("*.rs")):
+    sources = [(f"oteryn-{Path(package).name}", f"{package}/src") for package in PACKAGES]
+    for package, directory in [*sources, (SERVER_PACKAGE, SERVER_REPLAYS)]:
+        for path in sorted((ROOT / directory).rglob("*.rs")):
             source = path.read_text()
             for test in set(re.findall(r"\bfn (\w+)\(", source)) & wanted:
-                definitions.setdefault(test, []).append((f"oteryn-{Path(package).name}", source))
+                definitions.setdefault(test, []).append((package, source))
     return {
         row: [
             (test, [
@@ -190,6 +219,40 @@ def c03_named_replay_matches(captures, log):
     )
 
 
+def dispatch_capture_failed(row, log):
+    """A row's separate PostgreSQL dispatch capture (S16a, E01) reported a failure."""
+    failed = f"SEAM_EVIDENCE {row.lower()}_dispatch_capture status=FAIL"
+    return any(line == failed or line.startswith(failed + " ")
+               for line in log.read_text(errors="replace").splitlines())
+
+
+def print_tail(output, lines=40):
+    """The end of a failed replay's output, marked so that no reader takes it for a verdict."""
+    for line in output.splitlines()[-lines:]:
+        print(f"  replay| {line}")
+
+
+def replay_command(package, test):
+    """The replay's command and working directory."""
+    library = os.environ.get("NODE_BOOT_LIBTEST")
+    if package == SERVER_PACKAGE and library:
+        return [library, test, "--nocapture"], ROOT / "apps/game-server"
+    return [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
+            "--lib", test, "--", "--nocapture"], ROOT
+
+
+def unreplayed_cause(scenario, server):
+    """Why this row has nothing to replay, from the server's own single verdict."""
+    if server is None or len(server) != 1:
+        return None
+    status = server[0][1]
+    if status == "SKIPPED":
+        return "SKIPPED", "server-skipped"
+    if status.startswith("MISSING-"):
+        return "FAIL", "server-" + status.lower()
+    return None
+
+
 def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -231,14 +294,31 @@ def replay_cause(row, package, test, names, captures, server, log):
         return "replay-not-run"
 
     try:
+        command, directory = replay_command(package, test)
+        started = time.monotonic()
+        # timeout(1) ends the whole process group, the test binary under cargo included.
         result = subprocess.run(
-            [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            ["timeout", "--kill-after=10s", f"{REPLAY_SECONDS}s", *command], cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    # Not `stage-*.log`: failure_summary.py reads those as server output.
+    log.with_name(f"replay-{log.stem}-{row}-{test}.log").write_text(result.stdout)
+    cause = replay_output_cause(test, result, time.monotonic() - started)
+    if cause:
+        print_tail(result.stdout)
+        return cause
+    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
+        return "server-failed"
+    return None
+
+
+def replay_output_cause(test, result, seconds):
+    # 137 is timeout's own SIGKILL only after the limit; earlier, something else killed the replay.
+    if result.returncode == 124 or (result.returncode == 137 and seconds >= REPLAY_SECONDS):
+        return "replay-timeout"
+    if result.returncode == 137:
+        return "replay-killed"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -253,8 +333,9 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
-        return "server-failed"
+    marker = REPLAY_MARKERS.get(test)
+    if marker and not re.search(marker, result.stdout, re.MULTILINE):
+        return "replay-not-run"
     return None
 
 
@@ -267,7 +348,7 @@ def main(log, batch, validate=False):
         return batch_failure("empty-batch")
     server_rows = read_verdicts(log)
     if validate:
-        return validate_rows(selected, registered, server_rows)
+        return validate_rows(selected, registered, server_rows, unaccepted_skips(log))
 
     targets = replay_targets()
     rows = sorted(
@@ -281,16 +362,30 @@ def main(log, batch, validate=False):
     failed = False
     for scenario in rows:
         row = scenario.split(".", 1)[0]
+        server = server_rows.get(scenario)
+        if inline := INLINE_REPLAYS.get(scenario):
+            verdict = "PASS" if server == [("e2e_all", "PASS")] else "FAIL cause=server-failed"
+            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={inline} status={verdict}")
+            failed |= verdict != "PASS"
+            continue
         for test, found in targets.get(scenario) or [(f"e2e_{row.lower()}", [])]:
             package, names = found[0] if len(found) == 1 else (None, set())
-            cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
-            verdict = f"FAIL cause={cause}" if cause else "PASS"
-            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
-            failed |= cause is not None
+            status, cause = unreplayed_cause(scenario, server) or (None, None)
+            if status is None and dispatch_capture_failed(row, log):
+                status, cause = "FAIL", "dispatch-capture-failed"
+            if status is None:
+                cause = replay_cause(row, package, test, names, captures, server, log)
+                status = "FAIL" if cause else "PASS"
+            detail = f" cause={cause}" if cause else ""
+            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={status}{detail}")
+            # --validate has already refused a skip without an accepted reason.
+            failed |= status == "FAIL"
     return int(failed)
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args[0] == "--validate-groups":
+        sys.exit(validate_groups(Path(args[-1]), os.environ.get("NODE_BOOT_E2E_ONLY", "")))
     validate = args[0] == "--validate"
     sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))

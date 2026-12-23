@@ -1,8 +1,9 @@
 //! I17c: hotkey equip, automatic two-hand/shield swap and ammunition into the quiver.
-//! Buys a wooden shield (3412) and a two-handed Espada (3265) and equips the shield, then the
+//! Buys a wooden shield (3412) and a two-handed bow (3350) and equips the shield, then the
 //! two-hander: the shield must return to the backpack and the weapon must be worn. Then buys a
 //! quiver (35562) and arrows (3447): arrows before a quiver must be refused `SlotMismatch` with
 //! no change, after the quiver is worn the arrows must leave the backpack for the quiver.
+//! The dedicated Paladin of the I17 rows plays it: a quiver may be worn by no other vocation.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use sqlx::Connection;
@@ -112,20 +113,7 @@ async fn acquire(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -292,14 +280,16 @@ async fn relog(
     tag: u8,
 ) -> TestResult<DevClientSession> {
     logout(client).await?;
-    connect_world(clients, tag).await
+    connect_character(clients, tag, 0).await
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_I17_ACCOUNT").await?;
+    let clients = &identity.clients(clients);
     use oteryn_dev_client::ItemMoveOutcome as Out;
     let shield = reference(3412)?;
-    let sword = reference(3265)?;
+    let bow = reference(3350)?;
     let quiver = reference(35562)?;
     let arrow = reference(3447)?;
     character_prep::declare_seeded(
@@ -307,15 +297,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "20 carried platinum coins",
         "the four purchases cost more than the starter gold",
     );
-    let mut client =
-        character_prep::connect_world_with_items(clients, 0xe3, &[(3035, 20)]).await?;
+    let mut client = connect_character(clients, 0xe3, 0).await?;
+    // The I17 client rows leave their equipment on the same character.
+    for definition in [shield, bow, quiver] {
+        if worn(&client, definition).is_some() {
+            expect(&mut client, definition, "undress", Out::Moved).await?;
+            settle(&mut client, definition, false).await?;
+        }
+    }
+    character_prep::grant_items(&client, &[(3035, 20)]).await?;
+    let mut client = relog(&mut client, clients, 0xe3).await?;
     let shield_base = quantity(&client, shield)?;
     buy(&mut client, world, 3412, 1).await?;
-    buy(&mut client, world, 3265, 1).await?;
+    buy(&mut client, world, 3350, 1).await?;
     expect(&mut client, shield, "equip-shield", Out::Moved).await?;
     settle(&mut client, shield, true).await?;
-    expect(&mut client, sword, "equip-two-hander", Out::Moved).await?;
-    settle(&mut client, sword, true).await?;
+    expect(&mut client, bow, "equip-two-hander", Out::Moved).await?;
+    settle(&mut client, bow, true).await?;
     settle(&mut client, shield, false).await?;
     wait_quantity(&mut client, shield, shield_base + 1).await?;
     buy(&mut client, world, 3447, 10).await?;
@@ -343,7 +341,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step=arrow-into-quiver observed=backpack-debit:{moved};quiver-credit:{credited};needed=equal-and-positive").into());
     }
     let mut client = relog(&mut client, clients, 0xe3).await?;
-    if worn(&client, sword).is_none()
+    if worn(&client, bow).is_none()
         || worn(&client, quiver).is_none()
         || quantity(&client, shield)? != shield_base + 1
         || quantity(&client, arrow)? != 0

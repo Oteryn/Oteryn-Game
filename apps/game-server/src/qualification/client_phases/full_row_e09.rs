@@ -10,10 +10,10 @@
 //! 5. Write the recipient on the parcel label, move that label into the parcel with ITEM_MOVE,
 //!    assert the accepted move and inventory delta, then post the parcel and assert `Posted`, its
 //!    removal, and an Inbox parcel delivery.
-//! 6. Logout normally and compare both exact Inbox counts after a Game verifier
-//!    reconnect. A Platform-issued admission remains a separate qualification gap.
+//! 6. Logout normally and compare both exact Inbox counts after a fresh admission.
+//!    Every admission of this row carries a Platform-issued grant.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind};
+use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{depot_search, item_view, mail, npc_service};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -71,8 +71,11 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(900), journey(&mut row, clients))
-        .await
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(900),
+        with_platform_admission(journey(&mut row, clients)),
+    )
+    .await
         .unwrap_or_else(|_| {
             Err("step=journey observed=timeout-900s need=responsive-mail-route".into())
         });
@@ -254,7 +257,33 @@ async fn acquire(
     count: u32,
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop;
-    for npc in &npcs.npcs {
+    // Say "trade" only to authored sellers: a non-trader publishes no window to wait for.
+    let index = provisioning::item_index()?;
+    let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
+    let sellers: std::collections::BTreeSet<String> = trades["records"]
+        .as_array()
+        .ok_or("trade records absent")?
+        .iter()
+        .filter_map(|record| {
+            let declaration = &record["declaration"];
+            declaration["offers"]
+                .as_array()?
+                .iter()
+                .any(|offer| {
+                    offer["direction"] == "SellToPlayer"
+                        && offer["item"]["key"].as_str().is_some_and(|key| {
+                            index.revision(key).and_then(|revision| {
+                                index.definition_ref("Item", key, revision)
+                            }) == Some(definition)
+                        })
+                })
+                .then(|| declaration["identity"]["key"].as_str())
+                .flatten()?
+                .strip_prefix("oteryn:service.trade.")
+                .map(|name| format!("oteryn:npc.{name}"))
+        })
+        .collect();
+    for npc in npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key)) {
         let Some(path) = route(world, tile(client.world_spatial().actor_position)?, |at| {
             npc.placements
                 .iter()
@@ -263,22 +292,7 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Some(actor) = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == EntityKind::Npc
-                        && npc.placements.iter().any(|p| {
-                            entity.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entity| entity.entity)
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
         else {
             continue;
         };
@@ -457,10 +471,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let letter = provisioning::item_reference(&definitions, 3505)?;
     let parcel = provisioning::item_reference(&definitions, 3503)?;
     let label = provisioning::item_reference(&definitions, 3507)?;
-    evidence(&format!(
-        "E09_GAP {}",
-        super::full_e2ef4::platform_admission_gap()
-    ));
     let mut client = connect_world(clients, 0xe9).await?;
     let mut recipient =
         super::full_e2ef4::keep_alive(&mut client, connect_character(clients, 0xeb, 0)).await?;
@@ -620,9 +630,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=final-logout observed=refused need=accepted-logout".into());
     }
     evidence(
-        "E09_OBSERVATION Game verifier probe retained exact letter and parcel Inbox counts after reconnect",
+        "E09_OBSERVATION fresh session retained exact letter and parcel Inbox counts after reconnect",
     );
-    Err(super::full_e2ef4::platform_admission_gap())
+    Ok(())
 }
 
 #[cfg(test)]

@@ -998,12 +998,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if quantities(&client)? != expected {
         return Err("W09 missing Aid refusal changed inventory".into());
     }
-    request_fixture_control(
-        uuid_text(preparation_session.as_bytes()),
-        "--profile",
-        "w09-inputs".to_owned(),
-    )
-    .await?;
+    character_prep::grant_items(&client, &[(cube_id, 4), (aid_id, 2), (3043, 2)]).await?;
     evidence(&format!(
         "FIXTURE row=W09.full input=items cube_id={cube_id} cubes=4 aid_id={aid_id} aids=2 crystal_coins=2"
     ));
@@ -1042,12 +1037,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if tile(client.world_spatial().actor_position)? != CAST_TILE {
         return Err("W09 admission was not at the planned casting tile".into());
     }
-    let placement = metadata
+    let king = metadata
         .npcs
         .npcs
         .iter()
         .find(|npc| npc.key == "oteryn:npc.king_tibianus")
-        .and_then(|npc| npc.placements.first())
+        .ok_or("W09 compiled King Tibianus absent")?;
+    let placement = king
+        .placements
+        .first()
         .ok_or("W09 compiled King Tibianus placement absent")?;
     let king_tile = TilePos {
         x: placement.x,
@@ -1076,20 +1074,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     walk_castle_floor(&mut client, world, CASTLE_AUDIENCE).await?;
-    let king = {
-        let entities = client.world_entities().ok_or("W09 NPC visibility absent")?;
-        let mut matches = entities.iter().filter(|entry| {
-            entry.kind == oteryn_dev_client::EntityKind::Npc
-                && entry
-                    .display_name
-                    .is_some_and(|name| name.as_str() == Ok("King Tibianus"))
-        });
-        let king = matches.next().ok_or("W09 named King Tibianus absent")?;
-        if matches.next().is_some() || tile(king.position)? != king_tile {
-            return Err("W09 King Tibianus identity or placement ambiguous".into());
-        }
-        king.entity
-    };
+    let king = npc_lookup::live_npc(&mut client, world, king).await?;
     let before = carried_gold(&mut client).await?;
     // Global Hail King transcript: https://www.tibiawiki.com.br/wiki/King_Tibianus
     talk_once(
@@ -1372,6 +1357,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }).await;
     let (commit, support_deadline, sequence, publication) = reset?;
+    // The recast has to land inside the two-second Support group, so the capture
+    // files are written only after it.
+    let cast_events = cast_paid(&mut client, stance, 400).await?;
+    let ([new_stance, _], stance_recast_commit) =
+        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
+    if !active_support_until(commit, stance_recast_commit, support_deadline) {
+        return Err(format!("W09 stance recast {stance_recast_commit} did not precede original Support deadline {support_deadline} after Aid {commit}").into());
+    }
     let receipt = format!(
         "{commit} {support_deadline} {publication} {aid_generation} {aid_command} {sequence}"
     );
@@ -1391,12 +1384,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ] {
         use std::io::Write;
         std::fs::File::create_new(capture_dir.join(file))?.write_all(bytes)?;
-    }
-    let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let ([new_stance, _], stance_recast_commit) =
-        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
-    if !active_support_until(commit, stance_recast_commit, support_deadline) {
-        return Err(format!("W09 stance recast {stance_recast_commit} did not precede original Support deadline {support_deadline} after Aid {commit}").into());
     }
     expected.insert(aid, 1);
     wait_inventory(&mut client, &expected).await?;

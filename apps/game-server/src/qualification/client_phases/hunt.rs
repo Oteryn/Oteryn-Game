@@ -1,5 +1,5 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
-use super::client_world::report_progress;
+use super::client_world::{report_progress, verdict};
 use super::*;
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
@@ -81,6 +81,7 @@ pub(super) async fn hunt_with_loot(
     };
     let mut last_position = target.position;
     let corpse = loop {
+        verdict::Harness::global().bounded_wait(deadline, "hunt-corpse");
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event

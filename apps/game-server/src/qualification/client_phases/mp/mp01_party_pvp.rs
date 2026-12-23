@@ -44,17 +44,22 @@ pub(super) async fn run(
     } else {
         &profile
     };
-    let (mut bots, setup) = tokio::time::timeout(
+    // The bots stay owned here, so a timed-out admission is still released below.
+    let mut bots = Vec::new();
+    let setup = tokio::time::timeout(
         Duration::from_secs(180),
-        bots::connect_bots(&[
-            (core, 0, Some("knight")),
-            (packets, 0, Some("druid")),
-            (packets, 1, Some("paladin")),
-            (core, 1, None),
-        ]),
+        bots::connect_into(
+            &[
+                (core, 0, Some("knight")),
+                (packets, 0, Some("druid")),
+                (packets, 1, Some("paladin")),
+                (core, 1, None),
+            ],
+            &mut bots,
+        ),
     )
     .await
-    .unwrap_or_else(|_| (Vec::new(), Err("MP01 admission/provision deadline".into())));
+    .unwrap_or_else(|_| Err("MP01 admission/provision deadline".into()));
     // Keep the exact source error in the step rather than translating it into an incomplete row.
     let ready = check("admissions", setup, &mut failures);
     let profiled = ready
@@ -759,20 +764,19 @@ async fn pvp_world_rows(
         )?;
         TestResult::Ok(world.movement_cells(room.movement_cells())?)
     })();
-    let (mut bots, setup) = tokio::time::timeout(
+    let mut bots = Vec::new();
+    let setup = tokio::time::timeout(
         Duration::from_secs(180),
-        bots::connect_bots(&[
-            (&pair, 0, Some(PVP_VOCATIONS[0])),
-            (&pair, 1, Some(PVP_VOCATIONS[1])),
-        ]),
+        bots::connect_into(
+            &[
+                (&pair, 0, Some(PVP_VOCATIONS[0])),
+                (&pair, 1, Some(PVP_VOCATIONS[1])),
+            ],
+            &mut bots,
+        ),
     )
     .await
-    .unwrap_or_else(|_| {
-        (
-            Vec::new(),
-            Err("MP01 PvP admission/provision deadline".into()),
-        )
-    });
+    .unwrap_or_else(|_| Err("MP01 PvP admission/provision deadline".into()));
     if check("pvp-admissions", setup, failures) {
         check(
             "pvp-profiles",

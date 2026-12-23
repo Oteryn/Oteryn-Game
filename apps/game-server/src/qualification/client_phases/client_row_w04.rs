@@ -62,6 +62,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         state.raid_key, state.running, state.committed_steps, state.active_creatures
     );
     capture("w04-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

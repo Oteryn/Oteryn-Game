@@ -317,10 +317,14 @@ async fn run(
         (&rerolled.refusal, &rerolled.bounty),
     );
 
+    // The board purchase is retired: the talisman is bought from Hanna, and the
+    // board answers refusal 12 without any change.
     let talisman = send(&mut client, 17, 0).await?;
     journey.check(
         6,
-        talisman.refusal == 0,
+        talisman.refusal == 12
+            && talisman.talisman == rerolled.talisman
+            && talisman.bounty_points == rerolled.bounty_points,
         (&talisman.refusal, &talisman.talisman),
     );
     let upgraded = send(&mut client, 18, 0).await?;

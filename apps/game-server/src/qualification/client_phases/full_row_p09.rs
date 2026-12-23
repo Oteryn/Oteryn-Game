@@ -321,7 +321,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             ));
         }
     }
-    full_row_p05::logout_after_combat(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     client = connect_world(clients, 0xca).await?;
     if wall(&mut client).await? != claimed
         || prey_state(&mut client).await?.wildcard_balance != after_cards
@@ -391,7 +391,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if boost_proven && joker_spent && monthly_grant {
         return Ok(());
     }
-    Err(format!("step=reset-calendar initial-epoch={initial_epoch} observed-epoch={epoch} boost-proven={boost_proven} joker-spent={joker_spent} monthly-grant={monthly_grant}").into())
+    Err(format!("step=reset-calendar initial-epoch={initial_epoch} observed-epoch={epoch} boost-proven={boost_proven} joker-spent={joker_spent} monthly-grant={monthly_grant} need=later-real-reset-epochs-the-journey-does-not-advance-time").into())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

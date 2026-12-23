@@ -120,6 +120,7 @@ fn e2e_s16b_changed_vocation_statistics_replay() -> TestResult {
         selected: true,
         tab: CharacterTab::GeneralStats,
         extensions: selected.extensions,
+        movement_speed_selected: selected.movement_speed,
         ..Default::default()
     };
     request(&mut panel, Intent::Tab).ok_or("general stats request")?;

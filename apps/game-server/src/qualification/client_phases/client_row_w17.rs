@@ -163,7 +163,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("w17-drome-status.bin", &drome_status);
     capture("w17-drome-enter.bin", &drome_enter);
     capture("w17-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!(
         "advance={:?} drome_enter={}",
         refused.disposition, entered.disposition

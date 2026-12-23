@@ -163,6 +163,8 @@ mod pvp_expert_tests;
 mod quest_log_tests;
 #[path = "tests/replacement_snapshot.rs"]
 mod replacement_snapshot_tests;
+#[path = "tests/replay_session.rs"]
+pub(crate) mod replay_session;
 #[path = "features/0287-actor-spell-catalog/tests.rs"]
 mod spell_catalog_tests;
 #[path = "tests/status_projection_tests.rs"]
@@ -343,6 +345,10 @@ include!("session_tests_chat.rs");
 include!("session_tests_chat_messages.rs");
 #[path = "tests/e2e_i14.rs"]
 mod e2e_i14;
+#[path = "tests/e2e_i17.rs"]
+mod e2e_i17;
+#[path = "tests/e2e_i18.rs"]
+mod e2e_i18;
 #[path = "tests/e2e_s04b.rs"]
 mod e2e_s04b;
 #[path = "tests/e2e_s18.rs"]

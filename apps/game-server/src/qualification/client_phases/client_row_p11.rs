@@ -234,7 +234,14 @@ fn e2e_p11_original_frame_replay() -> TestResult {
         return Ok(());
     };
     let expected = std::env::var("OTERYN_P11_LIVE_PROVENANCE")?;
-    let directory = Path::new(&directory);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(replay_original(Path::new(&directory), &expected))
+}
+
+/// Replay the captured server frames offline and require the live facts again.
+async fn replay_original(directory: &Path, expected: &str) -> TestResult {
     if std::fs::read_to_string(directory.join("p11-provenance.json"))? != expected {
         return Err("P11 capture provenance differs from this run's live verdict".into());
     }
@@ -250,59 +257,53 @@ fn e2e_p11_original_frame_replay() -> TestResult {
     {
         return Err("P11 capture has invalid length".into());
     }
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            let stream = tokio::io::join(Cursor::new(transcript.as_slice()), tokio::io::sink());
-            let admission = Admission {
-                appearance_items: None,
-                schema_revision: 1,
-                character_id: crate::foundation::CharacterId::decode(&character)?,
-                // The bootstrap goes to the sink. No live admission grant is recorded.
-                admission_material: b"offline-replay",
-                client_build_id: "oteryn-dev-client/world-qualification",
-                supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
-                deadline: Duration::from_secs(20),
-            };
-            let mut session = Session::admit(stream, admission).await?;
-            let replay = observe(&mut session).await?;
-            if command_envelopes(&transcript, replay.session)? != envelopes
-                || provenance(&transcript, &replay, &character, &envelopes, &malformed)? != expected
-            {
-                return Err(
-                    "P11 replay did not match live session, commands, sequences or full page"
-                        .into(),
-                );
-            }
-            let negative_stream = || tokio::io::join(Cursor::new(malformed.as_slice()), tokio::io::sink());
-            let mut refusal = Session::admit(negative_stream(), admission).await?;
-            use oteryn_dev_client::client_runtime::account_achievements::Response;
-            use oteryn_dev_client::SessionError;
-            let empty = Response::Page(wire::AccountAchievementsResult::default());
-            if refusal.join_snapshot().game_session_id == session.join_snapshot().game_session_id
-                || refusal.account_achievements(0).await? != empty
-                || refusal.account_achievements(0).await? != Response::Refused
-                || refusal.account_achievements(0).await? != empty
-            {
-                return Err("P11 original server refusal did not preserve typed page access".into());
-            }
+    let stream = tokio::io::join(Cursor::new(transcript.as_slice()), tokio::io::sink());
+    let admission = Admission {
+        appearance_items: None,
+        schema_revision: 1,
+        character_id: crate::foundation::CharacterId::decode(&character)?,
+        // The bootstrap goes to the sink. No live admission grant is recorded.
+        admission_material: b"offline-replay",
+        client_build_id: "oteryn-dev-client/world-qualification",
+        supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        deadline: Duration::from_secs(20),
+    };
+    let mut session = Session::admit(stream, admission).await?;
+    let replay = observe(&mut session).await?;
+    if command_envelopes(&transcript, replay.session)? != envelopes
+        || provenance(&transcript, &replay, &character, &envelopes, &malformed)? != expected
+    {
+        return Err(
+            "P11 replay did not match live session, commands, sequences or full page".into(),
+        );
+    }
+    let negative_stream = || tokio::io::join(Cursor::new(malformed.as_slice()), tokio::io::sink());
+    let mut refusal = Session::admit(negative_stream(), admission).await?;
+    use oteryn_dev_client::SessionError;
+    use oteryn_dev_client::client_runtime::account_achievements::Response;
+    let empty = Response::Page(wire::AccountAchievementsResult::default());
+    if refusal.join_snapshot().game_session_id == session.join_snapshot().game_session_id
+        || refusal.account_achievements(0).await? != empty
+        || refusal.account_achievements(0).await? != Response::Refused
+        || refusal.account_achievements(0).await? != empty
+    {
+        return Err("P11 original server refusal did not preserve typed page access".into());
+    }
 
-            // Ask for page 1 while the original server reply still names page 0.
-            let mut wrong_page = Session::admit(negative_stream(), admission).await?;
-            if !matches!(
-                wrong_page.account_achievements(1).await,
-                Err(SessionError::Protocol(
-                    oteryn_protocol_oteryn::FoundationProtocolError::MalformedFrame
-                ))
-            ) || !matches!(
-                wrong_page.account_achievements(0).await,
-                Err(SessionError::SessionUnusable)
-            ) {
-                return Err("P11 accepted a mismatched page or left its session usable".into());
-            }
-            Ok(())
-        })
+    // Ask for page 1 while the original server reply still names page 0.
+    let mut wrong_page = Session::admit(negative_stream(), admission).await?;
+    if !matches!(
+        wrong_page.account_achievements(1).await,
+        Err(SessionError::Protocol(
+            oteryn_protocol_oteryn::FoundationProtocolError::MalformedFrame
+        ))
+    ) || !matches!(
+        wrong_page.account_achievements(0).await,
+        Err(SessionError::SessionUnusable)
+    ) {
+        return Err("P11 accepted a mismatched page or left its session usable".into());
+    }
+    Ok(())
 }
 
 async fn fresh_token(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
@@ -513,6 +514,23 @@ async fn journey(clients: &SeamClients<'_>, core: &SeamClients<'_>) -> TestResul
     capture_relog(clients, proof, malformed).await
 }
 
+/// The facts `e2e_p11_replays_achievement_page_refusal_and_wrong_page` checks. The two
+/// `malformed_*` lines state what `observe` proved: the client codec refused the query and
+/// sent nothing.
+fn replay_expectation(page: &wire::AccountAchievementsResult) -> String {
+    let rows = page
+        .rows
+        .iter()
+        .map(|row| format!("{}:{}:{}", row.key, row.grade, row.points))
+        .collect::<Vec<_>>()
+        .join("|");
+    format!(
+        "page={}\ntotal_points={}\nfact_count={}\nhas_more={}\nrows={rows}\n\
+         malformed_query=local-codec-refusal\nmalformed_wire_submission=false\n",
+        page.page, page.total_points, page.fact_count, page.has_more,
+    )
+}
+
 pub(super) async fn capture_relog(
     clients: &SeamClients<'_>,
     proof: full_row_p11::GrantProof,
@@ -562,12 +580,17 @@ pub(super) async fn capture_relog(
     let envelopes = command_envelopes(&transcript, live.session)?;
     let metadata = provenance(&transcript, &live, &clients.characters[index], &envelopes, &malformed)?;
     let envelopes_json = serde_json::to_vec(&envelopes)?;
+    let page = wire::encode_account_achievements_result(&live.page)
+        .map_err(|error| format!("P11 captured page: {error:?}"))?;
+    let expected = replay_expectation(&live.page);
     use std::io::Write;
     for (name, data) in [
         ("p11-frames.bin", transcript.as_slice()),
         ("p11-malformed-frames.bin", malformed.as_slice()),
         ("p11-envelopes.json", envelopes_json.as_slice()),
         ("p11-provenance.json", metadata.as_bytes()),
+        ("p11-page.bin", page.as_slice()),
+        ("p11-expected.txt", expected.as_bytes()),
     ] {
         std::fs::OpenOptions::new()
             .write(true)
@@ -576,6 +599,8 @@ pub(super) async fn capture_relog(
             .write_all(data)?;
     }
     evidence(&format!("P11_CAPTURE provenance={metadata}"));
+    // The env-driven test has no caller in the node boot, so replay in process too.
+    replay_original(directory, &metadata).await?;
     Ok(format!(
         "session={};page={};facts={};points={};malformed_wire=Rejected",
         uuid_text(&live.session),

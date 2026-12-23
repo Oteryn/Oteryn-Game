@@ -203,7 +203,7 @@ async fn catalogue_requests_use_committed_revisions(client: &mut DevClientSessio
     Ok(())
 }
 
-async fn provision_promoted(
+pub(super) async fn provision_promoted(
     client: DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,

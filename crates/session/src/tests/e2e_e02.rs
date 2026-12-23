@@ -5,7 +5,7 @@
 //! The before inventory and the applied after inventory are session-owned views of the same
 //! character, re-encoded by the row with the production encoder (the C09/I11 practice).
 use super::*;
-use crate::tests::{BoxError, admission_with, join_peer_with};
+use crate::tests::{BoxError, replay_session};
 use oteryn_protocol_oteryn::{encode_state_delta, item_view};
 
 const SELECTED: &[u32] = &[
@@ -13,7 +13,16 @@ const SELECTED: &[u32] = &[
     CAPABILITY_WORLD_SPATIAL_ENTITIES,
 ];
 
+/// The capabilities that decide how the captured inventory is encoded.
+const RELEVANT: &[u32] = &[
+    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+    CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+    item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+];
+
 struct Capture {
+    selected: Vec<u32>,
     before: Vec<u8>,
     after: Vec<u8>,
     /// (definition reference, count) of every carried entry, before then after.
@@ -62,6 +71,10 @@ fn fixture() -> Result<Capture, BoxError> {
                 .ok_or_else(|| format!("e02 expected lacks {key}").into())
         };
         return Ok(Capture {
+            selected: replay_session::captured_capabilities(
+                &path.join("e02-session.txt"),
+                RELEVANT,
+            )?,
             before: std::fs::read(path.join("e02-before.bin"))?,
             after: std::fs::read(path.join("e02-after.bin"))?,
             before_units: parse(value("before=")?)?,
@@ -77,6 +90,7 @@ fn fixture() -> Result<Capture, BoxError> {
         item_view::encode_character_inventory(&inventory).map_err(|e| format!("{e:?}").into())
     };
     Ok(Capture {
+        selected: SELECTED.to_vec(),
         before: encode(vec![entry(3, 31, 100)?])?,
         after: encode(vec![entry(4, 35, 1)?])?,
         before_units: vec![(31, 100)],
@@ -88,48 +102,39 @@ fn fixture() -> Result<Capture, BoxError> {
 fn e02_coin_inventory_replay() -> Result<(), BoxError> {
     crate::tests::block_on(async {
         let capture = fixture()?;
-        let (client, mut server) = tokio::io::duplex(256 * 1024);
-        let before = capture.before.clone();
-        let after = capture.after.clone();
-        let peer = tokio::spawn(async move {
-            join_peer_with(
-                &mut server,
-                SELECTED,
-                SELECTED,
-                &[],
-                entity_snapshot()?,
-                &[(
-                    STATE_DOMAIN_CHARACTER_INVENTORY,
-                    1,
-                    item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
-                    before,
-                )],
-            )
-            .await?;
-            write_frame(
-                &mut server,
-                &encode_state_delta(
-                    1,
-                    41,
-                    STATE_DOMAIN_CHARACTER_INVENTORY,
-                    1,
-                    2,
-                    item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
-                    &after,
-                )?,
-            )
-            .await?;
-            std::future::pending::<()>().await;
-            Ok::<(), BoxError>(())
-        });
-        let mut session = match Session::admit(client, admission_with(SELECTED)?).await {
-            Ok(session) => session,
-            Err(error) => {
-                peer.abort();
-                let peer_error = peer.await;
-                return Err(format!("E02 admission: {error:?}; peer={peer_error:?}").into());
-            }
-        };
+        let (mut session, mut server) = replay_session::join(
+            capture.selected.clone(),
+            replay_session::own_actor_snapshot(
+                [0x11; 32],
+                [0xa0; 16],
+                ActorPosition {
+                    x: 0,
+                    y: 0,
+                    floor: 0,
+                },
+            )?,
+            5,
+            vec![(
+                STATE_DOMAIN_CHARACTER_INVENTORY,
+                1,
+                item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                capture.before.clone(),
+            )],
+        )
+        .await?;
+        write_frame(
+            &mut server,
+            &encode_state_delta(
+                1,
+                replay_session::JOIN_SEQUENCE + 1,
+                STATE_DOMAIN_CHARACTER_INVENTORY,
+                1,
+                2,
+                item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
+                &capture.after,
+            )?,
+        )
+        .await?;
         assert_eq!(units(session.inventory()), capture.before_units);
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while units(session.inventory()) != capture.after_units {
@@ -155,45 +160,6 @@ fn e02_coin_inventory_replay() -> Result<(), BoxError> {
         let envelope = decode_wire_envelope(&malformed)?;
         assert!(session.apply_state_delta(42, envelope.payload()).is_err());
         assert_eq!(session.inventory(), kept.as_ref());
-        peer.abort();
-        assert!(peer.await.is_err());
         Ok(())
     })?
-}
-
-fn entity_snapshot() -> Result<(u32, Vec<u8>), BoxError> {
-    let position = ActorPosition {
-        x: 0,
-        y: 0,
-        floor: 0,
-    };
-    let own_identity = [0xa0; 16];
-    let own = WorldSpatialEntity {
-        motion: None,
-        display_name: None,
-        kind: EntityKind::Player,
-        entity: EntityRef {
-            identity: own_identity,
-            generation: 1,
-        },
-        position,
-        detail: EntityDetail::Actor {
-            direction: StepDirection::South,
-            appearance_ref: 1,
-            health_percent: 100,
-        },
-    };
-    let payload = world_spatial_entities::encode_world_spatial_entities_snapshot_with_item_handles(
-        &world_spatial_entities::WorldSpatialEntitiesSnapshot {
-            content_generation: [0x11; 32],
-            actor_position: position,
-            own_identity,
-            entities: vec![own],
-        },
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    Ok((
-        world_spatial_entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-        payload,
-    ))
 }

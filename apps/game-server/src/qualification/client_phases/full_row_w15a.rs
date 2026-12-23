@@ -194,11 +194,17 @@ async fn talk(
         }
         break reply;
     };
+    // A named failure before the watchdog's no-progress abort.
+    let answer_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
+        let delta = tokio::time::timeout_at(
+            answer_deadline,
+            client
+                .session_mut()
+                .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1),
+        )
+        .await
+        .map_err(|_| format!("npc={NPC}:text={text}:no-conversation-delta-within-30s"))??;
         if delta.server_sequence <= reply.server_sequence {
             continue;
         }
@@ -248,20 +254,7 @@ async fn journey(
     })
     .ok_or_else(|| format!("npc-command-not-sent:no-player-walking-route-to:{NPC}"))?;
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|place| {
-                        entry.position.x == i32::from(place.x)
-                            && entry.position.y == i32::from(place.y)
-                            && entry.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("npc-command-not-sent:actor-not-visible:{NPC}"))?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     talk(&mut client, actor, "hi").await?;
     talk(&mut client, actor, "amulet").await?;
     let accepted = talk(&mut client, actor, "yes").await?;

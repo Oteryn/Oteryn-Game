@@ -285,21 +285,7 @@ async fn weapon_quote(
     };
     let path = route(world, from, near).ok_or("step=weapon-shop Sam has no walking route")?;
     walk(client, world, &path).await?;
-    let basis = spatial_basis::current(client)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && sam.placements.iter().any(|p| {
-                        entry.position.x == i32::from(p.x)
-                            && entry.position.y == i32::from(p.y)
-                            && entry.position.floor == basis.floor(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("step=weapon-shop Sam actor absent at placement")?;
+    let actor = npc_lookup::live_npc(client, world, sam).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(
             client.session_mut(),
@@ -554,7 +540,7 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
     observed.require(
         "committed-track-revision-unavailable",
         false,
-        "browse, catalogue and selection replies omit the committed track revision required by Modify; source=crates/protocol-oteryn/src/weapon_proficiency.rs:163",
+        "needed: a served committed track revision; browse, catalogue and selection replies omit the revision required by Modify; source=crates/protocol-oteryn/src/weapon_proficiency.rs:163",
     );
 
     full_row_p05::logout_after_combat(&mut client).await?;
@@ -573,7 +559,7 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
     observed.require(
         "6-shaped-slot-catalyst-durability",
         false,
-        "fresh browse matches XP/selections, but exposes neither shaped slots nor catalyst inventory consumption",
+        "needed: served shaped slots and catalyst consumption; fresh browse matches XP/selections but exposes neither",
     );
     full_row_p05::logout_after_combat(&mut fresh).await?;
     Ok(())

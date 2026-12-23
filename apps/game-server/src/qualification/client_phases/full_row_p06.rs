@@ -189,14 +189,75 @@ async fn own_level(client: &mut DevClientSession) -> TestResult<u32> {
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("Wheel logout observed reply={reply:?}").into());
+    full_row_p05::logout_after_combat(client).await
+}
+
+/// A level 300 Sorcerer of its own, promoted by King Tibianus: the Wheel needs a promoted
+/// Premium character and stage one needs 250 points.
+pub(super) async fn prepare_wheel_character(
+    clients: &SeamClients<'_>,
+    row: &str,
+    prerequisites: &str,
+) -> TestResult {
+    character_prep::declare_seeded(
+        row,
+        prerequisites,
+        "ordinary levelling and the promotion fee exceed the row budget",
+    );
+    character_prep::prepare_build(clients, 1, 300, "w09-aid-audit").await?;
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let mut client = character_prep::connect_world_with_items(clients, 0xd5, &[(3043, 2)]).await?;
+    let npc = full_row_p20::approach_npc(
+        &mut client,
+        world,
+        &metadata.npcs,
+        "oteryn:npc.king_tibianus",
+    )
+    .await?;
+    let greeting = full_row_p20::talk(&mut client, npc, "Hail King").await?;
+    if greeting != ["I greet thee, my loyal subject."] {
+        return Err(format!("step=promotion-greeting observed={greeting:?}").into());
     }
-    Ok(())
+    let quote = full_row_p20::talk(&mut client, npc, "promotion").await?;
+    if quote != ["Do you want to be promoted for 20000 gold coins?"] {
+        return Err(format!("step=promotion-quote observed={quote:?}").into());
+    }
+    let confirmation = full_row_p20::talk(&mut client, npc, "yes").await?;
+    if confirmation != ["You are now promoted."]
+        || full_row_p20::promotion_for(clients, &clients.characters[1])
+            .await?
+            .is_none()
+    {
+        return Err(format!(
+            "step=promotion-confirmation observed={confirmation:?} needed=committed-promotion"
+        )
+        .into());
+    }
+    full_row_p05::logout_after_combat(&mut client).await
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P06_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    prepare_wheel_character(
+        clients,
+        "P06.full",
+        "level-300-premium-sorcerer,two-crystal-coins",
+    )
+    .await?;
     let mut client = connect_world(clients, 0xd6).await?;
     if !client
         .selected_capabilities()
@@ -244,7 +305,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let partial_vitals = *client
         .actor_vitals()
         .ok_or("step 2 dedication actor-vitals delta missing")?;
-    if partial_vitals.max_mana <= baseline.max_mana {
+    // The Sorcerer core slice grants six mana per point, and its conviction grants none.
+    if baseline.max_mana.checked_add(150) != Some(partial_vitals.max_mana) {
         return Err(format!(
             "step 2 dedication save had no max-mana delta: before={baseline:?} after={partial_vitals:?} reply={saved_partial:?}"
         )
@@ -271,7 +333,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let full_vitals = *client
         .actor_vitals()
         .ok_or("step 3 conviction actor-vitals delta missing")?;
-    if full_vitals.max_mana <= partial_vitals.max_mana {
+    if partial_vitals.max_mana.checked_add(150) != Some(full_vitals.max_mana) {
         return Err(format!(
             "step 3 full-slot dedication/conviction delta absent: partial={partial_vitals:?} full={full_vitals:?}"
         )

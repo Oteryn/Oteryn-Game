@@ -69,6 +69,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The buy offer escrows bank gold, which no earlier row has to leave.
+    super::full_row_e06::seed_opening_gold(clients).await?;
     let mut client = connect_character(clients, 0x37, 1).await?;
     at_market(&mut client, world).await?;
     let (wares, wares_bytes) = command(&mut client, request(1, 0, [0; 16])).await?;

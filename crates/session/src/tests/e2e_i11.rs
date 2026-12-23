@@ -2,7 +2,7 @@
 //! `SnapshotState::decode` (`snapshot_state.rs`) and `Session::apply_state_delta`
 //! (`domain_dispatch.rs`), then exposed by `Session::inventory` (`session_access.rs`).
 use super::*;
-use crate::tests::{BoxError, admission_with, join_peer_with};
+use crate::tests::{BoxError, replay_session};
 use oteryn_protocol_oteryn::{encode_state_delta, item_view};
 
 const SELECTED: &[u32] = &[
@@ -10,61 +10,68 @@ const SELECTED: &[u32] = &[
     CAPABILITY_WORLD_SPATIAL_ENTITIES,
 ];
 
+/// The capabilities that decide how the captured inventory is encoded.
+const RELEVANT: &[u32] = &[
+    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+    CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+    item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+];
+
 #[test]
 fn e2e_i11_inventory_replay() -> Result<(), BoxError> {
     crate::tests::block_on(async {
-        let (snapshot, delta, metadata, expected) = fixture()?;
+        let (selected, snapshot, delta, metadata, expected) = fixture()?;
         let numbers = metadata
             .split_whitespace()
             .map(str::parse::<u64>)
             .collect::<Result<Vec<_>, _>>()?;
-        let [snapshot_revision, base_revision, new_revision, sequence] = numbers.as_slice() else {
+        let [
+            snapshot_revision,
+            base_revision,
+            new_revision,
+            captured_sequence,
+        ] = numbers.as_slice()
+        else {
             return Err("invalid I11 capture metadata".into());
         };
-        let (snapshot_revision, base_revision, new_revision, sequence) =
-            (*snapshot_revision, *base_revision, *new_revision, *sequence);
-        let (client, mut server) = tokio::io::duplex(256 * 1024);
-        let snapshot_for_peer = snapshot.clone();
-        let delta_for_peer = delta.clone();
-        let peer = tokio::spawn(async move {
-            join_peer_with(
-                &mut server,
-                SELECTED,
-                SELECTED,
-                &[],
-                entity_snapshot()?,
-                &[(
-                    STATE_DOMAIN_CHARACTER_INVENTORY,
-                    snapshot_revision,
-                    item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
-                    snapshot_for_peer,
-                )],
-            )
-            .await?;
-            write_frame(
-                &mut server,
-                &encode_state_delta(
-                    1,
-                    sequence,
-                    STATE_DOMAIN_CHARACTER_INVENTORY,
-                    base_revision,
-                    new_revision,
-                    item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
-                    &delta_for_peer,
-                )?,
-            )
-            .await?;
-            std::future::pending::<()>().await;
-            Ok::<(), BoxError>(())
-        });
-        let mut session = match Session::admit(client, admission_with(SELECTED)?).await {
-            Ok(session) => session,
-            Err(error) => {
-                peer.abort();
-                let peer_error = peer.await;
-                return Err(format!("I11 admission: {error:?}; peer={peer_error:?}").into());
-            }
-        };
+        assert!(*captured_sequence > 0);
+        let (snapshot_revision, base_revision, new_revision) =
+            (*snapshot_revision, *base_revision, *new_revision);
+        let sequence = replay_session::JOIN_SEQUENCE + 1;
+        let (mut session, mut server) = replay_session::join(
+            selected,
+            replay_session::own_actor_snapshot(
+                [0x11; 32],
+                [0xa0; 16],
+                ActorPosition {
+                    x: 0,
+                    y: 0,
+                    floor: 0,
+                },
+            )?,
+            5,
+            vec![(
+                STATE_DOMAIN_CHARACTER_INVENTORY,
+                snapshot_revision,
+                item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                snapshot,
+            )],
+        )
+        .await?;
+        write_frame(
+            &mut server,
+            &encode_state_delta(
+                1,
+                sequence,
+                STATE_DOMAIN_CHARACTER_INVENTORY,
+                base_revision,
+                new_revision,
+                item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
+                &delta,
+            )?,
+        )
+        .await?;
         session
             .service_liveness(Duration::from_millis(50))
             .await
@@ -88,53 +95,17 @@ fn e2e_i11_inventory_replay() -> Result<(), BoxError> {
                 .is_err()
         );
         assert_eq!(session.inventory(), before.as_ref());
-        peer.abort();
-        assert!(peer.await.is_err());
         Ok(())
     })?
 }
 
-fn entity_snapshot() -> Result<(u32, Vec<u8>), BoxError> {
-    let position = ActorPosition {
-        x: 0,
-        y: 0,
-        floor: 0,
-    };
-    let own_identity = [0xa0; 16];
-    let own = WorldSpatialEntity {
-        motion: None,
-        display_name: None,
-        kind: EntityKind::Player,
-        entity: EntityRef {
-            identity: own_identity,
-            generation: 1,
-        },
-        position,
-        detail: EntityDetail::Actor {
-            direction: StepDirection::South,
-            appearance_ref: 1,
-            health_percent: 100,
-        },
-    };
-    let payload = world_spatial_entities::encode_world_spatial_entities_snapshot_with_item_handles(
-        &world_spatial_entities::WorldSpatialEntitiesSnapshot {
-            content_generation: [0x11; 32],
-            actor_position: position,
-            own_identity,
-            entities: vec![own],
-        },
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    Ok((
-        world_spatial_entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-        payload,
-    ))
-}
+type Fixture = (Vec<u32>, Vec<u8>, Vec<u8>, String, String);
 
-fn fixture() -> Result<(Vec<u8>, Vec<u8>, String, String), BoxError> {
+fn fixture() -> Result<Fixture, BoxError> {
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let path = std::path::Path::new(&path);
         return Ok((
+            replay_session::captured_capabilities(&path.join("i11-session.txt"), RELEVANT)?,
             std::fs::read(path.join("i11-snapshot.bin"))?,
             std::fs::read(path.join("i11-inventory.bin"))?,
             std::fs::read_to_string(path.join("i11-revisions.txt"))?,
@@ -163,6 +134,7 @@ fn fixture() -> Result<(Vec<u8>, Vec<u8>, String, String), BoxError> {
         ..CharacterInventory::default()
     };
     Ok((
+        SELECTED.to_vec(),
         item_view::encode_character_inventory(&before).map_err(|error| format!("{error:?}"))?,
         item_view::encode_character_inventory(&after).map_err(|error| format!("{error:?}"))?,
         "1 1 2 41".into(),

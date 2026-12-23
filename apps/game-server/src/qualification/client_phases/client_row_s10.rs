@@ -3,7 +3,7 @@
 //! writes the raw conversation and trade-window delta payloads (`Session::read_gated_delta`)
 //! that the session replay consumes (`crates/session/src/tests/e2e_s10.rs`). It buys nothing.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -94,7 +94,6 @@ async fn talk(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -103,33 +102,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0x42, 1).await?;
-    let rashid = metadata
-        .npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == "oteryn:npc.rashid")
-        .ok_or("S10 client capture: today's Rashid placement absent")?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        rashid.placements.iter().any(|place| {
-            place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
-        })
-    })
-    .ok_or("S10 client capture: Rashid unreachable")?;
-    walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Npc
-                    && rashid.placements.iter().any(|place| {
-                        entity.position.x == i32::from(place.x)
-                            && entity.position.y == i32::from(place.y)
-                            && entity.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entity| entity.entity)
-        .ok_or("S10 client capture: Rashid not visible")?;
+    // Rashid stands at today's weekday destination, not at his compiled placement.
+    let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let target = super::full_row_w05c::destination_tile(
+        oteryn_gameplay_entities::rashid_schedule::destination_at(i64::try_from(
+            elapsed.as_millis(),
+        )?),
+    );
+    let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     let mut previous = None;
     let result: TestResult<String> = async {
         let (mut expected, _) = talk(&mut client, actor, "hi", &mut previous).await?;

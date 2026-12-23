@@ -21,6 +21,7 @@ pub(super) async fn death(
     let encounter = client.world_spatial().actor_position;
     let mut damaged = false;
     loop {
+        super::client_world::verdict::Harness::global().bounded_wait(deadline, "lethal-encounter");
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::ActorVitals(delta) = event {

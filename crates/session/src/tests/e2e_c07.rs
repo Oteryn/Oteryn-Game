@@ -19,10 +19,12 @@ fn e2e_c07_replays_field_placement_contact_and_expiry() -> Result<(), BoxError> 
             },
             first_visible_floor: 0,
         };
-        let (placed, expired, vitals_payload, expected) = fixture(&header)?;
+        let (header, placed, expired, vitals_payload, expected) = fixture(&header)?;
         let fields = expected.split_whitespace().collect::<Vec<_>>();
         let health_before = value(&fields, "health_before")?.parse::<u32>()?;
         let health_after = value(&fields, "health_after")?.parse::<u32>()?;
+        let field_ref = value(&fields, "field_ref")?.parse::<std::num::NonZeroU32>()?;
+        let content_generation = header.content_generation;
         assert!(health_after < health_before);
 
         let snapshot = encode_world_map_snapshot(&WorldMapViewSnapshot {
@@ -39,7 +41,11 @@ fn e2e_c07_replays_field_placement_contact_and_expiry() -> Result<(), BoxError> 
                 &[4, 6, 18],
                 &[4, 6, 18],
                 &[],
-                (2, item_snapshot(vec![])?.1),
+                crate::tests::replay_session::own_actor_snapshot(
+                    content_generation,
+                    OWN,
+                    at(0, 0),
+                )?,
                 &[(17, 1, 1, snapshot)],
             )
             .await?;
@@ -82,8 +88,9 @@ fn e2e_c07_replays_field_placement_contact_and_expiry() -> Result<(), BoxError> 
         let mut session = Session::admit(client, admission).await?;
         session.service_liveness(Duration::from_millis(100)).await?;
         let events = session.take_events();
-        assert!(events.iter().any(|event| matches!(event, SessionEvent::WorldMap(delta) if delta.new_revision == 2 && delta.value.tiles.iter().any(|tile| !tile.items.is_empty()))));
-        assert!(events.iter().any(|event| matches!(event, SessionEvent::WorldMap(delta) if delta.new_revision == 3 && delta.value.tiles.iter().all(|tile| tile.items.iter().all(|item| item.definition != MapDefinition::Item(std::num::NonZeroU32::new(21465).unwrap_or(std::num::NonZeroU32::MIN)))))));
+        let holds_field = |item: &MapItem| item.definition == MapDefinition::Item(field_ref);
+        assert!(events.iter().any(|event| matches!(event, SessionEvent::WorldMap(delta) if delta.new_revision == 2 && delta.value.tiles.iter().any(|tile| tile.items.iter().any(holds_field)))));
+        assert!(events.iter().any(|event| matches!(event, SessionEvent::WorldMap(delta) if delta.new_revision == 3 && delta.value.tiles.iter().all(|tile| !tile.items.iter().any(holds_field)))));
         assert_eq!(
             session.actor_vitals().map(|vitals| vitals.health),
             Some(health_after)
@@ -104,12 +111,16 @@ fn e2e_c07_replays_field_placement_contact_and_expiry() -> Result<(), BoxError> 
     })?
 }
 
-type Fixture = (Vec<u8>, Vec<u8>, Vec<u8>, String);
+type Fixture = (MapViewHeader, Vec<u8>, Vec<u8>, Vec<u8>, String);
 
 fn fixture(header: &MapViewHeader) -> Result<Fixture, BoxError> {
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let path = std::path::Path::new(&path);
+        let header = decode_world_map_snapshot(&std::fs::read(path.join("c07-map-header.bin"))?)
+            .map_err(|error| format!("map header: {error:?}"))?
+            .header;
         return Ok((
+            header,
             std::fs::read(path.join("c07-map-placed.bin"))?,
             std::fs::read(path.join("c07-map-expired.bin"))?,
             std::fs::read(path.join("c07-vitals.bin"))?,
@@ -168,6 +179,7 @@ fn fixture(header: &MapViewHeader) -> Result<Fixture, BoxError> {
     let vitals_payload = actor_spell::encode_actor_vitals(&vitals(90, 55))
         .map_err(|error| format!("vitals: {error:?}"))?;
     Ok((
+        *header,
         placed,
         expired,
         vitals_payload,

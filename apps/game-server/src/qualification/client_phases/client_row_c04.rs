@@ -167,6 +167,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .as_bytes(),
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
         "e2e_all scenario=C04.client status=PASS evidence=cooldown-payload;spell={ordinary};authored_ms={spell_ms};snapshot={}",
         cooldowns.snapshot,

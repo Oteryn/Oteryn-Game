@@ -268,15 +268,12 @@ async fn capture_cast(
             .map_err(|error| error as Box<dyn std::error::Error>)?
             .concat()
     };
-    let status =
-        serde_json::to_vec(&serde_json::json!({"scenario": scenario, "status": "CAPTURED"}))?;
     for (name, data) in [
         ("c12-item-dictionary.json", item_dictionary.as_slice()),
         ("c12-wire.bin", bytes.as_slice()),
         ("c12-client-wire.bin", commands.as_slice()),
         ("c12-frames.json", frames.as_slice()),
         ("c12-expected.txt", expected.as_bytes()),
-        ("c12-capture-status.json", status.as_slice()),
     ] {
         write_packet(&root, name, data)?;
         let digest = Sha256::digest(data);
@@ -440,6 +437,14 @@ async fn capture_cast(
     .await?;
     full_row_c12::logout(&mut fresh, clients.url, false).await?;
 
+    // Written last: a failed durable check above must record FAIL, not CAPTURED.
+    let status =
+        serde_json::to_vec(&serde_json::json!({"scenario": scenario, "status": "CAPTURED"}))?;
+    write_packet(&root, "c12-capture-status.json", &status)?;
+    evidence(&format!(
+        "C12_CAPTURE_FILE scenario={scenario} name=c12-capture-status.json sha256={}",
+        hex_bytes(&Sha256::digest(&status))
+    ));
     Ok(())
 }
 

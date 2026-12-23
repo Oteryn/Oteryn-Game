@@ -1,6 +1,6 @@
 //! E01 client replay capture: real NPC dialogue, trade-window, and shop-result payloads.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::{npc_service as service, npc_shop as shop};
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -83,20 +83,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .ok_or("E01 client capture: Sam unreachable")?;
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Npc
-                    && sam.placements.iter().any(|place| {
-                        entity.position.x == i32::from(place.x)
-                            && entity.position.y == i32::from(place.y)
-                            && entity.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entity| entity.entity)
-        .ok_or("E01 client capture: Sam not visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, sam).await?;
     let greeting = talk(&mut client, actor, "hi", Some("e01-conversation.bin")).await?;
     let window_payload = open_trade(&mut client, actor).await?;
     capture("e01-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
@@ -141,6 +128,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         look.look_text
     );
     capture("e01-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected)
 }
 

@@ -16,7 +16,7 @@
 //! vendor content, reachable authored terrain, or a server frame is reported
 //! only after the preceding real player actions have been attempted.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::npc_service as npc;
 use oteryn_protocol_oteryn::world_map::{MapOrigin, MapTile};
 use oteryn_protocol_oteryn::world_object::*;
@@ -186,23 +186,7 @@ async fn buy(
             continue;
         };
         walk(client, world, &path).await?;
-        let actor = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == EntityKind::Npc
-                        && vendor.placements.iter().any(|p| {
-                            entity.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entry| entry.entity)
-            .ok_or_else(|| format!("step=vendor-{slug} observed=actor-not-visible"))?;
+        let actor = npc_lookup::live_npc(client, world, vendor).await?;
         for text in ["hi", "trade"] {
             let reply = shop::talk(
                 client.session_mut(),
@@ -467,8 +451,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let objects = objects(&bytes)?;
-    let mut client = connect_world(clients, 0xd8).await?;
-    // Provision a spending budget through live gameplay before traveling to the shops.
+    character_prep::declare_seeded(
+        "M08.full",
+        "6 carried platinum coins",
+        "the six tools cost more than the starter gold",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xd8, &[(3035, 6)]).await?;
     // This is a funding floor. Individual purchases still use their live quoted prices.
     full_e2ef7::earn_gold(&mut client, world, 600).await?;
     let mut pick = None;
@@ -531,6 +520,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "M08_CHECK stale-refusal PASS reply={refusal:?} object_delta=false appearance=7236"
     ));
     verify_after_relog(&mut client, clients, world, "pick", pick, pick_after).await?;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
     Ok(())
 }
 

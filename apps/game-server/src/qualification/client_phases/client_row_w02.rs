@@ -40,7 +40,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         wire::BossActivityReply::Accepted {
             deadline_unix_ms, ..
         } => format!("accepted:{deadline_unix_ms:?}"),
-        wire::BossActivityReply::Refused(reason) => format!("refused:{reason:?}"),
+        // Any character gets a refusal away from the lever; the mechanic is the entry.
+        wire::BossActivityReply::Refused(reason) => {
+            return Err(verdict::HarnessError::boxed(
+                verdict::Cause::Precondition {
+                    name: "accepted-lever-entry".into(),
+                },
+                format!("lever entry refused: {reason:?}"),
+            ));
+        }
     };
     capture("w02-cooldowns.bin", &cooldowns.payload);
     capture("w02-lever.bin", &lever.payload);
@@ -57,6 +65,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         lever.status
     );
     capture("w02-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

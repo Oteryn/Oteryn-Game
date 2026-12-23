@@ -136,7 +136,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "w19a-expected.txt",
         visible(&after).as_bytes(),
     );
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("bundle={} rewards={}", bag_ref.get(), rule.picks))
 }
 

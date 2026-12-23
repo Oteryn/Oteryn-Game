@@ -6,14 +6,17 @@ use super::*;
 use oteryn_protocol_oteryn::{actor_spell, attack};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    if let Err(error) = verdict::observe(capture(clients)).await {
-        evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=C18a.client status=FAIL evidence={error}"
-        ));
+    match verdict::observe(capture(clients)).await {
+        Ok(detail) => evidence(&format!(
+            "e2e_all scenario=C18a.client status=CAPTURED evidence={detail}"
+        )),
+        Err(error) => evidence(&format!(
+            "e2e_all scenario=C18a.client status=FAIL evidence={error}"
+        )),
     }
 }
 
-async fn capture(clients: &SeamClients<'_>) -> TestResult {
+async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -31,27 +34,34 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         "oteryn:creature.rat",
     )
     .await?;
-    let target = client
-        .world_entities()
-        .ok_or("C18a capture has no entity projection")?
-        .iter()
-        .find(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
-        .map(|entry| entry.entity)
-        .ok_or("C18a capture has no visible creature")?;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
+    let target = super::character_prep::await_state(&mut client, "C18a visible rat", |client, _| {
+        client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .find(|entry| creature_sweep::creature_named(entry, rat))
+                .map(|entry| entry.entity)
+        })
+    })
+    .await?;
     client.session_mut().attack_target(Some(&target)).await?;
-    client.service_liveness(Duration::from_millis(25)).await?;
-    let combat = *client
-        .session_mut()
-        .combat_state()
-        .ok_or("C18a capture has no combat state")?;
-    if combat.target != Some(target) {
-        return Err("C18a server did not retain selected target".into());
-    }
+    let combat = super::character_prep::await_state(
+        &mut client,
+        "C18a server retaining the selected target",
+        |client, _| {
+            client
+                .session_mut()
+                .combat_state()
+                .copied()
+                .filter(|combat| combat.target == Some(target))
+        },
+    )
+    .await?;
     let result = client
         .cast_spell(std::num::NonZeroU32::MIN, actor_spell::SpellTarget::AttackTarget, true)
         .await?;
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok(());
+        return Err("E2E_ALL_CAPTURE_DIR is not set".into());
     };
     let write = || -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let root = Path::new(&root);
@@ -69,10 +79,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         )?;
         Ok(())
     };
-    if let Err(error) = write() {
-        evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=C18a.client status=CAPTURE-WRITE-ERROR evidence={error}"
-        ));
-    }
-    Ok(())
+    write().map_err(|error| format!("C18a capture write: {error}"))?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    Ok(format!("disposition={:?}", result.disposition))
 }

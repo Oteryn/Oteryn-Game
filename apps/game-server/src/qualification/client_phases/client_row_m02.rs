@@ -71,6 +71,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         client.world_spatial(),
     );
     capture(&payload, expected);
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=M02.client status=PASS position={expected:?}"
     ));

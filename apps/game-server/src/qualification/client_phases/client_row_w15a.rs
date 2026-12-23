@@ -155,7 +155,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("w15a-line.bin", &lined.payload);
     capture("w15a-track.bin", &tracked.payload);
     capture("w15a-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("quests={} line={index} missions={}", list.len(), line.missions.len()))
 }
 

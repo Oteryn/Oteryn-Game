@@ -247,10 +247,13 @@ pub(super) async fn buy_from_lubo(
             return Err(format!("Lubo {text}: {response:?}").into());
         }
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client
+            .session_mut()
+            .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1),
+    )
+    .await??;
     let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("Lubo trade window: {error:?}"))?;
     let (offer_index, offer) = window
@@ -641,6 +644,11 @@ async fn claim_demona_ring(
 ) -> TestResult<()> {
     let mut expected = quantities(client)?;
     *expected.entry(ring.get()).or_default() += 1;
+    character_prep::declare_seeded(
+        I15,
+        "released-position-at-ring-site",
+        "the authored ring site has no walking route from Thais",
+    );
     rejoin(client, clients, Some(DEMONA_RING_APPROACH)).await?;
     let claim: TestResult = async {
         let chest = full_e2ef3_e2ei_b::visible_item(client, DEMONA_RING_CHEST, 2472).await?;
@@ -716,6 +724,11 @@ async fn energy_ring(
         && energy_field_route(&world.bundle, ENERGY_FIELD_APPROACH).is_some()
     {
         // This authored field's room has no walking connection to Thais in the crop.
+        character_prep::declare_seeded(
+            I15,
+            "released-position-at-ring-site",
+            "the authored ring site has no walking route from Thais",
+        );
         rejoin(client, clients, Some(ENERGY_FIELD_APPROACH)).await?;
         Some(here)
     } else {

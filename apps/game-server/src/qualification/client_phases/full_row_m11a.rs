@@ -157,7 +157,17 @@ async fn observe_speech(
         })
         .await?;
     client.service_liveness(Duration::from_millis(100)).await?;
-    let events = client.take_events();
+    let mut events = client.take_events();
+    // A levitate cast is judged on both deltas, so wait for them; the refusal stays a quiet window.
+    if command != WORDS_REFUSAL {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while !(saw_vitals_delta(&events) && saw_spatial_delta(&events))
+            && tokio::time::Instant::now() < deadline
+        {
+            client.service_liveness(Duration::from_millis(25)).await?;
+            events.extend(client.take_events());
+        }
+    }
     let after = client.actor_vitals().copied().ok_or_else(|| {
         format!("step={command} observed=missing-post-vitals server-needed=vitals-state")
     })?;
@@ -171,12 +181,8 @@ async fn observe_speech(
         before_position,
         after_position,
         result_sequence: reply.result_server_sequence,
-        saw_vitals_delta: events
-            .iter()
-            .any(|event| matches!(event, oteryn_dev_client::SessionEvent::ActorVitals(_))),
-        saw_spatial_delta: events
-            .iter()
-            .any(|event| matches!(event, oteryn_dev_client::SessionEvent::WorldSpatial(_))),
+        saw_vitals_delta: saw_vitals_delta(&events),
+        saw_spatial_delta: saw_spatial_delta(&events),
         private_feedback: events
             .into_iter()
             .filter_map(|event| match event {
@@ -192,6 +198,18 @@ async fn observe_speech(
             })
             .collect(),
     })
+}
+
+fn saw_vitals_delta(events: &[oteryn_dev_client::SessionEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, oteryn_dev_client::SessionEvent::ActorVitals(_)))
+}
+
+fn saw_spatial_delta(events: &[oteryn_dev_client::SessionEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, oteryn_dev_client::SessionEvent::WorldSpatial(_)))
 }
 
 async fn settle_support_cooldown(client: &mut DevClientSession) -> TestResult {

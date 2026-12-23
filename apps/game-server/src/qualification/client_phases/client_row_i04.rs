@@ -3,7 +3,7 @@
 //! The replies are replayed through the production reducer `apply` in
 //! `apps/client/src/features/0115-mail/protocol.rs` (wired by `Outbox::properties_result`).
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind};
+use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{mail, npc_service};
 use std::num::NonZeroU32;
 
@@ -67,22 +67,7 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Some(actor) = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == EntityKind::Npc
-                        && npc.placements.iter().any(|p| {
-                            entity.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entity| entity.entity)
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
         else {
             continue;
         };
@@ -221,9 +206,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let too_long = write(&mut client, rewrite_item.handle.get(), "x".repeat(7_996)).await?;
     let rewrite_first = write(&mut client, rewrite_item.handle.get(), "first".into()).await?;
     let rewrite_second = write(&mut client, rewrite_item.handle.get(), "second".into()).await?;
-    if first != [2] || too_long != [10] || rewrite_first != [2] || refused == [2] {
+    if first != [2] || too_long != [10] || rewrite_first != [2] || rewrite_second != [2] || refused == [2]
+    {
         return Err(format!(
-            "I04 unexpected mail replies: first={first:?} refused={refused:?} too_long={too_long:?} rewrite_first={rewrite_first:?}"
+            "I04 unexpected mail replies: first={first:?} refused={refused:?} too_long={too_long:?} rewrite_first={rewrite_first:?} rewrite_second={rewrite_second:?}"
         )
         .into());
     }
@@ -246,5 +232,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         capture(name, payload);
     }
     capture("i04-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }

@@ -116,20 +116,7 @@ async fn acquire(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -280,15 +267,6 @@ async fn view_intent(
     ))
 }
 
-fn here(client: &DevClientSession) -> WorldTilePosition {
-    let at = client.world_spatial().actor_position;
-    WorldTilePosition {
-        x: at.x,
-        y: at.y,
-        floor: -at.floor,
-    }
-}
-
 fn ground(client: &DevClientSession) -> WorldTilePosition {
     let at = client.world_spatial().actor_position;
     WorldTilePosition {
@@ -388,7 +366,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 error,
             )
         })?;
-    let at = here(&client);
+    let at = ground(&client);
     drop_first(&mut client, Some(basket)).await?;
     let (outcome, view) = browse_open(&mut client, at).await?;
     let browse_view =

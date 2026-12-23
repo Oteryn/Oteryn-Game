@@ -2,7 +2,7 @@
 //! quote and the confirmation reply of a character that cannot be promoted yet). The consumer is
 //! `DialoguePanel::request`/`apply` in `crates/client-ui/src/features/0003-npc-service`.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
 
 pub(super) fn capture(row: &str, name: &str, bytes: &[u8]) {
@@ -33,20 +33,7 @@ pub(super) async fn approach_npc(
     }, false)
     .ok_or_else(|| format!("{key} unreachable"))?;
     walk_town_actions(client, world, &path).await?;
-    client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Npc
-                    && npc.placements.iter().any(|place| {
-                        entity.position.x == i32::from(place.x)
-                            && entity.position.y == i32::from(place.y)
-                            && entity.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entity| entity.entity)
-        .ok_or_else(|| format!("{key} not visible after walking to it").into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 /// Sends one talk intent and returns the raw conversation payload with its decoded lines.
@@ -122,6 +109,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("P20", "p20-quote.bin", &quote_bytes);
     let (confirm_bytes, confirm) = talk(&mut client, npc, "yes").await?;
     capture("P20", "p20-confirm.bin", &confirm_bytes);
+    if confirm.is_empty() || confirm.iter().any(|line| line == "You are now promoted.") {
+        return Err(format!("promotion was not refused observed={confirm:?}").into());
+    }
     let expected = format!(
         "npc_identity={}\nnpc_generation={}\ngreeting={}\nquote={}\nconfirm={}\n",
         hex(&npc.identity),

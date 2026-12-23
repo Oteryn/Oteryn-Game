@@ -1676,35 +1676,7 @@ async fn acquire_pema(
     .await?;
     let path = route_to_seller(tile(client.world_spatial().actor_position)?)?;
     walk_exact_route(client, world, &path).await?;
-    let here = tile(client.world_spatial().actor_position)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            let mut matches = entities.iter().filter(|entry| {
-                entry.kind == EntityKind::Npc
-                    && entry.display_name.is_some_and(|name| {
-                        name.as_str().is_ok_and(|name| name == "Enpa-Deia Pema")
-                    })
-                    && placements.clone().any(|placement| {
-                        near_placement(here, placement)
-                            && tile(entry.position).ok() == Some(placement)
-                    })
-            });
-            let actor = matches.next()?.entity;
-            matches.next().is_none().then_some(actor)
-        })
-        .ok_or_else(|| {
-            let visible: Vec<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|entities| entities.iter())
-                .filter(|entry| entry.kind == EntityKind::Npc)
-                .map(|entry| (entry.display_name, entry.position))
-                .collect();
-            format!(
-                "expected one live Enpa-Deia Pema at a compiled placement; visible NPCs={visible:?}"
-            )
-        })?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
 
     let conversation_before = client
         .session_mut()
@@ -2493,15 +2465,11 @@ pub(super) async fn prepare_client_capture(
 }
 
 #[cfg(test)]
-fn use_holder_wait(log: &str, purpose_prefix: &str) -> bool {
+fn use_holder_wait(log: &str) -> bool {
+    // The durability holder queue logs no purpose, so any wait inside the USE window counts.
     log.lines().any(|line| {
-        line.split_ascii_whitespace()
-            .any(|field| field == "event=use_holder_wait")
-            && line.split_ascii_whitespace().any(|field| {
-                field
-                    .strip_prefix("purpose=")
-                    .is_some_and(|purpose| purpose.starts_with(purpose_prefix))
-            })
+        let has = |wanted| line.split_ascii_whitespace().any(|field| field == wanted);
+        has("module=durability") && has("event=holder_wait")
     })
 }
 
@@ -2511,7 +2479,7 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
     log.seek(std::io::SeekFrom::Start(offset))?;
     let mut text = String::new();
     log.read_to_string(&mut text)?;
-    if use_holder_wait(&text, purpose_prefix) {
+    if use_holder_wait(&text) {
         return Err(format!("C12 {purpose_prefix} USE encountered Busy holder checkout").into());
     }
     Ok(())
@@ -2520,14 +2488,11 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
 #[cfg(test)]
 #[test]
 fn c12_rejects_success_after_holder_contention() {
-    let log = "event=use_holder_wait purpose=stone_travel waited_ms=12 outcome=retry_finished";
-    assert!(use_holder_wait(log, "stone_"));
-    assert!(!use_holder_wait(log, "catalyst_"));
-    let log = "event=use_holder_wait purpose=catalyst_commit waited_ms=7 outcome=retry_finished";
-    assert!(use_holder_wait(log, "catalyst_"));
+    assert!(use_holder_wait(
+        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=a.rs:1:1 waited_ms=12"
+    ));
     assert!(!use_holder_wait(
-        "event=use_complete purpose=catalyst_commit",
-        "catalyst_"
+        "oteryn-game-server ts=1 level=warn module=durability event=pass_slow caller=a.rs:1:1"
     ));
 }
 

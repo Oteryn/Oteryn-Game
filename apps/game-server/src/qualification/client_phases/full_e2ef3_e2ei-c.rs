@@ -1000,10 +1000,13 @@ async fn shop_quiver(
             return Err(format!("seller {} {text} reply={reply:?}", npc.key).into());
         }
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client
+            .session_mut()
+            .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1),
+    )
+    .await??;
     let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("trade window: {error:?}"))?;
     let (_, revision) = window.open.ok_or("live trade window closed")?;

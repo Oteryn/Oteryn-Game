@@ -16,11 +16,18 @@ use std::collections::{BTreeMap, BTreeSet};
 const NPC: &str = "oteryn:npc.stan";
 const TRUMPET: u32 = 6572;
 const PLAYED_TRUMPET: u32 = 6573;
+const GOLD_COIN: u32 = 3031;
+const TRUMPET_PRICE: u32 = 80;
 
 pub(super) async fn run_packet(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
 ) {
+    character_prep::declare_seeded(
+        "W19c.full",
+        "gold-coins-80,seller-placement",
+        "Buy one trumpet from its authored seller within the row budget",
+    );
     let started = std::time::Instant::now();
     let result = character_prep::from_npc_fixture(
         clients,
@@ -146,20 +153,7 @@ async fn acquire(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -253,6 +247,9 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> Tes
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    character_prep::grant_items(&client, &[(GOLD_COIN, TRUMPET_PRICE)]).await?;
+    logout(&mut client).await?;
+    client = connect_world(clients, 0xe5).await?;
     let index = provisioning::item_index()?;
     let trumpet = provisioning::item_reference(&index, TRUMPET)?;
     let played = provisioning::item_reference(&index, PLAYED_TRUMPET)?;

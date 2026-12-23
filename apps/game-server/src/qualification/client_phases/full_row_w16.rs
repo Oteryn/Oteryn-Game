@@ -118,11 +118,6 @@ async fn journey(
             })?;
             fixture.relocate(clients, &mut client, start, key).await?;
             client.take_events();
-            let target = ActorPosition {
-                x: i32::from(placement.x),
-                y: i32::from(placement.y),
-                floor: -i16::from(placement.floor),
-            };
             let path = route(world, start, |pos| npc_speech_range(pos, at))
                 .ok_or("step=summer-fixture observed=no-route-to-speech-range")?;
             let approach = path
@@ -143,7 +138,7 @@ async fn journey(
             }
             wait_for_destination(&mut client, basis.position(approach), key).await?;
             reached[index] += 1;
-            talk(&mut client, key, target).await?;
+            talk(&mut client, world, npc).await?;
         }
     }
     if !summer_placements_match(reached[0], reached[1]) {
@@ -238,18 +233,15 @@ async fn wait_for_destination(
     }
 }
 
-async fn talk(client: &mut DevClientSession, key: &str, target: ActorPosition) -> TestResult {
+async fn talk(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npc: &oteryn_world_bundle::npc::Npc,
+) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc && entry.position == target
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("step=3-npc-talk-{key} observed=no-visible-npc"))?;
+    let key = npc.key.as_str();
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     let exchanges = if key.ends_with("wayland_smythers") {
         &[
             ("hi", "Wayland Smythers, in service of science"),

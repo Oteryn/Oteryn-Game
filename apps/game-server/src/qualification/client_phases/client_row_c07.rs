@@ -172,7 +172,7 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld, npcs: &oter
     let (npc, path) = npcs.npcs.iter().filter(|n| sellers.contains(&n.key)).filter_map(|n| route(world, here, |at| n.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|p| (n,p))).min_by_key(|(_,p)| p.len())
         .ok_or("step=acquire observed=no-reachable-rune-seller need=compiled-vendor-route")?;
     walk(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|es| es.iter().find(|e| e.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| e.position.x == i32::from(p.x) && e.position.y == i32::from(p.y) && e.position.floor == -i16::from(p.floor)))).map(|e| e.entity).ok_or("step=acquire observed=vendor-not-visible need=npc-entity-delta")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("step=acquire-{text} observed={reply:?} need=Ok").into()); }
@@ -226,6 +226,14 @@ fn capture_map_delta(delta: &oteryn_dev_client::AppliedDelta<oteryn_protocol_ote
         .map_err(|error| format!("C07 map encode: {error:?}"))
         .and_then(|payload| std::fs::write(Path::new(&path).join(if present { "c07-map-placed.bin" } else { "c07-map-expired.bin" }), payload).map_err(|error| error.to_string()));
     if let Err(error) = result { evidence(&format!("C07_CAPTURE_WRITE_ERROR {error}")); }
+    if present {
+        // The replay joins a map view with the captured header.
+        let header = oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot { header: delta.value.header, tiles: vec![] };
+        let result = oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&header)
+            .map_err(|error| format!("C07 header encode: {error:?}"))
+            .and_then(|payload| std::fs::write(Path::new(&path).join("c07-map-header.bin"), payload).map_err(|error| error.to_string()));
+        if let Err(error) = result { evidence(&format!("C07_CAPTURE_WRITE_ERROR {error}")); }
+    }
 }
 
 fn capture_expected(

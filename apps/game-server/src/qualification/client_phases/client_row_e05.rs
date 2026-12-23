@@ -252,6 +252,20 @@ fn e05_server_catalogue_selects_a_marketable_starter_rope() -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) = super::character_prep::dedicated_slots(
+        clients,
+        &[
+            (0, "NODE_BOOT_E05_SELLER_ACCOUNT"),
+            (1, "NODE_BOOT_E05_BUYER_ACCOUNT"),
+        ],
+    )
+    .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     use super::full_row_e06::{bank_balance, seed_opening_gold};
 
     let capture_dir = required("E2E_ALL_CAPTURE_DIR")?;

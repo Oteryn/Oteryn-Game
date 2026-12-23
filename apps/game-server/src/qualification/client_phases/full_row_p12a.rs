@@ -122,13 +122,7 @@ async fn query(client: &mut DevClientSession) -> TestResult<Titles> {
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("step logout: observed reply={reply:?}").into());
-    }
-    Ok(())
+    full_row_p05::logout_after_combat(client).await
 }
 
 fn inert_refusal(status: CommandStatus, payload: &[u8], before: &Titles, after: &Titles) -> bool {

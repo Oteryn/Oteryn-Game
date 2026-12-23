@@ -94,11 +94,12 @@ async fn fight(
     selected: bool,
 ) -> TestResult<(Vec<AnalyserFact>, Vec<String>)> {
     let here = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
+                creature_sweep::creature_named(entry, rat)
                     && entry.position.floor == here.floor
                     && entry
                         .position
@@ -214,6 +215,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         expected.push_str(&format!("event_{index}={event}\n"));
     }
     capture("n07c-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 
