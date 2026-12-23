@@ -1,6 +1,7 @@
 """Offline donor identity, schema and deterministic materialization checks."""
 
 import copy
+import itertools
 import json
 import unittest
 
@@ -234,8 +235,9 @@ class QuestPc7QuestRewards(unittest.TestCase):
         ]
         ritual_routes = [r for r in rows if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]]
         self.assertEqual(len(ritual_routes), 2 * len(programme.ZELOS_TUNNELS) + 4)
-        # 23 journey rows, the four source boss levers and the Scarlett alcove wall.
-        self.assertEqual(len(rows), 28 + len(ritual_routes))
+        # 23 journey rows, the four source boss levers, the Scarlett alcove wall and
+        # the thirteen ways back on the city graves.
+        self.assertEqual(len(rows), 41 + len(ritual_routes))
         lever = next(r for r in rows if r["key"].endswith("-zelos-lever"))
         self.assertEqual(lever["effects"]["encounter"]["phase"], "king_zelos")
         self.assertEqual(lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER))
@@ -286,6 +288,73 @@ class QuestPc7QuestRewards(unittest.TestCase):
                 (boss["minimum"], boss["maximum"]),
                 tuple(programme.pos(p) for p in data["room"]),
             )
+
+    def test_grave_every_stage_has_one_way_back_and_returns_keep_progress(self):
+        programme = q.load_module(
+            "questpc7_grave_ways_programme",
+            "tools/content-schema/quest-authoring/questpc7_grave_programme.py",
+        )
+        rows = {
+            r["key"].rsplit("-grave-", 1)[1]: r
+            for r in json.loads(
+                self.outputs["content/quests/questpc7-world-callbacks.json"]
+            )["callbacks"]
+            if r["quest"] == programme.QUEST
+        }
+
+        def matching(position, tracks):
+            return [
+                name
+                for name, r in rows.items()
+                if r["trigger"] == "use"
+                and r["selector"]["position"] == programme.pos(position)
+                and all(
+                    s["minimum"] <= tracks.get(s["track"], -1) <= s["maximum"]
+                    for s in r["storage"]
+                )
+            ]
+
+        entered = ["survey-11"] + [f"knight-passage-{n}" for n in range(5)]
+        left = [f"knight-passage-{n}" for n in range(5)] + ["zelos-passage"]
+        bosses = [(0,), (1,), (2,), (3,), (4, 5), (6,)]
+        for stage, members in enumerate(bosses):
+            grave = programme.GRAVES[programme.RETURN_GRAVES[stage]][1]
+            for dead in itertools.product((0, 1), repeat=len(members)):
+                with self.subTest(stage=stage, dead=dead):
+                    tracks = {
+                        programme.TRACK: 1,
+                        programme.VISITS: 12,
+                        programme.PASSAGES: stage,
+                        **{programme.counter(i): d for i, d in zip(members, dead)},
+                    }
+                    found = matching(grave, tracks)
+                    self.assertEqual(len(found), 1, found)
+                    row = rows[found[0]]
+                    if all(dead):
+                        passage = rows[left[stage]]
+                        self.assertEqual(found[0], f"onward-{stage}")
+                        self.assertEqual(row["teleport"], passage["teleport"])
+                        self.assertEqual(
+                            row.get("state_ops"), passage.get("state_ops")
+                        )
+                        self.assertEqual(
+                            [s for s in row["storage"] if not s.get("preserve")],
+                            [s for s in passage["storage"] if not s.get("preserve")],
+                        )
+                        self.assertTrue(
+                            all(s in row["storage"] for s in passage["storage"])
+                        )
+                    else:
+                        self.assertTrue(found[0].startswith(f"return-{stage}"))
+                        self.assertEqual(
+                            row["teleport"], rows[entered[stage]]["teleport"]
+                        )
+                        self.assertTrue(all(s["read_only"] for s in row["storage"]))
+                        self.assertNotIn("state_ops", row)
+                        self.assertFalse(row.get("completes"))
+        for index, (_, grave, *_) in enumerate(programme.GRAVES):
+            tracks = {programme.TRACK: 1, programme.VISITS: index}
+            self.assertEqual(matching(grave, tracks), [f"survey-{index}"])
 
     def test_hero_selected_bindings_exist_in_unchanged_source_map(self):
         rows = json.loads(self.outputs["content/quests/questpc7-world-callbacks.json"])[
@@ -1539,8 +1608,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         # merge base 107, q115 train 1 +64, q115 train 3 +55 (non-Feaster
         # rows of questpc7-world-callbacks.json, counted at each head).
         # The four Grave Danger boss levers and the crackler room lever add five,
-        # the Scarlett alcove wall one.
-        self.assertEqual(len(unrelated), 232)
+        # the Scarlett alcove wall one, the Grave Danger ways back thirteen.
+        self.assertEqual(len(unrelated), 245)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1562,8 +1631,8 @@ class FeasterRouteOwnership(unittest.TestCase):
             "callbacks"
         ]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        # The 232 unrelated rows plus the 11 Feaster world callbacks.
-        self.assertEqual((len(main), len(phase)), (243, 2))
+        # The 245 unrelated rows plus the 11 Feaster world callbacks.
+        self.assertEqual((len(main), len(phase)), (256, 2))
         self.assertEqual(
             main, [row for row in unchanged if row["key"] not in self.KEYS]
         )
@@ -1572,8 +1641,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        # The 243 main rows plus the 2 phase rows, all keys distinct.
-        self.assertEqual(len(main_keys | phase_keys), 245)
+        # The 256 main rows plus the 2 phase rows, all keys distinct.
+        self.assertEqual(len(main_keys | phase_keys), 258)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(
             result["content/world/placements/index.json"], b"fixture index"

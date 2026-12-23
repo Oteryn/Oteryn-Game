@@ -394,8 +394,10 @@ pub(super) async fn exercise(
                 .any(|part| row.key.contains(part))
         })
         .count();
-    // 22 journey rows plus the four source boss levers.
-    assert_eq!((rows.len() - ritual, ritual), (26, 21));
+    // Entry, twelve surveys, five knight passages, four source boss levers, the Zelos
+    // passage, Cobra, the Scarlett wall and passage, the reward, and thirteen ways
+    // back on the city graves (seven returns, six onward).
+    assert_eq!((rows.len() - ritual, ritual), (40, 21));
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())

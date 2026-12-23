@@ -1,5 +1,6 @@
 """Whole selected twelve-grave journey; native actors and retained physical sites."""
 
+import copy
 import hashlib
 import json
 
@@ -53,6 +54,10 @@ BOSSES = [
         23897,
     ),
 ]
+# City grave (GRAVES index) that reopens each stage pocket, nearest the donor lever
+# exit of the stage's boss. King Zelos's exit has no usable map object, so his stage
+# shares the Sirs' grave.
+RETURN_GRAVES = (0, 9, 3, 2, 8, 8)
 ENTRY = (33221, 31670, -7)
 ENTRY_APPEARANCE = 103
 COBRA_POSITION = (33384, 32627, -7)
@@ -254,6 +259,50 @@ def fight_positions(value):
 def staging(i):
     """A lever boss is reached on its first staging tile; the others at its arrival."""
     return BOSS_LEVERS[i]["players"][0] if i in BOSS_LEVERS else BOSSES[i][2]
+
+
+def stage_ways_back(worlds, stages, callback, sources):
+    """A pocket is entered by one passage tile only; a lever exit, the time limit or
+    death leaves it. Reopen each stage from a city grave: return while a boss stands,
+    or apply the stage's own passage once every boss is credited."""
+    rows = {r["key"].rsplit("-grave-", 1)[1]: r for r in worlds}
+    entered = ["survey-11"] + [f"knight-passage-{n}" for n in range(5)]
+    left = [f"knight-passage-{n}" for n in range(5)] + ["zelos-passage"]
+    result = []
+    for stage, members in enumerate(stages):
+        _, grave, appearance, _, _ = GRAVES[RETURN_GRAVES[stage]]
+        # Disjoint boss-counter ranges that together mean "not every boss is dead".
+        standing = [[(0, 0)]] if len(members) == 1 else [[(0, 0), (0, 1)], [(1, 1), (0, 0)]]
+        for case, ranges in enumerate(standing):
+            gates = [
+                (TRACK, 1, 1),
+                (VISITS, 12, 12),
+                (PASSAGES, stage, stage),
+                *[(counter(i), lo, hi) for i, (lo, hi) in zip(members, ranges)],
+            ]
+            row = callback(
+                f"return-{stage}" + ("ab"[case] if len(standing) > 1 else ""),
+                "use",
+                grave,
+                appearance,
+                [{**state(key, lo, hi, lo), "read_only": True} for key, lo, hi in gates],
+                "The spectral trail leads you back to the Lich Knights.",
+            )
+            row.update(requirements=None, teleport=dict(rows[entered[stage]]["teleport"]))
+            result.append(row)
+        row = copy.deepcopy(rows[left[stage]])
+        # Zelos's passage needs no visit gate on its tile; on a grave it keeps the
+        # row disjoint from that grave's survey.
+        if all(s["track"] != VISITS for s in row["storage"]):
+            row["storage"].insert(1, state(VISITS, 12, 12, 12, True))
+        row.update(
+            key=f"oteryn:quest-callback/questpc7-grave-onward-{stage}",
+            trigger="use",
+            selector={"position": pos(grave), "appearance": appearance, "unique": None, "action": None},
+            sources=sources(grave),
+        )
+        result.append(row)
+    return result
 
 
 def build(root):
@@ -520,6 +569,9 @@ def build(root):
     )
     row.update(completes=True, activation={"track": TRACK, "minimum": 3, "maximum": 3})
     worlds.append(row)
+    worlds += stage_ways_back(
+        worlds, [members for members, _ in encounters] + [[6]], callback, sources
+    )
     objectives = []
     for i, (name, center, arrival, exit, appearance) in enumerate(BOSSES):
         stage = (0, 1, 2, 3, 4, 4, 5)[i] if i < 7 else 3

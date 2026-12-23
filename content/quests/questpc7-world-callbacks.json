@@ -12159,6 +12159,970 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/questpc7-grave-return-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33222,
+          "y": 31670,
+          "floor": -7
+        },
+        "appearance": 1980,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33456,
+        "y": 31437,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_0",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "The spectral trail leads you back to the Lich Knights.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z07-x129-y123.b3:1:sha256:94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-onward-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33222,
+          "y": 31670,
+          "floor": -7
+        },
+        "appearance": 1980,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33455,
+        "y": 31493,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_0",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_1",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z07-x129-y123.b3:1:sha256:94184ed8613633e2927441c90ee4e8ea77f852658ece4b126bca75ff539569b3",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-return-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32347,
+          "y": 32169,
+          "floor": -12
+        },
+        "appearance": 31109,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33455,
+        "y": 31493,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "The spectral trail leads you back to the Lich Knights.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z12-x126-y125.b3:1:sha256:620da51fd36cc225af401d30a7eb2d2e24da60a7d8d9d91aad4e1e7b7d2921f7",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-onward-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32347,
+          "y": 32169,
+          "floor": -12
+        },
+        "appearance": 31109,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33516,
+        "y": 31444,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_2",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z12-x126-y125.b3:1:sha256:620da51fd36cc225af401d30a7eb2d2e24da60a7d8d9d91aad4e1e7b7d2921f7",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-return-2",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33262,
+          "y": 31983,
+          "floor": -8
+        },
+        "appearance": 31109,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33516,
+        "y": 31444,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "The spectral trail leads you back to the Lich Knights.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z08-x129-y124.b3:1:sha256:a3fdfadb42b96372256f5672fbbcdd4de109501da834741e1c004747af1f7014",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-onward-2",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33262,
+          "y": 31983,
+          "floor": -8
+        },
+        "appearance": 31109,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33422,
+        "y": 31493,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_3",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z08-x129-y124.b3:1:sha256:a3fdfadb42b96372256f5672fbbcdd4de109501da834741e1c004747af1f7014",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-return-3",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32190,
+          "y": 31816,
+          "floor": -8
+        },
+        "appearance": 31116,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33422,
+        "y": 31493,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "The spectral trail leads you back to the Lich Knights.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-onward-3",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32190,
+          "y": 31816,
+          "floor": -8
+        },
+        "appearance": 31116,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33422,
+        "y": 31434,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_4",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_5",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-return-4a",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33244,
+          "y": 32471,
+          "floor": -11
+        },
+        "appearance": 1982,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33422,
+        "y": 31434,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_4",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_5",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "The spectral trail leads you back to the Lich Knights.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-return-4b",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33244,
+          "y": 32471,
+          "floor": -11
+        },
+        "appearance": 1982,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33422,
+        "y": 31434,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_4",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_5",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "The spectral trail leads you back to the Lich Knights.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-onward-4",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33244,
+          "y": 32471,
+          "floor": -11
+        },
+        "appearance": 1982,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33485,
+        "y": 31546,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_4",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_5",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_6",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-return-5",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33244,
+          "y": 32471,
+          "floor": -11
+        },
+        "appearance": 1982,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33485,
+        "y": 31546,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_6",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "The spectral trail leads you back to the Lich Knights.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-onward-5",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33244,
+          "y": 32471,
+          "floor": -11
+        },
+        "appearance": 1982,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33385,
+        "y": 32627,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/programme",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/visits",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/passages",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/grave/boss_6",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "King Zelos is defeated. Investigate the Cobra Bastion.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": 0,
+            "minimum": 4
+          }
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/questpc7-grimvale-entry",
       "quest": "oteryn:quest.grimvale_quest",
       "trigger": "step_in",
