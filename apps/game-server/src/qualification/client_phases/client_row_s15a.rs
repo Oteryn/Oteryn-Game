@@ -201,8 +201,15 @@ async fn journey(
     )
     .await?;
 
+    // The server starts login protection while it admits, so only a window counted from before
+    // the join lies wholly inside it; counted from the admitted client it can outlast it.
+    let requested = tokio::time::Instant::now();
     let mut client = connect_character(clients, 0x14, CHARACTER).await?;
-    let admitted = tokio::time::Instant::now();
+    ensure(
+        requested.elapsed() < WINDOW,
+        "fixture-admission",
+        "admission-outlasted-login-protection",
+    )?;
     let actual = tile(client.world_spatial().actor_position)?;
     ensure(
         actual == placement,
@@ -216,7 +223,7 @@ async fn journey(
     let mut log = String::new();
     record(&mut log, "admitted", &panel, [own, monster])?;
 
-    while tokio::time::Instant::now() < admitted + WINDOW {
+    while tokio::time::Instant::now() < requested + WINDOW {
         client.service_liveness(Duration::from_millis(25)).await?;
         project(&client, &mut panel)?;
         ensure(
@@ -251,7 +258,7 @@ async fn journey(
             format!("damage-frame:{frame},shown-hp:{held};needed=monster-damage-after-window"),
         )?;
     }
-    let elapsed = admitted.elapsed();
+    let elapsed = requested.elapsed();
     record(&mut log, "damaged", &panel, [own, monster])?;
     log.push_str(&format!("damaged-after-ms {}\n", elapsed.as_millis()));
     super::full_row_p05::logout_after_combat(&mut client).await?;

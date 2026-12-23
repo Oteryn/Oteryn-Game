@@ -28,18 +28,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     drop(setup);
     place_character(clients, placement).await?;
 
+    // The server starts login protection while it admits, so only a window counted from before
+    // the join lies wholly inside it; counted from the admitted client it can outlast it.
+    let requested = tokio::time::Instant::now();
     let mut client = connect_character(clients, 0x8d, CHARACTER).await?;
-    let admitted = tokio::time::Instant::now();
+    expect(
+        requested.elapsed() < WINDOW,
+        "fixture-admission",
+        "admission-outlasted-login-protection",
+    )?;
     let actual = tile(client.world_spatial().actor_position)?;
     expect(actual == placement, "fixture-admission-position", actual)?;
     let (monster, own) = actors(&client)?;
     evidence(&format!("S15A_TARGET monster={monster:?} player={own:?}"));
-    // Absolute boundary: quiet through admission + 10 s, damage counts only after it.
+    // Absolute boundary: quiet through join request + 10 s, damage counts only after it.
     require_quiet(
         &mut client,
         monster,
         own,
-        admitted + WINDOW,
+        requested + WINDOW,
         "step=protected-window",
     )
     .await?;
@@ -55,7 +62,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     Ok((
         "PASS",
         format!(
-            "quiet-until-{:.1}s-after-admission-then-monster-damage",
+            "quiet-until-{:.1}s-after-join-request-then-monster-damage",
             WINDOW.as_secs_f64()
         ),
     ))
