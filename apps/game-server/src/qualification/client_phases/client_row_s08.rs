@@ -54,8 +54,16 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
             .tile(at.x, at.y, at.floor)
             .is_some_and(|t| !t.protection_zone())
     };
-    let path = route(world, tile(attacker.world_spatial().actor_position)?, open)
-        .ok_or("step=walk no outside-PZ tile for the attacker")?;
+    // The other player (the victim at first) may stand on the direct way out, so plan around
+    // every visible body.
+    let occupied = visible_blocking_tiles(&attacker);
+    let path = route_avoiding(
+        world,
+        tile(attacker.world_spatial().actor_position)?,
+        open,
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("step=walk no outside-PZ tile for the attacker")?;
     for direction in path {
         let (moved, serviced) = join(
             walk(&mut attacker, world, &[direction]),
@@ -68,12 +76,18 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         victim.take_events();
     }
     let spot = tile(attacker.world_spatial().actor_position)?;
-    let path = route(world, tile(victim.world_spatial().actor_position)?, |at| {
-        at != spot
-            && at.floor == spot.floor
-            && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 1
-            && open(at)
-    })
+    let occupied = visible_blocking_tiles(&victim);
+    let path = route_avoiding(
+        world,
+        tile(victim.world_spatial().actor_position)?,
+        |at| {
+            at != spot
+                && at.floor == spot.floor
+                && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 1
+                && open(at)
+        },
+        |at| at != spot && !occupied.contains(&at),
+    )
     .ok_or("step=walk no outside-PZ tile beside the attacker")?;
     for direction in path {
         let (moved, serviced) = join(
@@ -118,8 +132,14 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
     if pvp_expert::decode_expert_fight_modes(&delta.payload).ok() != Some(expected) {
         return Err("step=expert the served mode differs from Red Fist".into());
     }
-    let health = victim.actor_vitals().map(|v| v.health).ok_or("victim vitals absent")?;
-    let attack = attacker.session_mut().attack_target(Some(&victim_ref)).await?;
+    let health = victim
+        .actor_vitals()
+        .map(|v| v.health)
+        .ok_or("victim vitals absent")?;
+    let attack = attacker
+        .session_mut()
+        .attack_target(Some(&victim_ref))
+        .await?;
     if attack.disposition != attacks::AttackIntentDisposition::Ok {
         return Err(format!("step=attack {attack:?}").into());
     }
@@ -189,7 +209,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     ("s08-expected.txt", expected.as_bytes()),
                 ] {
                     if let Err(error) = std::fs::write(root.join(name), bytes) {
-                        evidence(&format!("S08_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+                        evidence(&format!(
+                            "S08_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+                        ));
                     }
                 }
             }
