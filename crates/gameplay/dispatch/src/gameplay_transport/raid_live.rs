@@ -880,7 +880,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 /// Source raid events are at least one second apart (`RAID_MINTICKS`), and one
 /// drive drains every step already due.
 const FIRING_DISCOVERY_PERIOD: std::time::Duration = std::time::Duration::from_secs(1);
@@ -928,6 +927,7 @@ fn follows_source_clock(key: &crate::content::ProductionKey) -> bool {
         .is_some()
 }
 
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "raid_live_tests.rs"]
 mod tests;
 
