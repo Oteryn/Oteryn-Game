@@ -11,6 +11,9 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::wheel_allocation;
 use oteryn_dev_client::client_ui::wheel_allocation::{Intent, WheelPanel, apply_result, request};
+use oteryn_protocol_oteryn::atelier::v2::{
+    CAPABILITY_GEM_ATELIER_V2, CAPABILITY_GEM_RESHAPE_CHOICE,
+};
 use oteryn_protocol_oteryn::wheel::CAPABILITY_WHEEL_ALLOCATION_V1;
 
 const CORE_SLOT: usize = 20;
@@ -22,7 +25,11 @@ pub(super) async fn run_packet(
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients, world, npcs))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(120),
+        verdict::observe(journey(clients, world, npcs)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "named-build-code-saved-and-durable".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -60,18 +67,27 @@ async fn press(
             "step={step} observed=view-not-applied:{:?};atelier={:?};atelier-reply={:?}",
             panel.feedback,
             panel.atelier_feedback,
-            response.atelier.as_ref().map(|reply| reply.as_ref().map(Vec::len))
+            response
+                .atelier
+                .as_ref()
+                .map(|reply| reply.as_ref().map(Vec::len))
         )
         .into());
     }
     Ok(())
 }
 
+/// Set the panel up from the admitted capabilities as the client does: with 483 the Atelier
+/// reply is the v2 view.
 fn admitted_panel(client: &DevClientSession) -> WheelPanel {
+    let capabilities = client.selected_capabilities();
+    let selected = capabilities.contains(&CAPABILITY_WHEEL_ALLOCATION_V1);
+    let atelier_v2 = selected && capabilities.contains(&CAPABILITY_GEM_ATELIER_V2);
     WheelPanel {
-        selected: client
-            .selected_capabilities()
-            .contains(&CAPABILITY_WHEEL_ALLOCATION_V1),
+        selected,
+        atelier_v2,
+        reshape_choice_selected: atelier_v2
+            && capabilities.contains(&CAPABILITY_GEM_RESHAPE_CHOICE),
         ..WheelPanel::default()
     }
 }
