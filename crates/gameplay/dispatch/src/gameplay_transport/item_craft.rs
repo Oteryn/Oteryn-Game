@@ -180,7 +180,10 @@ pub(super) async fn test_event_craft_writer<F: std::future::Future>(writer: F) -
                 CheckoutOutcome::Busy(_) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                 }
-                CheckoutOutcome::Failed(_) => break None,
+                CheckoutOutcome::Failed(error) => {
+                    eprintln!("event craft holder was not held: {error:?}");
+                    break None;
+                }
             }
         };
         let result = writer.await;

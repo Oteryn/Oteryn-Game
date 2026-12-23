@@ -125,7 +125,11 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
             let holder = loop {
                 match crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass()) {
                     Ok(holder) => break holder,
-                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(5)).await,
+                    // A holder in use reads as not ready here.
+                    Err(crate::durability::DurabilityError::RootNotReady) => {
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                    Err(error) => return Err(debug(error)),
                 }
             };
             let (busy, flagged) = crate::gameplay_transport::observe_parking(
