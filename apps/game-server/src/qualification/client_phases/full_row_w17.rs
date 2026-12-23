@@ -22,7 +22,8 @@
 //! 8. The player logs out, obtains a fresh admission, requests both statuses,
 //!    and re-checks completed rank, claim masks, and Tibiadrome progress.
 //!
-//! The provisioned character is never edited or repositioned out of band. This
+//! The fixture seeds what Enter needs and the starter character lacks: 1000 carried gold
+//! and a position at the Svargrond arena entrance. This
 //! phase intentionally stops at the first failed player step and prints that
 //! observed native reply; later steps therefore cannot be mistaken for proven.
 
@@ -158,7 +159,48 @@ fn arena_entrance(at: TilePos) -> bool {
     at.floor == -6 && (32220..=32260).contains(&at.x) && (31080..=31105).contains(&at.y)
 }
 
+/// A walkable entrance tile, in a protection zone when the box has one.
+fn entrance_tile(world: &BundleWorld) -> TestResult<TilePos> {
+    let walkable = |protected: bool| {
+        (31080..=31105)
+            .flat_map(|y| (32220..=32260).map(move |x| TilePos { x, y, floor: -6 }))
+            .find(|at| {
+                world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.walkable() && (!protected || tile.protection_zone()))
+            })
+    };
+    walkable(true)
+        .or_else(|| walkable(false))
+        .ok_or_else(|| "step-1 fixture found no walkable Svargrond entrance tile".into())
+}
+
 async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    character_prep::declare_seeded(
+        "W17.full",
+        "10 carried platinum coins and a position at the Svargrond arena entrance",
+        "Enter needs the fee and the site, which the starter character has not",
+    );
+    let mut seed = character_prep::connect_world_with_items(clients, 0xb7, &[(3035, 10)]).await?;
+    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    drop(seed);
+    character_prep::place_released_character(
+        clients,
+        1,
+        "W17.full",
+        entrance_tile(world)?,
+        "svargrond-arena-entrance",
+    )
+    .await?;
     let mut client = connect_world(clients, 0xb7).await?;
     if !client.selected_capabilities().contains(&wire::CAPABILITY_ARENA_V1) {
         return Err("step-1 selected-capabilities missing arena-v1".into());
@@ -222,14 +264,6 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
 
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
     let start = tile(client.world_spatial().actor_position)?;
     let path = route(world, start, arena_entrance);
     if let Some(path) = &path {
@@ -255,6 +289,9 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     // a kill. Sending it here is a real first-pit attempt; do not infer victory
     // merely because entry succeeded.
     let premature = command(&mut client, ArenaAction::Advance).await?;
+    // Leave the run, so the shared character is not handed to later rows inside the pit.
+    let left = command(&mut client, ArenaAction::Leave).await;
+    evidence(&format!("W17_CLEANUP leave={}", left.is_ok()));
     if premature.disposition == ArenaDisposition::WrongState && premature.state == entered.state {
         return Err(format!(
             "step-5 Advance-after-Enter observed={premature:?}; need=credited-arena-opponent-kill-before-Advance"
