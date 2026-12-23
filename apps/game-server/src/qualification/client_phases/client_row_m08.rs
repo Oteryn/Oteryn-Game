@@ -80,17 +80,28 @@ fn distance(a: TilePos, b: TilePos) -> u16 {
 
 async fn approach(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     objects: &[Object],
     appearance: u16,
 ) -> TestResult<Object> {
     let from = tile(client.world_spatial().actor_position)?;
-    for &object in objects
+    let targets: Vec<Object> = objects
         .iter()
+        .copied()
         .filter(|object| object.appearance == appearance)
-    {
-        if let Some(path) = route(world, from, |at| distance(at, object.at) == 1) {
-            walk(client, world, &path).await?;
+        .collect();
+    let goals: Vec<TilePos> = targets.iter().map(|object| object.at).collect();
+    // One search for the nearest target, off the session task.
+    let path = crate::qualification::client_world::walk_off_session(client, &[], move |_| {
+        Ok(route(world, from, |at| {
+            goals.iter().any(|goal| distance(at, *goal) == 1)
+        }))
+    })
+    .await?;
+    if let Some(path) = path {
+        walk(client, world, &path).await?;
+        let at = tile(client.world_spatial().actor_position)?;
+        if let Some(&object) = targets.iter().find(|object| distance(at, object.at) == 1) {
             return Ok(object);
         }
     }
@@ -111,7 +122,7 @@ fn inventory_item(
 
 async fn buy(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     id: u32,
 ) -> TestResult<oteryn_dev_client::ItemEntry> {
@@ -126,6 +137,7 @@ async fn buy(
     }
     let records: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{id}");
+    let mut vendors = Vec::new();
     for record in records["records"]
         .as_array()
         .ok_or("step=trade-catalogue observed=missing-records")?
@@ -146,22 +158,45 @@ async fn buy(
         else {
             continue;
         };
-        let Some(vendor) = npcs
+        if let Some(vendor) = npcs
             .npcs
             .iter()
             .find(|entry| entry.key == format!("oteryn:npc.{slug}"))
-        else {
-            continue;
-        };
-        let Some(path) = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            vendor
-                .placements
-                .iter()
-                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
-        }) else {
-            continue;
-        };
+        {
+            vendors.push((slug, vendor));
+        }
+    }
+    let from = tile(client.world_spatial().actor_position)?;
+    let goals: Vec<TilePos> = vendors
+        .iter()
+        .flat_map(|(_, vendor)| &vendor.placements)
+        .map(|p| TilePos {
+            x: p.x,
+            y: p.y,
+            floor: p.floor,
+        })
+        .collect();
+    // One search for the nearest vendor, off the session task.
+    let path = crate::qualification::client_world::walk_off_session(client, &[], move |_| {
+        Ok(route(world, from, |at| {
+            goals.iter().any(|goal| {
+                goal.floor == at.floor && goal.x.abs_diff(at.x).max(goal.y.abs_diff(at.y)) <= 3
+            })
+        }))
+    })
+    .await?;
+    if let Some(path) = path {
         walk(client, world, &path).await?;
+        let at = tile(client.world_spatial().actor_position)?;
+        let (slug, vendor) = vendors
+            .into_iter()
+            .find(|(_, vendor)| {
+                vendor
+                    .placements
+                    .iter()
+                    .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
+            })
+            .ok_or_else(|| format!("step=buy-{id} observed=walk-ended-away-from-every-vendor"))?;
         let actor = npc_lookup::live_npc(client, world, vendor).await?;
         for text in ["hi", "trade"] {
             let reply = shop::talk(
