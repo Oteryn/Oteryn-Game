@@ -172,15 +172,27 @@ impl ChannelRuntimeV1 {
     pub fn source_registered_creature_census(
         &self,
     ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
+        self.registered_creatures_of(self.carrier.occupied.iter().map(|&slot| slot as usize))
+    }
+    /// The creatures of [`Self::source_registered_creature_census`] whose kind has a native
+    /// health event, read without a visit to the World's other creatures.
+    pub fn source_registered_health_event_census(
+        &self,
+    ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
+        self.registered_creatures_of(self.carrier.slots.health_event_indexes())
+    }
+    fn registered_creatures_of(
+        &self,
+        indexes: impl Iterator<Item = usize>,
+    ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
         self.owner_fence()?;
         self.carrier.validate_current_continuity(&self.continuity)?;
+        let context = self.pinned_movement_context();
         let mut result = Vec::new();
         result
-            .try_reserve(self.carrier.occupied.len())
+            .try_reserve(indexes.size_hint().0)
             .map_err(|_| CarrierError::AllocationFailed)?;
-        for &slot in &self.carrier.occupied {
-            let index =
-                usize::try_from(slot).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;
+        for index in indexes {
             let Some(Slot::CreatureOccupied {
                 generation,
                 spell_combat,
@@ -204,7 +216,7 @@ impl ChannelRuntimeV1 {
                 ActorLocalGeneration(*generation),
             ));
             let position = self.read_actor_position(actor)?;
-            if position.context() != self.pinned_movement_context() {
+            if position.context() != context {
                 return Err(CarrierError::PositionContextMismatch);
             }
             result.push((actor, position));
