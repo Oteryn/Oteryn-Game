@@ -277,6 +277,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     let maximum = private.price.max(private.rent).max(1);
+    // The bid reserves escrow from the bidder's bank; a fresh Character has none.
+    let escrow = i64::try_from(maximum + private.rent)?;
+    full_row_e06::deposit_bank_gold(clients, 1, "S05", escrow).await?;
     let (bid_d, _, bid_reply) =
         mutate(&mut client, world_bytes, &private.house, private.revision, &house::Action::Bid(maximum)).await?;
     let after_bid = query(&mut client, world_bytes).await?;
