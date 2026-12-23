@@ -40,6 +40,7 @@ fn native_game_shell_renders_retained_owners() -> Result<(), Box<dyn std::error:
     let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.set_preference_character([7; 16]);
     view.use_shared_frontend();
+    light_the_player(&mut view)?;
     let (link, _commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
     crate::play::feature_0007_chat::protocol::bevy_chat_fixture(
@@ -97,8 +98,7 @@ fn native_game_shell_renders_retained_owners() -> Result<(), Box<dyn std::error:
         no_gui: false,
     };
     let mut app = bevy_shell::build_app(options, owner, DefaultPlugins.build());
-    // Exercise real letterboxing: at the minimum width the 15x11 map nearly fills
-    // its region, and a sample eight pixels inward belongs to unknown black tiles.
+    // A restored window layout, then a resize to the usual size.
     {
         let mut windows = app
             .world_mut()
@@ -131,6 +131,73 @@ fn native_game_shell_renders_retained_owners() -> Result<(), Box<dyn std::error:
     fixture.keep();
     println!("Native fixture capture saved to {}", path.display());
     Ok(())
+}
+/// Night with a torch: the map takes the lit mesh path and the player is a red square on it.
+fn light_the_player(view: &mut crate::play::PlayView) -> Result<(), Box<dyn std::error::Error>> {
+    let identity = [3; 16];
+    view.set_own_identity(identity);
+    view.apply_pushed(&crate::play::Pushed {
+        world_clock: Some(oteryn_session::world_clock::WorldClock {
+            tibian_minute: 0,
+            light_level: 0,
+            light_color: 215,
+        }),
+        appearances: Some(vec![oteryn_session::VisibleAppearance {
+            entity: oteryn_session::WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                kind: oteryn_session::EntityKind::Player,
+                entity: oteryn_session::EntityRef {
+                    identity,
+                    generation: 1,
+                },
+                position: oteryn_session::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+                detail: oteryn_session::EntityDetail::Actor {
+                    direction: oteryn_session::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            },
+            look: None,
+            light: Some((7, 215)),
+            forge_stacks: None,
+        }]),
+        ..default()
+    })?;
+    Ok(())
+}
+/// The picture must show the map itself, not only the interface around it: the lit player in
+/// the middle and the grey frame beside the letterboxed map.
+fn shows_the_map(
+    pixel: impl Fn(UVec2) -> Option<[u8; 4]>,
+    viewport: super::viewport::WorldViewport,
+    scene: UVec2,
+) -> bool {
+    let centre = viewport.origin + viewport.size / 2;
+    let player = (0..32)
+        .flat_map(|y| (0..32).map(move |x| UVec2::new(x, y)))
+        .filter_map(|at| pixel(centre + at - UVec2::splat(16)))
+        .filter(|[red, green, blue, _]| *red > 100 && *green < red / 2 && *blue < red / 2)
+        .count();
+    let border = viewport.scene_offset(scene).max(Vec2::ZERO).as_uvec2();
+    let beside = if border.x >= 4 {
+        Some(UVec2::new(border.x / 2, viewport.size.y * 3 / 4))
+    } else {
+        (border.y >= 4).then(|| UVec2::new(viewport.size.x / 4, border.y / 2))
+    };
+    let framed = beside.is_none_or(|at| {
+        pixel(viewport.origin + at).is_some_and(|[red, green, blue, alpha]| {
+            red > 20 && red.abs_diff(green) < 3 && green.abs_diff(blue) < 3 && alpha == 255
+        })
+    });
+    if player < 20 || !framed {
+        eprintln!("map not visible: player pixels {player}, frame {framed}, border {border}");
+    }
+    player >= 20 && framed
 }
 fn capture(
     mut commands: Commands,
@@ -167,6 +234,7 @@ fn capture(
         |event: On<ScreenshotCaptured>,
          mut capture: ResMut<Capture>,
          viewport: Res<super::viewport::WorldViewport>,
+         owner: NonSend<HostOwner>,
          mut exit: MessageWriter<AppExit>| {
             let result = event
                 .image
@@ -184,16 +252,14 @@ fn capture(
                     health += usize::from(green > red + 50 && green > blue + 50);
                     mana += usize::from(blue > red + 50 && blue > green + 20);
                 }
-                let backdrop = rgba
-                    .get_pixel_checked(viewport.origin.x + 8, viewport.origin.y + 8)
-                    .is_some_and(|pixel| {
-                        let [red, green, blue, alpha] = pixel.0;
-                        red > 20
-                            && red.abs_diff(green) < 3
-                            && green.abs_diff(blue) < 3
-                            && alpha == 255
-                    });
-                if health < 100 || mana < 100 || !backdrop {
+                let map = owner.play.as_ref().is_some_and(|play| {
+                    shows_the_map(
+                        |at| rgba.get_pixel_checked(at.x, at.y).map(|pixel| pixel.0),
+                        *viewport,
+                        play.view.scene().view().viewport_px().into(),
+                    )
+                });
+                if health < 100 || mana < 100 || !map {
                     capture.requested = false;
                     return;
                 }
@@ -270,4 +336,24 @@ fn no_gui_client_updates_without_a_window_or_a_renderer() -> Result<(), Box<dyn 
     // The smoke option ends the real main loop after a few frames.
     assert_eq!(app.run(), AppExit::Success);
     Ok(())
+}
+
+/// The check itself must reject what players saw: an interface with a flat grey map area.
+#[test]
+fn a_grey_area_is_not_accepted_as_a_map() {
+    let viewport = super::viewport::WorldViewport {
+        origin: UVec2::new(10, 60),
+        size: UVec2::new(900, 500),
+    };
+    let scene = UVec2::new(660, 484);
+    assert!(!shows_the_map(|_| Some([70, 70, 70, 255]), viewport, scene));
+    let centre = viewport.origin + viewport.size / 2;
+    let map = |at: UVec2| {
+        Some(if at.as_vec2().distance(centre.as_vec2()) < 8. {
+            [220, 40, 40, 255]
+        } else {
+            [70, 70, 70, 255]
+        })
+    };
+    assert!(shows_the_map(map, viewport, scene));
 }
