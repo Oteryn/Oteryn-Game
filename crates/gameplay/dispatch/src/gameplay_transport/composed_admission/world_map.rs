@@ -268,7 +268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     let (_, _, session) = members
                                         .iter()
                                         .find(|(actor, _, _)| *actor == entry.actor)?;
-                                    let session = (*session)?;
+                                    let session = *session;
                                     let copy = sessions.get(&session)?.copy.as_ref()?;
                                     let shared =
                                         self.states.quest_callbacks.timira_shared_charge_active(
@@ -385,8 +385,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now_us = self.owner_now().get();
         let mut lights = world_spatial::EntityLights::new();
         if let Some(census) = census {
-            for (actor, position, session) in census {
-                if !in_view(position.position()) {
+            let actors = census
+                .into_iter()
+                .map(|(actor, position, session)| (actor, position.position(), Some(session)))
+                .chain(
+                    visible
+                        .creatures
+                        .iter()
+                        .map(|entry| (entry.actor, entry.position, None)),
+                );
+            for (actor, position, session) in actors {
+                if !in_view(position) {
                     continue;
                 }
                 let spell = session
