@@ -32,7 +32,11 @@ fn the_icon_poll_keeps_the_pvp_feedback_of_an_open_window() -> Result<(), Box<dy
     };
     link.party_skull_request(Intent::PvpStatus);
     assert_eq!(link.party_skull_panel().feedback, "Waiting for the server");
-    apply_to_mailbox(&mut lock(&link.mailbox), &query, &reply);
+    // The language changes before the poll is answered.
+    oteryn_client_ui::localization::with_language(
+        oteryn_client_ui::localization::Language::Sv,
+        || apply_to_mailbox(&mut lock(&link.mailbox), &query, &reply),
+    );
     assert_eq!(link.party_skull_panel().feedback, "");
     Ok(())
 }

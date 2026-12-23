@@ -59,7 +59,14 @@ pub(super) fn apply(
         return panel.situation_attacker;
     }
     // A request made during this poll was not sent; the window's own poll asks again.
-    if panel.feedback == tr!("Waiting for the server") {
+    // The notice may have been written before a language change.
+    if oteryn_client_ui::localization::Language::ALL
+        .into_iter()
+        .any(|language| {
+            panel.feedback
+                == oteryn_client_ui::localization::translate(language, "Waiting for the server")
+        })
+    {
         panel.feedback.clear();
     }
     if busy {

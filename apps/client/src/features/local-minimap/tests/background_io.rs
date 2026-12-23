@@ -127,6 +127,8 @@ fn background_import_keeps_ground_seen_while_it_ran() -> Result<(), Box<dyn std:
         &joined_window(101, 200),
         &BTreeMap::from([((7, 101, 200), 180)]),
     );
+    // Seen once more without a known colour: the colour seen during the import stays.
+    map.observe(&joined_window(101, 200));
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         if let Some(result) = map.poll_background_import() {

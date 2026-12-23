@@ -98,6 +98,8 @@ struct State {
     tab: Tab,
     revision: u64,
     history_page: usize,
+    /// History was opened while an item read was in flight, which drops its query.
+    history_owed: bool,
     widgets: Option<widgets::Widgets>,
     pending: Option<Pending>,
 }
@@ -162,6 +164,7 @@ fn project(
         state.snapshot = None;
         state.tab = Tab::Fusion;
         state.history_page = 0;
+        state.history_owed = false;
         return;
     };
     if panel.preview.selected
@@ -178,6 +181,7 @@ fn project(
         .is_none_or(|(key, _)| key.generation != generation)
     {
         state.history_page = 0;
+        state.history_owed = false;
         state.tab = if matches!(
             panel.operation,
             Operation::Transfer | Operation::ConvergenceTransfer
@@ -194,6 +198,17 @@ fn project(
     {
         play.link
             .forge_dispatch_bound(&panel, Intent::Operation(operation));
+    }
+    if state.history_owed
+        && state.tab == Tab::History
+        && !panel.pending
+        && panel.preview.pending.is_none()
+        && let Some(play) = &owner.play
+        && play
+            .link
+            .forge_dispatch_bound(&panel, Intent::Convert(Operation::QueryHistory))
+    {
+        state.history_owed = false;
     }
     let last = history_last_page(&panel);
     state.history_page = state.history_page.min(last);
@@ -278,6 +293,7 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
             {
                 return;
             }
+            state.history_owed = tab == Tab::History && panel.preview.pending.is_some();
             state.history_page = 0;
             state.tab = tab;
             return;

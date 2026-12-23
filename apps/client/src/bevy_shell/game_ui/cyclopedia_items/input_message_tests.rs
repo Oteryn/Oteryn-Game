@@ -17,6 +17,10 @@ fn over_long_search_explains_itself() -> TestResult {
     click(&mut app, Action::Browse)?;
     app.update();
     assert!(visible(&mut app).contains("Search text is too long"));
+    type_into::<Search>(&mut app, "")?;
+    click(&mut app, Action::Browse)?;
+    app.update();
+    assert!(!visible(&mut app).contains("Search text is too long"));
     Ok(())
 }
 

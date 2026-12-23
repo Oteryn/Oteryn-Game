@@ -16,10 +16,17 @@ type Fixture = (
 const BOSS: &str = "oteryn:creature.test_boss";
 
 fn restored_window() -> Result<Fixture, Box<dyn std::error::Error>> {
+    restored_window_after(|_| ())
+}
+
+fn restored_window_after(
+    before_first_frame: impl FnOnce(&crate::play::PlayLink),
+) -> Result<Fixture, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     let (link, commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
     outbox.bevy_bosstiary_initialize();
+    before_first_frame(&link);
     let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
     owner.phase = Phase::Playing;
@@ -76,6 +83,24 @@ fn restored_window_requests_its_catalogue_once() -> TestResult {
     assert!(
         commands.try_recv().is_err(),
         "a refusal was retried forever"
+    );
+    Ok(())
+}
+
+#[test]
+fn restored_window_asks_again_after_a_read_in_flight() -> TestResult {
+    let (mut app, mut commands, outbox) = restored_window_after(|link| {
+        link.boss_encounter_request(Intent::Refresh);
+    })?;
+    commands.try_recv()?;
+    assert!(commands.try_recv().is_err());
+    let mut refused = accepted(vec![]);
+    refused.status = oteryn_session::CommandStatus::Rejected;
+    outbox.bevy_bosstiary_result(&refused);
+    app.update();
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133),
+        "the restored window never asked for its catalogue"
     );
     Ok(())
 }

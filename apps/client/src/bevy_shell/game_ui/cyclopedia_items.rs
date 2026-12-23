@@ -336,6 +336,9 @@ fn finish(
                 _ => return,
             };
             if let Some(price) = price {
+                if let Ok(mut text) = notice.single_mut() {
+                    text.0.clear();
+                }
                 play.link.catalogue_choose_price(id, source, price);
             } else if control.action == Action::OwnValue
                 && let Ok(mut text) = notice.single_mut()
@@ -470,6 +473,9 @@ fn finish(
                         text.0 = tr!("Search text is too long").into();
                     }
                     return;
+                }
+                if let Ok(mut text) = notice.single_mut() {
+                    text.0.clear();
                 }
                 changed = value != panel.search.trim();
                 play.link.item_catalogue_filter(value, &panel.category);

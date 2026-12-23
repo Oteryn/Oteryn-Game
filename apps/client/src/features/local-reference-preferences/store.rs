@@ -8,13 +8,13 @@ use std::{
 #[cfg(bevy_shell)]
 type SaveResult = io::Result<Option<ReferencePreferences>>;
 #[cfg(bevy_shell)]
-type Save = Box<dyn FnOnce(PathBuf) -> SaveResult + Send>;
+type Save = Box<dyn FnOnce(PathBuf, bool) -> SaveResult + Send>;
 #[cfg(bevy_shell)]
 type Complete = Box<dyn FnOnce(bool) + Send>;
 /// The newest write that waits while the writer is full; a later one supersedes it and takes
-/// over its completions.
+/// over its completions and its request to recover a malformed file.
 #[cfg(bevy_shell)]
-type NewestSave = std::sync::Arc<std::sync::Mutex<Option<(Save, Vec<Complete>)>>>;
+type NewestSave = std::sync::Arc<std::sync::Mutex<Option<(Save, bool, Vec<Complete>)>>>;
 #[cfg(bevy_shell)]
 #[path = "store/background.rs"]
 mod background;

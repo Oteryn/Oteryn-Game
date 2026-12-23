@@ -84,3 +84,27 @@ fn a_tab_switched_during_a_confirmation_takes_the_operation_after_dismissing() -
     }
     Ok(())
 }
+
+#[test]
+fn history_opened_during_an_item_read_is_queried_after_it() -> Result<(), Error> {
+    let mut p = panel()?;
+    p.open = true;
+    p.preview.pending = Some(wire::Request {
+        nonce: p.preview.nonce,
+        selection: wire::Selection::Browse { after: 0 },
+    });
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    while commands.try_recv().is_ok() {}
+    click(&mut app, Kind::Tab(Tab::History))?;
+    assert!(commands.try_recv().is_err());
+    let mut answered = current(&app)?;
+    answered.preview.pending = None;
+    outbox.bevy_forge_test_panel(answered);
+    app.update();
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::ServerMechanic(c)
+            if Request::decode(&c.payload).is_some_and(|r| r.operation == Operation::QueryHistory)
+    ));
+    Ok(())
+}
