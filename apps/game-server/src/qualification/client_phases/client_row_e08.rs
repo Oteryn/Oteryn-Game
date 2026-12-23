@@ -102,18 +102,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .ok_or("no reachable authored depot locker")?;
     walk(&mut client, world, &path).await?;
-    let item = client
+    // RETRIEVE(all) of a definition with a supply-stash balance withdraws that balance alone, and
+    // E07.client leaves stashed arrows: deposit a carried item with nothing in the stash.
+    let carried_entries: Vec<_> = client
         .inventory()
-        .and_then(|inventory| inventory.entries.first())
-        .copied()
-        .ok_or("no carried item to deposit")?;
-    let (key, _) = definitions
-        .definition_at(item.item_definition_ref)
-        .ok_or("carried item definition unknown")?;
-    let client_id: u32 = key
-        .strip_prefix("oteryn:item.tibia.i")
-        .ok_or("carried item has no native client id")?
-        .parse()?;
+        .map(|inventory| inventory.entries.iter().copied().collect())
+        .unwrap_or_default();
+    let mut chosen = None;
+    for entry in carried_entries {
+        let (key, _) = definitions
+            .definition_at(entry.item_definition_ref)
+            .ok_or("carried item definition unknown")?;
+        let client_id: u32 = key
+            .strip_prefix("oteryn:item.tibia.i")
+            .ok_or("carried item has no native client id")?
+            .parse()?;
+        let (held, _) = search_command(&mut client, wire::Request::Search { client_id }).await?;
+        if !matches!(held.outcome, wire::Outcome::Found | wire::Outcome::NotFound) {
+            return Err(format!("stash pre-search reply {held:?}").into());
+        }
+        if held.results.iter().all(|row| row.stash == 0) {
+            chosen = Some((entry, client_id));
+            break;
+        }
+    }
+    let (item, client_id) = chosen.ok_or("no carried item without a stash balance")?;
     let browse = depot_intent(
         &mut client,
         depot::DepotIntent {
