@@ -576,7 +576,8 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 | Finish::TrainingRefused
                 | Finish::TrainingHolderBusy
                 | Finish::InventoryCapacityHolderBusy
-                | Finish::ReleaseFenceBusy(_) => {
+                | Finish::ReleaseFenceBusy(_)
+                | Finish::SaveReadsBusy => {
                     return Err("not a refusal case".into());
                 }
             }
@@ -651,7 +652,8 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
             }
             Finish::TrainingHolderBusy
             | Finish::InventoryCapacityHolderBusy
-            | Finish::ReleaseFenceBusy(_) => {
+            | Finish::ReleaseFenceBusy(_)
+            | Finish::SaveReadsBusy => {
                 return Err("training holder case already finished".into());
             }
             Finish::TrainingRefused => {
