@@ -344,7 +344,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(bag) => bag,
-                    Err(error) => return logged_mint_refusal(command, error),
+                    Err(error) => {
+                        // A read before the freeze: a busy holder parks the command.
+                        if let RewardClaimMintError::Unavailable(error) = &error
+                            && error.is_holder_unavailable()
+                        {
+                            super::command_write::record_prewrite_read_error(error);
+                        }
+                        return logged_mint_refusal(command, error);
+                    }
                 };
                 let (Ok(item), Ok(backpack)) = (
                     generation_item_facts(native, &item_ref(&reward.item)),
