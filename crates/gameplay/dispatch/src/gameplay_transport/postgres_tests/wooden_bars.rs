@@ -454,6 +454,7 @@ fn cut_bar(
             drop(seal);
             return h.cleanup().await;
         }
+        let mut offered_coin = None;
         if matches!(case, Case::EditableTrade) {
             let backpack = h.root.read_character_backpack(&authority, fence.character_id)
                 .await?.ok_or("carried trade items")?;
@@ -467,15 +468,14 @@ fn cut_bar(
             let trades = &owner.states.player_trades;
             trades.seed_offered_for_test(binding, admitted.game_session_id, partner, find(&sword)?)
                 .ok_or("offered sword")?;
-            let (next, disposition, _) = super::item_craft_fixtures::exchange(
+            let (next, disposition, open) = exchange_sampling_trade(
                 &owner, admitted, admitted.continuity.next_command_id, &payload, current_source,
             ).await?;
             assert_eq!(disposition, UseDisposition::Rejected);
             assert_eq!(map.facts().object_revision(key), 0);
-            assert!(trades.open(admitted.game_session_id));
+            assert!(open);
             admitted = next;
-            trades.seed_offered_for_test(binding, admitted.game_session_id, partner, find("oteryn:item.tibia.i3031")?)
-                .ok_or("offered coin")?;
+            offered_coin = Some((binding, partner, find("oteryn:item.tibia.i3031")?));
         }
         // Advance the owner clock instead of sleeping between weapon rolls.
         let mut last_attempt_started = 0;
@@ -487,7 +487,15 @@ fn cut_bar(
                 .ok_or("clock")?;
             let command = admitted.continuity.next_command_id;
             last_attempt_started = owner.owner_now().get();
-            let (next, result, _) = super::item_craft_fixtures::exchange(
+            // Each exchange ends its connection, which cancels the trade: offer the coin again.
+            if let Some((binding, partner, coin)) = offered_coin {
+                owner
+                    .states
+                    .player_trades
+                    .seed_offered_for_test(binding, admitted.game_session_id, partner, coin)
+                    .ok_or("offered coin")?;
+            }
+            let (next, result, open) = exchange_sampling_trade(
                 &owner,
                 admitted,
                 command,
@@ -501,8 +509,8 @@ fn cut_bar(
                 "live sword USE_WITH on bar {appearance}"
             );
             admitted = next;
-            if matches!(case, Case::EditableTrade) {
-                assert!(owner.states.player_trades.open(admitted.game_session_id));
+            if offered_coin.is_some() {
+                assert!(open);
             }
             if map.facts().object_revision(key) != 0 {
                 break;
@@ -739,4 +747,46 @@ fn compiler_collision() -> TestResult {
     assert!(boot_look_through);
     assert!(!world.enterable(pos));
     Ok(())
+}
+
+/// One exchange, with whether the player's trade was still open when the reply arrived. The
+/// fixture then closes the connection, and a closed connection always cancels the trade.
+async fn exchange_sampling_trade(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    current_source: Option<std::num::NonZeroU32>,
+) -> TestResult<(
+    crate::gameplay_transport::connection::AdmittedSession,
+    UseDisposition,
+    bool,
+)> {
+    use std::future::Future;
+    let session = admitted.game_session_id;
+    let reply_received = tokio::sync::Notify::new();
+    let mut replied = std::pin::pin!(reply_received.notified());
+    let mut exchange = std::pin::pin!(super::item_craft_fixtures::exchange_with_operands(
+        owner,
+        admitted,
+        command_id,
+        payload,
+        super::item_craft_fixtures::ExchangeOperands {
+            current_source,
+            reply_received: Some(&reply_received),
+            ..Default::default()
+        },
+    ));
+    let mut open = None;
+    // The client reads the reply after the server's turn in a poll, so the server cannot
+    // have seen the close yet when this samples.
+    let (next, disposition, _) = std::future::poll_fn(|context| {
+        let exchanged = exchange.as_mut().poll(context);
+        if open.is_none() && replied.as_mut().poll(context).is_ready() {
+            open = Some(owner.states.player_trades.open(session));
+        }
+        exchanged
+    })
+    .await?;
+    Ok((next, disposition, open.ok_or("USE reply was not seen")?))
 }
