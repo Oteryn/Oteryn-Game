@@ -276,6 +276,17 @@
       "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
     },
     {
+      "event": "command_unserved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_type",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "A parked command left its command window without issuing a write and was refused. command_type and command_id are wire numbers. No player identifiers or payloads."
+    },
+    {
       "event": "connection_admit_failed",
       "level": "info",
       "span": false,

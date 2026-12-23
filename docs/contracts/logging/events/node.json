@@ -691,6 +691,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "raid_schedule_check_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "error"
+      ],
+      "codes": [],
+      "note": "A raid scheduler pass failed and will retry. Stage is candidates or check; error is the typed error."
+    },
+    {
       "event": "readiness",
       "level": "info",
       "span": false,

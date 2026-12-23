@@ -97,6 +97,16 @@ fn source_order(raid: &CatalogueRaid) -> (u8, u16) {
     }
 }
 
+/// The pass itself only reports that it will retry; this names why.
+fn log_check_failed(stage: &'static str, error: String) {
+    emit(
+        PROCESS,
+        &Line::new(Level::Warn, "node", "raid_schedule_check_failed")
+            .field("stage", FieldValue::Token(stage))
+            .field("error", FieldValue::Owned(error)),
+    );
+}
+
 pub(crate) fn candidates(
     catalogue: &RaidCatalogue,
     scheduler: &RaidScheduler<'_, '_, '_>,
@@ -285,7 +295,10 @@ pub(super) async fn run(
             };
             let pass = pass(Worker::Raid, "raid_schedule_pass", None);
             let succeeded = match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
-                Err(_) => false,
+                Err(error) => {
+                    log_check_failed("candidates", format!("{error:?}"));
+                    false
+                }
                 Ok(candidates) => {
                     let request = RaidSchedulerCheck {
                         world: scheduler.world,
@@ -315,7 +328,10 @@ pub(super) async fn run(
                             }
                             true
                         }
-                        Err(_) => false,
+                        Err(error) => {
+                            log_check_failed("check", format!("{error:?}"));
+                            false
+                        }
                     }
                 }
             };

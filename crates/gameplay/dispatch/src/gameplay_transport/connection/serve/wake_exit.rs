@@ -248,6 +248,13 @@ pub(super) fn resolve(
     channel_step_expiry: bool,
     item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
+    if state.is_not_issued() {
+        // The client sees a refusal without a reason, so name the command here.
+        crate::gameplay_transport::operator_event(&format!(
+            "event=command_unserved command_type={} command_id={}",
+            command.command_type, command.command_id
+        ));
+    }
     if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT
         && matches!(
             state,
