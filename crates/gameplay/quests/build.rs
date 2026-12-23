@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[
             "authored-bindings",
             "claim-sets",
+            "classic-talk",
             "definition-predecessors",
             "hunting-tasks",
             "journals",
@@ -25,6 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "personal-events",
             "personal-world-programs",
             "published-pins",
+            "shared-progress",
             "shared-world-tracks",
             "world-callbacks",
             "world-contributions",

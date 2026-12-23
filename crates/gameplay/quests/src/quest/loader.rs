@@ -252,6 +252,8 @@ fn check_entry_documents() -> Result<(), QuestLoadError> {
     super::world_change_journals::check().map_err(QuestLoadError::Json)?;
     super::admission_binding::check().map_err(QuestLoadError::Json)?;
     super::npc_rules::programmes::check().map_err(QuestLoadError::Json)?;
+    super::shared_world_progress::check().map_err(QuestLoadError::Json)?;
+    super::classic_talk::check().map_err(QuestLoadError::Json)?;
     super::published_quest_pins::check().map_err(QuestLoadError::Json)
 }
 

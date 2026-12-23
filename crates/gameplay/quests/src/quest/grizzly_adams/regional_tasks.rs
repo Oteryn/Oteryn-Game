@@ -92,11 +92,13 @@ pub(in crate::quest) fn check() -> Result<(), String> {
 }
 
 fn tasks() -> &'static [Task] {
-    TABLE.as_ref().map_or(&[], |table| &table.tasks)
+    TABLE.as_ref().map_or(&[], |table| table.tasks.as_slice())
 }
 
 pub(crate) fn counters() -> &'static [Counter] {
-    TABLE.as_ref().map_or(&[], |table| &table.counters)
+    TABLE
+        .as_ref()
+        .map_or(&[], |table| table.counters.as_slice())
 }
 
 pub(super) fn journal(name: &str, source_track: &str) -> Option<QuestLogMission> {

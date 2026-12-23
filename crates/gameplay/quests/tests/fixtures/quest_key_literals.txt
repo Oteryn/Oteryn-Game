@@ -16,7 +16,7 @@ quest/carried_demand.rs 2
 quest/carried_step.rs 1
 quest/children_puzzle.rs 4
 quest/classic_dialogue.rs 8
-quest/classic_talk.rs 21
+quest/classic_talk.rs 14
 quest/committed_actions.rs 2
 quest/completion_sets.rs 72
 quest/crystal_warlord.rs 3
@@ -96,7 +96,7 @@ quest/schrodinger_island.rs 2
 quest/sea_serpent.rs 8
 quest/shards_laboratory.rs 5
 quest/shared_switches.rs 6
-quest/shared_world_progress.rs 35
+quest/shared_world_progress.rs 13
 quest/soul_war/source_items.rs 10
 quest/source_deaths.rs 65
 quest/source_world_objects.rs 7
