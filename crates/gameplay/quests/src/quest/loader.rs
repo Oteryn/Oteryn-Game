@@ -249,7 +249,13 @@ fn check_entry_documents() -> Result<(), QuestLoadError> {
     super::world_contributions::check().map_err(QuestLoadError::Json)?;
     super::definition_pins::check().map_err(QuestLoadError::Json)?;
     super::native_kills::check().map_err(QuestLoadError::Json)?;
+    super::grizzly_adams::regional_tasks::check().map_err(QuestLoadError::Json)?;
     super::kill_objectives::check().map_err(QuestLoadError::Json)?;
+    super::world_change_journals::check().map_err(QuestLoadError::Json)?;
+    super::admission_binding::check().map_err(QuestLoadError::Json)?;
+    super::npc_rules::programmes::check().map_err(QuestLoadError::Json)?;
+    super::shared_world_progress::check().map_err(QuestLoadError::Json)?;
+    super::classic_talk::check().map_err(QuestLoadError::Json)?;
     super::published_quest_pins::check().map_err(QuestLoadError::Json)
 }
 

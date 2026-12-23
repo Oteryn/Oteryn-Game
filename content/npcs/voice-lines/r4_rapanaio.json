@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "npc": "oteryn:npc.rapanaio_boat",
+      "line": "Passage to {Evil Isle}.",
+      "text": "Passage to Evil Isle."
+    },
+    {
+      "npc": "oteryn:npc.rapanaio_isle_of_evil",
+      "line": "Passage to {Kazordoon}.",
+      "text": "Passage to Kazordoon."
+    }
+  ]
+}
