@@ -49,6 +49,9 @@ use crate::spell::owned_cast_facts::{OwnedCastFacts, OwnedFactsError};
 use crate::spell::{Execution, OperationalCastFacts, SpellBook, SpellDefinition};
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
+use oteryn_gameplay_durability::durability::native_world_read::{
+    CombatTileFacts, PreparedProjectileMap,
+};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
 use oteryn_protocol_oteryn::actor_spell_v2::{
@@ -2042,6 +2045,14 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
         // Mutable source placements require same-transaction initialization receipts.
         Err(SpellTileLookupError::Unknown) | Ok(_) => {}
     }
+    let served = authority.served_tile(runtime, cell(position));
+    #[cfg(test)]
+    if authority.serves_tiles() {
+        super::super::rune_use_bridge::test_faults::count_tile_read(served.is_some());
+    }
+    if let Some(facts) = served {
+        return Ok(facts.map(tile_flags));
+    }
     let static_tile = match crate::spell::world_execution::qualified_combat_tile_in_transaction(
         tx,
         authority,
@@ -2056,7 +2067,10 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
         Err(
             WorldRelocationError::MissingTileMetadata
             | WorldRelocationError::MissingDynamicProjectileFlags,
-        ) => return Ok(None),
+        ) => {
+            authority.keep_tile(cell(position), None);
+            return Ok(None);
+        }
         Err(_) => return reject(),
     };
     let target = SpellGroundTarget::for_native_tile_read(room, runtime, cell(position))
@@ -2064,17 +2078,59 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
     let actual = read_spell_tile_in_transaction(tx, authority, &target)
         .await
         .map_err(|_| SpellCastDisposition::Rejected)?;
-    Ok(Some((
+    let facts = CombatTileFacts::join(static_tile.qualified_tile(), &actual);
+    authority.keep_tile(cell(position), Some(facts));
+    Ok(Some(tile_flags(facts)))
+}
+
+/// The flags of a tile, and whether its static map fact alone blocks.
+fn tile_flags(facts: CombatTileFacts) -> (TileFlags, bool) {
+    (
         TileFlags {
-            projectile: static_tile.block_projectile()
-                || actual.items.iter().any(|i| i.blocks_projectile),
-            solid: static_tile.block_solid() || actual.items.iter().any(|i| i.blocks_movement),
-            floor_change: static_tile.floor_change(),
-            protection: static_tile.protection_zone(),
-            present: static_tile.ground_present(),
+            projectile: facts.blocks_projectile,
+            solid: facts.blocks_movement,
+            floor_change: facts.floor_change,
+            protection: facts.protection_zone,
+            present: facts.ground_present,
         },
-        static_tile.qualified_tile().flags().immovable_block_solid,
-    )))
+        facts.immovable_block_solid,
+    )
+}
+
+/// ARCH-SPELL-LOCK-2 §1.5: the tiles to read before the guarded span: those of the attempt this
+/// pass resumes, else those a preparation would read now, and always the caster's own. A cast
+/// whose plan is refused or belongs to another owner reads the rest in place.
+#[allow(clippy::too_many_arguments)]
+fn tiles_to_prefetch(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    named: bool,
+    actor: ExactActorRef,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    now: SemanticTimeMicros,
+    pending: Option<&PendingNativeCast>,
+) -> BTreeSet<TilePosition> {
+    let mut tiles = if let Some(attempt) = pending {
+        attempt.prepared.tile_facts.keys().copied().collect()
+    } else if named
+        || native_companion_item_cast::direct_applicable(spell)
+        || native_world_item_cast::applicable(spell)
+        || is_source_self(spell)
+    {
+        BTreeSet::new()
+    } else if ordinary_combat::applicable(spell) {
+        ordinary_combat::planned_tiles(runtime, states, spell, intent, actor, attack_target, now)
+            .unwrap_or_default()
+    } else {
+        preparation::planned_tiles(runtime, states, spell, intent, actor, attack_target, now)
+            .unwrap_or_default()
+    };
+    if let Ok(caster) = runtime.read_actor_position(actor) {
+        tiles.insert(tile(caster.position()));
+    }
+    tiles
 }
 
 /// Canary 99902524 map.cpp 845–949: endpoint-exclusive u16 Wu accumulator.
@@ -3244,10 +3300,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 runtime_scope:fence.runtime_scope,scope_ownership_generation:fence.scope_ownership_generation};
             // §1.5: the caster's rows are read without the Channel guards. The guarded span
             // below proves the owner again before any effect.
-            let detached_source=if animate{None}else{
-                let (runtime,_,_)=guards.take().ok_or(DurabilityError::Unavailable)?;
-                rune.as_ref().filter(|_|pending.as_ref().is_none_or(|attempt|attempt.legacy.is_some()))
-                    .map(|_|rune_item_cast::source_context(session,&runtime,room,content,spell))
+            let (detached_source,planned_tiles)=if animate{(None,None)}else{
+                let (runtime,states,objects)=guards.take().ok_or(DurabilityError::Unavailable)?;
+                let source=rune.as_ref().filter(|_|pending.as_ref().is_none_or(|attempt|attempt.legacy.is_some()))
+                    .map(|_|rune_item_cast::source_context(session,&runtime,room,content,spell));
+                let tiles=PreparedProjectileMap::new(room,&runtime,&*objects).ok().map(|map|(map,tiles_to_prefetch(
+                    &runtime,&states,spell,&intent,parameter.is_some(),actor,
+                    legacy.as_ref().and_then(|r|r.creature).or(held_target),owner.owner_now(),pending.as_ref())));
+                (source,tiles)
             };
             let mut tx=item_tx::begin_field_owner_transaction(holder,deadline).await?;
             if animate {
@@ -3289,6 +3349,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 detached_reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
                     &mut tx,&authority,&pending.as_ref().map_or(fence,|attempt|attempt.fence),&item_fence).await?;
+                let detached_tiles=match planned_tiles {
+                    Some((map,tiles))=>Some(map.prefetch(&mut tx,&authority,room,tiles.into_iter().map(cell)).await
+                        .map_err(|_|DurabilityError::Unavailable)?),
+                    None=>None,
+                };
                 #[cfg(test)]
                 super::super::rune_use_bridge::test_faults::after_read(
                     super::super::rune_use_bridge::test_faults::Read::Caster).await;
@@ -3326,6 +3391,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 held_target=attack.combat_state(actor,session,owner.owner_now()).target;
                 pvp_modes=attack.expert_modes(actor,session);
                 drop(attack);
+                if let Some(tiles)=detached_tiles {
+                    authority.serve_tiles(tiles,room,&runtime,&*objects);
+                }
                 // Preparation below re-resolves the original target under these guards;
                 // the transaction keeps the rune row locked.
                 *guards=Some((runtime,states,objects));
@@ -3610,6 +3678,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 (verdict, charge_writes)
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
+            authority.stop_serving_tiles();
             *guards=None;
             let attempt=pending.as_ref().ok_or(DurabilityError::Unavailable)?;
             let items=match item_tx::apply_spell_items_in_transaction_guarded(&mut tx,&authority,&attempt.request,verdict,&crate::gameplay_transport::world_required_field_guard::player_origin(&owner.required_capabilities)).await {

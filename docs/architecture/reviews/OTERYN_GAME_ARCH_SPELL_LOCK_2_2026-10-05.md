@@ -247,6 +247,18 @@ The pass keeps the cast visible to `has_pending_spell_commit` from the start of 
    protocol result code.
 6. Prepare reads the database only through the prefetch view. A request outside the prefetch is
    a refusal, never an await.
+7. **Tile rows are an exception to 3 to 6** (amended 2026-12-23). A tile that the plan did not
+   name is read inside S, in place and in the same transaction, as before 2b. A target that
+   steps between the plan and S changes the sight line, and refusing or repeating such a cast
+   would punish an ordinary fight. The one-root-holder condition of §1.6 already covers an await
+   there. The prefetch is therefore only a cache:
+   - `SpellItemAuthority` serves it from the moment S holds the guards until S ends, before the
+     first ground Item is written. It is dropped when the transaction, the scope, the content
+     pin or the blocking entry cells are not the ones it was read for.
+   - The transaction is proved when the tiles are read. A served tile is not proved again,
+     because it costs no statement.
+   - The Item rows stay locked by the transaction, so a tile that S asks for twice has one
+     answer. This includes the check of the footprint after the installation is staged.
 
 **Built so far (2026-12-23), native casts except Animate Dead, which has its own snapshot read:**
 
@@ -257,8 +269,15 @@ The pass keeps the cast visible to `has_pending_spell_commit` from the start of 
   and the fight modes again. The pose-bound health observations are taken only after that.
 - A held target that changed is not a miss here, because nothing read so far depends on it. S
   uses the target it reads. A caster that stepped reserves its rune again inside S.
-- Still awaited inside S: tile rows, the monk party world, party and field-policy re-reads, the
-  quest command source, companion restrictions, field creations and the PvP harm record.
+- Tile rows of ordinary and native from-owners casts are planned under the first guards and read
+  with none held (rule 7). The plan is the preparation's own function, so both name the same
+  tiles for the same Channel state. A native plan assumes the highest Wheel stage and leaves out
+  the monk equipment area, because both depend on rows that are read later. A retained attempt
+  reads the tiles it recorded. The other families prefetch only the caster's tile.
+- Still awaited inside S: tiles the plan did not name, tile reads that do not go through
+  `read_projectile_tile` (the PvP legality check, summon owners, field creations, companion and
+  world-item targets), the monk party world, party and field-policy re-reads, the quest command
+  source, companion restrictions and the PvP harm record.
 
 In 2a the held target is read inside S, as today, so no stale read can occur. The re-read is
 needed only once 2b releases the guards before S.

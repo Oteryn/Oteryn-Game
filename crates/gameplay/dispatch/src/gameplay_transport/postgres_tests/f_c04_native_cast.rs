@@ -122,6 +122,15 @@ fn a_target_switched_during_the_caster_reads_takes_the_strike() -> TestResult {
     )
 }
 
+/// §1.5: the tiles of a cast whose target stays are all read before the guarded span.
+#[test]
+fn a_target_kept_during_the_caster_reads_leaves_no_tile_to_read() -> TestResult {
+    pg_case(
+        "a_target_kept_during_the_caster_reads_leaves_no_tile_to_read",
+        Case::TargetKept,
+    )
+}
+
 #[test]
 fn a_target_cleared_during_the_caster_reads_refuses_the_strike() -> TestResult {
     pg_case(
@@ -141,6 +150,7 @@ enum Case {
     LostReply,
     Refusals,
     Secondary,
+    TargetKept,
     TargetSwitched,
     TargetCleared,
 }
@@ -211,14 +221,17 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room().clone();
-    let target_change = matches!(case, Case::TargetSwitched | Case::TargetCleared);
+    let target_change = matches!(
+        case,
+        Case::TargetKept | Case::TargetSwitched | Case::TargetCleared
+    );
     let secondary = target_change || matches!(case, Case::Secondary);
     let focus = matches!(case, Case::ClientFocus);
     let challenge = matches!(case, Case::ClientChallenge);
     let premium_cast = secondary || focus || challenge;
     let level = match case {
         Case::ClientFocus => 150,
-        Case::Secondary | Case::TargetSwitched | Case::TargetCleared => 80,
+        Case::Secondary | Case::TargetKept | Case::TargetSwitched | Case::TargetCleared => 80,
         Case::Refusals => 22,
         _ => 20,
     };
@@ -582,7 +595,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     (actor, session),
                     ice,
                     target_ref,
-                    matches!(case, Case::TargetSwitched),
+                    case,
                 )
                 .await?;
                 client.shutdown().await?;
@@ -1274,9 +1287,11 @@ async fn strike_after_target_change(
     ),
     spell: NonZeroU32,
     first: EntityRef,
-    switch: bool,
+    case: Case,
 ) -> TestResult {
-    use crate::gameplay_transport::rune_use_bridge::test_faults::{Read, pause_after};
+    use crate::gameplay_transport::rune_use_bridge::test_faults::{
+        Read, pause_after, take_tile_reads,
+    };
     let health = async || -> TestResult<Vec<(EntityRef, u64)>> {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -1301,6 +1316,11 @@ async fn strike_after_target_change(
         .map(|(rat, _)| *rat)
         .find(|rat| *rat != first)
         .ok_or("second rat")?;
+    let struck = match case {
+        Case::TargetKept => Some(first),
+        Case::TargetSwitched => Some(second),
+        _ => None,
+    };
     assert_eq!(
         owner
             .select_attack_target(actor, session, 1, Some(first))
@@ -1313,6 +1333,7 @@ async fn strike_after_target_change(
         .ok_or("vitals before the strike")?
         .1
         .mana;
+    take_tile_reads();
     let pause = pause_after(Read::Caster);
     send_aimed_cast(client, 1, spell).await?;
     tokio::time::timeout(Duration::from_secs(30), pause.reached.notified())
@@ -1330,7 +1351,7 @@ async fn strike_after_target_change(
                 actor,
                 session,
                 owner.owner_now(),
-                switch.then_some(second),
+                struck,
                 2,
             ),
             attack::AttackIntentDisposition::Ok,
@@ -1340,7 +1361,14 @@ async fn strike_after_target_change(
     .map_err(|_| "a Channel guard was held across the caster reads")?;
     pause.resume.notify_one();
     let answer = reply(client, 1).await?;
-    let expected = if switch {
+    let (prefetched, in_place) = take_tile_reads();
+    match case {
+        Case::TargetKept => assert!(prefetched > 0 && in_place == 0),
+        // The new target's own tile was not planned.
+        Case::TargetSwitched => assert!(prefetched > 0 && in_place > 0),
+        _ => {}
+    }
+    let expected = if struck.is_some() {
         Cast::Cast
     } else {
         Cast::TargetRequired
@@ -1349,11 +1377,11 @@ async fn strike_after_target_change(
         (answer.status, answer.payload.as_slice()),
         (CommandStatus::Accepted, &[8, expected as u8][..])
     );
-    if switch {
+    if struck.is_some() {
         assert_eq!(cast_vitals(client).await?.mana, mana - 60);
     }
     for ((rat, before), (_, after)) in before.into_iter().zip(health().await?) {
-        assert_eq!(after < before, switch && rat == second, "{rat:?}");
+        assert_eq!(after < before, struck == Some(rat), "{rat:?}");
     }
     Ok(())
 }
