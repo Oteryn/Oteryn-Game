@@ -1271,6 +1271,18 @@
       "note": "Soulpit pass failed before owner retirement. Actual fields describe the observed assignment or are unknown. Error is a bounded typed classification."
     },
     {
+      "event": "source_death_held",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "callback",
+        "reason"
+      ],
+      "codes": [],
+      "note": "The head of the Channel's death queue cannot run its death event yet and stays queued. Reported once per hold; every value is a static content key or a closed reason token."
+    },
+    {
       "event": "source_death_pending",
       "level": "warn",
       "span": false,
@@ -1280,6 +1292,28 @@
       ],
       "codes": [],
       "note": "PR3056 test-only diagnostic output: retained copied-death execution or ACK boundary; phase/class are closed source tokens. heart_fence absent records the existing recipient skip, not a new failure. No identifiers, payloads, SQL or raw errors. Diagnostic only; all outcomes and retained retries unchanged."
+    },
+    {
+      "event": "source_death_unported",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "callback"
+      ],
+      "codes": [],
+      "note": "A death event has no implementation. The death completes without it. Both values are static content keys."
+    },
+    {
+      "event": "source_death_corpse_unported",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "credited"
+      ],
+      "codes": [],
+      "note": "A death event that would replace or remove the corpse has no implementation. The ordinary corpse is kept. The creature is a static content key."
     },
     {
       "event": "spell_cast_condition_gated",

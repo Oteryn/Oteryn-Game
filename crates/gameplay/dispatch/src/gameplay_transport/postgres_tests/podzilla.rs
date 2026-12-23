@@ -85,6 +85,10 @@ async fn report(h: &Harness, victory: bool) -> TestResult {
         ).map_err(debug)?;
     }
     owner.admit_premium(id(40), admitted.game_session_id);
+    // The reward mints an item: it needs a main backpack and durably active content.
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let content_pin = owner.runtime.lock().await.content_pin().clone();
+    super::e2e_mkt_rows::record_activation(h, &content_pin).await?;
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         h,
         &owner,

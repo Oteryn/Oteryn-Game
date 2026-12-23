@@ -1437,8 +1437,12 @@ fn ranged_scenario_with_due_shot(
             let mark = oteryn_protocol_oteryn::chat::ChatLine::System {
                 text: "perfect shot".into(),
             };
+            // A client with system messages selected reads the line as one; `drain` reads it as
+            // the private "Game" line of a client without them.
+            let lines: Vec<_> =
+                std::iter::from_fn(|| owner.states.chat.next_line(session, true, None)).collect();
             assert!(
-                owner.states.chat.drain(session).contains(&mark),
+                lines.contains(&mark),
                 "the attack owner must mark its committed perfect shot"
             );
             eprintln!("RANGED_PERFECT_SHOT_ASSERTED range=4 bonus=20");

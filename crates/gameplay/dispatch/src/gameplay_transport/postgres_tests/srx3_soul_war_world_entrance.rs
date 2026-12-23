@@ -96,6 +96,17 @@ fn srx3_soul_war_actual_world_hunt_entry_rejects_missing_quest_access_postgres()
                 oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved,
                 "actual current World movement must reach the source fog portal"
             );
+            // STEP acknowledges the portal tile before its pending publication
+            // runs the source MoveEvent which returns the Player.
+            let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+            assert!(
+                crate::gameplay_transport::within_operation(
+                    deadline,
+                    owner.settle_step_publications(actor, admitted.game_session_id),
+                )
+                .await?,
+                "hunt entrance STEP publication must settle"
+            );
             let now = owner
                 .runtime
                 .lock()

@@ -574,6 +574,10 @@ pub(crate) async fn apply(
         .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .fetch_one(&mut **tx)
         .await?;
+        // No orb is a missing payment, like every other exchange of this NPC.
+        if orbs == 0 {
+            return Ok(Err(QuestRefusal::SourceOfferingMissing));
+        }
         if !(1..=i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX)).contains(&orbs) {
             return Ok(Err(QuestRefusal::StageMismatch));
         }

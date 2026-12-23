@@ -323,24 +323,6 @@ async fn loop_ground_with_policy(
     }) {
         return Some(cached);
     }
-    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
-        let owner = (
-            scope,
-            crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
-        );
-        match parchment::reconcile(admission, owner, refusal).await {
-            Ok(true) => {}
-            Ok(false) => return None,
-            Err(busy) => {
-                // As the reads below: under the lane the caller retries a busy holder.
-                if lane_held {
-                    super::flag_busy(busy);
-                }
-                return None;
-            }
-        }
-    }
-    let index = index?;
     let retry_busy = |busy| {
         if let Some(busy) = busy
             && lane_held
@@ -351,6 +333,29 @@ async fn loop_ground_with_policy(
             busy
         }
     };
+    let mint_busy = |error: &crate::durability::map_item_mint::MapItemMintError| {
+        retry_busy(match error {
+            crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
+                refusal(error)
+            }
+            _ => None,
+        })
+    };
+    if matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+        && !parchment::reconcile(
+            admission,
+            (
+                scope,
+                crate::foundation::ScopeOwnershipGeneration::new(field_pin.2).ok()?,
+            ),
+            // A busy holder is not an unserved map: retry the read, or the lane-held attempt.
+            &mint_busy,
+        )
+        .await
+    {
+        return None;
+    }
+    let index = index?;
     let items = foreground_projection_read(
         admission.root,
         || async {
@@ -408,14 +413,7 @@ async fn loop_ground_with_policy(
                     .await?;
                 Ok((taken, reset_in.and_then(|delay| read_at.checked_add(delay))))
             },
-            |error| {
-                retry_busy(match error {
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
-                        refusal(error)
-                    }
-                    _ => None,
-                })
-            },
+            &mint_busy,
         )
         .await?
     } else {

@@ -1293,8 +1293,8 @@ fn scenario_case(
                     child_weight += u64::from(child.weight.ok_or("native child weight")?)
                         * u64::try_from(*count)?;
                 }
-                // The level-50 carrier has room for more chain helmets than backpack
-                // slots, so plate armors (a native quest reward) take the bulk.
+                // The carrier has room for more chain helmets than backpack slots, so
+                // plate armors (a native quest reward) take the bulk.
                 let burden = |key: &str| -> TestResult<_> {
                     let item = generation_item_facts(native, &definition(key)).map_err(debug)?;
                     let weight = u64::from(item.weight.ok_or("native burden weight")?);
@@ -1313,8 +1313,8 @@ fn scenario_case(
                 let budget = budget % plate_weight;
                 let helmets = budget / helmet_weight;
                 let budget = budget % helmet_weight;
-                // One stack of platinum at most; gold tops up what remains.
-                let platinums = (budget / platinum_weight).min(100);
+                // Platinum weighs ten gold coins, so gold only tops up what remains.
+                let mut platinums = budget / platinum_weight;
                 let budget = budget - platinums * platinum_weight;
                 let mut coins = budget / coin_weight;
                 let carried = backpack_weight
@@ -1336,8 +1336,10 @@ fn scenario_case(
                 };
                 let mut burdens = vec![(plate, 1); usize::try_from(plates)?];
                 burdens.extend(vec![(helmet, 1); usize::try_from(helmets)?]);
-                if platinums > 0 {
-                    burdens.push((platinum, u32::try_from(platinums)?));
+                while platinums > 0 {
+                    let count = platinums.min(100);
+                    burdens.push((platinum.clone(), u32::try_from(count)?));
+                    platinums -= count;
                 }
                 while coins > 0 {
                     let count = coins.min(maximum);

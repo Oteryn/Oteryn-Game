@@ -101,35 +101,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let request = PlayerDeathItemRequest::selected(death, item, burn)
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
-            let result = if burn {
-                self.root
-                    .commit_player_death_amulet(
-                        permit,
-                        self.character,
-                        self.holder,
-                        fence.item_fence(),
-                        PlayerDeathAmuletCause {
-                            death_occurrence: *death.occurrence.as_bytes(),
-                            item_instance: item,
-                        },
-                        request,
-                    )
-                    .await
-            } else {
-                self.root
-                    .commit_player_death_drop(
-                        permit,
-                        self.character,
-                        self.holder,
-                        fence.item_fence(),
-                        PlayerDeathDropCause {
-                            death_occurrence: *death.occurrence.as_bytes(),
-                            item_instance: item,
-                        },
-                        request,
-                    )
-                    .await
-            };
+            // Each item is its own transaction with its own receipt, so each gets its own turn.
+            let result = self
+                .root
+                .with_own_background_operation(async {
+                    if burn {
+                        self.root
+                            .commit_player_death_amulet(
+                                permit,
+                                self.character,
+                                self.holder,
+                                fence.item_fence(),
+                                PlayerDeathAmuletCause {
+                                    death_occurrence: *death.occurrence.as_bytes(),
+                                    item_instance: item,
+                                },
+                                request,
+                            )
+                            .await
+                    } else {
+                        self.root
+                            .commit_player_death_drop(
+                                permit,
+                                self.character,
+                                self.holder,
+                                fence.item_fence(),
+                                PlayerDeathDropCause {
+                                    death_occurrence: *death.occurrence.as_bytes(),
+                                    item_instance: item,
+                                },
+                                request,
+                            )
+                            .await
+                    }
+                })
+                .await;
             result.map_err(|error| {
                 super::operator_event(&format!("player_death_item_workflow_failed reason={error}"));
                 // Keep the immutable receipt and pending respawn. A retry resumes

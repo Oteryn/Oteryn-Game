@@ -179,7 +179,22 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let placements = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    let [smaralda] = install_published(owner, admitted, [SMARALDA], &placements).await?;
+    install_published(owner, admitted, [SMARALDA], &placements).await?;
+    // The World publishes two Smaraldas. The one at 32235,32289 stands five tiles from
+    // START, outside the talk range, so take the one beside the crystal ball by its cell.
+    let smaralda = owner
+        .runtime
+        .lock()
+        .await
+        .visible_entities()
+        .npcs
+        .into_iter()
+        .find(|npc| (npc.position.x, npc.position.y) == (32231, 32295))
+        .map(|npc| EntityRef {
+            identity: npc.actor.placement_identity(),
+            generation: npc.generation,
+        })
+        .ok_or("the Smaralda beside the crystal ball")?;
 
     let mut capabilities = admitted
         .continuity

@@ -102,6 +102,8 @@ async fn acceptance(h: &Harness) -> TestResult {
             .map_err(debug)?;
     }
     owner.admit_premium(id(40), admitted.game_session_id);
+    // An offer reads Premium from memory, so settle its activation as admission does.
+    assert!(owner.premium_gate(id(40)).await.premium_current());
     // The harness row carries fixture revisions, which a progression binding refuses.
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         h,

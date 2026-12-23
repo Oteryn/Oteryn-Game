@@ -7,7 +7,6 @@ use crate::content::native_gameplay::{
 };
 use crate::foundation::{ChannelRuntimeV1, GameSessionId, MovementLocalPosition, WorldId};
 use crate::gameplay_transport::last_position::AdmissionPosition;
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -204,8 +203,25 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         content,
     )
     .map_err(debug)?;
-    native
-        .install_companion_policies(&mut runtime)
+    // Keep the creatures ordinary: a Forge population tick restores full health and scales it.
+    let ordinary = native
+        .policies()
+        .policies()
+        .iter()
+        .map(|policy| {
+            let mut policy = policy.as_ref().clone();
+            policy.forge_difficulty = None;
+            policy
+        })
+        .collect();
+    runtime
+        .install_companion_policies(
+            crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                native.policies().source_digest(),
+                ordinary,
+            )
+            .map_err(debug)?,
+        )
         .map_err(debug)?;
     let session = deps.admitted.game_session_id;
     let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;

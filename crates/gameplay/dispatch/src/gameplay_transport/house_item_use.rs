@@ -578,7 +578,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         let actor = admitted.runtime_actor?;
         let fence = admitted.item_fence?;
-        let _lane = self.optional_spell_lane_permit().await?;
+        // A busy holder flags the attempt, which `observe_house_item_map` repeats.
+        let _lane =
+            super::flag_lane_checkout(self.try_spell_lane_permit().await.checkout_outcome())?;
         let (context, content_generation, index) = {
             let runtime = self.runtime.lock().await;
             (

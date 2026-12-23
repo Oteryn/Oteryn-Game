@@ -931,7 +931,10 @@ async fn loot_race(
     use crate::gameplay_transport::connection::UseCommand;
     use oteryn_protocol_oteryn::{
         CommandStatus,
-        quick_loot::{QuickLootAction, QuickLootRequest, decode_quick_loot_result},
+        quick_loot::{
+            QuickLootAction, QuickLootRefusal, QuickLootRequest, decode_quick_loot_refusal,
+            decode_quick_loot_result, encode_quick_loot_refusal,
+        },
     };
 
     kill(owner, &admitted, "moonstone_miner", 60_000).await?;
@@ -989,7 +992,10 @@ async fn loot_race(
                 .map(|entry| entry.item)
                 .collect()
         }
-        Some((CommandStatus::Rejected, payload)) if payload.is_empty() => Default::default(),
+        // Every Quick Loot refusal names its reason.
+        Some((CommandStatus::Rejected, payload)) if decode_quick_loot_refusal(payload).is_ok() => {
+            Default::default()
+        }
         other => return Err(format!("unexpected Quick Loot response: {other:?}").into()),
     };
     assert!(picked.iter().all(|id| {
@@ -1062,8 +1068,12 @@ async fn loot_race(
         )
         .await;
     assert_eq!(
-        old, None,
-        "the predecessor actor no longer has a connection"
+        old,
+        Some((
+            CommandStatus::Rejected,
+            encode_quick_loot_refusal(QuickLootRefusal::Stale)
+        )),
+        "the predecessor actor is stale"
     );
     owner.drain_corpse_deadline_batch(2).await;
     owner.drain_corpse_deadline_batch(2).await;

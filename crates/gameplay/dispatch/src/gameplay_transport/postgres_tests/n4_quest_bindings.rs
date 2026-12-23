@@ -982,6 +982,7 @@ async fn wrath_wheel(
     };
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::ItemWeightLookup;
+    use crate::foundation::{CharacterId, CharacterLease};
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
     use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
@@ -997,6 +998,18 @@ async fn wrath_wheel(
         .await
         .map_err(debug)?
         .ok_or("promotion fence")?;
+    // The capacity projection proves its fence against the live player's lease.
+    let lease = CharacterLease::new(
+        CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+        fence.character_lease_generation,
+    )
+    .map_err(debug)?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(admitted.runtime_actor.ok_or("actor")?, session, lease)
+        .map_err(debug)?;
     let promoted = owner
         .revision_sequencer
         .acquire(fence.character_id)

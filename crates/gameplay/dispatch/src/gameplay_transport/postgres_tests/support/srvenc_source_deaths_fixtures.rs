@@ -6,6 +6,9 @@ use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition, NodeId};
 use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink};
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
@@ -24,7 +27,12 @@ pub(super) fn scenario(name: &'static str, creature: &'static str) -> TestResult
                 .iter()
                 .find(|r| r.creature == format!("oteryn:creature.{creature}"))
                 .ok_or("source rule")?;
-            let h = Harness::create_with_admission_seed(admin, "srvenc_m24", false, false).await?;
+            // A voucher grants its addon only to a Character with a creation sex.
+            let h = if name == "rascoohan_journey" {
+                Harness::create_quest_reward(admin, "srvenc_m24", false).await?
+            } else {
+                Harness::create_with_admission_seed(admin, "srvenc_m24", false, false).await?
+            };
             let result = exercise(&h, rule, name).await;
             let cleanup = h.cleanup().await;
             result?;
@@ -151,6 +159,13 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         .install_companion_policies(&mut runtime)
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     let catalogue = load_embedded_quest_state("content-1")
@@ -1240,6 +1255,9 @@ protected_victory: None,
         }
         assert_eq!(grants, [id(41).to_vec(), death_peers[0].2.to_vec()]);
         assert_eq!(unlocks, 2, "one base entitlement per damaging account");
+        // Both source addons are Premium outfits.
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(id(40), session);
         redeem_rascoohan_addons(h, &owner, actor, session).await?;
     }
     if fire_fighter {

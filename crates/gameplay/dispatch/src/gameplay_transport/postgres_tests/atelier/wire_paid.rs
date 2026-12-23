@@ -387,7 +387,7 @@ fn atelier_wire_committed_refresh_retries_busy_projection() -> TestResult {
 }
 
 #[test]
-fn atelier_wire_refresh_busy_fence_is_unavailable() -> TestResult {
+fn atelier_wire_refresh_waits_for_a_busy_fence() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -945,24 +945,6 @@ fn scenario_with_retry(
                         result
                     })
                     .await;
-                if fault == Read::Fence {
-                    let Err(error) = result else {
-                        return Err(
-                            format!("busy fence returned a command result: {result:?}").into()
-                        );
-                    };
-                    assert!(
-                        error
-                            .to_string()
-                            .contains("result missing: AdmittedThenDisconnected"),
-                        "{error}"
-                    );
-                    assert_eq!(scope_footprint(&h).await?, before);
-                    drop(owner);
-                    drop(authority);
-                    drop(seal);
-                    return h.cleanup().await;
-                }
                 let (status, bytes) = result?;
                 assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
                 wire::v2::decode_reply(&bytes).map_err(debug)?

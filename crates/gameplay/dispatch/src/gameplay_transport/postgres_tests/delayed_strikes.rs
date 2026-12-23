@@ -1982,10 +1982,13 @@ async fn lethal_wire(
                     && entity.kind == crate::gameplay_transport::world_spatial::VisibleKind::PendingDeath
             }), "the exact Rat must stay in the frame while its corpse is unminted");
         }
-        assert_eq!(
-            owner.drain_kill_rewards(admitted.game_session_id).await,
-            crate::gameplay_transport::kill_reward::DrainOutcome::Drained
-        );
+        // The combat cadence of the served connection drains the same queue. A drain that meets
+        // its head in flight is deferred and tried again, as that cadence does.
+        while owner.drain_kill_rewards(admitted.game_session_id).await
+            != crate::gameplay_transport::kill_reward::DrainOutcome::Drained
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
         let selected = admitted.continuity.selected_capabilities;
         // The production presentation outbox drains in order. A sound recorded after the
         // removal marks that the reader has passed any duplicate in that outbox. Recorded

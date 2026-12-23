@@ -3,6 +3,7 @@ use super::fixture::{Harness, debug, id, join_two};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::chat::relay::{FRESHNESS_MICROS, RELAY_LEASE_MICROS, RelayKey, RelayKeyRing};
+use crate::durability::DurabilityRoot;
 use crate::gameplay_transport::capabilities::{
     BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
 };
@@ -102,13 +103,15 @@ fn private_message_reaches_idle_same_world_recipient_wire_postgres() -> TestResu
                 let (mut sender_server, mut sender_client) = tokio::io::duplex(1 << 20);
                 let recipient_owner = &receiver;
                 let sender_owner = &owner;
+                // As in the listener, each connection waits for the holder as its own owner:
+                // sharing one, the peer's lane permit would forbid this join its retry.
                 let serving = join_two(
-                    async move {
+                    DurabilityRoot::with_holder_owner(async move {
                         serve_admitted(&mut server, incoming, recipient_owner, IDLE_LIVENESS).await
-                    },
-                    async move {
+                    }),
+                    DurabilityRoot::with_holder_owner(async move {
                         serve_admitted(&mut sender_server, outgoing, sender_owner, IDLE_LIVENESS).await
-                    },
+                    }),
                 );
                 let driving = async move {
                     for peer in [&mut client, &mut sender_client] {

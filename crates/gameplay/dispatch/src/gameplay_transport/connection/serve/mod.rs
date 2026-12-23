@@ -1392,6 +1392,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
     mut admitted: AdmittedSession,
     paid_mana: u32,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::actor_spell::native_combat_cast::SPELL_LANE_WAIT;
     use std::sync::atomic::Ordering;
     use tokio::io::AsyncReadExt;
     use tokio::time::{Instant, advance, interval_at};
@@ -1423,8 +1424,8 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
     tokio::time::pause();
     let started = Instant::now();
     session.serene = Some(interval_at(started + SERENE_EVALUATION, SERENE_EVALUATION));
-    let passed = tokio::sync::Notify::new();
-    let mut refresh = std::pin::pin!(async {
+    let lane_wait = std::sync::Arc::new(tokio::sync::Notify::new());
+    let refresh = SPELL_LANE_WAIT.scope(std::sync::Arc::clone(&lane_wait), async {
         loop {
             let Some(cadence) = session.serene.as_mut() else {
                 return Err::<(), _>("periodic vitals");
@@ -1436,32 +1437,41 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
             {
                 return Err("refresh vitals");
             }
-            passed.notify_one();
         }
     });
+    let mut refresh = std::pin::pin!(refresh);
     let mut mana = paid_mana;
     let mut published = Vec::new();
+    // Sample just after each scheduled tick to allow for timer rounding.
+    let mut sample = SERENE_EVALUATION + std::time::Duration::from_millis(1);
     for second in 1..=6 {
         owner
             .states
             .test_owner_time
             .store(second * 1_000_000 + 1, Ordering::Relaxed);
-        // Sample just after each scheduled tick to allow for timer rounding.
-        let sample = SERENE_EVALUATION * second as u32 + std::time::Duration::from_millis(1);
         advance(sample.saturating_sub(started.elapsed())).await;
-        let sampled = started.elapsed();
-        // The pass makes PostgreSQL round trips (I10a splash expiry), so it runs on the
-        // live clock: a paused clock skips to their deadlines while they are in flight.
-        tokio::time::resume();
+        // The first pass makes PostgreSQL round trips (I10a splash expiry), so it runs on the
+        // live clock: a paused clock skips to their deadlines while they are in flight. It then
+        // queues behind the held lane for good, and only its timer runs at the later ticks.
+        if second == 1 {
+            tokio::time::resume();
+        }
         tokio::select! {
             biased;
             result = &mut refresh => {
                 result?;
                 return Err("vitals refresh loop ended".into());
             }
-            () = passed.notified() => {}
+            () = lane_wait.notified(), if second == 1 => {}
+            () = std::future::ready(()), if second > 1 => {}
         }
-        tokio::time::pause();
+        if second == 1 {
+            tokio::time::pause();
+        }
+        // Skip the ticks that passed on the live clock.
+        while sample <= started.elapsed() {
+            sample += SERENE_EVALUATION;
+        }
         while let Some(size) = tokio::select! {
             biased;
             size = client.read_u32() => Some(size?),
@@ -1479,7 +1489,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
                             .map_err(|_| "decode published vitals")?
                             .mana;
                     if current > mana {
-                        published.push(sampled);
+                        published.push(second);
                         mana = current;
                     }
                 }
@@ -1492,7 +1502,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
         2,
         "published mana increases: {published:?}"
     );
-    assert!((SERENE_EVALUATION * 3..=SERENE_EVALUATION * 4).contains(&published[0]));
-    assert_eq!(published[1] - published[0], SERENE_EVALUATION * 3);
+    assert!((3..=4).contains(&published[0]));
+    assert_eq!(published[1] - published[0], 3);
     Ok(())
 }

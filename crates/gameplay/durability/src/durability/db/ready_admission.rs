@@ -43,10 +43,13 @@ impl DurabilityRoot {
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let _foreground = self.foreground_demand()?;
         let recovery_deadline = Instant::now() + ROOT_RECOVERY_WINDOW;
-        let deadline = budget
+        let cutoff = budget
+            .into_iter()
+            .chain(super::pass_issuance_deadline())
+            .min();
+        let deadline = cutoff
             .into_iter()
             .chain(holder_deadline())
-            .chain(super::pass_issuance_deadline())
             .fold(recovery_deadline, Instant::min);
         // From the first refusal on, a returned holder goes to this owner before owners
         // refused later (see `HolderWaiter`).
@@ -56,7 +59,7 @@ impl DurabilityRoot {
             if self.pool.is_closed() {
                 return Err(DurabilityError::RootNotReady);
             }
-            if tokio::time::Instant::now() >= deadline {
+            if cutoff.is_some_and(|cutoff| Instant::now() >= cutoff) {
                 self.request_ready();
                 return Err(DurabilityError::RootNotReady);
             }
@@ -72,6 +75,11 @@ impl DurabilityRoot {
                 Ok(pass) => return Ok(pass),
                 Err(error) if error.is_holder_unavailable() && !holder_wait_forbidden() => {}
                 Err(error) => return Err(error),
+            }
+            // The holder deadline bounds waits: an idle holder is still taken after it.
+            if Instant::now() >= deadline {
+                self.request_ready();
+                return Err(DurabilityError::RootNotReady);
             }
             let _ = waiter.get_or_insert_with(|| self.holder_waiter_by(deadline));
             // A live holder, busy or kept for an older owner: wait for this owner's turn.

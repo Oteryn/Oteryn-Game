@@ -1463,9 +1463,10 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
-      "current": "70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397",
+      "current": "07eb6e3da2941696465dcc8957bbe8eab6d2b23e08c01f6601d50184d9f6f0dc",
       "previous": [
-        "13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a"
+        "13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a",
+        "70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397"
       ],
       "note": "Beregar railway extends the quest without changing its existing tracks."
     },
@@ -1734,6 +1735,15 @@
       "note": "q115 train 6 pie writers; measured with quest_definition_hashes on staging 831da7fd (active) and on 8c78f7e402, the staging definition before train 6."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.authored.outlaw_camp_power",
+      "current": "4935c79097fc2811cb7164c512e1cff30addcea799f4644817a2d35152c848a0",
+      "previous": [
+        "d21eef22e4c7b552a7d527c7a4fd423d3469cfe20caf6c255e8ac660d4bfe19b"
+      ],
+      "note": "The burn callback declares the initial value of its track."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
@@ -1892,6 +1902,20 @@
       "unit": "8d8ea321374b01ddba4e073076959274c1d7d5bf03bb32d73240a50ec871c227",
       "train": "b2da1b7f1a0fbae576e73040d557c11fa87fd0a9c0659f3f0d2a56e004f4273d",
       "note": "The Braindeath chamber guardian is admitted at its source placement."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.braindeath_quest",
+      "unit": "8d8ea321374b01ddba4e073076959274c1d7d5bf03bb32d73240a50ec871c227",
+      "train": "9917900b9bd2ef43167d938537024d5ea231645b262d7d2219eb956a5be1672a",
+      "note": "The coffin callback names the unique id of its placement."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.authored.braindeath_quest",
+      "unit": "8d8ea321374b01ddba4e073076959274c1d7d5bf03bb32d73240a50ec871c227",
+      "train": "29b59c360e6da7f263a138af49af51a82839db0295fa2d0c5f0415af76bf0d12",
+      "note": "The coffin callback leaves the bag to the chest claim."
     },
     {
       "kind": "content_train_successor",
@@ -2249,6 +2273,13 @@
     },
     {
       "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "unit": "22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b",
+      "train": "35328c473d439745f7ca3c139c55427797ba7e21f6323ceba1f819c6ab681584",
+      "note": "The starting conversations have no level or Premium gate."
+    },
+    {
+      "kind": "content_train_successor",
       "quest": "oteryn:quest.tibia_tales",
       "unit": "3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f",
       "train": "97df564833d439d17ea75888b3cafc53c7551b489aa52f58b2dc4640f8c38362"
@@ -2311,10 +2342,11 @@
     {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
-      "current": "6ba94a7185882e44da42213cd0c4ada6630f9ca4060106776cedc0065cb63094",
+      "current": "43e7089bee32425dd0822d7cce1de659b2304ede17bd20354d0cadcb602d1ceb",
       "previous": [
         "ebf790dcfb1855c9d5989e05a606c6739caca2452df47e0c2a39e1f9995fbc78",
-        "2e1b1c2253aac7b8236bfcff1a28746ee8814c0b9504e49c19f0f800f3b5775f"
+        "2e1b1c2253aac7b8236bfcff1a28746ee8814c0b9504e49c19f0f800f3b5775f",
+        "6ba94a7185882e44da42213cd0c4ada6630f9ca4060106776cedc0065cb63094"
       ]
     },
     {
@@ -2360,11 +2392,12 @@
     {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.authored.bewitched",
-      "current": "af67741739e080633e0067fdad6e27d542e5f0d2c0e294b75000ffc001a3e1ad",
+      "current": "3da83c49f390bddae7a870949427247fa39a6451229fe11cedcdd1662ec5f9c7",
       "previous": [
         "74459527d0040318a2e0000f68e11ab4e6ca4a3acc0131eaac63fdb32ab2aebf",
         "91e2de0e2916705a84f22deaf7d1cd97c44a1dc9b46df674883fe19954532c61",
-        "2d5676e99d41bea1b5765a44453c37f03928ed7d0bbc535478da0ac2d6a7003e"
+        "2d5676e99d41bea1b5765a44453c37f03928ed7d0bbc535478da0ac2d6a7003e",
+        "af67741739e080633e0067fdad6e27d542e5f0d2c0e294b75000ffc001a3e1ad"
       ],
       "note": "q115 train 5 adds the spider fang and dry wood ingredient stages. q115 train 2 cauldron defence merged with the origin/staging 9a08f65d7a favour exchanges (origin/staging 5e34835c38). origin/staging 9a08f65d7a. q115 train 5 on origin/staging 5e34835c38, measured from the authored loader."
     },

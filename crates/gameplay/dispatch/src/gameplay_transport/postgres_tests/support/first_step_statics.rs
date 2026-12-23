@@ -9,6 +9,8 @@ pub(super) fn load_first_step_statics(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
 ) -> TestResult {
     let _callbacks = owner.callback_content();
+    // A bundle STEP looks up the outfit disguises, which parses every reward callback document.
+    oteryn_gameplay_quests::quest::item_disguises::rules().ok_or("item disguise rules")?;
     crate::movement::speed::StepSpeedTable::embedded().ok_or("step speed table")?;
     Ok(())
 }

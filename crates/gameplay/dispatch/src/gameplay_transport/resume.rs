@@ -1436,10 +1436,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let reset_cooldowns = {
             // A PvP hit or spell batch that still holds the actor would refuse the restore and
             // leave it without control. Its owner keeps the lane until the batch is resolved.
-            let lane = self.optional_spell_lane_permit().await;
+            // Without such a batch the lane belongs to unrelated work: wait one command window.
+            let mut lane =
+                super::with_fresh_command_window(self.optional_spell_lane_permit()).await;
             let mut runtime = self.runtime.lock().await;
             if lane.is_none() && runtime.spell_batch_pending(actor) {
-                return Err(Unavailable);
+                drop(runtime);
+                lane = self.optional_spell_lane_permit().await;
+                runtime = self.runtime.lock().await;
+                if lane.is_none() && runtime.spell_batch_pending(actor) {
+                    return Err(Unavailable);
+                }
             }
             let previous = if house_resume {
                 runtime.house_player_control_facts(actor, session_id)

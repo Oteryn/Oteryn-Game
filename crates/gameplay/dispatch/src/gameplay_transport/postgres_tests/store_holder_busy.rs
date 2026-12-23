@@ -419,10 +419,13 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
             _ => 1,
         };
         assert_eq!(counts(&h).await?, (expected, expected));
+        // An item receipt names its purchase through the journaled answer, not by its own column.
         let matching: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM store_delivery_receipts r
              JOIN game_item_character_inbox_locations i USING(item_instance_id, character_id)
-             WHERE (r.operation_id, r.purchase_request_id) IN (($1, $2), ($3, $4))",
+             JOIN store_purchase_requests p USING(account_id, character_id)
+             WHERE (r.operation_id, p.purchase_request_id) IN (($1, $2), ($3, $4))
+               AND game_store_accepted_operation(p.answer)=r.operation_id",
         )
         .bind(sqlx::types::Uuid::from_bytes(id(101)))
         .bind(sqlx::types::Uuid::from_bytes(id(80)))

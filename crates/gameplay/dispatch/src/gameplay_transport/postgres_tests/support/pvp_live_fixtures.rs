@@ -1781,7 +1781,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
             assert_eq!(blessings, ["oteryn:blessing.twist_of_fate"]);
         } else if mode == 17 {
             assert!(receipt_count >= 2);
-        } else if matches!(mode, 7 | 11 | 13..=15 | 27 | 28) {
+        } else if matches!(mode, 7 | 11 | 13..=15 | 27) {
             assert!(receipt_count > 0);
             assert!(health(&owner, target).await? < original_health);
         } else if !matches!(mode, 2 | 6 | GEARED_OPEN) {

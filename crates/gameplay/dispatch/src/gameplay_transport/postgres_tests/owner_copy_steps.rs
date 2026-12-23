@@ -240,6 +240,39 @@ async fn paced(
     (outcome.moved_to.is_some(), passes)
 }
 
+/// One step on the pacing clock the connection claims before it steps, with its root passes.
+async fn connection_step(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    direction: StepDirection,
+) -> (bool, u64) {
+    let holder = std::sync::Arc::new(());
+    observe_passes(async {
+        if owner
+            .begin_actor_step_now(deps.actor, &holder)
+            .await
+            .is_some()
+        {
+            return false;
+        }
+        let (outcome, duration) = owner
+            .ordinary_paced_step(
+                deps.actor,
+                deps.admitted.game_session_id,
+                direction,
+                None,
+                None,
+            )
+            .await;
+        let due = duration.map(|duration| tokio::time::Instant::now() + duration);
+        owner
+            .record_actor_step_deadline_now(deps.actor, &holder, due)
+            .await;
+        outcome.moved_to.is_some()
+    })
+    .await
+}
+
 /// The remaining time of the worn ring in the channel's copy.
 fn copied_wear(owner: &ComposedFreshAdmission<'_, '_, '_>, deps: &Dependencies) -> Option<u64> {
     owner
@@ -265,9 +298,10 @@ async fn warm(owner: &mut ComposedFreshAdmission<'_, '_, '_>, deps: &Dependencie
     assert_eq!(step(owner, deps, East).await, (false, 0));
     // The stored rows are unchanged, so a proof read keeps every copy.
     assert!(!prove(owner).await.map_err(debug)?);
-    assert_eq!(step(owner, deps, West).await, (true, 0));
+    owner.clock_origin -= Duration::from_secs(3);
+    assert_eq!(connection_step(owner, deps, West).await, (true, 0));
     // Too early after the last step.
-    assert_eq!(paced(owner, deps, West).await, (false, 0));
+    assert_eq!(connection_step(owner, deps, West).await, (false, 0));
     Ok(())
 }
 

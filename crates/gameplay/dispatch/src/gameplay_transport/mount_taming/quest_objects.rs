@@ -20,6 +20,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
+            || callback.skinning_target().is_some()
             || callback.key == "oteryn:quest-callback/beregar/open-pythius-portal"
             || callback.key == "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/bridge-foundation"
             || callback.shared_encounter_offering().is_some()

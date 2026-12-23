@@ -15,6 +15,7 @@ pub mod paid_projection;
 pub mod phosphorus_world;
 mod portable_output;
 mod selected_tool;
+mod skinning;
 mod tool_reads;
 mod vampire_coffin;
 pub(crate) use selected_tool::SelectedQuestTool;
@@ -1284,6 +1285,20 @@ async fn consume_inputs(
             inputs.push(input);
         } else if required.selected_instance
             && !tool_reads::record(tx, fence, request, callback, context, &input).await?
+        {
+            return Ok(false);
+        }
+        if let Some(target) = callback.skinning_target()
+            && !skinning::apply(
+                tx,
+                fence,
+                command,
+                context,
+                native,
+                target,
+                required.target_replacement,
+            )
+            .await?
         {
             return Ok(false);
         }

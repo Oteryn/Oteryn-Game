@@ -284,7 +284,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        if !self.ensure_source_map_initialized().await {
+        // Both steps below can wait for a lane that another writer holds. Like the cast's own
+        // lane wait, theirs ends with the command's holder window.
+        let lane_deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        if !crate::durability::with_holder_deadline(
+            lane_deadline,
+            self.ensure_source_map_initialized(),
+        )
+        .await
+        {
             let (Some(content), Ok(command)) = (
                 self.active_generation
                     .and_then(|active| active.native_gameplay()),
@@ -307,9 +317,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|active| active.native_gameplay())
             .is_some()
         {
-            let _ = self
-                .refresh_source_party_presence(actor, game_session_id)
-                .await;
+            let _ = crate::durability::with_holder_deadline(
+                lane_deadline,
+                self.refresh_source_party_presence(actor, game_session_id),
+            )
+            .await;
         }
         // This explicit unavailable producer grants no commercial, Wheel or
         // control benefit. A configured authenticated owner replaces this port.

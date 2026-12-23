@@ -108,11 +108,13 @@ async fn observe_during_holder_checkout(
     let mut view = SessionMapView::default();
     let mut items = SessionItemView::resume(Default::default()).with_map_view();
     let registered = Arc::new(Notify::new());
-    let update = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
-        Arc::clone(&registered),
-        owner.observe_world_map(deps.actor, &mut view, &mut items),
+    // Boxed, so that the completed observation gives `view` back for the live poll below.
+    let mut update = Box::pin(DurabilityRoot::with_holder_owner(
+        HOLDER_TICKET_REGISTERED.scope(
+            Arc::clone(&registered),
+            owner.observe_world_map(deps.actor, &mut view, &mut items),
+        ),
     ));
-    tokio::pin!(update);
     let first = std::future::poll_fn(|cx| Poll::Ready(update.as_mut().poll(cx))).await;
     assert!(
         first.is_pending(),
@@ -154,6 +156,22 @@ async fn observe_during_holder_checkout(
     assert!(decoded.tiles.iter().any(|tile| tile.position.x == at.x
         && tile.position.y == at.y
         && tile.position.floor == at.floor));
+
+    // A live poll that meets a busy lane keeps its sent cursors: the next refresh asks again.
+    let lane = owner
+        .spell_lane
+        .try_acquire()
+        .ok_or("the Channel lane is free after the snapshot")?;
+    let busy = DurabilityRoot::with_holder_owner(crate::durability::with_holder_deadline(
+        tokio::time::Instant::now(),
+        owner.observe_world_map(deps.actor, &mut view, &mut items),
+    ))
+    .await;
+    drop(lane);
+    assert!(
+        matches!(busy, Some(Ok(None))),
+        "a busy lane ended the live map view, got {busy:?}"
+    );
     eprintln!("GROUND_MAP_HOLDER_FIFO_EXECUTED");
     Ok(())
 }

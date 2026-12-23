@@ -315,8 +315,21 @@ async fn install(
     .map_err(debug)?
     .service_model_for_project()
     .map_err(debug)?;
+    // The boot admits every NPC with a quest exchange (bundle_npcs.rs). Without that
+    // list Nurik has no talk entry: his only dialogue is the greeting of this quest.
+    let rewards = oteryn_gameplay_quests::quest::reward_callbacks::load().map_err(debug)?;
+    let native_npcs = rewards
+        .iter()
+        .filter(|reward| reward.carried_item.is_none())
+        .map(|reward| reward.npc.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
     owner.states.chat.install_npc_talk(std::sync::Arc::new(
-        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model(&model),
+        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model_with_native_quests(
+            &model,
+            &native_npcs,
+        ),
     ));
     owner
         .states

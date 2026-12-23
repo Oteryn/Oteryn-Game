@@ -494,6 +494,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::TimedRotation
     ) {
         // Capability 12 reads the existing equipment owner even with no worn items.
         // Its independent activation fact must agree with the live runtime pin.

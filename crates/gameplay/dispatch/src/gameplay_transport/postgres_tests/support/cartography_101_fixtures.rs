@@ -104,7 +104,8 @@ pub(super) async fn exercise(
     owner.refresh_quest_session(session, true).await;
     assert!(owner.session_premium_gate(session).await.premium_current());
 
-    let first = admitted.continuity.next_command_id;
+    // Direct NPC calls record no command ingress: keep their ids outside the wire counter.
+    let first = 90_000;
     assert_eq!(
         talk_outcome(owner, admitted, rotem, first, "hi")
             .await?
@@ -124,7 +125,6 @@ pub(super) async fn exercise(
     assert_eq!(carried(h, MAP).await?, 1);
     talk_outcome(owner, admitted, rotem, first + 3, "report").await?;
     assert_eq!(stage(h, ASSIGNMENT).await?, Some(1));
-    admitted.continuity.next_command_id = first + 4;
 
     let index = owner
         .active_generation
@@ -197,11 +197,9 @@ pub(super) async fn exercise(
     }
 
     super::l6_native_signs_fixtures::relocate(owner, actor, session, start).await?;
-    let command = admitted.continuity.next_command_id;
-    talk_outcome(owner, admitted, rotem, command, "hi").await?;
-    talk_outcome(owner, admitted, rotem, command + 1, "report").await?;
-    talk_outcome(owner, admitted, rotem, command + 2, "report").await?;
-    admitted.continuity.next_command_id = command + 3;
+    talk_outcome(owner, admitted, rotem, first + 4, "hi").await?;
+    talk_outcome(owner, admitted, rotem, first + 5, "report").await?;
+    talk_outcome(owner, admitted, rotem, first + 6, "report").await?;
     assert_eq!(stage(h, ASSIGNMENT).await?, Some(2));
     assert_eq!(carried(h, MAP).await?, 1);
     let achievement: i64 = sqlx::query_scalar(

@@ -226,6 +226,27 @@ async fn journey(h: &Harness) -> TestResult {
         .ok_or("TBI quest fence")?
         .item_fence();
     admitted.item_fence = Some(fence);
+    // `initialize` seeds live level 8; Character Entry publishes the durable level.
+    let level = h
+        .root
+        .read_character_progression(&authority, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("TBI progression")?
+        .level;
+    {
+        let actor = admitted.runtime_actor.ok_or("TBI actor")?;
+        let runtime = owner.runtime.lock().await;
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, actor, admitted.game_session_id)
+            .ok_or("TBI live state")?
+            .facts
+            .level = level;
+    }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")

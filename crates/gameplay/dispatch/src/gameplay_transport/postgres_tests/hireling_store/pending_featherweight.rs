@@ -87,19 +87,21 @@ pub(super) async fn scenario(
     .await?;
     tx.commit().await?;
     let actor = admitted.runtime_actor.ok_or("admitted actor")?;
-    let current = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(debug)?
-        .ok_or("checkpoint fence")?;
-    {
+    let observe_worn = async || -> TestResult {
+        let current = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("checkpoint fence")?;
         let _permit = owner.spell_lane_permit().await?;
         assert!(
             owner
                 .checkpoint_imbuement_equipment(actor, session, current)
                 .await
         );
-    }
+        Ok(())
+    };
+    observe_worn().await?;
 
     for (index, (seed, (kind, payload))) in [
         (53, exercise_sword(53)?),
@@ -123,22 +125,27 @@ pub(super) async fn scenario(
             reply = &mut purchase => return Err(format!("Store skipped reservation barrier: {reply:?}").into()),
             waiting = super::super::store_fixtures::wait_for_advisory_waiter(&harness.pool, pid) => waiting?,
         }
-        // The reservation is blocked after constructing its weight lookup. Publish the
-        // pending state the clock sets before its SQL write, and leave the durable lifetime positive.
+        // The reservation is blocked after constructing its weight lookup. Retain a checkpoint
+        // whose SQL write failed, and leave the durable lifetime positive. Since #3674 only a
+        // failed write suspends a retained request; one still in flight stays available.
         let timed = &owner.states.timed_items;
+        let now = owner.owner_now().get();
         timed
             .imbuement_clocks()
             .get_mut(&session)
             .ok_or("imbuement clock")?
-            .pending = Some(ImbuementCheckpoint {
-            transaction_id: id(seed + 10),
-            changes: vec![ImbuementElapsed {
-                item: uuid(&id(70)),
-                occurrence: occurrence.clone(),
-                before_ms: remaining,
-                after_ms: 0,
-            }],
-        });
+            .retain_failed_request(
+                now,
+                ImbuementCheckpoint {
+                    transaction_id: id(seed + 10),
+                    changes: vec![ImbuementElapsed {
+                        item: uuid(&id(70)),
+                        occurrence: occurrence.clone(),
+                        before_ms: remaining,
+                        after_ms: 0,
+                    }],
+                },
+            );
         blocker.rollback().await?;
         let refused = tokio::time::timeout(Duration::from_secs(3), &mut purchase).await?;
         assert_eq!(
@@ -156,11 +163,8 @@ pub(super) async fn scenario(
 
         // With active Featherweight, the same purchase fits. This also proves the
         // refusal left no retained answer that would prevent a retry.
-        timed
-            .imbuement_clocks()
-            .get_mut(&session)
-            .ok_or("imbuement clock")?
-            .pending = None;
+        timed.imbuement_clocks().remove(&session);
+        observe_worn().await?;
         let accepted = dispatch(command_id + 1).await;
         assert_eq!(accepted.0, CommandStatus::Accepted);
         assert_eq!(

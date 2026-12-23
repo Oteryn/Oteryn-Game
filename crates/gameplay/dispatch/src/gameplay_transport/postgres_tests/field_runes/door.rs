@@ -19,7 +19,24 @@ fn entry_room_postgres_step_survives_peer_using_unrelated_door() -> TestResult {
                 .open_character_authority(&seal)
                 .await
                 .map_err(debug)?;
-            let deps = Dependencies::new()?;
+            // A step needs a Channel pinned to the artifact its cells were compiled from.
+            let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+            let room = crate::content::qualify_native_entry_room(world).map_err(debug)?;
+            let start = room.entry_start();
+            let pin = super::ChannelContentPin::from_activation(
+                world,
+                1,
+                room.compiled().server_digest(),
+                room.compiled().client_digest(),
+                room.frame_binding().digest(),
+                room.map_revision_digest(),
+                (start.x, start.y, start.floor),
+            );
+            let deps = Dependencies::with_content(
+                pin,
+                room,
+                crate::spell::cast::v1_spell_book().map_err(debug)?,
+            )?;
             let owner = deps.owner(&h, &authority);
             let session = deps.admitted.game_session_id;
             // STEP refreshes stored PvP locks under the actor's bound character lease.

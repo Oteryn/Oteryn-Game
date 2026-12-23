@@ -225,6 +225,7 @@ fn unknown_bundle_creature_and_player_tiles_keep_owner_ticks_running() -> TestRe
         )
         .map_err(debug)?;
         for now in [10_000_000, 10_050_000] {
+            let work = runtime.issue_owner_work().map_err(debug)?.ordinal().get();
             assert!(
                 owner
                     .drive_monster_profiles(
@@ -244,6 +245,13 @@ fn unknown_bundle_creature_and_player_tiles_keep_owner_ticks_running() -> TestRe
                 "an unknown actor tile must not abort the entire channel pass"
             );
             assert!(owner.root.is_ready(), "the semantic holder was returned");
+            // An idle creature's field turn changes nothing on it, but keeps its place in the
+            // shared work order. A creature skipped over its tile would leave no place.
+            assert!(
+                runtime.issue_owner_work().map_err(debug)?.ordinal().get()
+                    > work + u64::try_from(creatures.len())?,
+                "every creature's field turn completed in the owner turn at {now}"
+            );
         }
         let after = runtime.companion_snapshot(unknown).map_err(debug)?;
         assert_eq!(after.health, before.health);
@@ -255,10 +263,6 @@ fn unknown_bundle_creature_and_player_tiles_keep_owner_ticks_running() -> TestRe
         for entry in &creatures {
             let current = runtime.companion_snapshot(entry.actor).map_err(debug)?;
             assert!(current.state.conditions.accepts_time(10_050_000));
-            assert!(
-                !current.state.conditions.accepts_time(10_049_999),
-                "both field cursors advanced through the second owner turn"
-            );
             assert!(
                 states
                     .monster_melee

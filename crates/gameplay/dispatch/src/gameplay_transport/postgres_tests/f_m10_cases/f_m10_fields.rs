@@ -480,8 +480,15 @@ async fn scenario(admin: String, field: Field, action: FieldAction) -> TestResul
                 // locks of the blocked read. Hold it between two of its owner turns, so the
                 // lane shows what the push itself keeps.
                 loop {
-                    owner.root.await_ready().await?;
-                    let between_turns = owner.spell_lane.try_acquire().is_some()
+                    // This task also polls the connection. While a cadence turn holds the lane
+                    // over its own holder pass, the wait is refused instead of queued.
+                    let ready = match owner.root.await_ready().await {
+                        Ok(()) => true,
+                        Err(crate::durability::DurabilityError::HolderBusy(_)) => false,
+                        Err(error) => return Err(error.into()),
+                    };
+                    let between_turns = ready
+                        && owner.spell_lane.try_acquire().is_some()
                         && owner.runtime.try_lock().is_ok()
                         && owner.states.spell_states.try_lock().is_ok();
                     if between_turns {

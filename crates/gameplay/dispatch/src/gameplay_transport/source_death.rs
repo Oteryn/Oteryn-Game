@@ -6,7 +6,11 @@ use super::attack;
 use super::soul_war_callbacks::megalomania::phases::CopiedDeath as MegalomaniaDeath;
 use super::soul_war_malice;
 use super::*;
+use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::movement::monster_map::CurrentMonsterMap;
+use oteryn_gameplay_entities::carrier::native_source_death::{
+    SourceCreatureDeathCompletion, SourceCreatureDeathSeal,
+};
 
 mod creature_step;
 mod heart;
@@ -92,6 +96,188 @@ fn source_death_pending(phase: &'static str, class: &'static str) {
     ));
     #[cfg(not(test))]
     let _ = (phase, class);
+}
+
+/// Whether a ported handler owns this registered event of this creature. The arms
+/// repeat the dispatch of the capture and consume functions; a new port adds its arm.
+fn has_source_death_owner(
+    creature: &str,
+    event: &crate::content::QualifiedNativeDeathEvent,
+) -> bool {
+    use crate::content::bosses::activity_template::library;
+    use oteryn_gameplay_encounters::bosses::goshnars_greed::{GreedMinion, SOUL_SPHERE};
+    use oteryn_gameplay_quests::quest::soul_war::SoulWarBoss;
+    match event.name() {
+        "HeartBossDeath" => creature == "oteryn:creature.outburst",
+        "SoulWarBossesDeath" => SoulWarBoss::from_creature(creature)
+            .is_some_and(|boss| boss != SoulWarBoss::Megalomania),
+        "MegalomaniaDeath" => {
+            SoulWarBoss::from_creature(creature) == Some(SoulWarBoss::Megalomania)
+        }
+        "SoulWarAspectOfPowerDeath" => creature == "oteryn:creature.aspect_of_power",
+        "NecromanticFocusDeath" => creature == "oteryn:creature.necromantic_focus",
+        "SoulCageDeath" => creature == "oteryn:creature.soul_cage",
+        "GreedMonsterDeath" => GreedMinion::from_creature_key(creature).is_some(),
+        "SoulSphereDeath" => creature == SOUL_SPHERE,
+        "VemiathMechanicsDeath" => creature == "oteryn:creature.vemiath",
+        "ChagorzMechanicsDeath" => creature == "oteryn:creature.chagorz",
+        "BakragoreMechanicsDeath" => creature == "oteryn:creature.bakragore",
+        "MinionGazDeath" => creature == "oteryn:creature.minion_of_gaz_haragoth",
+        "CorruptedSoul" => creature == "oteryn:creature.corrupted_soul",
+        library::DEATH_CALLBACK => matches!(creature, library::BOOK | library::CONCENTRATED_DEATH),
+        name => crate::content::prepare_death_reward::prepare_death_reward(creature)
+            .is_some_and(|rule| rule.event == name && rule.source_sha256 == event.source_sha256()),
+    }
+}
+
+/// The one boss room whose mechanics this event drives. Other owned handlers run in
+/// every room, or check their own room without refusing the death.
+fn source_death_room(event: &str) -> Option<PinnedActivitySourceRoom> {
+    match event {
+        "SoulCageDeath" => Some(PinnedActivitySourceRoom::GoshnarsMalice),
+        "GreedMonsterDeath" | "SoulSphereDeath" => Some(PinnedActivitySourceRoom::GoshnarsGreed),
+        _ => None,
+    }
+}
+
+/// The next copied event that a ported handler owns and can still run. An event before
+/// it has no owner, or `outside` proves that this Channel is not the room it belongs to.
+/// Neither changes while the Channel lives, so the event is acknowledged here, once per
+/// kill: holding it would keep this kill's reward and corpse and every later source death
+/// of the Channel waiting. An owned event that is only not ready stays at the cursor.
+fn next_owned_death_event(
+    runtime: &mut ChannelRuntimeV1,
+    begin: &SourceCreatureDeathSeal,
+    outside: impl Fn(PinnedActivitySourceRoom) -> bool,
+) -> Result<Option<usize>, ()> {
+    while let Some(index) = runtime
+        .source_creature_death_event_index(begin)
+        .map_err(|_| ())?
+    {
+        let event = &begin.events()[index];
+        if has_source_death_owner(begin.definition_key(), event)
+            && !source_death_room(event.name()).is_some_and(&outside)
+        {
+            return Ok(Some(index));
+        }
+        runtime
+            .acknowledge_source_creature_death_event(begin, event)
+            .map_err(|_| ())?;
+        source_death_unported(begin.definition_key(), event.name());
+    }
+    Ok(None)
+}
+
+/// Both values are static content keys.
+fn source_death_unported(creature: &str, callback: &str) {
+    super::operator_event(&format!(
+        "event=source_death_unported creature={creature} callback={callback}"
+    ));
+}
+
+/// The creature is a static content key.
+fn source_death_corpse_unported(creature: &str, credited: bool) {
+    super::operator_event(&format!(
+        "event=source_death_corpse_unported creature={creature} credited={credited}"
+    ));
+}
+
+/// Why a capture cannot run its event now. Only a named reason is reported.
+#[derive(Debug, PartialEq, Eq)]
+struct SourceDeathHold(Option<&'static str>);
+
+impl From<()> for SourceDeathHold {
+    fn from((): ()) -> Self {
+        Self(None)
+    }
+}
+
+/// Report a hold of the queue head once per death, not per tick, and return whether this
+/// call did. A lethal reflection is recorded by a later pass, so its death only waits.
+fn source_death_held(
+    states: &mut actor_spell::ChannelSpellStates,
+    begin: &SourceCreatureDeathSeal,
+    callback: &str,
+    reason: &'static str,
+) -> bool {
+    if states.source_death_held == Some(begin.death_key())
+        || states
+            .equipment_reflection_kills
+            .iter()
+            .any(|(actor, _, _)| *actor == begin.actor())
+    {
+        return false;
+    }
+    states.source_death_held = Some(begin.death_key());
+    super::operator_event(&format!(
+        "event=source_death_held creature={} callback={callback} reason={reason}",
+        begin.definition_key()
+    ));
+    true
+}
+
+/// Whether the kill of a credited death, which has no queued drop and no refusal, was
+/// recorded and ended without either. `record_creature_kill` projects the death before it
+/// admits a reward, so no entry can follow. Two copied handlers project their own death,
+/// where a projection proves nothing.
+fn kill_settlement_ended(runtime: &ChannelRuntimeV1, begin: &SourceCreatureDeathSeal) -> bool {
+    begin.definition_key() != "oteryn:creature.outburst"
+        && begin.prepare_players().is_empty()
+        && runtime.retains_corpse_projection(begin.actor())
+}
+
+/// Whether a native callback can run its copied death event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SourceDeathPreparation {
+    /// The callback owner is busy: the event waits for the next turn.
+    Busy,
+    Ready,
+    /// This Channel or the death's own static tile can never run it.
+    Unported,
+}
+
+type FinishSourceDeath =
+    fn(
+        &mut ChannelRuntimeV1,
+        &SourceCreatureDeathSeal,
+    ) -> Result<SourceCreatureDeathCompletion, crate::foundation::CarrierError>;
+
+/// Finish a death of a corpse species that no corpse owner can take: a native summon or a
+/// Soulpit creature below its boss, an uncredited death outside the closed corpse port, or
+/// a credited one whose settlement ended without a drop. `None` leaves every other
+/// death, and each of its errors, to the corpse path. The begin seal was already checked
+/// against the current content by `freeze_source_drop_profile`, so a digest mismatch
+/// never reaches this. Nothing pins the projection here: the bounded FIFO evicts it.
+fn finish_without_corpse(
+    runtime: &mut ChannelRuntimeV1,
+    begin: &SourceCreatureDeathSeal,
+    finish: FinishSourceDeath,
+) -> Result<Option<SourceCreatureDeathCompletion>, ()> {
+    // Neither has rewards or a projection, whoever killed it.
+    let rewardless = runtime.native_summon_master(begin.actor()).is_some()
+        || runtime.soulpit_variant(begin.actor()).is_some_and(|tag| {
+            tag.is_summon || tag.stack != crate::domain::soulpit::SoulpitStack::Boss
+        });
+    let credited = begin.has_reward_damage_credit();
+    if !rewardless {
+        if begin.uncredited_corpse_item_key().is_some()
+            || (credited && !kill_settlement_ended(runtime, begin))
+        {
+            return Ok(None);
+        }
+        // No ordinary kill settlement has projected an uncredited lethal receipt. For a
+        // credited one this returns the projection of its record.
+        crate::combat::project_fixed_one_creature_death(
+            &mut runtime.borrow_combat_death(),
+            begin.actor(),
+        )
+        .map_err(|_| ())?;
+    }
+    let completed = finish(runtime, begin).map_err(|_| ())?;
+    if !rewardless {
+        source_death_corpse_unported(begin.definition_key(), credited);
+    }
+    Ok(Some(completed))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,7 +405,7 @@ impl PreparedSourceDeathAction {
         native: &crate::content::native_gameplay::NativeGameplayState,
         begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
         now_us: u64,
-    ) -> Result<Self, ()> {
+    ) -> Result<Self, SourceDeathHold> {
         let index = runtime
             .source_creature_death_event_index(begin)
             .map_err(|_| ())?
@@ -601,22 +787,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attack
             .kills()
             .freeze_source_drop_profile(runtime, &begin, native)?;
-        while let Some(index) = runtime
-            .source_creature_death_event_index(&begin)
-            .map_err(|_| ())?
+        // Only the Channel's own room proves that an event is outside its boss room.
+        // With other content the handler still runs and refuses the death as before.
+        let own_room = runtime.content_pin().frame_binding_digest()
+            == room.frame_binding().digest()
+            && runtime.map_revision_digest() == room.map_revision_digest();
+        let role = room.pinned_activity_source_room();
+        while let Some(index) =
+            next_owned_death_event(runtime, &begin, |home| own_room && role != Some(home))?
         {
             let event = &begin.events()[index];
-            if event.name() == crate::content::bosses::activity_template::library::DEATH_CALLBACK
-                && states.native_callbacks.ghulosh_death(
-                    runtime,
-                    room,
-                    &begin,
-                    notice.enqueued_at_us().ok_or(())?,
-                )?
-            {
+            if event.name() == crate::content::bosses::activity_template::library::DEATH_CALLBACK {
+                let enqueued_us = notice.enqueued_at_us().ok_or(())?;
+                let tracked =
+                    states
+                        .native_callbacks
+                        .ghulosh_death(runtime, room, &begin, enqueued_us)?;
                 runtime
                     .acknowledge_source_creature_death_event(&begin, event)
                     .map_err(|_| ())?;
+                if !tracked {
+                    // No running Ghulosh activity holds this helper, and none can later.
+                    source_death_unported(begin.definition_key(), event.name());
+                }
                 continue;
             }
             if let Some(action) = &states.source_death_action {
@@ -624,9 +817,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(());
                 }
             } else {
-                let action = PreparedSourceDeathAction::capture(
+                let action = match PreparedSourceDeathAction::capture(
                     self, runtime, states, attack, native, &begin, now,
-                )?;
+                ) {
+                    Ok(action) => action,
+                    Err(SourceDeathHold(reason)) => {
+                        if let Some(reason) = reason {
+                            source_death_held(states, &begin, event.name(), reason);
+                        }
+                        return Err(());
+                    }
+                };
                 if (action.heart.is_some() || action.rotten.is_some())
                     && !begin.has_reward_damage_credit()
                     && !attack.kills().has_source_drop(&begin)
@@ -654,6 +855,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // SPECIFIC copied handler, after all previous handler effects.
             // Retain the chosen values in the same canonical event state before
             // any async side effect; replay must never resample them.
+            let mut unported = false;
             let handled = if event.name() == "SoulCageDeath" {
                 soul_war_malice::consume_cage_death(
                     runtime, states, room, native, &begin, event, action_now,
@@ -671,11 +873,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || action.rotten.is_some()
                     || action.prepare_reward.is_some()
                 {
-                    true
+                    SourceDeathPreparation::Ready
                 } else {
                     callbacks.prepare_source_death_action(runtime, room, native, action)?
                 };
-                if prepared {
+                if prepared == SourceDeathPreparation::Ready {
                     if states.source_death_action_reservation.is_none() {
                         states.source_death_action_reservation = Some(
                             runtime
@@ -703,7 +905,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 // Preparation never acknowledges a copied event. Its physical
                 // writer runs only in the detached outer phase above.
-                false
+                unported = prepared == SourceDeathPreparation::Unported;
+                unported
             };
             if !handled {
                 return Ok(false);
@@ -713,6 +916,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| ())?;
             states.source_death_action = None;
             states.source_death_action_ready = false;
+            if unported {
+                source_death_unported(begin.definition_key(), event.name());
+            }
         }
         let queued_drop = attack.kills().has_source_drop(&begin);
         // The Ghulosh activity installs this vector only on its transient
@@ -757,6 +963,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()
                 .is_some_and(|row| row.corpse_item.is_some())
         {
+            if let Some(completed) = finish_without_corpse(runtime, &begin, finish)? {
+                attack.kills().complete_source_drop(runtime, &completed)?;
+                return Ok(true);
+            }
+            if begin.has_reward_damage_credit() {
+                // The uncredited corpse port refuses it, and its kill can still be recorded.
+                source_death_held(states, &begin, "-", "kill_record_absent");
+                return Err(());
+            }
             if states.source_death_corpse.is_some() {
                 return Err(());
             }
@@ -941,3 +1156,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(Into::into)
     }
 }
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests;

@@ -853,6 +853,7 @@ where
         command.command_type,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
             | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+            | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
     ) {
         crate::durability::ROOT_RECOVERY_WINDOW
     } else {

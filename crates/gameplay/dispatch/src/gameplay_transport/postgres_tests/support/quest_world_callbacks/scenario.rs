@@ -1303,7 +1303,7 @@ fn scenario_case(
         super::world_with_objects(&terrain, trigger, &[], &[25783])?
 
     } else if name == "authored-braindeath" {
-        super::super::quest_callbacks_fixtures::source_world((32546, 31522, -11), 0, 1983, 0)?
+        super::super::quest_callbacks_fixtures::source_world((32546, 31522, -11), 6283, 1983, 0)?
     } else if name == "authored-kormarak" {
         super::super::quest_callbacks_fixtures::source_world_rectangle_with_prefix(
             (32342, 32125, -10),
@@ -1733,7 +1733,11 @@ fn scenario_case(
                     y: start.y.min(retreat.y),
                     floor: landing.floor.min(retreat.floor),
                 },
-                TilePos { x: trigger.x, y: trigger.y.max(retreat.y), floor: trigger.floor },
+                TilePos {
+                    x: trigger.x,
+                    y: trigger.y.max(retreat.y).max(landing.y),
+                    floor: trigger.floor,
+                },
                 TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("ward native policies")?,
             )?
@@ -2735,6 +2739,9 @@ fn scenario_case(
             } else if name == "qengine-rewards-grimvale-story" {
                 // Player, two retained afflicted guardians, two contacts, one active hunt.
                 6
+            } else if name == "qengine-rewards-heart-story" {
+                // Player, six guardians, Anomaly's five waves of four Sparks and a gate, and Yana.
+                33
             } else if name == "qengine-rewards-forgotten-story" {
                 // Player, two contacts, ten slain Replicas, Lloyd and three forms of each of
                 // his four prisms, and the five other retained guardians.
@@ -2745,11 +2752,19 @@ fn scenario_case(
                 // Player, the retained previous guardian, one unowned Shell, and the final
                 // fight's eight Splinters, eight Essences, Destabilized form and Shell.
                 21
+            } else if name == "questpc7-grave" {
+                // Player, the slain guardians' corpses, King Zelos' sixteen source spawns and
+                // the ritual's shards, masses, blood pools and soldiers.
+                64
             } else if name == "questpc7-friends" {
                 // Thirteen selected vendors/priests and one player; charge every actor slot.
                 14
             } else if paradox_journey {
                 8 // Pilgrim, six contacts, and the lever's timed Ghoul.
+            } else if iceberg_journey {
+                4 // Player and the raid wave's three Chakoya Windcallers.
+            } else if name == "qengine-rewards-tibia-tales-spider-cult" {
+                3 // Player, Daniel Steelsoul and the giant spider of a destroyed egg.
             } else if native_story
                 || (native_upper && name.ends_with("-complete"))
                 || matches!(

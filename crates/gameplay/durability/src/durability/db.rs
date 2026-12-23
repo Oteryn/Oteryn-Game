@@ -1784,6 +1784,24 @@ impl DurabilityRoot {
         }
     }
 
+    /// Runs one step of a longer background operation in its own fairness grant. The grant of
+    /// one operation ends a fixed time after its first pass, so on a slow store the late steps
+    /// of a long operation are refused on every repetition. For a step whose completion is
+    /// recorded, so that the next repetition goes on after it. A foreground caller is unchanged.
+    pub fn with_own_background_operation<F: Future>(
+        &self,
+        future: F,
+    ) -> impl Future<Output = F::Output> {
+        let future = Box::pin(future);
+        async move {
+            if holder_queue::is_background() {
+                foreground::own_operation(&self.holder_priority, future).await
+            } else {
+                future.await
+            }
+        }
+    }
+
     /// Runs one bounded scheduler unit and reports whether it consumed a grant.
     /// Schedulers use acquisition (including empty reads) to resume past completed
     /// units, while a refused unit retains its place. Do not wrap a sweep.
@@ -2157,17 +2175,21 @@ impl DurabilityRoot {
             note_checkout_refusal();
             return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
         }
-        if TokioInstant::now() >= deadline {
+        // An expired deadline refuses only a wait, so a holder that is idle now still serves.
+        if TokioInstant::now() >= deadline && !self.is_ready() {
             return Err(DurabilityError::RootNotReady);
         }
         self.request_ready();
         loop {
             let returned = self.holder_return_notification();
-            if TokioInstant::now() >= deadline || self.pool.is_closed() {
+            if self.pool.is_closed() {
                 return Err(DurabilityError::RootNotReady);
             }
             if self.is_ready() {
                 return Ok(());
+            }
+            if TokioInstant::now() >= deadline {
+                return Err(DurabilityError::RootNotReady);
             }
             if let Ok(schema) = self.recovery.incompatible.lock()
                 && let Some(schema) = *schema

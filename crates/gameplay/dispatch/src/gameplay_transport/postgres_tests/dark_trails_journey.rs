@@ -211,6 +211,8 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
+        // The seed advances the root, which needs the progression state bound here.
+        owner.admit_progression_session(&mut admitted).await;
         // Oramond's own questline, the placed glooth probe and both kills are
         // separate systems: their donor results are seeded, not built here.
         // Doubleday's probe report itself is driven below.
@@ -227,7 +229,6 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
-        owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
 

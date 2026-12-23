@@ -473,6 +473,8 @@ async fn encounter(
         "missing party"
     );
     // The lever proves each station's durable session, so the peers are committed players.
+    // Their account decisions need the native source this harness has not registered yet.
+    let _source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -481,7 +483,7 @@ async fn encounter(
     for n in 1..encounter.players.len() {
         let n = u8::try_from(n)?;
         let (current, _) =
-            crate::world_party_runtime_postgres_cases::committed_fresh_player_with_operation(
+            crate::world_party_runtime_postgres_cases::committed_fresh_player_from_source_owned(
                 &crate::world_party_runtime_postgres_cases::FreshPlayerOwners {
                     root: h.root.clone(),
                     node: h.node.clone(),
@@ -491,6 +493,7 @@ async fn encounter(
                 90 + n,
                 70 + n,
                 now,
+                Some("platform-test"),
             )
             .await?;
         leases.push(current.current_character_lease());

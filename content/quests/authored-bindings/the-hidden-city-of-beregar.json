@@ -229,7 +229,7 @@
                   "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_the_rotten",
                   "from": {
                     "kind": "elapsed_less_than",
-                    "seconds": 180
+                    "seconds": 181
                   },
                   "effect": {
                     "kind": "add",

@@ -206,33 +206,59 @@ pub(super) async fn assert_door_does_not_hold_runtime(
     assert_eq!(reply.disposition, UseDisposition::StaleState);
 
     let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
-    let command = admitted.continuity.next_command_id;
+    // A stale framed USE never reaches the door: an earlier map route answers the revision
+    // mismatch itself. Probe the door owner directly, outside its 200 ms world-action window.
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(2))
+        .ok_or("door command window")?;
+    let map = owner.bundle_map().ok_or("city map")?;
     let observer = owner.clone();
-    let mut framed = std::pin::pin!(
+    // Boxed so that the await drops its borrow of `owner` before the framed USE below.
+    let mut held_use = Box::pin(
         crate::gameplay_transport::composed_admission::DOOR_OPERAND_BARRIER.scope(
             barrier.clone(),
-            use_target(owner, admitted, command, &stale),
-        )
+            owner.use_bundle_door(
+                actor,
+                crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: admitted.continuity.next_command_id,
+                    item_fence: admitted.item_fence,
+                },
+                map,
+                &stale,
+            ),
+        ),
     );
-    // Stop the real USE in its door owner, before that owner takes its operand locks.
+    // Stop the USE in its door owner, before that owner takes its operand locks.
     let held = tokio::select! {
         biased;
-        reply = &mut framed => return Err(format!("USE bypassed door probe: {reply:?}").into()),
+        reply = &mut held_use => {
+            return Err(format!("USE bypassed door probe: {:?}", reply.disposition).into());
+        }
         _ = barrier.wait() => observer.states.spell_states.lock().await,
     };
     tokio::select! {
         biased;
-        reply = &mut framed => return Err(format!("USE left door probe early: {reply:?}").into()),
+        reply = &mut held_use => {
+            return Err(format!("USE left door probe early: {:?}", reply.disposition).into());
+        }
         _ = barrier.wait() => {}
     }
     std::future::poll_fn(|cx| {
-        assert!(framed.as_mut().poll(cx).is_pending());
-        assert!(observer.runtime.try_lock().is_ok(), "framed USE held Runtime");
+        assert!(held_use.as_mut().poll(cx).is_pending());
+        assert!(observer.runtime.try_lock().is_ok(), "door USE held Runtime");
         std::task::Poll::Ready(())
     })
     .await;
     drop(held);
-    assert_eq!(framed.await?, UseDisposition::StaleState);
+    assert_eq!(held_use.await.disposition, UseDisposition::StaleState);
+    // The framed stale USE still answers StaleState and takes its command.
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &stale).await?,
+        UseDisposition::StaleState
+    );
     Ok(())
 }
 

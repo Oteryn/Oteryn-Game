@@ -191,7 +191,7 @@ pub(super) async fn seed_shrine_knowledge(pool: &sqlx::PgPool, character: &[u8])
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,1,greatest(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(character)
         .bind("oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes")
         .bind("oteryn:quest.forgotten_knowledge_quest")
