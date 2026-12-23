@@ -24,32 +24,6 @@ pub fn final_points() -> Option<u32> {
     Some(data.final_promotion_points)
 }
 
-pub(super) fn journal() -> super::log::QuestLogQuest {
-    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
-    let mut missions = vec![QuestLogMission {
-        name: "The Three-Fold Path".into(), track: PILGRIMAGE_TRACK.into(), start_value: 0, end_value: 4,
-        journal: QuestJournal::PerStage(BTreeMap::from([
-            (0, JournalText::Text("Ambassador Manop has invited you to learn about the Merudri. Seek Enpa-Deia Pema in Blue Valley to begin your pilgrimage.".into())),
-            (3, JournalText::Template(vec![super::log::JournalPiece::Text("Honour the ten mainland shrines in order. Completed shrines: ".into()), super::log::JournalPiece::Track(COUNT_TRACK.into()), super::log::JournalPiece::Text("/10. Return to Enpa-Deia Pema after Eternity.".into())])),
-            (4, JournalText::Text("You completed the pilgrimage and reported to Enpa-Deia Pema. The Merudri have granted your final promotion points.".into())),
-        ])),
-    }];
-    missions.extend(NAMES.iter().map(|name| QuestLogMission {
-        name: format!("Shrine of {}{}", name[..1].to_ascii_uppercase(), &name[1..]),
-        track: format!("{FLAG_PREFIX}{name}"), start_value: 1, end_value: 1,
-        journal: QuestJournal::Fixed(JournalText::Text(format!("You honoured the Shrine of {name}. Your shrine rewards are earned; make room in your backpack and use the shrine again if an item reward is pending."))),
-    }));
-    QuestLogQuest {
-        title: "The Way of the Monk Quest".into(),
-        key: QUEST.into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((START_TRACK.into(), 1)),
-        hide_when_completed: false,
-        missions,
-    }
-}
-
 pub(super) fn extend(
     catalogue: super::QuestStateCatalogue,
 ) -> Result<super::QuestStateCatalogue, String> {

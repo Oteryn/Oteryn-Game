@@ -149,3 +149,78 @@ fn reordered_auction_results_keep_each_house_identity_and_final_ownership()
     assert_eq!(data.rows.iter().filter(|row| row.owner == "Alice").count(), 1);
     Ok(())
 }
+
+/// The shared editors can hold a loaded access list or a door; only an offer reads them as terms.
+#[test]
+fn ownership_actions_ignore_the_loaded_access_list() -> Result<(), Box<dyn std::error::Error>> {
+    let now = 1_800_000_000_000;
+    let due = now + 172_800_000;
+    let house = "oteryn:content.house.admiral_s_avenue_1";
+    let members = "02020202-0202-7202-8202-020202020202\r\n03030303-0303-7303-8303-030303030303";
+    let date = oteryn_client_ui::house::format_ownership_date(due);
+    let door = "32104 32191 7 left from an earlier door access list";
+    let amount = "123456789012345678901234567890";
+    for (action, fields, expected) in [
+        (1, [members, date.as_str(), amount], (due, "", 0)),
+        (2, [members, door, amount], (0, "", 0)),
+        (3, ["Mira Vale", date.as_str(), "200"], (due, "Mira Vale", 200)),
+        (4, [members, door, amount], (0, "", 0)),
+        (5, [members, door, amount], (0, "", 0)),
+        (6, [members, door, amount], (0, "", 0)),
+    ] {
+        let (link, mut queue, outbox) = play_channel();
+        crate::play::mailbox::lock(&link.mailbox)
+            .properties
+            .house
+            .initialize(true);
+        link.house_move_out_open();
+        let query = outbox
+            .fixture_feature_command(queue.try_recv()?)
+            .ok_or("ownership query")?;
+        let transfer = action >= 4;
+        let reply = wire::HouseSaleReply {
+            now_unix_ms: now,
+            has_more: false,
+            rows: vec![wire::HouseSaleRow {
+                house: house.into(),
+                name: "Harbour Home".into(),
+                revision: 7,
+                owner: "Elara Vale".into(),
+                recipient: if transfer { "Mira Vale".into() } else { String::new() },
+                transfer_state: u8::from(transfer),
+                due_at_unix_ms: if transfer || action == 2 { due } else { 0 },
+                price: 0,
+                rent: 50,
+                allowed: 1 << action,
+                move_out_state: 0,
+            }],
+        };
+        outbox.properties_result(
+            &query,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: wire::encode_reply(&reply).map_err(|e| format!("{e:?}"))?,
+            },
+        );
+        let review = link
+            .house_ownership_review(action, fields.map(str::to_owned))
+            .map_err(|error| format!("action {action}: {error}"))?;
+        link.house_ownership_confirm(review, true);
+        let command = outbox
+            .fixture_feature_command(queue.try_recv()?)
+            .ok_or("ownership command")?;
+        let sent = wire::decode_request(&command.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            (
+                sent.action,
+                sent.house.as_str(),
+                sent.expected_revision,
+                (sent.due_at_unix_ms, sent.recipient.as_str(), sent.price)
+            ),
+            (action, house, 7, expected)
+        );
+    }
+    Ok(())
+}

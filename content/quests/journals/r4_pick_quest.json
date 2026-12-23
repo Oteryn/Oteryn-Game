@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.pick_quest",
+      "title": "Pick Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/authored/pick-quest/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Al Dee's Pick",
+          "track": "oteryn:quest-progress/authored/pick-quest/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Find the Small Axe in the Rookgaard caves."
+            },
+            {
+              "value": 2,
+              "text": "Take the Small Axe to Al Dee and ask for a pick."
+            },
+            {
+              "value": 3,
+              "text": "Al Dee traded your Small Axe for a pick."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

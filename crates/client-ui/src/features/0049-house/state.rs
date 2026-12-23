@@ -34,6 +34,11 @@ pub struct Panel {
     pub feedback: String,
 }
 impl Panel {
+    /// The house a one-based catalogue row names on the loaded page.
+    pub fn house_at(&self, row: &str) -> Option<&str> {
+        let index = row.trim().parse::<usize>().ok()?.checked_sub(1)?;
+        Some(self.page.rows.get(index)?.house.as_str())
+    }
     pub fn apply(&mut self, command: &FeatureCommand, reply: &GatedCommandResult) {
         if self.pending.as_ref() != Some(command) {
             return;

@@ -138,7 +138,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let detail_selected = kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !difficulty_start
             && oteryn_protocol_oteryn::refusal_detail::command_refusal_detail_selected(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
             );
         let refusal = |reason| activity_refusal(reason, detail_selected);
         if id == 0
@@ -573,11 +573,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                             .transport_ref()
                             .or_else(|| activity_unavailable("destination_transport"))?,
                     ),
-                    selected_capabilities: member
-                        .continuity
-                        .selected_capabilities
-                        .as_slice()
-                        .to_vec(),
+                    selected_capabilities: member.continuity.selected_capabilities.to_vec(),
                     source_position: saved.record,
                     source_position_write_sequence: saved.write_sequence,
                     destination_cell: *definition

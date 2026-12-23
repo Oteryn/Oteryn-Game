@@ -49,7 +49,7 @@ async fn scenario(admin: String) -> TestResult {
             .bind(id(fixture::WORLD).as_slice()).bind(id(fixture::CHANNEL).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(fixture::WORLD).as_slice()).bind(id(fixture::CHANNEL).as_slice())
-            .bind(digest.as_slice()).bind([4; 32].as_slice()).bind([1; 32].as_slice()).execute(&harness.pool).await?;
+            .bind(digest.as_slice()).bind([4_u8; 32].as_slice()).bind([1_u8; 32].as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
             .execute(&harness.pool).await?;
 

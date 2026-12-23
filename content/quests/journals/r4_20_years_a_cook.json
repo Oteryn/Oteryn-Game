@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.20_years_a_cook_quest",
+      "title": "20 Years a Cook Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "The Draccoon’s assignment",
+          "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+          "start_value": 1,
+          "end_value": 7,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Enter the Draccoon’s hideout through the ominous trashcan in Venore."
+            },
+            {
+              "value": 2,
+              "text": "Find what remains of Ratha in his Kazordoon chamber."
+            },
+            {
+              "value": 3,
+              "text": "Tell the Draccoon what happened to Ratha."
+            },
+            {
+              "value": 4,
+              "text": "Use the harp and fill the spirit container. Store three spirit essences."
+            },
+            {
+              "value": 5,
+              "text": "Lead Fryclops to the catapult basket and cut the rope with his axe."
+            },
+            {
+              "value": 6,
+              "text": "Redirect the Bulltaur invasion with the Teleport Controller and report to the Draccoon."
+            },
+            {
+              "value": 7,
+              "text": "You are the Draccoon’s herald. You can enter the Bulltaur Lair and Nimmersatt’s Breeding Ground."
+            }
+          ]
+        },
+        {
+          "name": "Spirit essences recovered",
+          "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/essences",
+          "start_value": 0,
+          "end_value": 3,
+          "pieces": [
+            {
+              "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/essences"
+            },
+            {
+              "text": "/3 spirit essences stored."
+            }
+          ]
+        },
+        {
+          "name": "Bullwreck",
+          "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You redirected the Bulltaur invasion to the bonelord necropolis. Report to the Draccoon."
+        }
+      ]
+    }
+  ]
+}

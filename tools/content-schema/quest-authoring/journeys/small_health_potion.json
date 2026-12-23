@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.small_health_potion",
+  "coverage": "journey",
+  "scope": "The player brings a pan to Billy, who takes it for the potion. That trade is the whole Quest. A second offer without a pan is refused.",
+  "start": [32040, 32212, -7],
+  "carries": [{"item": "oteryn:item.tibia.i3466", "quantity": 1}],
+  "steps": [
+    {"walk": [32050, 32206, -7], "reach": 1},
+    {
+      "talk": "yes",
+      "npc": "oteryn:npc.billy",
+      "after": [{"say": "pan", "reply": "Did you find a pan for me?"}],
+      "expect": "ok",
+      "reply": "At last, a pan! Take this potion in case my cousin's cooking disagrees with you.",
+      "takes": [{"item": "oteryn:item.tibia.i3466", "quantity": 1}],
+      "gives": [{"item": "oteryn:item.tibia.i7876", "quantity": 1}]
+    }
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/rookgaard/billy-pan": 1}}
+}

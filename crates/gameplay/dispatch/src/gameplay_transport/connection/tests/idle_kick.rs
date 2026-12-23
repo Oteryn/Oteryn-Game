@@ -586,7 +586,7 @@ fn idle_kick_classification_excludes_queries_and_status_polling() {
                     command_type: kind,
                     payload
                 },
-                &[]
+                &SelectedCapabilities::NONE
             ),
             expected,
             "command {kind}"

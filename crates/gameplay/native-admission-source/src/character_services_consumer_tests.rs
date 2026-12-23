@@ -318,6 +318,211 @@ fn character_services_v2_backoff_never_delays_v1_and_grows_independently()
         })
 }
 
+/// Lists `script` pages of `command` in order, then stays empty; answers every
+/// intent read with the next of `reads`.
+struct ScriptedPeer {
+    command: &'static str,
+    reads: std::vec::IntoIter<Result<Vec<u8>, Failure>>,
+    script: std::vec::IntoIter<Result<usize, Failure>>,
+    next: usize,
+    log: Arc<Mutex<Vec<String>>>,
+    done: Arc<Notify>,
+}
+impl CommandSource for ScriptedPeer {
+    async fn exchange(&mut self, op: Operation, _: &str) -> Result<Vec<u8>, Failure> {
+        tokio::task::yield_now().await;
+        match op {
+            Operation::ListPendingCharacterCommandsV1 => {
+                Ok(br#"{"contract_version":1,"pending":[]}"#.to_vec())
+            }
+            Operation::ListPendingCharacterCommandsV2 => {
+                let page = match self.script.next() {
+                    Some(page) => page,
+                    None => {
+                        self.done.notify_one();
+                        Ok(0)
+                    }
+                };
+                let mut log = self.log.lock().map_err(|_| Failure::Unavailable)?;
+                let count = match page {
+                    Ok(count) => count,
+                    Err(failure) => {
+                        log.push("failed".into());
+                        return Err(failure);
+                    }
+                };
+                log.push(format!("listed {count}"));
+                let pending: Vec<_> = (self.next..self.next + count)
+                    .map(|n| {
+                        serde_json::json!({
+                            "command": self.command,
+                            "operation_id": format!("0192a000-0000-7000-8000-{n:012x}"),
+                            "source_revision": n.to_string(),
+                        })
+                    })
+                    .collect();
+                self.next += count;
+                serde_json::to_vec(&serde_json::json!({"contract_version": 2, "pending": pending}))
+                    .map_err(|_| Failure::InvalidResponse)
+            }
+            Operation::ReadCharacterCommandIntentV2 => {
+                self.reads.next().unwrap_or_else(|| Ok(b"{}".to_vec()))
+            }
+            _ => Ok(b"{}".to_vec()),
+        }
+    }
+}
+struct LoggingDecider(Arc<Mutex<Vec<String>>>);
+impl LoggingDecider {
+    fn push(&self, line: &str) {
+        if let Ok(mut log) = self.0.lock()
+            && log.last().map(String::as_str) != Some(line)
+        {
+            log.push(line.into());
+        }
+    }
+}
+impl Decider for LoggingDecider {
+    async fn decide(&mut self, _: &str, _: &str, _: Input<'_>) -> Decision {
+        Decision::Transient
+    }
+    async fn decide_services(&mut self, _: &str, _: &str, _: u64, _: Input<'_>) -> Decision {
+        self.push("decided");
+        Decision::Transient
+    }
+    async fn maintain_services(&mut self, held: &BTreeSet<String>) {
+        let held: Vec<_> = held.iter().map(String::as_str).collect();
+        self.push(format!("maintained {}", held.join(",")).trim_end());
+    }
+}
+thread_local! {
+    static HELD_REASONS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+fn maintenance_log(
+    command: &'static str,
+    script: Vec<Result<usize, Failure>>,
+    reads: Vec<Result<Vec<u8>, Failure>>,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let done = Arc::new(Notify::new());
+            let consumer = Consumer::new(
+                Clock::default(),
+                ScriptedPeer {
+                    command,
+                    reads: reads.into_iter(),
+                    script: script.into_iter(),
+                    next: 1,
+                    log: log.clone(),
+                    done: done.clone(),
+                },
+                LoggingDecider(log.clone()),
+                "oteryn:character-authority:primary".into(),
+                |event| {
+                    if let Some((_, reason)) = event.split_once("alarm=finalization_held ") {
+                        HELD_REASONS.with_borrow_mut(|reasons| reasons.push(reason.into()));
+                    }
+                },
+            )
+            .with_services(true);
+            tokio::select! {
+                biased;
+                () = done.notified() => {}
+                () = consumer.run() => return Err("consumer ended".into()),
+            }
+            let log = log.lock().map_err(|_| "log poisoned")?;
+            Ok(log.clone())
+        })
+}
+
+const RENAME: &str = "RenameCharacter";
+const CANCEL_INTENT: &[u8] =
+    include_bytes!("../../../../docs/contracts/fixtures/character-services-v2/cancel.json");
+
+#[test]
+fn deletion_finalization_waits_for_the_listed_commands() -> Result<(), Box<dyn std::error::Error>> {
+    let log = maintenance_log(RENAME, vec![Ok(1)], vec![])?;
+    assert_eq!(log[..3], ["listed 1", "decided", "maintained"]);
+    Ok(())
+}
+
+#[test]
+fn deletion_finalization_waits_for_the_end_of_the_backlog() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut script = vec![Ok(MAX_ENTRIES); 7];
+    script.insert(3, Err(Failure::RateLimited));
+    let log = maintenance_log(RENAME, script, vec![])?;
+    let first = log
+        .iter()
+        .position(|line| line == "maintained")
+        .ok_or("never maintained")?;
+    let listed = |line: &&String| line.starts_with("listed");
+    // Seven full pages, then the empty one that ends the pass.
+    assert_eq!(log[..first].iter().filter(listed).count(), 8);
+    assert_eq!(log[first - 1], "listed 0");
+    Ok(())
+}
+
+#[test]
+fn deletion_finalization_waits_until_a_listed_cancel_is_read()
+-> Result<(), Box<dyn std::error::Error>> {
+    let intent = CANCEL_INTENT.trim_ascii_end().to_vec();
+    let character = CharacterCommandIntentV2::decode(&intent)?
+        .field("character_id")
+        .and_then(|value| value.as_str())
+        .ok_or("character")?
+        .to_owned();
+    for unread in [
+        Err(Failure::NotFound),
+        Err(Failure::Conflict),
+        Ok(b"{}".to_vec()),
+    ] {
+        // Unreadable: nothing is finalized while Platform still lists it.
+        let log = maintenance_log(CANCEL_DELETION_COMMAND, vec![Ok(1)], vec![unread])?;
+        let first = log
+            .iter()
+            .position(|line| line == "maintained")
+            .ok_or("never maintained")?;
+        assert_eq!(log[0], "listed 1");
+        assert_eq!(log[first - 1], "listed 0");
+    }
+    // Read but undecided: only the named character is held.
+    let log = maintenance_log(CANCEL_DELETION_COMMAND, vec![Ok(1)], vec![Ok(intent)])?;
+    assert_eq!(log[2], format!("maintained {character}"));
+    assert_eq!(log[3..5], ["listed 0", "maintained"]);
+    Ok(())
+}
+
+#[test]
+fn deletion_finalization_reports_a_listing_that_keeps_failing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let script = (0..60).map(|_| Err(Failure::RateLimited)).collect();
+    HELD_REASONS.take();
+    let log = maintenance_log(RENAME, script, vec![])?;
+    assert_eq!(log.iter().filter(|line| *line == "failed").count(), 60);
+    assert_eq!(HELD_REASONS.take(), ["reason=listing_incomplete"]);
+    Ok(())
+}
+
+#[test]
+fn deletion_finalization_stops_when_the_last_full_listing_is_old() {
+    let start = Duration::from_secs(1000);
+    let mut watch = CancelWatch::default();
+    watch.start_page(start);
+    watch.end_page(&[], false);
+    assert_eq!(watch.held(start), None);
+    watch.end_page(&[], true);
+    assert_eq!(watch.held(start + LISTING_FRESH), Some(BTreeSet::new()));
+    // The next pass never ends, so the listing ages out.
+    watch.start_page(start + POLL);
+    let late = start + LISTING_FRESH + POLL + POLL;
+    assert_eq!(watch.held(late), None);
+    assert!(watch.stalled(late));
+}
+
 mod paid_world_receipts {
     use super::*;
     use crate::character_services_v2::PublishCharacterCommandReceiptV2;

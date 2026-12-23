@@ -182,11 +182,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let retained = admitted.continuity.selected_capabilities;
         let Ok(capabilities) = self
             .required_capabilities
-            .authenticate_support(retained.as_slice())
+            .authenticate_support(&retained.to_vec())
         else {
             return refuse();
         };
-        let Some(selected) = retained_fresh_capability_selection(self, retained.as_slice()).await
+        let Some(selected) = retained_fresh_capability_selection(self, &retained.to_vec()).await
         else {
             return refuse();
         };
@@ -404,7 +404,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope_generation: runtime.binding().scope_generation().get(),
                 connection_generation: 1,
                 lease_generation: next_lease.generation(),
-                selection: selected.as_slice().to_vec(),
+                selection: selected.to_vec(),
                 position: [position.x, position.y, i32::from(position.floor)],
             },
             last_position: LastPositionRecord {
@@ -590,7 +590,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // The native handoff retains the authenticated source selection. A new
         // global offer calculation must not silently remove a committed grant.
-        if ack.selection.as_slice() != selected.as_slice() {
+        if !selected.is_exactly(&ack.selection) {
             return None;
         }
         #[cfg(test)]
@@ -874,7 +874,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || receipt.ack.channel != *admitted.channel_id.as_bytes()
             || receipt.ack.scope_generation != fence.scope_ownership_generation.get()
             || receipt.ack.lease_generation != fence.character_lease_generation
-            || receipt.ack.selection != admitted.continuity.selected_capabilities.as_slice()
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .is_exactly(&receipt.ack.selection)
             || (receipt.command == 0) != receipt.admission_restore
             || (receipt.admission_restore && receipt.ack.house.is_none())
         {
@@ -953,7 +956,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok_or(RecoveryCapabilityRequired)?;
         self.required_capabilities
-            .authenticate_support(selected.as_slice())
+            .authenticate_support(&selected.to_vec())
             .map_err(|_| RecoveryCapabilityRequired)?;
         if !selected.resumable_with(attempt.supported_capabilities) {
             return Err(RecoveryCapabilityRequired);

@@ -3,7 +3,10 @@ use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::CurrentCharacterGameplayFence,
-    db::{begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations},
+    db::{
+        begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+        lock_admission_relations,
+    },
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use super::codec::{uuid_string, uuid_v7};
@@ -180,7 +183,8 @@ impl DurabilityRoot {
                             Some(service)
                         }
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    // A read: a refused forged replay must not look like an issued write.
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(service))
                 })
             })
@@ -213,7 +217,7 @@ impl DurabilityRoot {
                     )
                     .await?
                     .map(|(_, tier)| tier);
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(tier))
                 })
             })

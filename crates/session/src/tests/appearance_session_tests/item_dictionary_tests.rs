@@ -1,6 +1,9 @@
 //! Item dictionary checks exercised through actual admission and domain dispatch.
 use super::*;
 
+/// The installed client has no item dictionary, so an item look it cannot resolve stays a
+/// valid state; a supplied dictionary stays complete for its content generation.
+
 #[test]
 fn appearance_item_dictionary_validates_snapshot_and_delta_atomically() -> Result<(), BoxError> {
     block_on(async {
@@ -31,7 +34,7 @@ fn appearance_item_dictionary_validates_snapshot_and_delta_atomically() -> Resul
                     &[domain],
                 )
                 .await?;
-                if case < 2 {
+                if case < 3 {
                     write_frame(
                         &mut server,
                         &encode_state_delta(1, 41, 21, 1, 2, 1, &mappings)?,
@@ -67,15 +70,17 @@ fn appearance_item_dictionary_validates_snapshot_and_delta_atomically() -> Resul
                 }),
             };
             let admitted = Session::admit(client, admission).await;
-            if case < 2 {
-                let mut session = admitted?;
+            if case < 3 {
+                let mut session = admitted.map_err(|e| format!("case {case}: {e:?}"))?;
                 let result = session.service_liveness(Duration::from_millis(30)).await;
                 let state = session.appearance.as_ref().ok_or("appearance")?;
-                if case == 0 {
+                if case != 1 {
                     result?;
                     assert_eq!(
                         state.resolve(entity.entity, 1),
-                        Some(&appearance::Look::Item { definition_ref: 2 })
+                        Some(&appearance::Look::Item {
+                            definition_ref: if case == 0 { 2 } else { 3 }
+                        })
                     );
                     assert_eq!(session.take_events().len(), 1);
                 } else {

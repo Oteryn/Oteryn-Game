@@ -61,6 +61,7 @@ pub fn stage(p: &mut WheelPanel, intent: Intent, occurrence: [u8; 16]) -> bool {
         return false;
     };
     text.push_str(&format!("\n\n{}\n\nConfirm sends this exact reviewed intent once; the server rechecks current resources.",super::view::balances(p)));
+    p.gems.feedback = None;
     p.gems.review = Some(Review {
         text,
         expires: Instant::now() + Duration::from_secs(15),
@@ -68,6 +69,20 @@ pub fn stage(p: &mut WheelPanel, intent: Intent, occurrence: [u8; 16]) -> bool {
         fingerprint,
         nonce: p.gems.nonce,
     });
+    true
+}
+const EXPIRED: &str = "The review expired or its current state changed; choose the operation again";
+/// Closes a review whose time ran out; its price came from the state the player still sees.
+pub fn expire(p: &mut WheelPanel) -> bool {
+    if p.gems
+        .review
+        .as_ref()
+        .is_none_or(|review| review.expires > Instant::now())
+    {
+        return false;
+    }
+    p.gems.review = None;
+    p.gems.feedback = Some(EXPIRED.into());
     true
 }
 pub fn confirm(p: &mut WheelPanel) -> Option<WheelCommand> {
@@ -81,9 +96,7 @@ pub fn confirm(p: &mut WheelPanel) -> Option<WheelCommand> {
         || review.nonce != p.gems.nonce
         || fingerprint(p).as_ref() != Some(&review.fingerprint)
     {
-        p.gems.feedback = Some(
-            "The review expired or its current state changed; choose the operation again".into(),
-        );
+        p.gems.feedback = Some(EXPIRED.into());
         return None;
     }
     p.pending = Some(review.command.clone());

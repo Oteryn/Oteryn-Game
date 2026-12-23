@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.dragon_tower_quest",
+  "coverage": "journey",
+  "scope": "Tower entry, five ladders up and both backpacks once.",
+  "start": [33075, 32174, -7],
+  "steps": [
+    {"walk": [33075, 32169, -7], "reach": 0, "tracks": {"oteryn:quest-progress/chosen-source/dragon_tower_quest/s1": 1, "oteryn:quest-progress/chosen-source/dragon_tower_quest/s1/visited/entry": 1}},
+    {"walk": [33074, 32167, -7], "reach": 1},
+    {"use": [33074, 32167, -7], "ordinal": 1, "expect": "committed", "at": [33074, 32168, -6]},
+    {"walk": [33075, 32166, -6], "reach": 1},
+    {"use": [33075, 32166, -6], "ordinal": 1, "expect": "committed", "at": [33075, 32167, -5]},
+    {"walk": [33076, 32166, -5], "reach": 1},
+    {"use": [33076, 32166, -5], "ordinal": 1, "expect": "committed", "at": [33076, 32167, -4]},
+    {"walk": [33075, 32166, -4], "reach": 1},
+    {"use": [33075, 32166, -4], "ordinal": 1, "expect": "committed", "at": [33075, 32167, -3]},
+    {"walk": [33074, 32167, -3], "reach": 1},
+    {"use": [33074, 32167, -3], "ordinal": 1, "expect": "committed", "at": [33074, 32168, -2]},
+    {"walk": [33073, 32168, -2], "reach": 0},
+    {"claim": [33072, 32169, -2], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2854", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i268", "quantity": 1}, {"item": "oteryn:item.tibia.i266", "quantity": 1}, {"item": "oteryn:item.tibia.i3449", "quantity": 30}, {"item": "oteryn:item.tibia.i3448", "quantity": 60}]}], "tracks": {"oteryn:quest-progress/chosen-source/dragon_tower_quest/s1": 1, "oteryn:quest-progress/chosen-source/dragon_tower_quest/s1/visited/entry": 1, "oteryn:quest-progress/quest/u7_1/dragon_tower/rewards/backpack1/claimed": 1}},
+    {"walk": [33077, 32168, -2], "reach": 0},
+    {"claim": [33078, 32169, -2], "ordinal": 1, "gives": [{"item": "oteryn:item.tibia.i2854", "quantity": 1, "contents": [{"item": "oteryn:item.tibia.i3350", "quantity": 1}, {"item": "oteryn:item.tibia.i3029", "quantity": 2}]}]}
+  ],
+  "end": {"completes": true, "tracks": {"oteryn:quest-progress/chosen-source/dragon_tower_quest/s1": 1, "oteryn:quest-progress/chosen-source/dragon_tower_quest/s1/visited/entry": 1, "oteryn:quest-progress/quest/u7_1/dragon_tower/rewards/backpack1/claimed": 1, "oteryn:quest-progress/quest/u7_1/dragon_tower/rewards/backpack2/claimed": 1}}
+}

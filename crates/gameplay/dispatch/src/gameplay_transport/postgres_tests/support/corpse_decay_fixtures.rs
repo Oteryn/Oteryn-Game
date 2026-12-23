@@ -1235,6 +1235,7 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
         capabilities::SelectedCapabilities,
         connection::{FreshAdmissionAuthority, regression_routed_corpse_open},
         item_view::SessionItemView,
+        session_ingress::{CommandAction, SessionCommandStream},
         world_spatial::{SessionVisibility, encode_visibility_snapshot},
     };
     use oteryn_protocol_oteryn::{
@@ -1273,6 +1274,21 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
         })
         .ok_or("visible Rat corpse handle")?;
     let mut items = Some(view);
+    // The connection reserves the command before it routes a USE, and the route binds the
+    // original wire to that reservation.
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(admitted.game_session_id);
+    let mut commands =
+        SessionCommandStream::open(Some(ingress), &admitted).ok_or("command stream")?;
+    assert!(matches!(
+        commands.begin(
+            admitted.continuity.next_command_id,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        ),
+        Ok(CommandAction::Execute)
+    ));
 
     // The real owner cadence and USE share a holder. Keep it occupied for the first
     // dispatch poll, then return it through the same observed pass-completion path.

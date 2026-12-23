@@ -626,7 +626,8 @@ async fn permissions(h: &Harness, a: &ReconciledCharacterAuthority<'_, '_>) -> T
         assert!(!denied, "control is read-only: {table}");
     }
     let (runtime,control,public):(bool,bool,bool)=sqlx::query_as("SELECT has_function_privilege('oteryn_game_runtime','game_platform_enforcement_now_ms()','EXECUTE'),has_function_privilege('oteryn_game_control','game_platform_enforcement_now_ms()','EXECUTE'),EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) x WHERE p.oid='game_platform_enforcement_now_ms()'::regprocedure AND x.grantee=0 AND x.privilege_type='EXECUTE')").fetch_one(&h.pool).await?;
-    assert_eq!((runtime, control, public), (true, false, false));
+    // Migration 5210 grants the clock to the control role for the offline World placement check.
+    assert_eq!((runtime, control, public), (true, true, false));
     for sql in [
         "UPDATE game_platform_enforcement_receipts SET command_bytes=decode('01','hex') WHERE operation_id=$1::uuid",
         "UPDATE game_platform_enforcement_receipts SET command_digest=repeat('0',64) WHERE operation_id=$1::uuid",

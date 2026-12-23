@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.wayfarer_outfits_quest",
+      "title": "Wayfarer Outfits Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "parent_quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "start": {
+        "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission12",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Wayfarer Outfit",
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission12",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You earned the Wayfarer outfit."
+        },
+        {
+          "name": "Cape Addon",
+          "track": "oteryn:quest-progress/wayfarer_outfit",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You gave the Crone the old cape."
+        },
+        {
+          "name": "Sedge Hat Addon",
+          "track": "oteryn:quest-progress/wayfarer_outfit_1",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You gave the Crone the sedge hat."
+        }
+      ]
+    }
+  ]
+}

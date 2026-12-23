@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.venore_daily_tasks_quest",
+      "title": "Venore Daily Tasks Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/chosen/venore-daily/maintenance/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Maintenance",
+          "track": "oteryn:quest-progress/chosen/venore-daily/maintenance/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Oil the nine construction machines."
+            },
+            {
+              "value": 2,
+              "text": "Maintenance reported."
+            },
+            {
+              "value": 3,
+              "text": "Maintenance bonus paid."
+            }
+          ]
+        },
+        {
+          "name": "Pathfinder",
+          "track": "oteryn:quest-progress/chosen/venore-daily/pathfinder/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Deliver the grind stone and pathfinder kit."
+            },
+            {
+              "value": 2,
+              "text": "Deliveries reported."
+            },
+            {
+              "value": 3,
+              "text": "Pathfinder bonus paid."
+            }
+          ]
+        },
+        {
+          "name": "Sabotage",
+          "track": "oteryn:quest-progress/chosen/venore-daily/sabotage/stage",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Defeat five Little Corym Charlatans."
+            },
+            {
+              "value": 2,
+              "text": "Sabotage reported."
+            },
+            {
+              "value": 3,
+              "text": "Sabotage bonus paid."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

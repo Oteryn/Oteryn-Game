@@ -83,7 +83,7 @@ async fn read_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         result["migrations"][0],
         json!({
             "version":"3833",
-            "description":"cleansing conqueror title",
+            "description":"carried quest demands",
             "applied":true,
             "checksum_drift":false
         })

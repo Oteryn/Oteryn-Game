@@ -24,7 +24,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1);
         if let Ok(request) = oteryn_protocol_oteryn::depot::decode_depot_request(
             command.payload,
-            admitted.continuity.selected_capabilities.as_slice(),
+            &admitted.continuity.selected_capabilities.to_vec(),
         ) {
             let intent = request.intent;
             let item = match intent.action {

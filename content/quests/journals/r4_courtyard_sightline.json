@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.courtyard_sightline",
+      "title": "A Line in the Paving",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/courtyard-sightline/stage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Read the mason's marks",
+          "track": "oteryn:quest-progress/courtyard-sightline/stage",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Follow the mark three paces south and inspect the northeast corner of the sundial."
+            },
+            {
+              "value": 2,
+              "text": "I found the second notch on the rim. The paving preserves the line the masons used to set the dial."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

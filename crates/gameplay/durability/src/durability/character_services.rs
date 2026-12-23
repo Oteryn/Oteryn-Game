@@ -182,12 +182,13 @@ impl DurabilityRoot {
         })).await
     }
 
-    /// Visit one keyset page. Each candidate has its own transaction and lock lifetime.
+    /// Visit one keyset page, skipping the `held` characters. Each candidate has its own transaction and lock lifetime.
     pub async fn finalize_character_service_deletion_page(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         proof: &NodeIncarnationProof,
         after: Option<&DeletionCursor>,
+        held: &std::collections::BTreeSet<String>,
     ) -> Result<DeletionFinalizationPage, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let after = after.map(|cursor| (cursor.effective_at, cursor.character_id.clone()));
@@ -221,6 +222,9 @@ impl DurabilityRoot {
                     effective_at: schedule.effective_at,
                     character_id: schedule.character_id.clone(),
                 });
+            }
+            if held.contains(&schedule.character_id) {
+                continue;
             }
             match self.finalize_character_service_deletion(&recovery, proof, schedule).await {
                 Ok(true) => page.finalized += 1,

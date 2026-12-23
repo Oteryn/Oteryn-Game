@@ -165,7 +165,7 @@ async fn check_lever(
                     .map_err(debug)?;
             owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
             owner.admit_quest_session(&admitted).await;
-            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                 .execute(&h.pool)
                 .await?;
             let player = admitted.runtime_actor.ok_or("player for access dialogue")?;

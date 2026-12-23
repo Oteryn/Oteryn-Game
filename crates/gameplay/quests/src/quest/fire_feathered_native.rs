@@ -162,29 +162,6 @@ pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> 
     Ok(())
 }
 
-pub(super) fn journal() -> super::log::QuestLogQuest {
-    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
-
-    QuestLogQuest {
-        key: QUEST.into(),
-        title: "The Fire-Feathered Serpent World Change".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((PERSONAL_COMPLETION.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "The Fire-Feathered Sea Serpent".into(),
-            track: PERSONAL_COMPLETION.into(),
-            start_value: 1,
-            end_value: 1,
-            journal: QuestJournal::Fixed(JournalText::Text(
-                "You returned the darkness, life and light energies to the Guardian of the Deep Seas."
-                    .into(),
-            )),
-        }],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

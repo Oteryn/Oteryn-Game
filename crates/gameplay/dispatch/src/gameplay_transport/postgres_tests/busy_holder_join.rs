@@ -326,15 +326,16 @@ async fn exercise(
             ))
         ));
         drop(server);
-        // The client is told to come back; nothing else is sent before the close.
-        let refusal = read_frame(&mut peer).await?;
-        let refusal = crate::foundation::decode_wire_envelope(&refusal).map_err(debug)?;
-        assert_eq!(refusal.message_type(), MessageType::ProtocolError);
+        // The classified holder refusal sends one ProtocolError at generation 0, then closes.
+        let refused = read_frame(&mut peer).await?;
+        let refused = crate::foundation::decode_wire_envelope(&refused).map_err(debug)?;
+        assert_eq!(refused.message_type(), MessageType::ProtocolError);
+        assert_eq!(refused.connection_generation(), 0);
         assert_eq!(
-            oteryn_protocol_oteryn::decode_protocol_error(refusal.payload())
+            oteryn_protocol_oteryn::decode_protocol_error(refused.payload())
                 .map_err(debug)?
                 .error_code,
-            oteryn_protocol_oteryn::FoundationProtocolError::AdmissionRootUnavailable.code(),
+            1127
         );
         assert!(
             matches!(read_frame(&mut peer).await, Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof)

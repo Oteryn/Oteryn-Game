@@ -40,6 +40,7 @@ enum Kind {
     Confirm,
     Gift,
     GiftControl(usize),
+    HirelingSex(u8),
     History(bool),
     Home,
     Ledger(bool),
@@ -214,6 +215,8 @@ fn project(
         .is_some_and(|seen| seen.store.product_navigation != snapshot.store.product_navigation)
     {
         state.page = Page::Products;
+        // A gift amount typed before must not read as a chosen hireling sex.
+        state.fields[1].clear();
         state.fields[3] = snapshot.store.browser.search.clone();
     }
     if focus.get().is_some_and(|id| fields.contains(id)) {
@@ -302,7 +305,26 @@ fn keyboard(
         }
     }
 }
-fn buy_enabled(panel: &StorePanel, requested_name: &str) -> bool {
+const HIRE_OFFER: &str = "store:hireling:25440";
+/// The wire numbers a hire purchase accepts, with their names.
+fn hireling_sexes() -> [(u8, &'static str); 2] {
+    [
+        (1, oteryn_client_ui::tr!("Male")),
+        (2, oteryn_client_ui::tr!("Female")),
+    ]
+}
+fn hireling_sex(fields: &[String; 5]) -> Option<&'static str> {
+    hireling_sexes()
+        .into_iter()
+        .find_map(|(sex, name)| (fields[1] == sex.to_string()).then_some(name))
+}
+fn hiring(quote: &StoreCataloguePage) -> bool {
+    quote
+        .offers
+        .first()
+        .is_some_and(|offer| offer.offer_key == HIRE_OFFER)
+}
+fn buy_enabled(panel: &StorePanel, fields: &[String; 5]) -> bool {
     if !panel.selected || panel.pending || panel.gift.pending.is_some() {
         return false;
     }
@@ -314,8 +336,11 @@ fn buy_enabled(panel: &StorePanel, requested_name: &str) -> bool {
     };
     if offer.offer_key == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
         && (!panel.name_input_supported
-            || !matches!(&panel.name_input, Some((name, store::NameInputStatus::Valid)) if name == requested_name))
+            || !matches!(&panel.name_input, Some((name, store::NameInputStatus::Valid)) if *name == fields[4]))
     {
+        return false;
+    }
+    if hiring(&quote) && hireling_sex(fields).is_none() {
         return false;
     }
     let balance = match offer.currency.as_str() {

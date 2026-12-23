@@ -600,10 +600,12 @@ async fn verify_speed_and_record_frames(
     // Tibia news 8834 gives the +100 to +195 speed envelope.
     // https://www.tibia.com/news/?id=8834&subtopic=newsarchive
     // The owner interpolation in content/cyclopedia/discovery-speed.json floors
-    // intermediate increments. This fixture has two regions with subareas.
+    // intermediate increments. This fixture has two regions with subareas, but region 4's
+    // only subarea has no admitted tile: `cyclopedia::discoverable_subareas` keeps it out of
+    // the roster (#4078), so region 1 alone is the whole roster and earns the maximum.
     // The STEP waits use 150-speed test terrain and Canary 04b83b51
     // creature.hpp:76-78,1061-1067 (the source cited by step_speed_v1.json).
-    for (completed, bonus, wait_ms) in [(0, 0u16, 550), (1, 100, 350), (2, 195, 250)] {
+    for (completed, bonus, wait_ms) in [(0, 0u16, 550), (1, 195, 250), (2, 195, 250)] {
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)

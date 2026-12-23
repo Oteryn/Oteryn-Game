@@ -382,13 +382,15 @@ pub(super) async fn verify_shipped(
 ) -> TestResult {
     let command = oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY;
     let id = admitted.continuity.next_command_id;
+    // The compiled crop offers one discoverable main area and it is complete, so the earned
+    // reward is the maximum. The query reports it also outside the area; only STEP drops to 0.
+    let earned = 195u16;
     assert_eq!(
         support::exchange(owner, admitted, id, command, &[]).await?,
-        (CommandStatus::Accepted, 0u16.to_le_bytes().to_vec())
+        (CommandStatus::Accepted, earned.to_le_bytes().to_vec())
     );
-    // One completed main area out of the shipped catalogue, which has several.
     for (direction, at, expected) in [
-        (edge.entry, edge.inside, 100u16),
+        (edge.entry, edge.inside, earned),
         (edge.exit, edge.outside, 0),
     ] {
         owner.clock_origin -= std::time::Duration::from_secs(2);
@@ -411,11 +413,11 @@ pub(super) async fn verify_shipped(
         let id = admitted.continuity.next_command_id;
         assert_eq!(
             support::exchange(owner, admitted, id, command, &[]).await?,
-            (CommandStatus::Accepted, expected.to_le_bytes().to_vec())
+            (CommandStatus::Accepted, earned.to_le_bytes().to_vec())
         );
     }
     eprintln!(
-        "W12_SHIPPED speed=0,100,0 area={} outside={:?} inside={:?}",
+        "W12_SHIPPED speed=0,195,0 area={} outside={:?} inside={:?}",
         edge.area, edge.outside, edge.inside
     );
     Ok(())

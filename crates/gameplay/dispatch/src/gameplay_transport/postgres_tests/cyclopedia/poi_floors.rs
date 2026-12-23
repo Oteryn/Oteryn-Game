@@ -121,7 +121,9 @@ async fn scenario(admin: String, name: &str, check_hidden_window: bool) -> TestR
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-
+    // The STEP PvP refresh requires the lease that a normal first entry binds.
+    deps.bind_lease(admitted.item_fence.ok_or("current item fence")?)
+        .await?;
     eprintln!("POSTGRES_STARTED W12 {name}");
     super::super::maintain_ready(owner.root).await?;
     let outcome = regression_routed_step(&owner, admitted, deps.actor, StepDirection::East).await?;

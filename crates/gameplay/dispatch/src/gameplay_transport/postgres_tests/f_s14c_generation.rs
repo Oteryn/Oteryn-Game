@@ -164,6 +164,7 @@ async fn scenario(h: &Harness) -> TestResult {
     let runtime = Mutex::new(runtime);
     let (content, _pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+    let premium = super::team_finder_premium_fixtures::coordinator(&h.root, id(63), &[id(64)]);
     let mut owner = ComposedTestOwner {
         root: &h.root,
         character: &authority,
@@ -188,7 +189,15 @@ async fn scenario(h: &Harness) -> TestResult {
     }
     .build();
     owner.active_generation = Some(content.active().ok_or("active content generation")?);
-    for peer in &mut peers {
+    owner.premium_coordinator = Some(&premium);
+    for (peer, account) in peers.iter_mut().zip([63, 64]) {
+        owner.admit_premium(id(account), peer.game_session_id);
+        assert!(
+            owner
+                .session_premium_gate(peer.game_session_id)
+                .await
+                .premium_current()
+        );
         owner.admit_progression_session(peer).await;
         owner.admit_loop_training(peer).await;
         let fence = owner

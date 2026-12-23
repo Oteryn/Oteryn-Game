@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.crystal_warlord_outfits_quest",
+      "title": "Crystal Warlord Outfits Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "projected": true,
+      "start": {
+        "track": "oteryn:quest-progress/crystal-warlord/base",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Crystal Warlord Base Outfit",
+          "track": "oteryn:quest-progress/crystal-warlord/base",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You redeemed Gnomish Voucher Type CB."
+        },
+        {
+          "name": "Cape and Mask",
+          "track": "oteryn:quest-progress/crystal-warlord/cape-and-mask",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You redeemed Gnomish Voucher Type CA1."
+        },
+        {
+          "name": "Shield and Club",
+          "track": "oteryn:quest-progress/crystal-warlord/shield-and-club",
+          "start_value": 1,
+          "end_value": 1,
+          "text": "You redeemed Gnomish Voucher Type CA2."
+        }
+      ]
+    }
+  ]
+}

@@ -38,7 +38,7 @@ impl SessionAppearance {
                 generation,
                 sequence,
                 revision,
-                selected.as_slice(),
+                &selected.to_vec(),
                 staged_view.lights(),
                 &update,
             )
@@ -235,7 +235,7 @@ impl SessionAppearance {
             generation,
             to_sequence,
             revision,
-            selected.as_slice(),
+            &selected.to_vec(),
             staged_view.lights(),
             &update,
         )

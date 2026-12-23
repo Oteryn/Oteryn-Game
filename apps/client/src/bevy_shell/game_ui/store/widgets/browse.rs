@@ -185,7 +185,31 @@ pub(super) fn products(
             "store:hireling:25440" | "store:hireling:25438" | "store:hireling:25437"
         ) {
             field(commands, skin, details, 0, "Hireling name", &fields[0]);
-            field(commands, skin, details, 1, "Sex (0 or 1)", &fields[1]);
+            // Only hiring sends a sex; renaming and the sex change keep or toggle the current one.
+            if hiring(quote) {
+                label(
+                    commands,
+                    skin,
+                    details,
+                    oteryn_client_ui::tr!("Hireling sex"),
+                );
+                let choices = row(commands, details);
+                for (sex, name) in hireling_sexes() {
+                    button(
+                        commands,
+                        skin,
+                        choices,
+                        key,
+                        Kind::HirelingSex(sex),
+                        &if hireling_sex(fields) == Some(name) {
+                            format!("› {name}")
+                        } else {
+                            name.to_owned()
+                        },
+                        ready,
+                    );
+                }
+            }
             field(
                 commands,
                 skin,
@@ -221,15 +245,17 @@ pub(super) fn products(
                 key,
                 Kind::Buy,
                 "Buy…",
-                buy_enabled(panel, &fields[4]),
+                buy_enabled(panel, fields),
             );
-            if !buy_enabled(panel, &fields[4]) && !panel.pending {
+            if !buy_enabled(panel, fields) && !panel.pending {
                 label(
                     commands,
                     skin,
                     details,
                     if store::is_name_change(panel) {
                         "Purchase unavailable: check the new name and coin balance"
+                    } else if hiring(quote) && hireling_sex(fields).is_none() {
+                        oteryn_client_ui::tr!("Choose Male or Female before buying the hireling")
                     } else {
                         "Purchase unavailable: check balance and payment currency"
                     },

@@ -1962,13 +1962,14 @@ impl Decider for CommandDecider<'_, '_, '_> {
         )
         .await
     }
-    async fn maintain_services(&mut self) {
+    async fn maintain_services(&mut self, held: &std::collections::BTreeSet<String>) {
         match self
             .root
             .finalize_character_service_deletion_page(
                 self.authority,
                 self.proof,
                 self.deletion_cursor.as_ref(),
+                held,
             )
             .await
         {

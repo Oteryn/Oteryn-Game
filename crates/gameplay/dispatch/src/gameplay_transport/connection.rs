@@ -340,32 +340,34 @@ tokio::task_local! {
     pub(super) static AFTER_COMMAND_INPUT_GUARDS: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-pub(super) async fn with_connection_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
-    with_connection_trace_state(trace, false, future).await
-}
-
-pub(super) async fn with_selected_connection_trace<F: Future>(
+pub(super) fn with_connection_trace<F: Future>(
     trace: [u8; 16],
     future: F,
-) -> F::Output {
-    with_connection_trace_state(trace, true, future).await
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, false, future)
 }
 
-async fn with_connection_trace_state<F: Future>(
+pub(super) fn with_selected_connection_trace<F: Future>(
+    trace: [u8; 16],
+    future: F,
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, true, future)
+}
+
+/// Boxed before the scopes wrap it (`crate::durability::with_holder_deadline`).
+fn with_connection_trace_state<F: Future>(
     trace: [u8; 16],
     enabled: bool,
     future: F,
-) -> F::Output {
-    CONNECTION_TRACE
-        .scope(
-            ConnectionTraceContext {
-                trace,
-                enabled: std::cell::Cell::new(enabled),
-            },
-            // LOGDBG-C: the durable passes this connection issues carry its trace.
-            crate::durability::with_holder_trace(trace, future),
-        )
-        .await
+) -> impl Future<Output = F::Output> {
+    CONNECTION_TRACE.scope(
+        ConnectionTraceContext {
+            trace,
+            enabled: std::cell::Cell::new(enabled),
+        },
+        // LOGDBG-C: the durable passes this connection issues carry its trace.
+        crate::durability::with_holder_trace(trace, Box::pin(future)),
+    )
 }
 
 fn connection_trace() -> Option<[u8; 16]> {
@@ -1343,7 +1345,7 @@ where
                         current_server_sequence: continuity.server_sequence,
                         next_command_id: continuity.next_command_id,
                         schema_revision: SERVER_SCHEMA_REVISION,
-                        selected_capabilities: continuity.selected_capabilities.as_slice(),
+                        selected_capabilities: &continuity.selected_capabilities.to_vec(),
                     },
                     proof.as_deref(),
                 )
@@ -1513,7 +1515,7 @@ where
         current_server_sequence: 0,
         next_command_id: 1,
         schema_revision: SERVER_SCHEMA_REVISION,
-        selected_capabilities: selected.as_slice(),
+        selected_capabilities: &selected.to_vec(),
     };
     let Some(proof) = optional_reconnect_proof(authority, admitted, deadline).await else {
         return Err(join_unavailable(stream, admitted, 0).await);
@@ -1583,7 +1585,7 @@ pub(in crate::gameplay_transport) async fn retained_fresh_capability_selection<
     retained: &[u32],
 ) -> Option<SelectedCapabilities> {
     let selected = fresh_capability_selection(authority, retained).await?;
-    (selected.as_slice() == retained).then_some(selected)
+    selected.is_exactly(retained).then_some(selected)
 }
 
 /// Test observation of a current actor's optional offer. Production Fresh/

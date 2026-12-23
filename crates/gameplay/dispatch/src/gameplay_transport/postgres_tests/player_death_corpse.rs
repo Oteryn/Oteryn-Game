@@ -330,9 +330,11 @@ async fn seed_crowded_death(h: &Harness) -> TestResult {
          INSERT INTO game_item_mint_receipts(death_world_id,death_channel_id,death_scope_ownership_generation,
             death_actor_local_id,death_actor_local_generation,loot_table_family,loot_table_production_key,
             loot_table_revision_ref,loot_purpose_key,draw_ordinal,intent_binding,transaction_id,event_id,
-            item_instance_id,occurred_at,envelope_sha256,committed_at,materialized_at)
+            item_instance_id,occurred_at,envelope_sha256,committed_at,materialized_at,
+            death_scope_kind,death_scope_key)
          SELECT $1,$2,1,n,1,'LootTable','oteryn:loot.creature.rat','definition-r1','CORPSE_MATERIALIZATION',
-            0,decode(repeat('ab',33),'hex'),txn,event,item,1,sha256(uuid_send(event)),1,1 FROM bodies",
+            0,decode(repeat('ab',33),'hex'),txn,event,item,1,sha256(uuid_send(event)),1,1,
+            1,game_item_death_scope_key($1,1::smallint,$2,NULL) FROM bodies",
     ).bind(sqlx::types::Uuid::from_bytes(id(42))).bind(sqlx::types::Uuid::from_bytes(id(43)))
         .execute(&mut *tx).await?;
     sqlx::query(

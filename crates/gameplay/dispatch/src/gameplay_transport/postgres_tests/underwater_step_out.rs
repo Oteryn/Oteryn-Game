@@ -128,6 +128,7 @@ async fn exercise(h: &Harness, paralysis: bool) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
+    deps.bind_current_lease(&owner).await?;
     deps.initialize(&owner).await;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;

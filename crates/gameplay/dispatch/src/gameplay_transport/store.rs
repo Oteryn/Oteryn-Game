@@ -436,7 +436,7 @@ pub(super) const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, 
 pub(super) fn refused(admitted: AdmittedSession, reason: RefusalDetail) -> (CommandStatus, Vec<u8>) {
     let selected = admitted.continuity.selected_capabilities;
     let mut payload = Vec::new();
-    append_command_refusal_detail(&mut payload, selected.as_slice(), reason);
+    append_command_refusal_detail(&mut payload, &selected.to_vec(), reason);
     (CommandStatus::Rejected, payload)
 }
 
@@ -447,7 +447,7 @@ pub(super) async fn execute(
     command_type: u32,
     payload: &[u8],
 ) -> (CommandStatus, Vec<u8>) {
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let reject = |reason| refused(admitted, reason);
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
@@ -1897,6 +1897,9 @@ pub(super) async fn execute_with_catalogue<'a>(
     };
             if let Some(offer) = rules::prey_offer(&request.offer_key)
                 && !service_session::sold(&request.catalog_revision, &request.offer_key)
+                // A v1 quote stays on the v1 path while this World has no Prey v2 sales.
+                && (platform_unit(&request.catalog_revision, &request.offer_key).is_none()
+                    || prey_v2::sells(owner, admitted).await)
             {
                 if customization.is_some() { return REJECTED; }
                 let Some(result) = prey_v2::purchase(owner, admitted, &request, offer).await else { return REJECTED; };

@@ -9,9 +9,10 @@
 use super::classic_quest_native_fixtures as native;
 use super::fixture::{Harness, debug, id};
 use super::l6_paradox_native_fixtures::at;
-use super::qh_authored_cases_fixtures::framed_talk_with;
+use super::qh_authored_cases_fixtures::{Turn, framed_talk_turns};
 use super::quest_journey_document_fixtures::{
-    Action, DIRECTORY, Document, Facts, Gift, Step, Tracks, beside, load, names, slice_of,
+    Action, DIRECTORY, Document, Facts, Gift, Opening, Step, Tracks, beside, enters, load, names,
+    slice_of, toward,
 };
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::content::world_reward_claims::bind_embedded_reward_claims;
@@ -24,7 +25,8 @@ use crate::map::view::placement_key;
 use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
 use oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log;
 use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
-use oteryn_gameplay_quests::quest::world_callbacks::{Position, legacy_world_claim};
+use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position, legacy_world_claim};
+use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
 use oteryn_protocol_oteryn::quest_log::{
     CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestListEntry, QuestLogQuery,
@@ -32,7 +34,7 @@ use oteryn_protocol_oteryn::quest_log::{
 };
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{
-    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDisposition,
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDirection, StepDisposition,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +44,13 @@ use std::time::Duration;
 const SELECTED: &str = "OTERYN_QUEST_JOURNEY";
 /// The occurrences below are taken by other seeding fixtures.
 const FIRST_SEED: u8 = 179;
+/// The item causes from here on are taken by no other fixture.
+const FIRST_CARRIED: u64 = 60_000;
+const STACK: i64 = 100;
+/// The hits of the kill steps from here on are taken by no other command of the session.
+const FIRST_KILL: u64 = 70_000;
+/// The one experience award that brings the Character to the level of the document.
+const LEVEL_AWARD: u8 = 178;
 
 fn has_database() -> bool {
     std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()
@@ -107,6 +116,7 @@ pub(super) async fn exercise(
     document: &Document,
 ) -> TestResult {
     let mut place = "set-up".to_owned();
+    let (wall, steady) = (std::time::SystemTime::now(), std::time::Instant::now());
     let played = caught(play_through(owner, admitted, h, document, &mut place)).await;
     let Err(error) = played else {
         return Ok(());
@@ -115,7 +125,22 @@ pub(super) async fn exercise(
         Ok(at) => format!("[{},{},{}]", at.x, at.y, at.floor),
         Err(_) => "an unknown position".to_owned(),
     };
-    Err(format!("{place}: {error}; player at {player}").into())
+    // A wall clock that steps back makes the server refuse a valid session as stale, and the
+    // wire answer is only `Rejected`. Name both facts, so that the cause can be read here.
+    let fence = match owner.current_quest_fence(admitted.game_session_id).await {
+        Ok(Some(_)) => "current",
+        Ok(None) => "absent",
+        Err(()) => "refused",
+    };
+    let elapsed = steady.elapsed().as_secs_f64();
+    let clock = match std::time::SystemTime::now().duration_since(wall) {
+        Ok(passed) => passed.as_secs_f64() - elapsed,
+        Err(back) => -back.duration().as_secs_f64() - elapsed,
+    };
+    Err(format!(
+        "{place}: {error}; player at {player}; quest fence {fence}; wall clock moved {clock:+.3} s against the steady clock"
+    )
+    .into())
 }
 
 /// The shared helpers assert. Their panic becomes the error of the current step.
@@ -438,6 +463,32 @@ async fn durable_cast_state(
     Ok(())
 }
 
+/// The level that PostgreSQL holds for the Character of this session.
+async fn at_least(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    level: u32,
+) -> TestResult {
+    let character = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence absent")?
+        .character_id;
+    let held = owner
+        .root
+        .read_character_progression(owner.character, character)
+        .await
+        .map_err(debug)?
+        .ok_or("stored progression")?
+        .level;
+    if held >= level {
+        Ok(())
+    } else {
+        Err(format!("level: expected at least {level}, got {held}").into())
+    }
+}
+
 async fn play_through(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -445,18 +496,30 @@ async fn play_through(
     document: &Document,
     place: &mut String,
 ) -> TestResult {
+    // Before the live state is built from the stored facts, which depend on the level.
+    if let Some(level) = document.level {
+        super::questpc8_magic_sword_fixtures::raise_level(owner, admitted, level, LEVEL_AWARD)
+            .await?;
+        at_least(owner, admitted, level).await?;
+    }
     durable_cast_state(owner, admitted).await?;
     let facts = Facts::load()?;
     let npcs = prepare(owner, admitted, document).await?;
+    carry(owner, admitted, h, document).await?;
+    let hunts = |step: &Step| matches!(step.action, Action::Kill(..));
+    if document.steps.iter().any(hunts) {
+        super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    }
     let claims = resolve_claims(owner, document, &facts)?;
-    let mut entered = !document.journey;
+    let mut entered = !document.journey || !facts.has_entry(&document.quest);
     let mut seeds = FIRST_SEED;
+    let mut kills = FIRST_KILL;
     let mut last_receipts = Vec::new();
     for (index, step) in document.steps.iter().enumerate() {
         *place = format!("step {} ({})", index + 1, step.label);
         let last = index + 1 == document.steps.len();
         let (from, before) = (at(owner, admitted).await?, State::read(h).await?);
-        act(owner, admitted, h, step, &npcs, &mut seeds).await?;
+        act(owner, admitted, h, step, &npcs, &mut seeds, &mut kills).await?;
         let (landed, after) = (at(owner, admitted).await?, State::read(h).await?);
         // Only a walk that stops near its target has no known landing; `walk_to` checks it.
         let expected = step.leaves(Some(from)).unwrap_or(landed);
@@ -514,6 +577,9 @@ async fn play_through(
 
     *place = "ending: login".to_owned();
     login(owner, admitted, h, document).await?;
+    if let Some(level) = document.level {
+        at_least(owner, admitted, level).await?;
+    }
     same("position", &at(owner, admitted).await?, &stood)?;
     same("durable state", &State::read(h).await?, &end)?;
     let relisted = journal(owner, admitted, document, &end).await?;
@@ -592,6 +658,73 @@ async fn prepare(
     Ok(keys.into_iter().map(str::to_owned).zip(actors).collect())
 }
 
+/// The items that the document states come through the mint and the transfer of the item
+/// owner, before the first step.
+async fn carry(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    document: &Document,
+) -> TestResult {
+    if document.carries.is_empty() {
+        return Ok(());
+    }
+    let before = State::read(h).await?;
+    let mut cause = FIRST_CARRIED;
+    for gift in &document.carries {
+        let mut left = gift.quantity;
+        while left > 0 {
+            let count = left.min(STACK);
+            let fence = owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(|()| "quest fence")?
+                .ok_or("quest fence absent")?;
+            super::quest_world_callbacks_fixtures::input_item(
+                owner,
+                fence.item_fence(),
+                &Offering {
+                    position: document.start,
+                    item: gift.item.clone(),
+                    count: u16::try_from(count)?,
+                },
+                cause,
+                true,
+            )
+            .await?;
+            cause += 1;
+            left -= count;
+        }
+    }
+    check_backpack(&before, &[], &document.carries, &State::read(h).await?)
+}
+
+/// The words of one talk on one connection, so that the topic of `after` is still open.
+async fn say(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    after: &[Opening],
+    text: &str,
+    expected: NpcIntentDisposition,
+    reply: Option<&String>,
+) -> TestResult {
+    let mut turns = after
+        .iter()
+        .map(|opening| Turn {
+            words: &opening.say,
+            disposition: NpcIntentDisposition::Ok,
+            line: Some(&opening.reply),
+        })
+        .collect::<Vec<_>>();
+    turns.push(Turn {
+        words: text,
+        disposition: expected,
+        line: reply.map(String::as_str),
+    });
+    framed_talk_turns(owner, admitted, Some(npc), true, &turns).await
+}
+
 async fn act(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -599,6 +732,7 @@ async fn act(
     step: &Step,
     npcs: &BTreeMap<String, EntityRef>,
     seeds: &mut u8,
+    kills: &mut u64,
 ) -> TestResult {
     match &step.action {
         Action::Step(direction, expected) => {
@@ -611,6 +745,26 @@ async fn act(
             let disposition = native::use_object(owner, admitted, *cell, *ordinal).await?;
             same("answer", &disposition, expected)?;
         }
+        Action::Take(cell) => {
+            let [gift] = step.gives.as_slice() else {
+                return Err("a take gives one item".into());
+            };
+            let appearance = gift
+                .item
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("the map shows no such item")?
+                .parse::<u16>()?;
+            let command = admitted.continuity.next_command_id;
+            let outcome = super::pressure_plate_sewer_fixtures::pick_up_visible_map_item(
+                owner,
+                admitted,
+                command,
+                tile(*cell),
+                appearance,
+            )
+            .await?;
+            same("answer", &outcome, &ItemMoveOutcome::Moved)?;
+        }
         Action::Key(cell, number) => {
             native::use_carried_key(owner, admitted, h, *cell, *number).await?;
         }
@@ -620,21 +774,30 @@ async fn act(
         }
         Action::Talk {
             npc,
+            after,
             text,
             expected,
             reply,
         } => {
             let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
-            framed_talk_with(
-                owner,
-                admitted,
-                Some(actor),
-                true,
-                text,
-                *expected,
-                Some(reply.as_str()),
-            )
-            .await?;
+            say(owner, admitted, actor, after, text, *expected, Some(reply)).await?;
+        }
+        Action::Kill(creature, count) => {
+            let cell = free_cell(owner, at(owner, admitted).await?)?;
+            for _ in 0..*count {
+                let target = super::qengine_kill_stories_fixtures::queue_death_at(
+                    owner,
+                    admitted,
+                    creature,
+                    *kills,
+                    None,
+                    Some(super::quest_world_callbacks_fixtures::local(cell)),
+                )
+                .await?;
+                super::qengine_kill_stories_fixtures::drain_deaths(owner, admitted, &[target])
+                    .await?;
+                *kills += 1;
+            }
         }
         Action::Seed(tracks) => {
             let values = tracks.clone().into_iter().collect::<Vec<_>>();
@@ -652,6 +815,20 @@ async fn act(
         }
     }
     Ok(())
+}
+
+/// Where a creature can stand beside the player.
+fn free_cell(owner: &ComposedFreshAdmission<'_, '_, '_>, from: Position) -> TestResult<Position> {
+    [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ]
+    .into_iter()
+    .filter_map(|direction| toward(from, direction))
+    .find(|cell| native::walkable(owner, *cell))
+    .ok_or_else(|| "no free cell beside the player".into())
 }
 
 /// Tracks, completion and receipts move together, and only as the step states. Returns the
@@ -717,6 +894,11 @@ fn check_progress(
         values.extend(receipt.tracks.clone());
         done |= receipt.completes;
     }
+    if let Action::Kill(_, count) = step.action
+        && new.len() < usize::from(count)
+    {
+        return Err(format!("only {} of {count} kills count", new.len()).into());
+    }
     same("tracks of the receipts", &values, &after.tracks)?;
     same(
         "completion of the receipts",
@@ -726,7 +908,40 @@ fn check_progress(
     Ok(new)
 }
 
-/// The backpack gains `gives`, and a claim adds exactly its own claim and mint.
+/// The backpack loses `takes` and gains `gives`, and nothing else.
+fn check_backpack(before: &State, takes: &[Gift], gives: &[Gift], after: &State) -> TestResult {
+    let mut expected = before.backpack()?;
+    for (gift, quantity) in tally(takes.to_vec()) {
+        let held = expected
+            .get_mut(&gift)
+            .filter(|held| **held >= quantity)
+            .ok_or_else(|| format!("the backpack never held {quantity} of {gift:?}"))?;
+        *held -= quantity;
+    }
+    expected.retain(|_, quantity| *quantity > 0);
+    for (gift, quantity) in tally(gives.to_vec()) {
+        *expected.entry(gift).or_default() += quantity;
+    }
+    let found = after.backpack()?;
+    if found == expected {
+        return Ok(());
+    }
+    let only = |left: &BTreeMap<Gift, i64>, right: &BTreeMap<Gift, i64>| {
+        left.iter()
+            .filter(|(gift, quantity)| right.get(*gift) != Some(*quantity))
+            .map(|(gift, quantity)| (gift.clone(), *quantity))
+            .collect::<Vec<_>>()
+    };
+    Err(format!(
+        "backpack: expected {:?}, got {:?}",
+        only(&expected, &found),
+        only(&found, &expected)
+    )
+    .into())
+}
+
+/// The backpack changes as the step states, and a claim or an NPC gift adds exactly its own
+/// claim and mint.
 fn check_gains(
     step: &Step,
     claims: &Claims,
@@ -734,25 +949,7 @@ fn check_gains(
     before: &State,
     after: &State,
 ) -> TestResult {
-    let mut expected = before.backpack()?;
-    for (gift, quantity) in tally(step.gives.clone()) {
-        *expected.entry(gift).or_default() += quantity;
-    }
-    let found = after.backpack()?;
-    if found != expected {
-        let only = |left: &BTreeMap<Gift, i64>, right: &BTreeMap<Gift, i64>| {
-            left.iter()
-                .filter(|(gift, quantity)| right.get(*gift) != Some(*quantity))
-                .map(|(gift, quantity)| (gift.clone(), *quantity))
-                .collect::<Vec<_>>()
-        };
-        return Err(format!(
-            "backpack: expected {:?}, got {:?}",
-            only(&expected, &found),
-            only(&found, &expected)
-        )
-        .into());
-    }
+    check_backpack(before, &step.takes, &step.gives, after)?;
     let rows = added(&before.claims, &after.claims);
     let mints = added(&before.mints, &after.mints)
         .into_iter()
@@ -766,7 +963,16 @@ fn check_gains(
             same("reward mints", &mints, &own)?;
         }
     } else {
-        same("reward mints", &mints, &Vec::new())?;
+        // An NPC mints its gift under the claim of the transition that the talk commits.
+        let own = if matches!(step.action, Action::Talk { .. }) && !step.gives.is_empty() {
+            rows.clone()
+        } else {
+            Vec::new()
+        };
+        // One claim mints an item instance per gift; the backpack check compares the items.
+        let mut claimed = mints;
+        claimed.dedup();
+        same("reward mints", &claimed, &own)?;
         if let Some(row) = rows
             .iter()
             .find(|row| !receipts.iter().any(|new| new.transition == **row))
@@ -840,7 +1046,7 @@ async fn repeat_claim(
     same("state after a second claim", &State::read(h).await?, held)
 }
 
-/// The last step once more, which must be refused.
+/// The last step once more, which must be refused, or answered by the line of the document.
 async fn repeat_last(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -856,27 +1062,65 @@ async fn repeat_last(
             let disposition = native::use_object(owner, admitted, *cell, *ordinal).await?;
             same("answer", &disposition, &claim.refusal())
         }
-        Some(Action::Talk { npc, text, .. }) => {
+        Some(Action::Talk {
+            npc, after, text, ..
+        }) => {
             let callback = facts
                 .dialogue
                 .iter()
                 .find(|callback| receipts.iter().any(|new| new.transition == callback.key))
                 .ok_or("the last talk has no receipt")?;
             let actor = npcs.get(npc).copied().ok_or("placed NPC")?;
-            framed_talk_with(
-                owner,
-                admitted,
-                Some(actor),
-                true,
-                text,
-                NpcIntentDisposition::Rejected,
+            let (answer, line) = match &document.again {
+                Some(line) => (NpcIntentDisposition::Ok, Some(line)),
                 // The source may refuse without a line.
-                callback.failure_reply.first().map(String::as_str),
-            )
-            .await
+                None => (
+                    NpcIntentDisposition::Rejected,
+                    callback.failure_reply.first(),
+                ),
+            };
+            say(owner, admitted, actor, after, text, answer, line).await
         }
-        _ => Err("the last step must be a claim or a talk".into()),
+        // The caller compares the durable state, so an answer without a change is enough.
+        Some(Action::Use(cell, ordinal, _)) => {
+            match native::use_object(owner, admitted, *cell, *ordinal).await? {
+                UseDisposition::Committed
+                | UseDisposition::NothingToUse
+                | UseDisposition::Rejected => Ok(()),
+                other => Err(format!("answer: expected a refusal, got {other:?}").into()),
+            }
+        }
+        Some(Action::Step(..) | Action::Walk(..)) => enter_again(owner, admitted, facts).await,
+        _ => Err("the last step must be able to end a journey".into()),
     }
+}
+
+/// Leaves the cell of the last step by one without a callback, and enters it again.
+async fn enter_again(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    facts: &Facts,
+) -> TestResult {
+    let cell = at(owner, admitted).await?;
+    let ways = [
+        (StepDirection::North, StepDirection::South),
+        (StepDirection::East, StepDirection::West),
+        (StepDirection::South, StepDirection::North),
+        (StepDirection::West, StepDirection::East),
+    ];
+    let (next, out, back) = ways
+        .into_iter()
+        .find_map(|(out, back)| {
+            let next = toward(cell, out)?;
+            let free = native::walkable(owner, next)
+                && !facts.world.iter().any(|callback| enters(callback, next));
+            free.then_some((next, out, back))
+        })
+        .ok_or("no free cell beside the last step")?;
+    native::expect_step(owner, admitted, out, StepDisposition::Moved).await?;
+    same("position", &at(owner, admitted).await?, &next)?;
+    native::expect_step(owner, admitted, back, StepDisposition::Moved).await?;
+    same("position", &at(owner, admitted).await?, &cell)
 }
 
 impl QuestLogFacts for State {
@@ -962,7 +1206,7 @@ async fn login(
         .ok_or("logout clock")?;
     super::reward_journey_fixtures::reconnect(owner, admitted, h).await?;
     let session = admitted.game_session_id;
-    if super::quest_journey_document_fixtures::premium(&document.quest)? {
+    if document.premium {
         owner.admit_premium(id(40), session);
     }
     if !document.talks_to().is_empty() {

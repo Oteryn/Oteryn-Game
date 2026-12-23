@@ -102,8 +102,9 @@ pub(super) async fn check(
         )
         .await
         .ok_or("NPC mean reply")?;
-        // The catalogue includes Nah Bob's quest shop quote regardless of character access.
-        let mean = (150 + 180 + 2_000) / 3;
+        // H.L., Shanar and The Lootmonger, and Nah Bob's quest shop quote, which the
+        // catalogue includes regardless of character access.
+        let mean = (150 + 180 + 2_000 + 2_000) / 4;
         assert_eq!(
             catalogue::decode_npc_prices(&result)?,
             [(item.get(), Some(mean)), (piece.get(), None)]
