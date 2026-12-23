@@ -167,7 +167,7 @@ pub(super) async fn exercise(
         .bind(firing.as_slice()).fetch_one(&h.pool).await?;
     assert!(placed, "raid firing placed no creature at due {due}");
 
-    h.root.set_test_quest_clock(due / 1000)?;
+    h.root.advance_test_quest_clock(due / 1000 - at)?;
     assert_eq!(
         talk(owner, admitted, npc, command + 2, keyword).await?,
         NpcIntentDisposition::Ok
