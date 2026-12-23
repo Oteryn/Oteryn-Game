@@ -84,6 +84,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "logout-refusal\tstatus={:?}\tresult=InFight\tretry_after_ms={retry_after_ms}\n",
         refused.status
     );
+    // Stopping the attack alone leaves the rat adjacent, which renews the in-fight lock.
+    client.session_mut().attack_target(None).await?;
+    super::full_row_s15b::retreat_to_protection_zone(&mut client, world).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     let accepted = loop {
         client.session_mut().attack_target(None).await?;

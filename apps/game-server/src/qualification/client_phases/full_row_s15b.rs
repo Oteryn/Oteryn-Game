@@ -310,6 +310,15 @@ pub(super) async fn retreat_and_logout(
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult {
+    retreat_to_protection_zone(client, world).await?;
+    logout_after_combat(client).await
+}
+
+/// Walks to the nearest reachable protection zone, so no creature renews the in-fight lock.
+pub(super) async fn retreat_to_protection_zone(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let protected = |at: TilePos| {
         world
@@ -326,7 +335,7 @@ pub(super) async fn retreat_and_logout(
             .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
         walk_town_actions(client, world, &refuge).await?;
     }
-    logout_after_combat(client).await
+    Ok(())
 }
 
 fn actor_position(at: TilePos) -> ActorPosition {
