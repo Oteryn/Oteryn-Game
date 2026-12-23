@@ -4640,7 +4640,7 @@ fn authored_spawn_path(
     creature: &str,
 ) -> Option<Vec<TownAction>> {
     let points = full_row_p05::spawn_points(spawns, creature);
-    hunt_approach_route(world, from, creature, |at| {
+    let beside_spawn = |at: TilePos| {
         !world
             .base()
             .tile(at.x, at.y, at.floor)
@@ -4648,6 +4648,12 @@ fn authored_spawn_path(
             && points.iter().any(|(point, _)| {
                 at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
             })
+    };
+    hunt_approach_route(world, from, creature, &beside_spawn).or_else(|| {
+        // Poison spiders near town live underground, past a sewer grate or a ladder.
+        (creature == "oteryn:creature.poison_spider")
+            .then(|| town_action_route(world, from, &beside_spawn, true))
+            .flatten()
     })
 }
 
