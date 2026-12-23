@@ -10,6 +10,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Clone, Copy)]
 enum WalkCase {
+    HolderDeadline,
     HolderBusy,
     InvalidActor,
     FloorChange,
@@ -95,14 +96,24 @@ impl FreshAdmissionAuthority for WalkOwner {
         let previous = self.steps.get();
         self.steps.set(previous + 1);
         let mut outcome = StepOutcome::rejected();
-        if matches!(self.case, WalkCase::HolderBusy) && previous == 0 {
+        if matches!(self.case, WalkCase::HolderDeadline) && previous == 0 {
+            // The owner answers at its deadline, then still reads the actor's position.
+            let deadline = crate::durability::holder_deadline().unwrap_or_else(|| {
+                tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+            });
+            tokio::time::sleep_until(deadline + Duration::from_millis(5)).await;
+        }
+        if matches!(self.case, WalkCase::HolderBusy | WalkCase::HolderDeadline) && previous == 0 {
             crate::gameplay_transport::park_command(
                 crate::gameplay_transport::HolderBusy::for_test(),
             );
             return (outcome, None, None);
         }
         if matches!(self.case, WalkCase::FloorChange)
-            || (matches!(self.case, WalkCase::Recovered | WalkCase::HolderBusy) && previous > 0)
+            || (matches!(
+                self.case,
+                WalkCase::Recovered | WalkCase::HolderBusy | WalkCase::HolderDeadline
+            ) && previous > 0)
         {
             outcome.disposition = StepDisposition::Moved;
         }
@@ -213,7 +224,7 @@ async fn scenario(case: WalkCase) -> TestResult {
     tick(&mut server, &owner, &mut session)
         .await
         .map_err(|_| "first tick")?;
-    if matches!(case, WalkCase::HolderBusy) {
+    if matches!(case, WalkCase::HolderBusy | WalkCase::HolderDeadline) {
         assert_eq!(owner.routes.get(), 1);
         assert_eq!(owner.steps.get(), 1);
         let due = session.target_walk.as_ref().ok_or("holder retry")?.due;
@@ -320,6 +331,12 @@ fn run(case: WalkCase) -> TestResult {
 #[test]
 fn autowalk_holder_busy_retries_same_step_without_repathing() -> TestResult {
     run(WalkCase::HolderBusy)
+}
+
+/// A step that used the whole holder window ended the connection (node run 51227611967, M01).
+#[test]
+fn autowalk_step_at_the_holder_deadline_keeps_the_connection() -> TestResult {
+    run(WalkCase::HolderDeadline)
 }
 
 #[test]
