@@ -64,8 +64,7 @@ fn f_w13_creature_rolls_repeat_unique_drops_in_order_and_boss_rolls_only_repeat_
             entry(ring, false),
         ],
     };
-    // A guaranteed drop takes no 95–105% factor, and a rate above 100% keeps it
-    // guaranteed, so this fixture isolates ordering and uniqueness.
+    // Every entry is certain, so this fixture isolates ordering and uniqueness.
     apply_configured_loot_rate(&mut table, 110);
     let reference = LootDefinitionRef::new("Loot", "oteryn:loot.rat", "definition-r1");
     let death = LootPlanDeathKey::new([1; 16], [2; 16], 1, 1, 1);
