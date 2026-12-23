@@ -2,8 +2,8 @@
 
 The owner proposed on 2026-12-23 that the capacity lane hands its work to the E2E lane and to Server (S2).
 The coordinator agreed to the split below on the same day. Condition: S2 starts stages 4 to 6 only after
-#4161, the second repair PR and the promotion to `main`. This lane finishes the PC run of `-capraid`, gives
-E2E the result and stops.
+#4161, the second repair PR and the promotion to `main`. This lane finishes `-capraid` (PC run, fixes, one
+repair PR into `staging`) and stops. E2E takes the acceptance and load tests, points 4 and 5 of part A.
 
 ## Goal, not reached yet
 
@@ -14,7 +14,7 @@ No test has shown this so far. Design: `OTERYN_GAME_PARALLEL_DURABILITY_DESIGN_2
 
 PR #4162 is merged into `staging` as `7d91fc62ec9ecc610597c46163cba2f8c14f602a`. It is not on `main`.
 
-## Part A, for E2E: finish the open branch and measure
+## Part A, this lane finishes the open branch, E2E measures
 
 1. Branch `claude/happy-davinci-ijz3wy-capraid`, head `518ae1af8ed5318d801865862e39b87795ecce69`, `staging`
    `7d91fc62` merged in. No PR yet. Contents:
