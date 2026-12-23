@@ -2832,6 +2832,16 @@ impl DurabilityRoot {
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, content, hops, current, reprove) = *context;
+                    #[cfg(any(test, feature = "test-support"))]
+                    let diag_started = std::time::Instant::now();
+                    // One line per step reached: a pass past its deadline is cancelled mid-step.
+                    let diag_step = |_step: &str| {
+                        #[cfg(any(test, feature = "test-support"))]
+                        eprintln!(
+                            "diag item_loop_pass step={_step} ms={}",
+                            diag_started.elapsed().as_millis()
+                        );
+                    };
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     if reprove.is_some() {
                         super::db::bound_periodic_lock_wait(&mut tx).await?;
@@ -2875,18 +2885,22 @@ impl DurabilityRoot {
                                 }
                                 None => move_intent(fence.character_id, &request, slot, hops, equipped_slot)?,
                             }};
+                            diag_step("intent");
                             lock_loop_command(&mut tx, command).await?;
+                            diag_step("command_locked");
                             if let Some(replay) =
                                 committed_loop_move_in_scope(&mut tx, command, fence.character_id, &intent, house.as_ref())
                                     .await?
                             {
                                 return Ok(replay);
                             }
+                            diag_step("replay_checked");
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
                                 &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None,
                             )
                             .await?;
+                            diag_step("applied");
                             if let Some((slot, access)) = slot.zip(depot) {
                                 if access.deposit {
                                     container_sort::place_at_depot_slot(
@@ -2922,6 +2936,7 @@ impl DurabilityRoot {
                             if !receipt.replayed && let Some(reprove) = reprove && !reprove()? {
                                 return Ok(Err(LoopMoveRefusal::Stale));
                             }
+                            diag_step("committing");
                             match super::db::commit_semantic_transaction(tx, deadline).await {
                                 Ok(()) => Ok(Ok(receipt)),
                                 // A replay can already be durable when this transaction rolls back.
