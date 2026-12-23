@@ -348,9 +348,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if citizenship.is_some_and(|id| table.town(id).is_none()) {
             return Err("citizenship_town_missing".into());
         }
-        let mut fence = self
-            .current_quest_fence(session)
-            .await
+        let fence = if citizenship.is_some() {
+            // The step's own unused field pass may still be returning here; a busy
+            // holder must not throw the new citizen back to the origin tile.
+            super::AdmissionRetryBudget::for_command(self.root)
+                .retry_command_guard(async || self.current_quest_fence_durable(session).await)
+                .await
+        } else {
+            self.current_quest_fence_durable(session).await
+        };
+        let mut fence = fence
             .map_err(|error| format!("{error:?}"))?
             .ok_or("home_town_fence_missing")?;
         // A Channel must match this composed owner. An activity may read its

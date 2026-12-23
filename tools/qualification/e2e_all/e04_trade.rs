@@ -122,6 +122,16 @@ async fn peer<S: SessionStream>(client: &mut Session<S>) -> Result<State> {
         .ok_or_else(|| "missing peer trade state".into())
 }
 
+/// The owner publishes the running transfer before its settlement, so the peer
+/// may be shown one Transferring state first.
+async fn settlement<S: SessionStream>(client: &mut Session<S>) -> Result<State> {
+    let state = peer(client).await?;
+    if state.phase == 3 {
+        return peer(client).await;
+    }
+    Ok(state)
+}
+
 async fn open<S: SessionStream>(
     a: &mut Session<S>,
     b: &mut Session<S>,
@@ -275,10 +285,13 @@ pub async fn trade<S: SessionStream>(
     first_accept(a, b, id2).await?;
     let reply = command(b, Intent::Accept { trade_id: id2 }).await?;
     applied(&reply, ResultCode::Completed, 4, 1)?;
-    let closed = peer(a).await?;
+    let closed = settlement(a).await?;
     require(
         (closed.phase, closed.reason) == (4, 1),
-        "peer missed settlement",
+        format_args!(
+            "peer missed settlement, got phase {} reason {:?}",
+            closed.phase, closed.reason
+        ),
     )?;
     let swapped = swap(before, carried_refs)?;
     wait_inventory(a, &swapped[0]).await?;

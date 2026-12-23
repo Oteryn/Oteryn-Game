@@ -341,6 +341,8 @@ fn shrine_in_reach(
         })
 }
 
+const SHRINE_KNOWLEDGE_TRACK: &str = "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes";
+
 fn is_shrine(index: &ItemDefinitionIndex, definition: MapDefinition) -> bool {
     matches!(definition, MapDefinition::Item(reference)
         if index.definition_at(reference)
@@ -397,18 +399,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let reachable = at.at.floor == floor
             && at.at.x.abs_diff(i32::from(resolved.pos.x)) <= 1
             && at.at.y.abs_diff(i32::from(resolved.pos.y)) <= 1;
+        let refusal_detail = oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
+            i32::from(at.at.floor),
+            i32::from(floor),
+        );
+        drop(runtime);
         Some(UseOutcome {
             disposition: if reachable {
-                UseDisposition::Committed
+                self.shrine_knowledge(admitted).await
             } else {
                 UseDisposition::TooFar
             },
-            refusal_detail: oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
-                i32::from(at.at.floor),
-                i32::from(floor),
-            ),
+            refusal_detail,
             ..UseOutcome::rejected()
         })
+    }
+
+    /// Direct shrine use needs the Forgotten Knowledge tomes (IMBUE-FORGE0 §3 Access).
+    /// A failed or superseded read opens nothing.
+    async fn shrine_knowledge(&self, admitted: AdmittedSession) -> UseDisposition {
+        let Ok(Some(current)) = self.current_quest_fence(admitted.game_session_id).await else {
+            return UseDisposition::Rejected;
+        };
+        if Some(current.item_fence()) != admitted.item_fence {
+            return UseDisposition::Rejected;
+        }
+        match self
+            .root
+            .read_character_quest_state(self.character, current.character_id)
+            .await
+        {
+            Ok(quests)
+                if quests
+                    .tracks()
+                    .get(SHRINE_KNOWLEDGE_TRACK)
+                    .is_some_and(|value| *value > 0) =>
+            {
+                UseDisposition::Committed
+            }
+            Ok(_) => UseDisposition::RequirementNotMet,
+            Err(_) => UseDisposition::Rejected,
+        }
     }
 
     /// Production item-on-item USE adapter. Match the wire target before probing a receipt,

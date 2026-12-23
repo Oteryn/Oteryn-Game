@@ -30,7 +30,9 @@ pub(super) async fn scenario(
     admitted: AdmittedSession,
     ledger: &Mutex<Ledger>,
 ) -> TestResult {
-    const GOLD: &str = "oteryn:item.tibia.i3031";
+    // One pinned gold coin weighs 0.01 oz; a filler of coins needs more stacks than the
+    // fixture has item ids.
+    const ARROW: &str = "oteryn:item.tibia.i3447";
     let session = admitted.game_session_id;
     let fence = admitted.item_fence.ok_or("item fence")?;
     let native = owner
@@ -54,18 +56,18 @@ pub(super) async fn scenario(
             .map_err(debug)
     };
     let empty = carried + item_weight("oteryn:item.tibia.i2854")?;
-    let gold = item_weight(GOLD)?;
-    assert!(gold > 0);
-    let mut coins = base
+    let arrow = item_weight(ARROW)?;
+    assert!(arrow > 0);
+    let mut arrows = base
         .checked_sub(empty)
         .ok_or("empty carrying capacity")?
-        .div_ceil(gold)
+        .div_ceil(arrow)
         + 1;
     let mut stacks = Vec::new();
-    while coins > 0 {
-        let stack = coins.min(100);
-        stacks.push((GOLD, i64::try_from(stack)?));
-        coins -= stack;
+    while arrows > 0 {
+        let stack = arrows.min(100);
+        stacks.push((ARROW, i64::try_from(stack)?));
+        arrows -= stack;
     }
     super::super::item_look_fixtures::seed_main_backpack(harness, &stacks).await?;
 

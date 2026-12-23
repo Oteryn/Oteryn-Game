@@ -393,6 +393,35 @@ async fn prey_slot(h: &Harness, by_worker: bool) -> TestResult {
     .await
     .ok_or("current character fence")?;
     admitted.item_fence = Some(current.item_fence());
+    // Only a Character with a vocation has Prey slots.
+    let formula = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.training_formula())
+        .ok_or("training formula")?;
+    let choice = crate::gameplay_transport::vocation_choice::vocation_choice_request(
+        crate::durability::character_build::BuildOccurrence::from_bytes(id(94)).map_err(debug)?,
+        crate::durability::character_build::DurableBuildState::default(),
+        "monk",
+        formula,
+        None,
+    )
+    .map_err(debug)?;
+    owner
+        .revision_sequencer
+        .acquire(current.character_id)
+        .await
+        .commit_build(
+            owner.root,
+            owner.character,
+            owner.holder,
+            current,
+            choice,
+            formula,
+            None,
+        )
+        .await
+        .map_err(debug)?;
     let (account, world) = buyer(h).await?;
     admitted.controller.as_mut().ok_or("controller")?.account_id = account;
     let mut capabilities = CAPABILITIES.to_vec();

@@ -4,8 +4,51 @@ use crate::foundation::{ExactActorRef, MovementFacing, NpcPlacement, WorldId};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
 use crate::gameplay_transport::npc_talk::{NpcTalkBook, NpcTalkEntry};
-use crate::gameplay_transport::world_spatial::ChannelEntities;
+use crate::gameplay_transport::world_spatial::{ChannelEntities, VisibleKind};
 use std::sync::Arc;
+
+fn assert_unnamed_on_wire(channel: &ChannelEntities, legacy: SelectedCapabilities) -> TestResult {
+    use crate::gameplay_transport::world_spatial::{SessionVisibility, encode_visibility_snapshot};
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        EntityFields, decode_world_spatial_entities_snapshot_with_fields,
+    };
+    let snapshot = SessionVisibility::default()
+        .snapshot(channel, &mut |_| Ok(()))
+        .map_err(debug)?;
+    let (_, payload) = encode_visibility_snapshot(legacy.as_slice(), &snapshot).map_err(debug)?;
+    let (received, _) = decode_world_spatial_entities_snapshot_with_fields(
+        &payload,
+        EntityFields::selected(legacy.as_slice()),
+    )
+    .map_err(debug)?;
+    // Every visible actor (objects need their own capability) reaches the wire, and no other.
+    let visible: std::collections::BTreeSet<_> = channel
+        .entities
+        .iter()
+        .filter(|entry| {
+            !matches!(
+                entry.kind,
+                VisibleKind::Corpse { .. } | VisibleKind::GroundItem { .. }
+            )
+        })
+        .map(|entry| (entry.identity, entry.generation))
+        .collect();
+    let sent: std::collections::BTreeSet<_> = received
+        .entities
+        .iter()
+        .map(|entry| (entry.entity.identity, entry.entity.generation))
+        .collect();
+    assert!(!sent.is_empty());
+    assert_eq!(sent, visible);
+    assert_eq!(sent.len(), received.entities.len());
+    assert!(
+        received
+            .entities
+            .iter()
+            .all(|entry| entry.display_name.is_none())
+    );
+    Ok(())
+}
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -179,12 +222,17 @@ fn scenario(case: Case) -> TestResult {
                         .iter()
                         .any(|entry| entry.identity == deps.actor.placement_identity())
                 );
+                // The projection keeps creature names for server use (chat cues); what
+                // a session without 286 receives is decided by the wire encoding.
+                assert_name(&channel, rat, "Rat")?;
                 assert!(
                     channel
                         .entities
                         .iter()
-                        .all(|entry| entry.display_name.is_none())
+                        .all(|entry| entry.display_name.is_some()
+                            == (entry.kind == VisibleKind::Creature))
                 );
+                assert_unnamed_on_wire(&channel, legacy)?;
             }
             Case::Hidden => {
                 // Crystal 201189f8 src/server/network/protocol/protocolgame.cpp:1815-1835

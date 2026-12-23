@@ -194,6 +194,13 @@ impl State {
                 .await
                 .map_or_else(unavailable, Ok);
         }
+        // Generic rotation has its own capability and owner, independently of hirelings.
+        if command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE {
+            self.stash_rows = None;
+            return routing::item_rotate::route(authority, admitted, self.items.as_ref(), command)
+                .await
+                .map_or_else(unavailable, Ok);
+        }
         match command.command_type {
             oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_QUERY => {
                 self.stash_rows = None;

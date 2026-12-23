@@ -1,6 +1,6 @@
 use super::TestResult;
 use super::fixture::{Harness, debug, id, run};
-use super::guild_wire_fixtures::exchange_capture;
+use super::guild_wire_fixtures::{exchange_capture, exchange_capture_map_resync};
 use super::soulpit_shared_entry_fixtures::{entry_counts, prepare_source};
 use super::srx3_activity_source_fixture::{SourceScene, install_scene, prepare_player};
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
@@ -216,15 +216,28 @@ fn run_cases(name: &'static str, cases: &'static [(Case, UseDisposition)]) -> Te
                         assert_eq!(entry_counts(&h).await?, before);
                         return Ok(());
                     }
+                    if matches!(case, Case::StaleHandle) {
+                        // The wire answers a StaleState USE on a map target with a map resync.
+                        exchange_capture_map_resync(
+                            &owner, &mut admitted, command, COMMAND_TYPE_USE_INTENT,
+                            |_| encode_item_use_intent(&UseIntent {
+                                target: UseTarget::Item(NonZeroU64::MAX),
+                                use_with: None,
+                                use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+                                    placement,
+                                    expected_revision: 0,
+                                })),
+                                use_with_position: None,
+                            }).map_err(debug),
+                            &mut frames,
+                        ).await?;
+                        assert_eq!(entry_counts(&h).await?, before, "{case:?}");
+                        return Ok(());
+                    }
                     let (status, reply, barrier, use_payload) = exchange_capture(
                         &owner, &mut admitted, command, COMMAND_TYPE_USE_INTENT,
                         |frames| {
                             let handle = inventory_handle(frames, reference.get(), equip_drop)?;
-                            let handle = if matches!(case, Case::StaleHandle) {
-                                NonZeroU64::MAX
-                            } else {
-                                handle
-                            };
                             encode_item_use_intent(&UseIntent {
                                 target: UseTarget::Item(handle),
                                 use_with: None,

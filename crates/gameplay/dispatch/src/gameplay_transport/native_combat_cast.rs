@@ -2149,6 +2149,14 @@ fn plan_reads(
             ..PlannedReads::default()
         }
     };
+    if pending.is_none()
+        && let Ok(roster) = runtime.positioned_actor_census()
+    {
+        let carnage = outgoing_charms::carnage_tiles(runtime, states, actor, &roster, |at| {
+            planned.tiles.contains(at)
+        });
+        planned.tiles.extend(carnage);
+    }
     if let Ok(caster) = runtime.read_actor_position(actor) {
         planned.tiles.insert(tile(caster.position()));
     }

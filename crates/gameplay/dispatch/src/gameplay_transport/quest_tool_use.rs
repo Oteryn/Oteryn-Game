@@ -364,7 +364,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                 {
-                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    Err(CharacterProgressionError::Unavailable(error)) => {
+                        Err(super::command_write::repeat_cancelled_read(error))
+                    }
                     result => Ok(result),
                 }
             })

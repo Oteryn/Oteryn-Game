@@ -256,6 +256,11 @@ fn scenario(ending: u8, reject_ordinary_release: bool) -> TestResult {
             };
             deps.initialize_player(&owner, actor, fence.game_session_id)
                 .await;
+            // The House ACL receipt accepts only a connected session (state 2).
+            sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2 WHERE game_session_id=encode($1,'hex')::uuid")
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .execute(&h.pool)
+                .await?;
             let mut member = AdmittedSession {
                 game_session_id: fence.game_session_id,
                 runtime_actor: Some(actor),

@@ -69,27 +69,9 @@ fn invisibility_case_on_tile<const WITH_OBSERVER: bool>(client: bool, no_logout:
                 .await
                 .map_err(debug)?;
             let world = WorldId::decode(&id(42)).map_err(debug)?;
-            let source = include_bytes!(
+            let source: &[u8] = include_bytes!(
                 "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             );
-            let flagged_source;
-            let source: &[u8] = if no_logout {
-                let mut document: serde_json::Value = serde_json::from_slice(source)?;
-                let tile = document["tiles"]
-                    .as_array_mut()
-                    .and_then(|tiles| {
-                        tiles.iter_mut().find(|tile| {
-                            tile["native_position"] == serde_json::json!([2, 11, -7])
-                        })
-                    })
-                    .ok_or("caster source tile")?;
-                let flags = tile["otbm_flags"].as_u64().ok_or("caster tile flags")?;
-                tile["otbm_flags"] = serde_json::json!(flags | 8);
-                flagged_source = serde_json::to_vec(&document)?;
-                &flagged_source
-            } else {
-                source
-            };
             let (controller, pin) = if WITH_OBSERVER {
                 let mut cosmetics = crate::content::native_gameplay::test_support::cosmetics_fixture::cosmetics_test_packet();
                 cosmetics["authoring"]["document"]["content_revision"] = "content-1".into();
@@ -150,7 +132,22 @@ fn invisibility_case_on_tile<const WITH_OBSERVER: bool>(client: bool, no_logout:
             let premium =
                 SpellPremiumCoordinator::new(consumer, Some(clock), None, Some(h.root.clone()));
             deps.combat_room = Some(room.clone());
+            // Only the pinned source world qualifies, and none of its tiles is NOLOGOUT.
+            let flagged_cells = if no_logout {
+                let caster_cell = crate::content::LogicalCell { x: 2, y: 11, z: -7 };
+                let cells = room.movement_cells().clone();
+                Some(
+                    cells
+                        .with_no_logout_tile_for_test(caster_cell)
+                        .ok_or("caster source tile")?,
+                )
+            } else {
+                None
+            };
             let mut owner = deps.owner(&h, &authority);
+            if let Some(cells) = flagged_cells.as_ref() {
+                owner.movement_cells = cells.into();
+            }
             owner.active_generation = Some(active);
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), session);

@@ -396,8 +396,17 @@ fn changes_carried_items(callback: &Callback) -> bool {
 }
 
 fn callbacks() -> &'static [Callback] {
-    static DATA: OnceLock<Vec<Callback>> = OnceLock::new();
-    DATA.get_or_init(|| world_callbacks::load().unwrap_or_default())
+    world_callbacks::embedded_callbacks().unwrap_or_default()
+}
+
+/// Parses the static tables that the first STEP of a Channel reads. Boot calls
+/// this, so no player pays the parse while a STEP holds the durability holder,
+/// and broken callback content refuses the boot instead of leaving no callbacks.
+pub fn load_step_content() -> Result<(), String> {
+    world_callbacks::embedded_callbacks()?;
+    crate::movement::speed::StepSpeedTable::embedded()
+        .map(|_| ())
+        .ok_or_else(|| "step speed table".to_owned())
 }
 #[cfg(test)]
 pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::Error> {

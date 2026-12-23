@@ -256,12 +256,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return Ok(());
     }
 
-    // Crystal rolls anew for each swing. Advance the owner clock between swings.
+    // Crystal rolls anew for each swing. Advance the owner clock by the use-with cooldown.
     let mut last_attempt_started = 0;
     for _ in 0..80 {
         owner.clock_origin = owner
             .clock_origin
-            .checked_sub(Duration::from_millis(200))
+            .checked_sub(crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN)
             .ok_or("owner clock")?;
         last_attempt_started = owner.owner_now().get();
         let (next, reply, _) = super::item_craft_fixtures::exchange(

@@ -358,7 +358,7 @@ async fn scenario(
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
     let intent = find(match case {
         ConjureCase::FullBag | ConjureCase::MissingReagent => 3198,
-        ConjureCase::MissingBackpack => 3447,
+        ConjureCase::MissingBackpack => 21470,
         ConjureCase::CooldownProbe => 3174,
         ConjureCase::Relog { .. } | ConjureCase::WandWire { .. } => 25760,
     })?;
@@ -437,6 +437,11 @@ async fn scenario(
             relog::expire_saved_cooldowns(&h).await?;
         }
         let deps = Dependencies::with_content(channel_pin(), room.clone(), native.spell_book().clone())?;
+        // Channel boot installs these in production (channel_boot.rs); the Sorcerer's familiar
+        // Login needs them.
+        native
+            .install_companion_policies(&mut *deps.runtime.lock().await)
+            .map_err(debug)?;
         let mut fresh = deps.owner(&h, &authority);
         fresh.active_generation = Some(active);
         fresh.rooms = owner.rooms.clone();

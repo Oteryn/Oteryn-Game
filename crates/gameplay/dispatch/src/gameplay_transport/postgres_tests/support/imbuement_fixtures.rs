@@ -447,6 +447,20 @@ fn scenario_with_world_object_use(
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
         if let Some(success_chance) = world_object_use {
+            if shrine {
+                // Direct shrine use needs the Forgotten Knowledge tomes.
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,1,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+                    .bind(id(41).as_slice())
+                    .bind("oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes")
+                    .bind("oteryn:quest.forgotten_knowledge_quest")
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+            }
             let pos = crate::map::overlay::TilePos {
                 x: 7,
                 y: 0,

@@ -421,7 +421,7 @@ fn earned_outfit_addon_and_mount_survive_lost_apply_reply_and_reload() -> TestRe
     })
 }
 
-async fn initialize_saved_cast_state(
+pub(super) async fn initialize_saved_cast_state(
     deps: &Dependencies,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
 ) -> TestResult {
