@@ -326,6 +326,16 @@ pub(super) async fn record(
         selected.recipes =
             oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(), epoch)
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
+        // The river has one daily state: its layer and quest gate follow the recipe draw,
+        // otherwise a cast needs two independent draws to agree.
+        if selected.river_flowing.is_some() {
+            selected.river_flowing = Some(
+                selected
+                    .recipes
+                    .active()
+                    .any(|(definition, _)| definition.key == "river_runs_deep"),
+            );
+        }
         // The river and the drain each have one daily state: their layer and quest gate
         // follow the recipe draw, otherwise a visit needs two independent draws to agree.
         let drawn = |key: &str| {

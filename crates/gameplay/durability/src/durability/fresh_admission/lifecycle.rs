@@ -346,7 +346,7 @@ impl FreshAdmissionStore {
         let store = self.clone();
         self.guards
             .backend
-            .run_pass(issued, move |holder, deadline| {
+            .run_read_pass(issued, move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
                         super::admission_journal::begin_pass_transaction(holder, deadline).await?;
@@ -374,7 +374,7 @@ impl FreshAdmissionStore {
         let backend = self.guards.backend.clone();
         let issued = backend.try_issue_root()?;
         backend
-            .run_pass(issued, move |holder, deadline| {
+            .run_read_pass(issued, move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
                         super::admission_journal::begin_pass_transaction(holder, deadline).await?;

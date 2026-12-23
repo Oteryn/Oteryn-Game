@@ -1,4 +1,4 @@
-use super::{parse, phase};
+use super::{parse, phase, validate_registry};
 use serde_json::{Value, json};
 
 fn row(key: &str, trigger: &str) -> Value {
@@ -94,6 +94,12 @@ fn storage_branches_share_a_selector_only_when_declared_and_disjoint() -> Result
     };
     assert!(exclusive(true)?);
     assert!(!exclusive(false)?);
-    assert!(!accepted(&pair(true, 0)));
+    // One document may hold both rows; the registry refuses two that can match the same stage.
+    let registered = |minimum| -> Result<Result<(), String>, String> {
+        let rows = json!({"schema": 1, "callbacks": pair(true, minimum)});
+        Ok(validate_registry(&parse(&rows.to_string())?))
+    };
+    registered(1)??;
+    assert!(registered(0)?.is_err_and(|error| error.contains("duplicate callback selector")));
     Ok(())
 }

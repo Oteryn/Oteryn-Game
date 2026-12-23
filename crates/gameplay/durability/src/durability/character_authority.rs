@@ -349,7 +349,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
         self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_read_as_task(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -431,7 +431,7 @@ impl DurabilityRoot {
         };
         let read = self
             .try_issue_tagged_semantic_pass(tag)?
-            .run(move |holder, deadline| {
+            .run_read_as_task(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = if observation {
                         let mut tx =
