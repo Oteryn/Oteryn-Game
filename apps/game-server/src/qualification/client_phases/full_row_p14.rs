@@ -129,7 +129,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let ended = match client.service_liveness(Duration::from_secs(5)).await {
+    // The dev client wraps a failure in its operation context; judge the session error inside.
+    let ended = match client
+        .service_liveness(Duration::from_secs(5))
+        .await
+        .map_err(|error| match error {
+            DevClientError::Context { source, .. } => *source,
+            error => error,
+        }) {
         Err(DevClientError::Session(error)) => {
             let observed = error.to_string();
             if !observed.starts_with("transport I/O failed: ") {
