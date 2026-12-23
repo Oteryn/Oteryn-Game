@@ -21,7 +21,8 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// One Market command, repeated while the server answers with its retryable code 15.
+/// One Market command; a read or a cancel is repeated while the server answers with its retryable
+/// code 15. A create is sent once: a timed out commit also answers 15.
 async fn command(
     client: &mut DevClientSession,
     request: MarketRequest,
@@ -29,7 +30,7 @@ async fn command(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         let (reply, bytes) = send(client, request).await?;
-        if reply.code != 15 || tokio::time::Instant::now() >= deadline {
+        if reply.code != 15 || request.action == 5 || tokio::time::Instant::now() >= deadline {
             return Ok((reply, bytes));
         }
         client.service_liveness(Duration::from_millis(100)).await?;
