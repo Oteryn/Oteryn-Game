@@ -52,15 +52,16 @@ A burst stops early, with a fixed code, when the result could not mean anything:
 - **Players.** Stages are 1 (smoke check), 10, 20, 50, 100, 200 and 250. Stages from 500 up fail early: one
   Game listener accepts at most 256 connections.
 - **Platform admissions.** `PORTAL_NATIVE_ADMISSION_REQUESTS_PER_MINUTE` covers all players together and
-  is 120 by default. The runner reads it from the running portal. Stage 200 needs a higher value there,
-  which is the owner's decision.
+  is 120 by default. The runner reads it from the running portal. Stage 200 needs a higher value: set
+  `CAPACITY_PLATFORM_ADMISSIONS_PER_MINUTE` (1 to 600). It changes only this disposable stack.
 - **Sign-in.** Platform limits sign-in per source address. All simulated players share one, so requests
   are paced at one per 3.3 s. Four requests per player make 13.2 s each. More than about 130 players
   cannot be prepared this way before the first access token runs out.
 - `CAPACITY_SOURCE_PER_PLAYER=1` gives each player its own address (`X-Forwarded-For`, from the range
   198.18.0.0/15) and drops the pacing. It works only in the burst modes and only if the portal and the
   Gateway of this stack trust the proxy in front of them (`TRUSTED_PROXIES`, `GATEWAY_TRUSTED_PROXIES`).
-  The stack in `full_stack/` does not set these yet. The limits stay as they are.
+  With this variable set, a capacity project trusts its own HTTPS edge and the host side of the Gateway
+  port, and nothing else. The limits stay as they are.
 
 The tool refuses every target that is not the loopback stack it was started with: the origins, the
 project name and the run nonce are checked first.
@@ -73,7 +74,9 @@ project name and the run nonce are checked first.
   same verified archive. No public GHCR package and no new token are needed.
 - That archive holds an old build, and the runner accepts only its two source revisions. It can never
   measure a later fix. To measure a new build, use `FULL_STACK_IMAGES=ghcr` with both images pinned by
-  digest (`FULL_STACK_GAME_IMAGE` and `FULL_STACK_PORTAL_IMAGE`, each ending in `@sha256:...`).
+  digest (`FULL_STACK_GAME_IMAGE` and `FULL_STACK_PORTAL_IMAGE`, each ending in `@sha256:...`), or run
+  `full_stack/docker.sh build` here and set `CAPACITY_LOCAL_BUILD=1`, `FULL_STACK_PREBUILT=1`,
+  `GAME_SOURCE_SHA` and `GAME_PLATFORM_REF`. The runner checks both revision labels.
 - The only Rust target compiled here is the headless client example; neither runtime is rebuilt. Both
   databases are disposable and belong to the project.
 - Provisioning uses the existing Platform and Game operator authority. Fixture bootstraps are serial,

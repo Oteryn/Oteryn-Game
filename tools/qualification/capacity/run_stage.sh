@@ -19,11 +19,20 @@ if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
   [[ "${FULL_STACK_PORTAL_IMAGE:-}" =~ @sha256:[0-9a-f]{64}$ ]]
 else
   [[ "${FULL_STACK_PREBUILT:-0}" == 1 && -z "${FULL_STACK_IMAGES:-}" ]]
+fi
+revision() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1"; }
+if [[ "${CAPACITY_LOCAL_BUILD:-0}" == 1 && "${FULL_STACK_IMAGES:-}" != ghcr ]]; then
+  # Both images come from `docker.sh build` on this machine, at the exact revisions named here.
+  [[ "${GAME_SOURCE_SHA:?set exact Game source SHA}" =~ ^[0-9a-f]{40}$ &&
+     "${GAME_PLATFORM_REF:?set exact Platform source SHA}" =~ ^[0-9a-f]{40}$ ]]
+  [[ "$(revision "oteryn-full-stack-game:$GAME_SOURCE_SHA")" == "$GAME_SOURCE_SHA" &&
+     "$(revision "oteryn-full-stack-portal:$GAME_PLATFORM_REF")" == "$GAME_PLATFORM_REF" ]] ||
+    { echo 'Locally built images do not match the named revisions' >&2; exit 1; }
+elif [[ "${FULL_STACK_IMAGES:-}" != ghcr ]]; then
   archive="${CAPACITY_IMAGE_ARCHIVE:?set verified original Actions image archive path}"
   expected_archive=c077e9b3acca2d3ed4e368d6c818fd5fc7d87ec7ac37ce0452015e09e351e447
   actual_archive="$(sha256sum -- "$archive")"
   [[ "${actual_archive%% *}" == "$expected_archive" ]] || { echo 'Unexpected image archive digest' >&2; exit 1; }
-  revision() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1"; }
   game_revision="${GAME_SOURCE_SHA:?set exact Game source SHA}"
   platform_revision="${GAME_PLATFORM_REF:?set exact Platform source SHA}"
   [[ "$game_revision" == ca4a171c35e4e3715a3048a95e7ea4a5ac605b92 &&
