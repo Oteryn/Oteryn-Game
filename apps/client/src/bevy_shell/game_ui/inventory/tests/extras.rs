@@ -228,13 +228,42 @@ fn item_menu_stow_and_loot_choices_send_the_window_commands() -> TestResult {
         };
         assert_eq!(command.intent.action, expected);
         assert!(commands.try_recv().is_err());
+        // Away from a locker the server refuses; the stash window is closed, so say it on screen.
+        outbox.bevy_stash_result(&oteryn_client_runtime::stash::StashResponse {
+            status: CommandStatus::Accepted,
+            reply: stash::StashReply {
+                outcome: stash::StashOutcome::NoLocker,
+                stowed_quantity: 0,
+                transaction: None,
+                page: 0,
+                has_more: false,
+                rows: vec![],
+            },
+        });
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        assert!(!link.stash_panel().open);
+        assert_eq!(
+            link.world_context_feedback().as_deref(),
+            Some("You can't use stash right now.")
+        );
     }
 
     let (owner, mut commands, outbox, item, _) = fixture()?;
     outbox.bevy_quick_loot_selected(true);
     filters(&outbox, &[42])?;
     while commands.try_recv().is_ok() {}
-    choose(Control::LootList(item), &owner, &mut InventoryUi::default());
+    // A row that offered to add it no longer holds.
+    choose(
+        Control::LootList(item, false),
+        &owner,
+        &mut InventoryUi::default(),
+    );
+    assert!(commands.try_recv().is_err());
+    choose(
+        Control::LootList(item, true),
+        &owner,
+        &mut InventoryUi::default(),
+    );
     assert!(matches!(
         commands.try_recv()?,
         PlayCommand::ServerMechanic(_)
@@ -259,7 +288,8 @@ fn item_menu_container_stow_keeps_the_confirmation_and_hidden_choices_send_nothi
         Control::Stow(item),
         Control::StowMatching(item),
         Control::StowContents(backpack),
-        Control::LootList(item),
+        Control::LootList(item, false),
+        Control::LootList(item, true),
         Control::Cyclopedia(item),
         Control::Proficiency(item),
     ] {

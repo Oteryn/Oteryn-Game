@@ -132,7 +132,7 @@ pub(super) fn menu_entries(
         } else {
             "Add to Loot List"
         };
-        entries.push((popup::Item::entry(caption), Control::LootList(slot)));
+        entries.push((popup::Item::entry(caption), Control::LootList(slot, listed)));
     }
     if more.stow {
         entries.push((popup::Item::entry("Stow"), Control::Stow(slot)));
@@ -181,7 +181,7 @@ pub(super) fn context(
                     Control::Write(_)
                         | Control::Timed(_)
                         | Control::QuickLoot(_)
-                        | Control::LootList(_)
+                        | Control::LootList(..)
                         | Control::Stow(_)
                         | Control::StowMatching(_)
                         | Control::StowContents(_)

@@ -200,8 +200,8 @@ enum Control {
     Stow(Slot),
     StowMatching(Slot),
     StowContents(Slot),
-    /// Add the item to the active Loot List, or remove it.
-    LootList(Slot),
+    /// Add the item to the active Loot List, or remove it when the row found it listed.
+    LootList(Slot, bool),
     Cyclopedia(Slot),
     Proficiency(Slot),
     Up {

@@ -25,6 +25,61 @@ fn same_party_view(panel: &PartyPanel, expected: &PartyPanel) -> bool {
         && panel.chat_selected == expected.chat_selected
 }
 
+/// Whether the party still admits a menu row offered on `expected`. Members move, get hurt and
+/// spend mana all the time, so only what the row itself names has to be unchanged.
+#[cfg(bevy_shell)]
+fn menu_row_holds(
+    panel: &PartyPanel,
+    expected: &PartyPanel,
+    intent: &oteryn_client_ui::party::Intent,
+    handle: Option<u64>,
+) -> bool {
+    use oteryn_client_ui::party::Intent;
+    if !panel.selected
+        || panel.busy()
+        || panel.own_character_name != expected.own_character_name
+    {
+        return false;
+    }
+    let (Some(state), Some(offered)) = (&panel.state, &expected.state) else {
+        return false;
+    };
+    match intent {
+        Intent::Join => offered
+            .invitations
+            .iter()
+            .find(|entry| Some(entry.handle) == handle)
+            .is_some_and(|offer| {
+                state
+                    .invitations
+                    .iter()
+                    .any(|entry| entry.handle == offer.handle && entry.name == offer.name)
+            }),
+        Intent::PassLeadership => {
+            panel.is_leader()
+                && offered
+                    .members
+                    .iter()
+                    .find(|entry| Some(entry.handle) == handle)
+                    .is_some_and(|offer| {
+                        state.members.iter().any(|entry| {
+                            entry.handle == offer.handle
+                                && entry.name == offer.name
+                                && !entry.leader
+                        })
+                    })
+        }
+        Intent::Revoke(entity) => panel.can_revoke(*entity),
+        Intent::Leave => !state.members.is_empty(),
+        Intent::ToggleSharedExperience => {
+            panel.is_leader()
+                && panel.chat_selected
+                && state.shared_xp_enabled == offered.shared_xp_enabled
+        }
+        _ => false,
+    }
+}
+
 impl PlayLink {
     #[must_use]
     pub fn party_is_open(&self) -> bool {
@@ -107,7 +162,8 @@ impl PlayLink {
     }
 
     /// A context menu choice on the party view it was offered on. `handle` is the invitation
-    /// to join or the member to lead. The Party List opens to show the answer, as for Invite.
+    /// to join or the member to lead. The Party List opens to show the answer, as for Invite,
+    /// or the current party when the row no longer holds.
     #[cfg(bevy_shell)]
     pub(crate) fn party_menu_request(
         &self,
@@ -117,23 +173,21 @@ impl PlayLink {
     ) -> bool {
         use oteryn_client_ui::party::Intent;
         let mut mailbox = lock(&self.mailbox);
-        if !same_party_view(&mailbox.party, expected) {
-            return false;
+        let holds = menu_row_holds(&mailbox.party, expected, &intent, handle);
+        if holds {
+            match intent {
+                Intent::Join => mailbox.party.selected_invitation = handle,
+                Intent::PassLeadership => mailbox.party.selected_member = handle,
+                _ => {}
+            }
         }
-        match intent {
-            Intent::Join => mailbox.party.selected_invitation = handle,
-            Intent::PassLeadership => mailbox.party.selected_member = handle,
-            _ => {}
-        }
-        if !super::protocol::submit(&mut mailbox, &self.commands, intent) {
-            return false;
-        }
-        if !mailbox.party.open {
+        let sent = holds && super::protocol::submit(&mut mailbox, &self.commands, intent);
+        if mailbox.party.selected && !mailbox.party.open {
             mailbox.party.open = true;
             drop(mailbox);
             self.start_party_refresh();
         }
-        true
+        sent
     }
 }
 #[cfg(bevy_shell)]

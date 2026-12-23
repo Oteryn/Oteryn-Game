@@ -38,6 +38,7 @@ Scenarios and `--no-gui` are the client's diagnostic mode. Every desktop build h
 
 ```sh
 tools/qualification/full_stack/client/image/build.sh target/release/oteryn-client oteryn-client-check:local
+mkdir -p out
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD/account.json:/run/secrets/account.json:ro" -v "$PWD/out:/out" \
   oteryn-client-check:local walk

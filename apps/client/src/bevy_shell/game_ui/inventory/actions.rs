@@ -322,8 +322,9 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             }
             ui.menu = None;
         }
-        Control::LootList(slot) => {
+        Control::LootList(slot, offered) => {
             if let Some((mode, listed)) = ItemExtras::of(slot, owner).loot
+                && listed == offered
                 && let Some(item) = slot.current_item(owner)
                 && let Some(play) = &owner.play
             {

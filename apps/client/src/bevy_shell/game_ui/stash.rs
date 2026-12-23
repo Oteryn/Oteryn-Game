@@ -281,6 +281,20 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                     play.link
                         .stash_stow_bound(panel, Intent::StowMatching(handle), stackable);
                 }
+                // The prompt option needs the server's quote, so ask for it first.
+                Kind::StowContents
+                    if container
+                        && panel.container_selected
+                        && owner.settings.preferences.gameplay.confirm_stow_container =>
+                {
+                    play.link.stash_container_request(
+                        panel,
+                        ContainerRequest::Preview {
+                            source: handle,
+                            recursive: true,
+                        },
+                    );
+                }
                 Kind::StowContents if container => {
                     play.link
                         .stash_request_bound(panel, Intent::StowContents(handle));
@@ -529,9 +543,22 @@ fn amount_key(state: &mut State, key: KeyCode) {
         _ => return,
     };
 }
-/// With the stow prompt off, confirms the quote for the preview this window asked for. Any
-/// other state, a closed window or a new session drops the request.
+/// With the stow prompt off, confirms the quote for the preview this window or an item menu
+/// asked for. Any other state, a closed window or a new session drops the request.
 fn auto_confirm(owner: &HostOwner, state: &mut State, panel: &mut Option<StashPanel>) {
+    // An item menu asks without this window; the option counts when its preview first shows.
+    if let Some(ContainerStow::Previewing {
+        source,
+        show_quote: true,
+    }) = panel.as_ref().map(|panel| panel.container_stow)
+        && state.auto_confirm.is_none()
+        && state.generation == owner.generation()
+        && !owner.settings.preferences.gameplay.confirm_stow_container
+        && state.panel.as_ref().map(|shown| shown.container_stow)
+            != panel.as_ref().map(|panel| panel.container_stow)
+    {
+        state.auto_confirm = Some(source);
+    }
     let Some(source) = state.auto_confirm else {
         return;
     };

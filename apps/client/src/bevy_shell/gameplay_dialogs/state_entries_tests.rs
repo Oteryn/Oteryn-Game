@@ -269,6 +269,37 @@ fn leader_menus_revoke_pass_leave_and_share() -> Result {
 }
 
 #[test]
+fn party_row_survives_other_changes_and_a_stale_one_shows_the_party() -> Result {
+    let members = |others: &[(u64, &str)]| {
+        let mut members = vec![entry(1, "Self", true, 0)];
+        members.extend(others.iter().map(|(id, name)| entry(*id, name, false, 0)));
+        members
+    };
+    let friend = (2, "Friend");
+    for (now, holds) in [
+        (vec![friend, (3, "Third")], true),
+        (vec![(3, "Third")], false),
+        (vec![(2, "Other")], false),
+    ] {
+        let (mut app, mut commands, events) = app()?;
+        load_party(&app, &mut commands, &events, members(&[friend]), vec![])?;
+        open(&mut app, OTHER);
+        load_party(&app, &mut commands, &events, members(&now), vec![])?;
+        choose(&mut app, "Pass leadership to Friend")?;
+        if holds {
+            assert_eq!(
+                party_intent(&mut commands, &events)?,
+                party::PartyIntent::PassLeadership(2)
+            );
+        } else {
+            assert!(commands.try_recv().is_err());
+        }
+        assert!(link(&app)?.party_panel().open, "the Party List shows why");
+    }
+    Ok(())
+}
+
+#[test]
 fn player_menu_offers_private_chat_only_to_an_own_channel() -> Result {
     use oteryn_client_runtime::chat_private_channel::PrivateChannelIntent;
     let (mut app, _commands, _events) = app()?;
