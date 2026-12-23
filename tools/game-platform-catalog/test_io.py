@@ -574,6 +574,59 @@ class PublicProfileRejectionTests(unittest.TestCase):
             "authority_epoch",
         )
 
+    def test_spell_payload_is_exact_and_bounded(self):
+        data = {
+            "payload_revision": 1,
+            "definition_revision": "spell-p2-r20",
+            "name": "Light Healing",
+            "carrier": "instant",
+            "words": "exura",
+            "vocations": ["druid", "paladin"],
+            "level": 8,
+            "premium": False,
+            "wheel_unlock": False,
+            "mana": 20,
+            "soul": 0,
+            "cooldown_ms": 1000,
+            "groups": [{"group": "healing", "cooldown_ms": 1000}],
+        }
+        source = load_json_file(HERE / "fixtures/supported-native-input.json")
+        source["entities"].append(
+            {
+                "type": "spell",
+                "content_key": "oteryn:spell.light_healing",
+                "capability_id": "spell",
+                "data": data,
+            }
+        )
+        for manifest, field, value in (
+            ("capability_manifest", "support", "supported"),
+            ("completeness_manifest", "state", "complete"),
+        ):
+            for row in source[manifest]:
+                if row["capability_id"] == "spell":
+                    row[field] = value
+        verify_snapshot(build_snapshot(source))
+
+        rune = dict(data, carrier="rune", magic_level=4)
+        del rune["words"], rune["mana"]
+        for name, bad in (
+            ("unknown field", dict(data, formula="x")),
+            ("missing level", {k: v for k, v in data.items() if k != "level"}),
+            ("rune with words", dict(rune, words="exura")),
+            ("instant with magic level", dict(data, magic_level=1)),
+            ("unsorted vocations", dict(data, vocations=["paladin", "druid"])),
+            ("no vocation", dict(data, vocations=[])),
+            ("repeated group", dict(data, groups=data["groups"] * 2)),
+            ("negative mana", dict(data, mana=-1)),
+            ("premium text", dict(data, premium="false")),
+        ):
+            with self.subTest(name), self.assertRaises(CatalogValidationError):
+                source["entities"][-1]["data"] = bad
+                build_snapshot(source)
+        source["entities"][-1]["data"] = rune
+        verify_snapshot(build_snapshot(source))
+
     def test_testing_epoch_changes_only_the_epoch_and_ids(self):
         source = load_json_file(HERE / "fixtures/supported-native-input.json")
         offline = build_snapshot(source)

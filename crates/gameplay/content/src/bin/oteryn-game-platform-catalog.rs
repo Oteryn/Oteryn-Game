@@ -1,6 +1,6 @@
 //! Offline catalogue adapter; producer.py owns validation, canonicalization and digests.
 use oteryn_gameplay_content::content::{
-    capture_world_project, npc_catalogue_preproduction_limits, public_content_view,
+    capture_world_project, npc_catalogue_preproduction_limits, public_content_view_with_spells,
 };
 use std::{io::Write, path::Path};
 
@@ -22,7 +22,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(Path::new("."));
     let basename = root.file_name().ok_or("project root basename absent")?;
     let project = capture_world_project(parent, basename, npc_catalogue_preproduction_limits())?;
-    let view = public_content_view(&project)?;
+    let spells = parent.join("abilities/definitions");
+    let view = public_content_view_with_spells(
+        &project,
+        &std::fs::read(spells.join("player-spells.json"))?,
+        &std::fs::read(spells.join("player-spell-selection.json"))?,
+    )?;
     let value = if revision == "--inventory" {
         serde_json::to_value(view.field_fingerprints())?
     } else {

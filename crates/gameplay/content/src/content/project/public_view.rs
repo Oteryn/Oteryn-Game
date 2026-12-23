@@ -1,6 +1,7 @@
 //! Read-only public projection of the exact graph admitted by the server's CONTENT loader.
 //! No donor documents, migration shards or display names are parsed as native authority.
 use super::*;
+use crate::content::spell_data::{ManaCost, executable_catalog};
 use crate::content::{
     REFERENCE_ITEM_MAX_NAME_BYTES, REFERENCE_LOOT_PROBABILITY_PPM_SCALE, ReferenceItemField,
 };
@@ -225,8 +226,103 @@ impl PublicContentView {
 fn is_catalogue_entity(row: &Value) -> bool {
     matches!(
         row["capability_id"].as_str(),
-        Some("item" | "creature" | "npc")
+        Some("item" | "creature" | "npc" | "spell")
     )
+}
+
+/// `candidate:spell/rune/x` is published as `oteryn:spell.rune.x`; the v1 key has no `/`.
+fn spell_wire_key(key: &str) -> Option<String> {
+    let slug = key.strip_prefix("candidate:spell/")?;
+    Some(format!("oteryn:spell.{}", slug.replace('/', "."))).filter(|key| wire_key(key))
+}
+
+/// The spells a player can cast, as the server's cast book admits them (export contract §16).
+/// An identity whose words select another spell is not castable and is not a source record.
+/// The flag reports a castable spell which v1 cannot carry.
+fn public_spell_rows(catalog: &[u8], selection: &[u8]) -> Result<(Vec<Value>, bool), ProjectError> {
+    use sha2::{Digest, Sha256};
+    const REFUSED: ProjectError =
+        ProjectError::InvalidProject("public view player spell catalogue refused");
+    let hex = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    let catalog = executable_catalog::compile(catalog, &hex(catalog)).map_err(|_| REFUSED)?;
+    let selections =
+        executable_catalog::compile_source_selection(selection, &hex(selection), &catalog)
+            .map_err(|_| REFUSED)?;
+    let book = catalog
+        .clone()
+        .into_spell_book_with_selections(&selections)
+        .map_err(|_| REFUSED)?;
+    let headers: BTreeMap<_, _> = catalog
+        .entries
+        .iter()
+        .map(|entry| (entry.header.identity.key.as_str(), &entry.header))
+        .collect();
+    let mut rows = Vec::new();
+    let mut omitted = false;
+    for (index, spell) in book.spells.iter().enumerate() {
+        if book.inactive_aliases.contains(&index) {
+            continue;
+        }
+        let header = *headers.get(spell.key.as_str()).ok_or(REFUSED)?;
+        let Some(key) = spell_wire_key(&spell.key).filter(|_| {
+            wire_revision(&header.identity.revision)
+                && wire_source_text(&header.name)
+                && header.words.as_deref().is_none_or(wire_source_text)
+                && header
+                    .groups
+                    .iter()
+                    .all(|group| wire_source_text(&group.group))
+        }) else {
+            omitted = true;
+            continue;
+        };
+        let mut vocations = header.requirements.vocations.clone();
+        vocations.sort();
+        vocations.dedup();
+        let groups: Vec<_> = header
+            .groups
+            .iter()
+            .map(|group| json!({"group":group.group,"cooldown_ms":group.cooldown_ms}))
+            .collect();
+        let mut data = json!({
+            "payload_revision":1,"definition_revision":header.identity.revision,
+            "name":header.name,"carrier":header.carrier,"vocations":vocations,
+            "level":spell.level,"premium":spell.premium,
+            "wheel_unlock":header.requirements.wheel_unlock == Some(true),
+            "soul":spell.soul,"cooldown_ms":header.cooldown_ms,"groups":groups,
+        });
+        match &spell.carrier {
+            crate::content::spell_data::Carrier::Instant { words, .. } => {
+                data["words"] = json!(words);
+            }
+            crate::content::spell_data::Carrier::Rune { magic_level, .. } => {
+                data["magic_level"] = json!(magic_level);
+            }
+        }
+        // A cost taken from the summoned or convinced creature has no single public value.
+        let creature_priced = header
+            .execution
+            .native_behavior
+            .as_ref()
+            .is_some_and(|behavior| {
+                behavior.parameters["mana"]["source"] == "creature_type_mana_cost"
+            });
+        if !creature_priced {
+            // A percentage cost is not in this payload revision.
+            let ManaCost::Fixed(mana) = spell.mana else {
+                omitted = true;
+                continue;
+            };
+            data["mana"] = json!(mana);
+        }
+        rows.push(json!({"type":"spell","content_key":key,"capability_id":"spell","data":data}));
+    }
+    Ok((rows, omitted))
 }
 
 fn wire_row_bytes(row: &Value) -> Result<usize, ProjectError> {
@@ -324,6 +420,25 @@ fn omit_ambiguous_rows(
 /// Consume an already validated immutable WorldProject. The server and tools share
 /// capture_world_project / ProjectSnapshot::parse; there is deliberately no JSON input here.
 pub fn public_content_view(project: &WorldProject) -> Result<PublicContentView, ProjectError> {
+    project_view(project, Vec::new(), false)
+}
+
+/// [`public_content_view`] plus the player spells, which are admitted outside the WorldProject
+/// by the executable spell catalogue compiler and its pinned source selection.
+pub fn public_content_view_with_spells(
+    project: &WorldProject,
+    catalog: &[u8],
+    selection: &[u8],
+) -> Result<PublicContentView, ProjectError> {
+    let (spells, omitted) = public_spell_rows(catalog, selection)?;
+    project_view(project, spells, omitted)
+}
+
+fn project_view(
+    project: &WorldProject,
+    spells: Vec<Value>,
+    spells_omitted: bool,
+) -> Result<PublicContentView, ProjectError> {
     let mut view = PublicContentView {
         entities: Vec::new(),
         relations: Vec::new(),
@@ -547,6 +662,10 @@ pub fn public_content_view(project: &WorldProject) -> Result<PublicContentView, 
                 "outside the closed v1 public capability vocabulary"
             },
         });
+    }
+    view.entities.extend(spells);
+    if spells_omitted {
+        view.incomplete.insert("spell");
     }
     let ambiguous = omit_ambiguous_rows(&mut view.entities, "content_key", &mut view.incomplete);
     let mut outside_wire = BTreeSet::new();
@@ -1428,6 +1547,81 @@ mod tests {
                 Ok(())
             },
         )
+    }
+
+    #[test]
+    fn player_spells_publish_the_castable_book_only() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> TestResult {
+                const CATALOG: &[u8] = include_bytes!(
+                    "../../../../../../content/abilities/definitions/player-spells.json"
+                );
+                const SELECTION: &[u8] = include_bytes!(
+                    "../../../../../../content/abilities/definitions/player-spell-selection.json"
+                );
+                let project = project_for_projection_test()?;
+                let view = public_content_view_with_spells(&project, CATALOG, SELECTION)?;
+                let input = view.preproduction_input(
+                    "0123456789abcdef0123456789abcdef01234567",
+                    "2026-01-01T00:00:00Z",
+                );
+                let spells: BTreeMap<_, _> = input["entities"]
+                    .as_array()
+                    .ok_or("entities")?
+                    .iter()
+                    .filter(|row| row["capability_id"] == "spell")
+                    .filter_map(|row| Some((row["content_key"].as_str()?, &row["data"])))
+                    .collect();
+
+                // One spell for each spoken incantation and each rune.
+                let source: Value = serde_json::from_slice(CATALOG)?;
+                let bundles = source["bundles"].as_array().ok_or("bundles")?;
+                let mut words = BTreeSet::new();
+                let mut runes = 0;
+                for bundle in bundles {
+                    match bundle["bundle"]["spell"]["words"].as_str() {
+                        Some(text) => {
+                            words.insert(text.to_ascii_lowercase());
+                        }
+                        None => runes += 1,
+                    }
+                }
+                assert_eq!(spells.len(), words.len() + runes);
+                assert!(!spells.contains_key("oteryn:spell.summon_druid_familiar"));
+                assert!(spells.contains_key("oteryn:spell.druid_familiar"));
+
+                let rune = spells
+                    .get("oteryn:spell.rune.animate_dead_rune")
+                    .ok_or("rune")?;
+                assert_eq!(rune["carrier"], "rune");
+                assert!(rune.get("words").is_none() && rune["magic_level"].is_u64());
+                let party = spells.get("oteryn:spell.heal_party").ok_or("party")?;
+                assert!(party["mana"].as_u64().is_some_and(|mana| mana > 0));
+                let summon = spells.get("oteryn:spell.summon_creature").ok_or("summon")?;
+                assert!(summon.get("mana").is_none());
+
+                assert!(
+                    input["completeness_manifest"]
+                        .as_array()
+                        .ok_or("completeness")?
+                        .iter()
+                        .any(|row| row["capability_id"] == "spell" && row["state"] == "complete")
+                );
+                let production = view.native_input(
+                    "0123456789abcdef0123456789abcdef01234567",
+                    "2026-01-01T00:00:00Z",
+                );
+                assert_eq!(production["entities"], json!([]));
+
+                // A catalogue which its source selection does not pin is refused.
+                let mut altered = CATALOG.to_vec();
+                altered.push(b'\n');
+                assert!(public_content_view_with_spells(&project, &altered, SELECTION).is_err());
+                Ok(())
+            })?
+            .join()
+            .map_err(|_| "spell projection thread panicked")?
     }
 
     #[test]
