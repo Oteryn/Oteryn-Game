@@ -317,7 +317,7 @@ node_boot_groups="${NODE_BOOT_E2E_ONLY:-}"
 node_boot_groups=${node_boot_groups//[[:space:]]/}
 # The Open PvP World is a second full node on the same runner. Start it only for a
 # selection with a row that connects to it: the mp, f5, f6, f7cont and p16 groups,
-# S02.full, P12c.full or C20c.client.
+# S02.full, P12c.full, C20c.client or S08.client.
 node_boot_needs_pvp_world() {
   local group row
   [[ -n "$node_boot_groups" ]] || return 0
@@ -325,7 +325,7 @@ node_boot_needs_pvp_world() {
     case "$group" in
       c19a|core|creature_sweep|f4|f7add|f7clock|f7forge|f7run|interaction_sweep|npc_sweep|quest_sweep) ;;
       rows)
-        for row in S02.full P12c.full C20c.client; do
+        for row in S02.full P12c.full C20c.client S08.client; do
           [[ "$(NODE_BOOT_E2E_ONLY="$node_boot_groups" python3 \
             "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" "$row")" == 0 ]] || return 0
         done ;;

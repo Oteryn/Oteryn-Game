@@ -46,6 +46,14 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // Expert modes exist only in an Open PvP World (gameplay_transport/pvp_expert.rs).
+    let opened = pvp_fixture::PvpWorld::prepared(
+        clients,
+        "S08",
+        &[pvp_fixture::ADVENTURER, pvp_fixture::KILLER],
+    )
+    .await?;
+    let clients = &opened.clients(clients);
     let mut victim = connect_character(clients, 0x67, 0).await?;
     let mut attacker = connect_character(clients, 0x68, 1).await?;
     let open = |at: TilePos| {
@@ -172,6 +180,8 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
     if icon.skull != 3 {
         return Err(format!("step=skull attacker skull {} is not white", icon.skull).into());
     }
+    // A level 100 attacker must not kill the victim during the pz lock wait below.
+    attacker.session_mut().attack_target(None).await?;
     let expected = format!(
         "identity={}\ngeneration={}\nskull={}\n",
         attacker_ref
