@@ -4,6 +4,13 @@ use crate::durability::world_event::vintage::{self, Action, Handover, Source};
 use crate::gameplay_transport::world_map::MapObjectTarget;
 use crate::map::view::MapFacts;
 
+/// Test builds print which precondition refused the vintage write.
+fn vintage_refused(_line: u32) -> bool {
+    #[cfg(test)]
+    eprintln!("diag vintage refused line={_line}");
+    false
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_vintage_mould(
         &self,
@@ -14,6 +21,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         selected_item: Option<[u8; 16]>,
     ) -> Option<UseOutcome> {
         let at = target.pos;
+        #[cfg(test)]
+        eprintln!(
+            "diag vintage_mould at={},{},{} ordinal={} selected_item={}",
+            at.x,
+            at.y,
+            at.floor,
+            target.ordinal,
+            selected_item.is_some()
+        );
         let z = u16::from(at.floor.unsigned_abs());
         if !vintage::mould(at.x, at.y, z) {
             return None;
@@ -147,24 +163,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         let session = command.game_session_id();
         let Some(catalogue) = &self.quest_catalogue else {
-            return false;
+            return vintage_refused(line!());
         };
         let Ok(Some(first)) = self.current_quest_fence(session).await else {
-            return false;
+            return vintage_refused(line!());
         };
         let mut slot = self.revision_sequencer.acquire(first.character_id).await;
         let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-            return false;
+            return vintage_refused(line!());
         };
         if first.item_fence() != fence.item_fence()
             || item_fence.is_some_and(|item| item != fence.item_fence())
         {
-            return false;
+            return vintage_refused(line!());
         }
         let world = {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return false;
+                return vintage_refused(line!());
             };
             if runtime.read_actor_position(actor) != Ok(expected)
                 || states.is_dead(actor)
@@ -180,7 +196,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             && lease.generation() == fence.character_lease_generation
                     })
             {
-                return false;
+                return vintage_refused(line!());
             }
             let pin = runtime.content_pin();
             QuestWorldContext {
@@ -210,6 +226,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         drop(slot);
+        #[cfg(test)]
+        eprintln!("diag vintage commit={result:?}");
         let committed = matches!(
             result,
             Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_))
