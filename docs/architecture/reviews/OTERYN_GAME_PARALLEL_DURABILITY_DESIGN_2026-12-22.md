@@ -911,6 +911,10 @@ the trust lock alone.
 - The relation locks of the evidence tables stay `EXCLUSIVE` until stage 4. They also keep out writers that
   did not get row locks: the assignment owner, the readiness publication, the offline world rebind and the
   transfers of houses and activities. Stage 4 has to convert or gate them.
+- The raid scheduler still takes the World lock at the start of its pass. Its pass reads the guard table
+  `FOR SHARE`, which waits for every login's `EXCLUSIVE` lock on that table. Without the early World lock it
+  could hold the guard rows and wait for the World, while an operation that holds the evidence relations waits
+  for the guard: a deadlock. Shorten that lock in stage 4, together with the relation locks (decided 2026-12-23).
 - The reconnect still takes the registration row `FOR UPDATE`. With several write connections each reconnect
   would stop the logins for one short pass. Convert it before stage 5.
 - Recovery trust is still read by each reconnect. Two answers can arrive in the wrong order; the older one is
