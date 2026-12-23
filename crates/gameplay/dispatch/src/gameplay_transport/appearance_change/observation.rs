@@ -122,15 +122,12 @@ async fn observe_with_policy(
     super::super::within_operation(deadline, read)
         .await
         .unwrap_or_else(|_| {
-            // One read that held most of the window is a storage failure. A periodic pass
-            // whose reads each ended, but not all in time, observed nothing yet: the last
-            // sent state stays and the next refresh reads again.
             let progressing = periodic
-                && read_started.lock().ok().and_then(|started| *started).is_some_and(
-                    |started: tokio::time::Instant| {
-                        started.elapsed() < deadline.saturating_duration_since(opened) / 2
-                    },
-                );
+                && read_started
+                    .lock()
+                    .ok()
+                    .and_then(|started| *started)
+                    .is_some_and(|started| reads_progressed(opened, deadline, started));
             Err(unfinished
                 .lock()
                 .ok()
@@ -141,6 +138,17 @@ async fn observe_with_policy(
                     ObservationError::Unavailable
                 }))
         })
+}
+
+/// Whether the read in flight at the end of the window began in its second half. One read that
+/// held most of the window is a storage failure. A periodic pass whose reads each ended, but not
+/// all in time, observed nothing yet: the last sent state stays and the next refresh reads again.
+fn reads_progressed(
+    opened: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+    started: tokio::time::Instant,
+) -> bool {
+    deadline.saturating_duration_since(started) < deadline.saturating_duration_since(opened) / 2
 }
 
 #[allow(
@@ -891,6 +899,16 @@ mod tests {
     use crate::spell::Vocation;
     use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
     use crate::spell::combat_batch::{AvatarState, OwnerCombatChange};
+
+    #[test]
+    fn only_a_read_that_held_most_of_the_window_is_a_storage_failure() {
+        let opened = tokio::time::Instant::now();
+        let window = super::super::super::COMMAND_HOLDER_WINDOW;
+        let deadline = opened + window;
+        assert!(!reads_progressed(opened, deadline, opened));
+        assert!(!reads_progressed(opened, deadline, opened + window / 2));
+        assert!(reads_progressed(opened, deadline, opened + window * 3 / 4));
+    }
 
     #[test]
     fn a_cast_avatar_shows_its_pinned_outfit_to_observers() -> Result<(), String> {

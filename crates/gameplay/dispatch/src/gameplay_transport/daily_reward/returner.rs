@@ -1,3 +1,4 @@
+use super::super::{AdmissionRefusal, AdmissionRetryBudget, operator_event};
 use super::*;
 use crate::durability::daily_reward_delivery::ReturnerOutcome;
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -22,7 +23,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let fence = command.item_fence?;
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let budget = AdmissionRetryBudget::for_command(self.root);
         loop {
             let permit = self.optional_spell_lane_permit().await?;
             {
@@ -60,7 +61,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(ReturnerOutcome::Claim(reply)) => reply.encode().ok(),
                 Err(DailyRewardClaimError::AuthorityRejected) => fail(7),
                 Err(error) => {
-                    super::operator_event(&format!(
+                    operator_event(&format!(
                         "event=daily_reward_refused phase=returner error={error:?} command_id={}",
                         command.command_id,
                     ));
@@ -70,7 +71,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if matches!(&error, DailyRewardClaimError::Durability(error)
                         if error.is_holder_unavailable())
                         && budget
-                            .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
                             .await
                     {
                         continue;
