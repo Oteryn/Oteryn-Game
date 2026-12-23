@@ -24,8 +24,10 @@ pub async fn run_guild_world_pass(
     world: WorldId,
     cursor: &mut Option<GuildId>,
 ) -> Result<(), GuildError> {
-    root.finish_due_guild_wars(authority, node, world).await?;
     let mut failure = GuildPassFailure::default();
+    if let Err(error) = root.finish_due_guild_wars(authority, node, world).await {
+        failure.keep(error)?;
+    }
     if let Err(error) = run_guild_deadline_pass(root, authority, node, world).await {
         failure.keep(error)?;
     }

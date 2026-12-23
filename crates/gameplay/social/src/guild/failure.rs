@@ -1,5 +1,4 @@
 use super::*;
-use crate::durability::{DurabilityError, SqlxFailureClass};
 use oteryn_error_codes::{FieldValue, Level, Line, emit};
 
 /// The first failure of a pass over many Guilds. One failing Guild is logged and does not hold
@@ -30,7 +29,7 @@ impl GuildPassFailure {
 
     /// Keep an already logged failure of an earlier step.
     pub(super) fn keep(&mut self, error: GuildError) -> Result<(), GuildError> {
-        if ends_pass(&error) {
+        if error.ends_pass() {
             return Err(error);
         }
         self.0.get_or_insert(error);
@@ -42,28 +41,10 @@ impl GuildPassFailure {
     }
 }
 
-fn ends_pass(error: &GuildError) -> bool {
-    matches!(
-        error,
-        GuildError::NotCurrent
-            | GuildError::Unavailable(
-                DurabilityError::Unavailable
-                    | DurabilityError::RootNotReady
-                    | DurabilityError::RootTaskFailed
-                    | DurabilityError::Database(
-                        SqlxFailureClass::Transport
-                            | SqlxFailureClass::Tls
-                            | SqlxFailureClass::Protocol
-                            | SqlxFailureClass::Pool
-                            | SqlxFailureClass::Runtime
-                    )
-            )
-    )
-}
-
 #[cfg(test)]
 #[test]
 fn only_lost_authority_or_database_ends_a_guild_pass() {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
     for error in [
         GuildError::NotCurrent,
         GuildError::Unavailable(DurabilityError::RootNotReady),
