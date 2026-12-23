@@ -82,12 +82,11 @@ async fn send_named(
 ) -> TestResult<oteryn_dev_client::client_runtime::task_board::task_board::full::Reply> {
     oteryn_dev_client::client_runtime::task_board::send_full(client.session_mut(), request)
         .await
-        .map_err(|source| {
+        .map_err(|source| -> Box<dyn std::error::Error> {
             Box::new(RequestError {
                 name,
                 request: format!("{request:?}"),
                 source,
             })
-            .into()
         })
 }
