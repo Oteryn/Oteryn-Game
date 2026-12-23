@@ -17,8 +17,9 @@
 //!    no durable condition of its own; the committed movement and cost are the
 //!    durable state under test.
 //!
-//! This phase never adjusts level, vocation, mana, inventory, position, or the
-//! database.  Speech is the native client command path for parameter spells.
+//! The row's own account is first given a level 12 Levitate build through the
+//! fenced control socket; it never adjusts inventory, position, or the database.
+//! Speech is the native client command path for parameter spells.
 use super::*;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode, DevClientSession};
 use oteryn_protocol_oteryn::{actor_spell_catalog as catalog, logout::LogoutResult};
@@ -68,7 +69,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
-    let mut client = connect_world(clients, 0xb1).await?;
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_M11A_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let client = connect_world(clients, 0xb1).await?;
+    let mut client = provisioning::provision_profile(client, clients, 1, 12, "levitate").await?;
     let levitate = levitate_entry(&mut client)?;
     let player_level = observed_level(&mut client).await?;
     let initial_session = client.join_snapshot().game_session_id;

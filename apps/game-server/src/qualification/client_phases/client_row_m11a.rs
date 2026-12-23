@@ -13,7 +13,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb3).await?;
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_M11A_CLIENT_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let client = connect_world(clients, 0xb3).await?;
+    let mut client = provisioning::provision_profile(client, clients, 1, 12, "levitate").await?;
     let mut captures = Vec::new();
     for (name, words) in [("up", "exani hur up"), ("down", "exani hur down")] {
         client.take_events();
