@@ -1896,7 +1896,7 @@
         }
       ],
       "give": {
-        "item": "oteryn:item.tibia.i9149",
+        "item": "oteryn:item.tibia.i126",
         "count": 1,
         "contents": []
       },
@@ -3762,7 +3762,7 @@
       "requires_premium": true,
       "take": [
         {
-          "item": "oteryn:item.tibia.i9149",
+          "item": "oteryn:item.tibia.i126",
           "count": 1
         }
       ],

@@ -240,7 +240,7 @@ def npc_callbacks():
         (24, 25, "mission8", 4, 5, "Did Theodore accept the cigar?", [], item(895), None, "cigar"),
         (25, 26, "mission9", 0, 1, "Collect warm blood from a freshly slain stalker.", [], item(135), None, None),
         (26, 27, "mission9", 1, 2, "Do you have the stalker blood?", [item(125)], item(135), None, None),
-        (27, 28, "mission9", 2, 3, "Did you collect ink from a fresh quara constrictor?", [item(9149)], None, None, None),
+        (27, 28, "mission9", 2, 3, "Did you collect ink from a fresh quara constrictor?", [item(126)], None, None, None),
         (28, 29, "mission9", 3, 4, "Take this contract to Sam.", [], item(127), None, None),
         (29, 30, "mission9", 4, 5, "Did Sam sign the contract?", [], None, None, "contract"),
         (30, 31, "mission10", 0, 1, "Deliver these confetti cookies to the ten recipients.", [], item(130, 10), None, None),
@@ -348,7 +348,8 @@ def npc_callbacks():
     for stage, species, filled, reply in [
         (3, "slime", 107, "You collect the noxious fumes."),
         (26, "stalker", 125, "You collect a sample of warm blood."),
-        (27, "quara_constrictor", 9149, "You collect the ink."),
+        # 126 is the special flask that does not decay; 9149 decays after 60 s (Crystal 6ebc58a).
+        (27, "quara_constrictor", 126, "You collect the ink."),
     ]:
         add(f"sample-{species}", "sample",
             [state("questline", stage, stage), state(f"sample_{species}", 0, 1)],
