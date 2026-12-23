@@ -171,7 +171,7 @@ impl SlotStore {
         &self,
         context: PreProductionPositionContext,
         wanted: impl Fn(u64) -> bool + Copy,
-    ) -> impl Iterator<Item = usize> + '_ {
+    ) -> impl Iterator<Item = usize> {
         let context = context_key(&context);
         (0..self.chunks.len()).flat_map(move |chunk| {
             let held = self.know(chunk);
