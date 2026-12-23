@@ -1339,7 +1339,7 @@ pub(super) async fn acquire_rune(
         })
         .collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
     let selected = metadata
         .npcs
@@ -2262,7 +2262,7 @@ async fn rat(
     world: &BundleWorld,
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let here = client.world_spatial().actor_position;
     let mut candidates = client
@@ -3454,7 +3454,7 @@ pub(super) async fn wild_rat(
     excluded: &[oteryn_dev_client::EntityRef],
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let start = tile(client.world_spatial().actor_position)?;
     let mut sites: Vec<_> = metadata.spawns.sources.iter()
         .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
@@ -3795,7 +3795,7 @@ async fn companion_owner_death(
     select_monster(client, None).await?;
     let previous_death = recent_player_deaths(client).await?.0.first().cloned();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.dragon")
         .await
         .map_err(|error| {

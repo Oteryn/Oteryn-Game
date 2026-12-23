@@ -47,7 +47,7 @@ async fn shelter_from_rope_combat(
 ) -> TestResult {
     let ready = tokio::time::Instant::now() + fight_wait;
     let landing = tile(landing)?;
-    let spawns = oteryn_world_bundle::bundle::visit(bundle, |_, _| Ok(()))?.spawns;
+    let spawns = crate::qualification::client_world::served_walk(bundle)?.spawns;
     let spiders: Vec<_> = spawns
         .sources
         .iter()

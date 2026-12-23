@@ -68,7 +68,7 @@ pub(super) async fn complete(
 ) -> TestResult<Rewards> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let world = load_world(
         bytes,
         &pin,
@@ -880,7 +880,7 @@ mod route_tests {
         };
         let bytes = read("NODE_BOOT_WORLD_BUNDLE")?;
         let pin = serde_json::from_slice(&read("NODE_BOOT_WORLD_PIN")?)?;
-        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+        let metadata = crate::qualification::client_world::served_walk(&bytes)?;
         let npc = published_npc(&metadata.npcs, FIRST_NPC)?;
         // Boot these exact bytes even if another test populated load_world's cache.
         let world = boot_world(

@@ -106,7 +106,7 @@ async fn kill_and_open(client: &mut DevClientSession) -> TestResult<OpenContaine
 
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let ranges = rat_ranges()?;
     let mut client = connect_character(clients, 0x98, 1).await?;
     let mut before = OpenContainer::default();

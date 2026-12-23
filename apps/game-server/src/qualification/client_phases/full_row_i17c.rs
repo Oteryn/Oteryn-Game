@@ -95,7 +95,7 @@ async fn acquire(
         })
         .collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
     let (npc, path) = metadata
         .npcs

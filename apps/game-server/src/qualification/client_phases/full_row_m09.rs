@@ -220,10 +220,7 @@ async fn buy(
         .definition_ref("Item", key, revision)
         .ok_or("step 1 definition reference absent")?;
     let offers: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
-    let metadata = oteryn_world_bundle::bundle::visit(
-        &fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
-        |_, _| Ok(()),
-    )?;
+    let metadata = crate::qualification::client_world::served_walk(&fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?)?;
     for record in offers["records"]
         .as_array()
         .ok_or("step 1 trade records absent")?
@@ -366,7 +363,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
 
     let start = tile(client.world_spatial().actor_position)?;
-    let water = objects(&bytes)?
+    let water = crate::qualification::client_world::walk_off_session(&mut client, &bytes, objects)
+        .await?
         .into_iter()
         .filter(|object| {
             oteryn_gameplay_items::fishing::is_water(&format!(
@@ -623,7 +621,7 @@ async fn hunt_corpse(
     bytes: &[u8],
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     use oteryn_protocol_oteryn::attack as combat;
-    let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(bytes)?;
     let positions: Vec<_> = metadata
         .spawns
         .sources

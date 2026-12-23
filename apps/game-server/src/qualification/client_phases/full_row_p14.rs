@@ -186,7 +186,11 @@ async fn probe_training_book(
 ) -> TestResult {
     let reference = index.definition_ref("Item", BOOK, "definition-r1")
         .ok_or("step=offline-training-book observed=unindexed-i11441; source:content/items/definitions/items-01000-01499.json:1")?;
-    let positions = placement_positions(bytes, &[reference], Some(BOOK_HEADING))?;
+    let positions =
+        crate::qualification::client_world::walk_off_session(client, bytes, move |bytes| {
+            placement_positions(bytes, &[reference], Some(BOOK_HEADING))
+        })
+        .await?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         positions.iter().any(|book| adjacent(at, *book))
     }).ok_or("step=offline-training-book observed=no-reachable-i11441-placement; source:content/items/definitions/items-01000-01499.json:1")?;

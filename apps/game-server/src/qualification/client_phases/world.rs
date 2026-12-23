@@ -546,6 +546,43 @@ async fn off_session_task<T: Send + 'static>(
     Ok(output)
 }
 
+/// Walk a bundle's tables. A full walk decodes every sector, which on the session task can
+/// outlast server liveness, so the served bundle is walked once, before any admission.
+fn served_walk(
+    data: &[u8],
+) -> Result<oteryn_world_bundle::bundle::Visited, oteryn_world_bundle::bundle::Error> {
+    static WALKED: std::sync::OnceLock<oteryn_world_bundle::bundle::Visited> =
+        std::sync::OnceLock::new();
+    let copy =
+        |walked: &oteryn_world_bundle::bundle::Visited| oteryn_world_bundle::bundle::Visited {
+            layers: walked.layers.clone(),
+            manifest: walked.manifest.clone(),
+            spawns: walked.spawns.clone(),
+            npcs: walked.npcs.clone(),
+            digest: walked.digest,
+        };
+    // A bundle ends with its digest.
+    if let Some(walked) = WALKED.get().filter(|walked| data.ends_with(&walked.digest)) {
+        return Ok(copy(walked));
+    }
+    let walked = oteryn_world_bundle::bundle::visit(data, |_, _| Ok(()))?;
+    let _ = WALKED.set(copy(&walked));
+    Ok(walked)
+}
+
+/// A sector search over the whole bundle, run off the session task.
+async fn walk_off_session<T: Send + 'static>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    data: &[u8],
+    work: impl FnOnce(&[u8]) -> TestResult<T> + Send + 'static,
+) -> TestResult<T> {
+    let data = data.to_vec();
+    Ok(off_session_task(client, move || {
+        work(&data).map_err(|error| error.to_string())
+    })
+    .await??)
+}
+
 /// Plan from immutable production map facts; only replies to real STEP commands prove travel.
 fn route(
     world: &BundleWorld,
@@ -1296,7 +1333,7 @@ pub(super) async fn journeys(
 ) -> TestResult {
     let started = std::time::Instant::now();
     let bytes = std::fs::read(path)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let generation = load_world_generation(
         bytes.clone(),

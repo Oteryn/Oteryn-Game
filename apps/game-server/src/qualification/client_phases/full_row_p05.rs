@@ -187,7 +187,7 @@ async fn complete_bounty_with_placement(
 ) -> TestResult<full::Reply> {
     let fixture = publish_count.is_some();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -804,7 +804,7 @@ async fn buy_talisman_from_hanna(
     use oteryn_protocol_oteryn::npc_service as npc;
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let hanna = metadata
         .npcs
         .npcs

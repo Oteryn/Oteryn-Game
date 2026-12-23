@@ -247,7 +247,7 @@ fn invitation_retained(view: &PartyResult, handle: u64) -> bool {
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let spawns = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.spawns;
+    let spawns = crate::qualification::client_world::served_walk(&bytes)?.spawns;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let loaded = boot_world(
         bytes,

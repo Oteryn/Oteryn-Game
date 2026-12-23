@@ -101,35 +101,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             verdict::context(format!("step=spellbook-purchase observed={error}"), error)
         })?;
     let start = tile(client.world_spatial().actor_position)?;
-    let mut readable = Vec::new();
-    oteryn_world_bundle::bundle::visit(&bytes, |_, sector| {
-        if start.floor.abs_diff(sector.floor) > 2 {
-            return Ok(());
-        }
-        for tile in sector.tiles {
-            if start.x.abs_diff(tile.x) > 160 || start.y.abs_diff(tile.y) > 160 {
-                continue;
+    let readable = crate::qualification::client_world::walk_off_session(&mut client, &bytes, move |bytes| {
+        let mut readable = Vec::new();
+        oteryn_world_bundle::bundle::visit(bytes, |_, sector| {
+            if start.floor.abs_diff(sector.floor) > 2 {
+                return Ok(());
             }
-            let at = TilePos {
-                x: tile.x,
-                y: tile.y,
-                floor: sector.floor,
-            };
-            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                if let Some(text) = item
-                    .attrs
-                    .text
-                    .as_ref()
-                    .filter(|text| !text.is_empty() && text.len() <= 256)
-                    && let Ok(ordinal) = u8::try_from(ordinal)
-                    && let Some(key) = crate::map::view::placement_key(at, ordinal)
-                {
-                    readable.push((at, key, text.clone()));
+            for tile in sector.tiles {
+                if start.x.abs_diff(tile.x) > 160 || start.y.abs_diff(tile.y) > 160 {
+                    continue;
+                }
+                let at = TilePos {
+                    x: tile.x,
+                    y: tile.y,
+                    floor: sector.floor,
+                };
+                for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
+                    if let Some(text) = item
+                        .attrs
+                        .text
+                        .as_ref()
+                        .filter(|text| !text.is_empty() && text.len() <= 256)
+                        && let Ok(ordinal) = u8::try_from(ordinal)
+                        && let Some(key) = crate::map::view::placement_key(at, ordinal)
+                    {
+                        readable.push((at, key, text.clone()));
+                    }
                 }
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        })?;
+        Ok(readable)
+    })
+    .await?;
     let distance = |a: TilePos, b: TilePos| {
         (a.floor == b.floor).then(|| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
     };

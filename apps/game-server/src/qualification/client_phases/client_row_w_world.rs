@@ -81,7 +81,7 @@ async fn echo_warden(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let index = provisioning::item_index()?;
     let portal = provisioning::item_reference(&index, PORTAL_ITEM)?.get();
     let mut client = connect_world(clients, 0x48).await?;

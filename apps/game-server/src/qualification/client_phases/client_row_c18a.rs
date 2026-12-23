@@ -25,7 +25,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let mut client = connect_character(clients, 0xca, 1).await?;
     travel_to_spawn(
         &mut client,

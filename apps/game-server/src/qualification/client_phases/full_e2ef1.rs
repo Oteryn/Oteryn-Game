@@ -1061,7 +1061,7 @@ mod e2ef1 {
         checks: &mut Checks,
     ) -> TestResult {
         let basis = spatial_basis::current(client)?;
-        let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
+        let metadata = crate::qualification::client_world::served_walk(bytes)?;
         travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
         // A live rat walks on during the push delay, so one refused push proves nothing.
         // Push the rat then beside the player again until one push really moves it.
@@ -1547,7 +1547,7 @@ mod e2ef1 {
     pub(super) async fn run(
         client: DevClientSession,
         clients: &SeamClients<'_>,
-        world: &BundleWorld,
+        world: &'static BundleWorld,
     ) -> TestResult<DevClientSession> {
         let mut verdicts = Verdicts::default();
         let result = rows(client, clients, world, &mut verdicts).await;
@@ -1559,11 +1559,16 @@ mod e2ef1 {
     async fn rows(
         mut client: DevClientSession,
         clients: &SeamClients<'_>,
-        world: &BundleWorld,
+        world: &'static BundleWorld,
         verdicts: &mut Verdicts,
     ) -> TestResult<DevClientSession> {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-        let objects = objects(world, &bytes)?;
+        let objects = crate::qualification::client_world::walk_off_session(
+            &mut client,
+            &bytes,
+            move |bytes| objects(world, bytes),
+        )
+        .await?;
         let origin = tile(client.world_spatial().actor_position)?;
         let mut failed = false;
         let mut revisions = BTreeMap::new();

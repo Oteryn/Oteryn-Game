@@ -99,7 +99,7 @@ async fn journey(
     fixture: &mut super::character_prep::PositionFixture,
 ) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let npc = metadata
         .npcs
         .npcs

@@ -75,30 +75,34 @@ async fn reach_station(
     world: &BundleWorld,
     bytes: &[u8],
     here: TilePos,
-    keys: &[&str],
+    keys: &'static [&'static str],
     name: &str,
 ) -> TestResult<(TilePos, u8)> {
-    let mut stations = std::collections::BTreeMap::new();
-    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
-        if here.floor.abs_diff(sector.floor) > 2 {
-            return Ok(());
-        }
-        for tile in sector.tiles {
-            if here.x.abs_diff(tile.x) > 161 || here.y.abs_diff(tile.y) > 161 {
-                continue;
+    let stations = crate::qualification::client_world::walk_off_session(client, bytes, move |bytes| {
+        let mut stations = std::collections::BTreeMap::new();
+        oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+            if here.floor.abs_diff(sector.floor) > 2 {
+                return Ok(());
             }
-            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                if keys.contains(&manifest.palette[item.palette as usize].key.as_str()) {
-                    let at = TilePos { x: tile.x, y: tile.y, floor: sector.floor };
-                    let ordinal = u8::try_from(ordinal).map_err(|_| {
-                        oteryn_world_bundle::Error::Limit("I11 oven ordinal".into())
-                    })?;
-                    stations.entry(at).or_insert(ordinal);
+            for tile in sector.tiles {
+                if here.x.abs_diff(tile.x) > 161 || here.y.abs_diff(tile.y) > 161 {
+                    continue;
+                }
+                for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
+                    if keys.contains(&manifest.palette[item.palette as usize].key.as_str()) {
+                        let at = TilePos { x: tile.x, y: tile.y, floor: sector.floor };
+                        let ordinal = u8::try_from(ordinal).map_err(|_| {
+                            oteryn_world_bundle::Error::Limit("I11 oven ordinal".into())
+                        })?;
+                        stations.entry(at).or_insert(ordinal);
+                    }
                 }
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        })?;
+        Ok(stations)
+    })
+    .await?;
     let path = route(world, here, |at| nearby_station(at, &stations).is_some())
         .ok_or_else(|| format!("step={name}-route missing=reachable-compiled-world-station"))?;
     walk(client, world, &path).await?;

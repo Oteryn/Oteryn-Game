@@ -91,7 +91,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, directory: &Pat
             .await?;
     evidence("FIXTURE_INPUT row=C16c magic_level=4 platinum_coins=4");
     let bundle = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bundle, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bundle)?;
     let alexander = metadata
         .npcs
         .npcs

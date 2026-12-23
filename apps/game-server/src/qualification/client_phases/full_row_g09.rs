@@ -115,7 +115,7 @@ async fn acquire(
     let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let sellers = sellers_of(&trades, id);
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
     let (npc, path) = metadata
         .npcs

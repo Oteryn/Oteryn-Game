@@ -150,7 +150,7 @@ pub(super) fn load_hunt_world(
     &'static QualificationWorld,
 )> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world_generation(
         bytes,
@@ -235,7 +235,7 @@ async fn rejoin(
 
 pub(super) async fn buy_from_lubo(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     item: NonZeroU32,
     coin: NonZeroU32,
     quantity: u32,
@@ -243,7 +243,8 @@ pub(super) async fn buy_from_lubo(
 ) -> TestResult<()> {
     // Crystal's Lubo sells the pick (50 gp) and five-slot presents (6 gp).
     let from = tile(client.world_spatial().actor_position)?;
-    let route = lubo_route(world, from)
+    let route = off_session_task(client, move || lubo_route(world, from))
+        .await?
         .ok_or_else(|| format!("no authored route from {from:?} to {LUBO_SHOP:?}"))?;
     town_actions::walk_town_actions(client, world, &route).await?;
     let target = e2ei_c::approach_vendor(client, world, "Lubo", |at| {

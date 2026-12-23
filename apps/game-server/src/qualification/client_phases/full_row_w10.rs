@@ -172,7 +172,7 @@ async fn journey(
             .map_err(|error| failed_error(4, error, "the level-2 Hazard selection delta"))?,
         [2, 2],
     )?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))
+    let metadata = crate::qualification::client_world::served_walk(&bytes)
         .map_err(|error| failed_error(4, error, "the compiled Hazard-area spawn table"))?;
     let start = character_prep::spawn_start(world, &metadata.spawns, GORE_HORN, in_gnomprona)
         .ok_or_else(|| {

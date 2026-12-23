@@ -285,7 +285,7 @@ async fn fishing_journey(
             return Err(format!("step 1 Gorn has no authored BUY offer for {key}").into());
         }
     }
-    let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(bytes)?;
     let gorn = metadata
         .npcs
         .npcs
@@ -324,7 +324,7 @@ async fn fishing_journey(
     );
 
     let start = tile(client.world_spatial().actor_position)?;
-    let shore = shoreline(bytes, start)?;
+    let shore = crate::qualification::client_world::walk_off_session(&mut client, bytes, move |bytes| shoreline(bytes, start)).await?;
     let path = route(world, start, |at| shore.contains_key(&at))
         .ok_or("step 2 no reachable authored fishing water")?;
     walk(&mut client, world, &path).await?;

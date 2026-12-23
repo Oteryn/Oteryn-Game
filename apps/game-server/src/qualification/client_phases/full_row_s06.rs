@@ -478,7 +478,7 @@ async fn tame_war_bear(
     state: &mut appearance::Snapshot,
 ) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let spawns = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.spawns;
+    let spawns = crate::qualification::client_world::served_walk(&bytes)?.spawns;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,

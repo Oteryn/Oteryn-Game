@@ -70,7 +70,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0xc6).await?;
     let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = key_doors(&bytes, world)?
+    let (door, path) = crate::qualification::client_world::walk_off_session(&mut client, &bytes, move |bytes| key_doors(bytes, world))
+        .await?
         .into_iter()
         .find_map(|door| {
             route(world, from, |at| {

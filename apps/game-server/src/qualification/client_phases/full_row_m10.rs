@@ -262,45 +262,51 @@ async fn observe_step_tile(
     rules: &[StepTile],
     name: &str,
 ) -> TestResult {
-    let mut placements = BTreeMap::new();
-    let mut spikes = BTreeSet::new();
     let start = tile(client.world_spatial().actor_position)?;
-    oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
-        if start.floor.abs_diff(sector.floor) > 2 {
-            return Ok(());
-        }
-        for placement in sector.tiles {
-            if start.x.abs_diff(placement.x) > 160 || start.y.abs_diff(placement.y) > 160 {
-                continue;
-            }
-            let at = TilePos {
-                x: placement.x,
-                y: placement.y,
-                floor: sector.floor,
-            };
-            for (ordinal, item) in placement
-                .items
-                .iter()
-                .filter(|item| item.depth == 0)
-                .enumerate()
-            {
-                let Some(id) =
-                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key)
-                else {
-                    continue;
-                };
-                if SPIKES.iter().any(|rule| rule.idle == id) {
-                    spikes.insert(at);
+    let rules = rules.to_vec();
+    let (placements, spikes) =
+        crate::qualification::client_world::walk_off_session(client, bytes, move |bytes| {
+            let mut placements = BTreeMap::new();
+            let mut spikes = BTreeSet::new();
+            oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+                if start.floor.abs_diff(sector.floor) > 2 {
+                    return Ok(());
                 }
-                if let Some(rule) = rules.iter().find(|rule| rule.idle == id)
-                    && let Ok(ordinal) = u8::try_from(ordinal)
-                {
-                    placements.insert(at, (*rule, ordinal));
+                for placement in sector.tiles {
+                    if start.x.abs_diff(placement.x) > 160 || start.y.abs_diff(placement.y) > 160 {
+                        continue;
+                    }
+                    let at = TilePos {
+                        x: placement.x,
+                        y: placement.y,
+                        floor: sector.floor,
+                    };
+                    for (ordinal, item) in placement
+                        .items
+                        .iter()
+                        .filter(|item| item.depth == 0)
+                        .enumerate()
+                    {
+                        let Some(id) = crate::map::palette_appearance(
+                            &manifest.palette[item.palette as usize].key,
+                        ) else {
+                            continue;
+                        };
+                        if SPIKES.iter().any(|rule| rule.idle == id) {
+                            spikes.insert(at);
+                        }
+                        if let Some(rule) = rules.iter().find(|rule| rule.idle == id)
+                            && let Ok(ordinal) = u8::try_from(ordinal)
+                        {
+                            placements.insert(at, (*rule, ordinal));
+                        }
+                    }
                 }
-            }
-        }
-        Ok(())
-    })?;
+                Ok(())
+            })?;
+            Ok((placements, spikes))
+        })
+        .await?;
     let dry = |at| !is_underwater(world, at) && !has_ground(world, at, &SWIMMING);
     let safe_exit = |at, direction| {
         destination(world, at, direction).is_some_and(|next| {

@@ -191,7 +191,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let weapon = carried_weapon(&client)?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let positions = dummy_positions(&bytes)?;
+    let positions = crate::qualification::client_world::walk_off_session(&mut client, &bytes, dummy_positions).await?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,

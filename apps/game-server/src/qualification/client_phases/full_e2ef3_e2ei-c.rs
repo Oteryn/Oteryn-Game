@@ -122,14 +122,16 @@ fn travel_path(
 
 async fn travel(
     client: &mut DevClientSession,
-    world: &BundleWorld,
-    goal: impl Fn(TilePos) -> bool,
+    world: &'static BundleWorld,
+    goal: impl Fn(TilePos) -> bool + Send + 'static,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = occupied_tiles(client);
-    let path = travel_path(world, from, goal, &occupied).ok_or_else(|| {
-        format!("no served route from {from:?} avoiding occupied cells and {WOLF_TILE:?}")
-    })?;
+    let path = off_session_task(client, move || travel_path(world, from, goal, &occupied))
+        .await?
+        .ok_or_else(|| {
+            format!("no served route from {from:?} avoiding occupied cells and {WOLF_TILE:?}")
+        })?;
     town_actions::walk_town_actions(client, world, &path).await
 }
 
@@ -171,7 +173,7 @@ pub(super) fn near_vendor_placement(actor: TilePos, placement: TilePos) -> bool 
 
 pub(super) async fn approach_vendor(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     name: &str,
     near_placement: impl Fn(TilePos) -> bool,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
@@ -198,7 +200,7 @@ pub(super) async fn approach_vendor(
             if here.x.abs_diff(at.x).max(here.y.abs_diff(at.y)) <= 3 {
                 return Ok(entity);
             }
-            travel(client, world, |cell| {
+            travel(client, world, move |cell| {
                 cell.floor == at.floor
                     && cell != at
                     && cell.x.abs_diff(at.x).max(cell.y.abs_diff(at.y)) <= 2
@@ -251,8 +253,9 @@ impl Hunt<'_> {
         if Instant::now() >= deadline {
             return Err(format!("hunt budget expired before routing to {sources:?}").into());
         }
-        let outside_pz = |at: TilePos| {
-            self.world
+        let world = self.world;
+        let outside_pz = move |at: TilePos| {
+            world
                 .base()
                 .tile(at.x, at.y, at.floor)
                 .is_some_and(|ground| !ground.protection_zone())
@@ -314,7 +317,7 @@ impl Hunt<'_> {
                 if nearby(here, at) {
                     break creature;
                 }
-                travel(client, self.world, |cell| {
+                travel(client, self.world, move |cell| {
                     outside_pz(cell) && nearby(cell, at) && cell != at
                 })
                 .await?;
@@ -605,10 +608,10 @@ async fn decay(
         .into());
     }
     *step = "relogin-retirement";
-    travel(live, hunt.world, |cell| cell == town).await?;
+    travel(live, hunt.world, move |cell| cell == town).await?;
     relog(client, clients, 0xc6).await?;
     let fresh = client.as_mut().ok_or("fresh connection absent")?;
-    travel(fresh, hunt.world, |cell| nearby(cell, at)).await?;
+    travel(fresh, hunt.world, move |cell| nearby(cell, at)).await?;
     if fresh
         .world_entities()
         .ok_or("fresh spatial projection absent")?
@@ -936,7 +939,7 @@ async fn loot_policy(
     }
     filter(live, Action::FilterSelect, Filter::Accept, None).await?;
     let saved = backpack(live).await?;
-    travel(live, hunt.world, |at| at == town).await?;
+    travel(live, hunt.world, move |at| at == town).await?;
     relog(client, clients, 0xc7).await?;
     let fresh = client.as_mut().ok_or("fresh connection absent")?;
     if quantities(fresh)? != saved {
@@ -963,7 +966,7 @@ async fn loot_policy(
 
 async fn shop_quiver(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     refs: [std::num::NonZeroU32; 2],
 ) -> TestResult {
@@ -1201,7 +1204,7 @@ async fn quiver(
     if observed != expected {
         return Err(format!("quiver credit expected={expected:?};observed={observed:?}").into());
     }
-    travel(live, hunt.world, |at| at == town).await?;
+    travel(live, hunt.world, move |at| at == town).await?;
     relog(client, clients, 0xc8).await?;
     let fresh = client.as_mut().ok_or("fresh connection absent")?;
     let handle = equipped_quiver(fresh, quiver).ok_or("quiver absent after admission")?;
@@ -1261,7 +1264,7 @@ pub(super) async fn run(
     let loaded = (|| {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
         let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+        let metadata = crate::qualification::client_world::served_walk(&bytes)?;
         let world = load_world(
             bytes,
             &pin,

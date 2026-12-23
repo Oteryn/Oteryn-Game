@@ -4177,7 +4177,7 @@ const HUNT_FIGHT_MODES: attacks::FightModes = attacks::FightModes {
 
 fn authored_rat_spawns() -> TestResult<Vec<TilePos>> {
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let meta = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let meta = crate::qualification::client_world::served_walk(&bytes)?;
     Ok(meta
         .spawns
         .sources
@@ -5063,7 +5063,7 @@ async fn acquire_inner(
         let path = required("NODE_BOOT_WORLD_BUNDLE").map_err(|e| e.to_string())?;
         let bytes = fs::read(path).map_err(|e| e.to_string())?;
         let metadata =
-            oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(())).map_err(|e| e.to_string())?;
+            crate::qualification::client_world::served_walk(&bytes).map_err(|e| e.to_string())?;
         Ok::<_, String>((offers, metadata))
     })
     .await??;
@@ -5147,10 +5147,13 @@ async fn acquire_inner(
         let from = tile(client.world_spatial().actor_position)?;
         let vendor_at = tile(vendor_actor.position)?;
         if from.x.abs_diff(vendor_at.x).max(from.y.abs_diff(vendor_at.y)) > 3 {
-            let path = route(world, from, |at| {
-                at.floor == vendor_at.floor
-                    && at.x.abs_diff(vendor_at.x).max(at.y.abs_diff(vendor_at.y)) <= 2
+            let path = off_session_task(client, move || {
+                route(world, from, |at| {
+                    at.floor == vendor_at.floor
+                        && at.x.abs_diff(vendor_at.x).max(at.y.abs_diff(vendor_at.y)) <= 2
+                })
             })
+            .await?
             .ok_or_else(|| format!("vendor {name} wandered to unreachable {vendor_at:?}"))?;
             acquisition_step("vendor-walk", walk(client, world, &path)).await?;
         }
@@ -5362,7 +5365,7 @@ pub(super) fn shrine_positions() -> TestResult<BTreeSet<TilePos>> {
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let mut positions = BTreeSet::new();
     let mut shrine_refs = BTreeSet::new();
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     for (index, entry) in metadata.manifest.palette.iter().enumerate() {
         if [
             24964, 25060, 25061, 25103, 25104, 25174, 25175, 25182, 25183, 25202,
@@ -5387,9 +5390,26 @@ pub(super) fn shrine_positions() -> TestResult<BTreeSet<TilePos>> {
     })?;
     Ok(positions)
 }
-pub(super) async fn shrine(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let positions = shrine_positions()?;
-    let path=route(world,tile(client.world_spatial().actor_position)?,|at|positions.iter().any(|p|p.floor==at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y))<=1)).ok_or_else(||format!("shrine-prerequisite-blocked:compiled-shrines={};none reachable within town route budget",positions.len()))?;
+pub(super) async fn shrine(
+    client: &mut DevClientSession,
+    world: &'static BundleWorld,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = off_session_task(client, move || {
+        let positions = shrine_positions().map_err(|error| error.to_string())?;
+        route(world, from, |at| {
+            positions.iter().any(|p| {
+                p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 1
+            })
+        })
+        .ok_or_else(|| {
+            format!(
+                "shrine-prerequisite-blocked:compiled-shrines={};none reachable within town route budget",
+                positions.len()
+            )
+        })
+    })
+    .await??;
     walk(client, world, &path).await
 }
 async fn use_on(
@@ -7300,7 +7320,7 @@ async fn forge_hunt_inner(
     sliver: std::num::NonZeroU32,
 ) -> TestResult<(u8, spatial::EntityRef)> {
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let meta = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let meta = crate::qualification::client_world::served_walk(&bytes)?;
     let mut points: Vec<_> = meta
         .spawns
         .sources

@@ -155,7 +155,7 @@ pub(super) async fn run(
     let mut step = "ground-inventory";
     let started = std::time::Instant::now();
     let result = match &world {
-        Ok(world) => inventory_journey(&mut client, clients, world, &mut step).await,
+        Ok(&world) => inventory_journey(&mut client, clients, world, &mut step).await,
         Err(error) => Err(error.to_string().into()),
     };
     report(I01, step, started, &result);
@@ -163,7 +163,7 @@ pub(super) async fn run(
     let mut step = "reach-imbuement-shrine";
     let started = std::time::Instant::now();
     let result = match &world {
-        Ok(world) => imbuement_journey(&mut client, clients, world, &mut step).await,
+        Ok(&world) => imbuement_journey(&mut client, clients, world, &mut step).await,
         Err(error) => Err(error.to_string().into()),
     };
     report(I16, step, started, &result);
@@ -380,7 +380,7 @@ async fn ground_round_trip(client: &mut DevClientSession, rope: NonZeroU32) -> T
 async fn inventory_journey(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     step: &mut &'static str,
 ) -> TestResult<()> {
     let index = provisioning::item_index()?;
@@ -584,7 +584,7 @@ async fn inspect_instance(
 async fn imbuement_journey(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     step: &mut &'static str,
 ) -> TestResult<()> {
     let index = provisioning::item_index()?;

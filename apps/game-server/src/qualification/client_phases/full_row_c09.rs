@@ -225,10 +225,9 @@ pub(super) async fn buy_meat(
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
-    let metadata = oteryn_world_bundle::bundle::visit(
-        &std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
-        |_, _| Ok(()),
-    )?;
+    let metadata = crate::qualification::client_world::served_walk(&std::fs::read(required(
+        "NODE_BOOT_WORLD_BUNDLE",
+    )?)?)?;
     let here = tile(client.world_spatial().actor_position)?;
     let npc = metadata
         .npcs
@@ -309,10 +308,9 @@ async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<(u32, u32, u32, u32)> {
-    let metadata = oteryn_world_bundle::bundle::visit(
-        &std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
-        |_, _| Ok(()),
-    )?;
+    let metadata = crate::qualification::client_world::served_walk(&std::fs::read(required(
+        "NODE_BOOT_WORLD_BUNDLE",
+    )?)?)?;
     travel_to_spawn(
         client,
         world,
@@ -489,7 +487,7 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,

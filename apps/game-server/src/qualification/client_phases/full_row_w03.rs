@@ -133,17 +133,21 @@ async fn approach_chest(
     const CHEST: &str = "oteryn:item.tibia.i19250";
     const OWNER: &str = "crates/gameplay/dispatch/src/gameplay_transport/boss_rewards/physical.rs:10";
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let mut placements = Vec::new();
-    oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
-        for tile in sector.tiles {
-            if tile.items.iter().any(|item| {
-                item.depth == 0 && manifest.palette[item.palette as usize].key == CHEST
-            }) {
-                placements.push(TilePos { x: tile.x, y: tile.y, floor: sector.floor });
+    let placements = crate::qualification::client_world::walk_off_session(client, &bytes, |bytes| {
+        let mut placements = Vec::new();
+        oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+            for tile in sector.tiles {
+                if tile.items.iter().any(|item| {
+                    item.depth == 0 && manifest.palette[item.palette as usize].key == CHEST
+                }) {
+                    placements.push(TilePos { x: tile.x, y: tile.y, floor: sector.floor });
+                }
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        })?;
+        Ok(placements)
+    })
+    .await?;
     let beside = |at: TilePos| {
         placements.iter().any(|chest| {
             at.floor == chest.floor && at.x.abs_diff(chest.x).max(at.y.abs_diff(chest.y)) <= 1
