@@ -11,9 +11,7 @@ mod catalogue;
 mod metadata;
 use std::sync::LazyLock;
 
-use super::charm::native::{
-    CharmConnectionContent, CharmConnectionViews, NativeCharmProgressionPort, receipt_outcome,
-};
+use super::charm::native::{CharmConnectionContent, NativeCharmProgressionPort, receipt_outcome};
 use super::guild_intent::GuildReply;
 use super::{
     AdmissionRetryBudget, ComposedFreshAdmission, capabilities::OfferedCapability,
@@ -23,7 +21,8 @@ use crate::content::ProjectEvidenceLimits;
 use crate::domain::bestiary::BestiaryRace;
 use crate::durability::DurabilityError;
 use crate::durability::charm_state::{
-    BestiaryCharmEntry, BestiaryCharmFacts, CharmCommandOccurrence, CharmRemoveFee, CharmStateError,
+    BestiaryCharmEntry, BestiaryCharmFacts, CharacterCharmState, CharmCommandOccurrence,
+    CharmRemoveFee, CharmStateError,
 };
 use crate::durability::item_fee_burn::FeeChangeFacts;
 use crate::foundation::{CommandId, CommandRef};
@@ -463,7 +462,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         // Read after CHARM-3's commit/reconciliation, then install only on the same live session.
         // If the read failed, discard the old assignment rather than continuing a removed effect.
-        let combat = views.as_ref().ok().and_then(|views| views.as_ref().ok());
+        let combat = match &views {
+            Ok(Ok(views)) => Some(views.combat_state.clone()),
+            _ => None,
+        };
         self.install_charm_views(admitted, actor, fence.character_id, combat)
             .await;
         let views = match views {
@@ -525,7 +527,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         actor: crate::foundation::ExactActorRef,
         character: crate::domain::CharacterId,
-        views: Option<&CharmConnectionViews>,
+        state: Option<CharacterCharmState>,
     ) {
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -533,15 +535,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime.player_control_facts(*present, *held).is_ok()
                 && !(*present == actor && *held == admitted.game_session_id)
         });
-        if let Some(views) = views {
+        if let Some(state) = state {
             states.install_charm_state(
                 &runtime,
                 actor,
                 admitted.game_session_id,
-                crate::durability::charm_state::CombatCharmState::new(
-                    character,
-                    views.combat_state.clone(),
-                ),
+                crate::durability::charm_state::CombatCharmState::new(character, state),
             );
         }
     }
@@ -597,10 +596,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()?;
         let ingress = &self.states.command_ingress;
         let Some((receipt, snapshot)) = recovered else {
+            // The unknown outcome stopped the assignments, and nothing changed them: put the
+            // stored ones back. A failed read leaves them stopped, as at admission.
+            let state = budget
+                .retry_durability("charm_recovery_state", || async {
+                    match self
+                        .root
+                        .read_character_charm_state(self.character, fence.character_id)
+                        .await
+                    {
+                        Err(CharmStateError::Unavailable(error)) => Err(error),
+                        result => Ok(result),
+                    }
+                })
+                .await
+                .ok()
+                .and_then(|state| state.ok());
+            self.install_charm_views(*lost, actor, fence.character_id, state)
+                .await;
             return ingress.complete_reconciled(reference, true, &[]);
         };
         let views = content.project(snapshot).ok()?;
-        self.install_charm_views(*lost, actor, fence.character_id, Some(&views))
+        let state = views.combat_state.clone();
+        self.install_charm_views(*lost, actor, fence.character_id, Some(state))
             .await;
         let (outcome, fee_gold) = receipt_outcome(receipt);
         let reply = wire::encode_charm_progression_reply(&CharmProgressionReply {
