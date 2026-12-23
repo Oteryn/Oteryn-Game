@@ -9524,7 +9524,7 @@
       "success_message": "You have visited the haunted grave in Darashia. The spectral trail continues.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x129-y126.b3:1:sha256:a5082a910d037643686a9a64152e1df1aea778c80b3764e48ba40393ae0b9e74",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
     },
@@ -13069,7 +13069,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x129-y126.b3:1:sha256:a5082a910d037643686a9a64152e1df1aea778c80b3764e48ba40393ae0b9e74",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
       ]
     },
