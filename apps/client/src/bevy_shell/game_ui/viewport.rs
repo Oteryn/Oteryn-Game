@@ -47,10 +47,7 @@ impl WorldViewport {
         ((self.size.as_vec2() - scene_size.as_vec2()) * 0.5).floor()
     }
 }
-pub(in crate::bevy_shell) fn setup(
-    mut commands: Commands,
-    skins: Res<crate::bevy_shell::ui::Skins>,
-) {
+pub(in crate::bevy_shell) fn setup(mut commands: Commands) {
     commands.spawn((
         Camera2d,
         Camera {
@@ -61,16 +58,8 @@ pub(in crate::bevy_shell) fn setup(
         RenderLayers::layer(1),
     ));
     commands.spawn((
-        Sprite {
-            image: skins.frame.clone(),
-            rect: Some(Rect::new(4., 17., 100., 113.)),
-            image_mode: SpriteImageMode::Tiled {
-                tile_x: true,
-                tile_y: true,
-                stretch_value: 1.,
-            },
-            ..default()
-        },
+        // The grey client background shows around the map.
+        Sprite::from_color(Color::srgb_u8(70, 70, 70), Vec2::ZERO),
         Transform::from_xyz(0., 0., -10.),
         Visibility::Hidden,
         WorldBackdrop,
