@@ -140,7 +140,20 @@ fn wares_returns_from_item_book_and_keeps_refresh_and_paging_on_wares() -> Resul
             .action,
         1
     );
-    panel.pending = None;
+    // The page moves with the reply that fills it.
+    assert_eq!(panel.page, 0);
+    assert!(apply_result(
+        &mut panel,
+        &MarketResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(market::MarketReply {
+                action: 1,
+                code: 1,
+                offer: [0; 16],
+                rows: vec![]
+            }),
+        }
+    ));
     let refresh = request(&mut panel, Intent::Refresh).ok_or("refresh")?;
     assert_eq!(
         (refresh.0.action, refresh.0.definition, refresh.0.page),
