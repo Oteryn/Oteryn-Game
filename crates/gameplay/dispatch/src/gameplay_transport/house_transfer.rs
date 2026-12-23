@@ -4,7 +4,8 @@ use super::connection::{
     AdmittedSession, ConnectionIdentifiers, FirstEntryOutcome, SessionContinuity,
     retained_fresh_capability_selection,
 };
-use super::{ComposedFreshAdmission, SecureIdentifiers};
+use super::timed_item_clock::ClockCheckpointError;
+use super::{CheckoutOutcome, ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::character_last_position::{
     LastPositionCell, LastPositionRecord, LastVitals,
 };
@@ -227,12 +228,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .timed_items
             .imbuement_clocks()
             .contains_key(&admitted.game_session_id);
-        if (tracked_equipment || tracked_imbuements)
-            && !self
-                .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
-                .await
-        {
-            return refuse();
+        if tracked_equipment || tracked_imbuements {
+            // The spell lane is not held yet, so a busy holder is waited for here. Nothing
+            // has moved: after the window the client gets the retryable refusal.
+            let budget = super::AdmissionRetryBudget::for_command(self.root);
+            loop {
+                match ClockCheckpointError::classify(
+                    self.checkpoint_equipment_clock(actor, admitted.game_session_id, true)
+                        .await,
+                ) {
+                    CheckoutOutcome::Acquired(()) => break,
+                    CheckoutOutcome::Busy(_) => {
+                        if !budget
+                            .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                            .await
+                        {
+                            return refusal(Refusal::Busy);
+                        }
+                    }
+                    CheckoutOutcome::Failed(error) => {
+                        error.report();
+                        return refuse();
+                    }
+                }
+            }
         }
         let fallback_vitals = if intent.exit
             && !self
