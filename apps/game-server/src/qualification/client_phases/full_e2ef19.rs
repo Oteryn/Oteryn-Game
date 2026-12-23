@@ -166,8 +166,24 @@ async fn channel_list(client: &mut DevClientSession, step: &str) -> TestResult<C
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let mut a = connect_character(clients, 0xe1, 0).await?;
-    let mut b = connect_character(clients, 0xe2, 1).await?;
+    // A dedicated Premium pair above the private-message level (spam.rs PRIVATE_LEVEL).
+    let (accounts, characters) = character_prep::dedicated_slots(
+        clients,
+        &[
+            (0, "NODE_BOOT_S04B_FIRST_ACCOUNT"),
+            (1, "NODE_BOOT_S04B_SECOND_ACCOUNT"),
+        ],
+    )
+    .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let a = connect_character(clients, 0xe1, 0).await?;
+    let mut a = provisioning::provision_profile(a, clients, 0, 100, "knight").await?;
+    let b = connect_character(clients, 0xe2, 1).await?;
+    let mut b = provisioning::provision_profile(b, clients, 1, 100, "knight").await?;
     let result: TestResult = async {
         let a_name = own_name(&a)?;
         let b_name = own_name(&b)?;

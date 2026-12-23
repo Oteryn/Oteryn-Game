@@ -10,7 +10,7 @@ import uuid
 
 PROFILES = (
     "c05-exiva", "c10-soul", "c12-monk-augment", "c16c-sorcerer", "c20a", "death-sorcerer", "druid", "explorer", "g23", "gem-use", "i12", "knight",
-    "knight-underlevel", "levitate", "magic-rope", "monk", "p01-sorcerer", "p04-master-399", "p04-master-400", "p04-task-board",
+    "knight-level8", "knight-underlevel", "levitate", "magic-rope", "monk", "p01-sorcerer", "p04-master-399", "p04-master-400", "p04-task-board",
     "p11-corridor-knight", "p22d-sorcerer", "paladin", "premium", "q_w13", "sorcerer", "w09-aid-audit", "w10-primal",
     "w11-boss-chains", "w19a-shop",
 )

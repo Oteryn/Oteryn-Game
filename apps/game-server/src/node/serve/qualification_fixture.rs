@@ -122,6 +122,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" | "gem-use" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
+        "knight-level8" => Some(("knight", 8, true)),
         "death-sorcerer" => Some(("sorcerer", 25, true)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),

@@ -1,7 +1,7 @@
-//! S16b client replay capture: the changed-vocation statistics a fresh admission re-queries after
-//! the server-side `full_row_s16b` conversion (Character zero is a level-8 knight by then). The
-//! raw GeneralStats tab and SkillProgress replies are written byte for byte; the observed values
-//! are written to `s16b-expected.txt`.
+//! S16b client replay capture: the statistics of a level-8 knight that a fresh admission queries.
+//! The dedicated Character is provisioned to that build; the server-side vocation conversion is
+//! `full_row_s16b`'s own proof. The raw GeneralStats tab and SkillProgress replies are written
+//! byte for byte; the observed values are written to `s16b-expected.txt`.
 use super::*;
 use oteryn_protocol_oteryn::{cyclopedia_character as general, skill_progress as progress};
 
@@ -15,7 +15,17 @@ fn capture(name: &str, bytes: &[u8]) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_character(clients, 0x47, 0).await?;
+    // Its own Knight at exactly level 8, so the replay does not depend on full_row_s16b's state.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_S16B_CLIENT_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let starter = connect_character(clients, 0x47, 0).await?;
+    let mut client =
+        provisioning::provision_profile(starter, clients, 0, 8, "knight-level8").await?;
     let selection = general_stats::selected(&client);
     let stats = client
         .session_mut()
