@@ -157,6 +157,8 @@ fn lens_project(
 /// The window geometry under the lens: it names the element at a physical point, for both the
 /// hover text and the click, because the lens itself takes the pick.
 #[derive(bevy::ecs::system::SystemParam)]
+// The query tuples are the system's own access list; naming them would only move the types.
+#[allow(clippy::type_complexity)]
 struct LensTargets<'w, 's> {
     regions: Res<'w, super::game_ui::GameRegions>,
     viewport: Res<'w, super::game_ui::viewport::WorldViewport>,
