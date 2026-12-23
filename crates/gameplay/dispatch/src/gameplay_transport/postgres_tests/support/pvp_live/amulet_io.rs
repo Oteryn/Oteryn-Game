@@ -247,18 +247,20 @@ pub(super) async fn exercise(
         assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
         return Ok(());
     }
+    let selecting = matches!(mode, 22 | 35);
     let checkpoint = match mode {
         22 => EquipmentCheckpoint::Selection,
         23 => EquipmentCheckpoint::PreSwing,
         24 | 25 => EquipmentCheckpoint::Impact,
         26 => EquipmentCheckpoint::Commit,
+        35 => EquipmentCheckpoint::SelectionRead,
         _ => return Err("unexpected PvP amulet case".into()),
     };
-    if mode != 22 {
+    if !selecting {
         assert_eq!(select().await.map_err(debug)?, AttackIntentDisposition::Ok);
     }
     let now = owner.owner_now();
-    if mode != 22 {
+    if !selecting {
         owner.refresh_attack_weapon_at(actor, session, now).await;
     }
     if mode == 25 {
@@ -296,12 +298,13 @@ pub(super) async fn exercise(
     let (arrived, resume) = pause_equipment(checkpoint);
     let change_revision = async {
         tokio::time::timeout(DEADLINE, arrived).await??;
-        if matches!(checkpoint, EquipmentCheckpoint::PreSwing | EquipmentCheckpoint::Impact) {
-            assert!(
-                owner.runtime.try_lock().is_ok(),
-                "the PvP legality read holds the Channel",
-            );
-        }
+        assert!(
+            owner.runtime.try_lock().is_ok()
+                && owner.states.spell_states.try_lock().is_ok()
+                && owner.door.try_lock().is_ok()
+                && owner.states.attack.try_lock().is_ok(),
+            "{checkpoint:?} holds the Channel across its database work",
+        );
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
@@ -317,7 +320,7 @@ pub(super) async fn exercise(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let attempt = async {
-        if mode == 22 {
+        if selecting {
             Some(select().await)
         } else {
             owner.drain_auto_attacks_at(now).await;

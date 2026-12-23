@@ -161,7 +161,7 @@ impl Tab {
                     .displayed_offset
                     .filter(|_| panel.history_tab == Some(tab))?;
                 let step = u16::from(panel.limit);
-                let offset = if next && !panel.history.is_empty() {
+                let offset = if next && panel.history.len() >= usize::from(panel.limit) {
                     current.checked_add(step)?
                 } else if !next && current > 0 {
                     current.saturating_sub(step)
@@ -593,6 +593,14 @@ fn perform(
             if state.tab == Tab::Character(CharacterTab::Offence) && panel.augments.open =>
         {
             Intent::SpellAugments(AugmentIntent::Refresh)
+        }
+        Kind::Refresh
+            if matches!(
+                state.tab,
+                Tab::Character(CharacterTab::Appearances) | Tab::Familiars
+            ) =>
+        {
+            Intent::GalleryRefresh
         }
         Kind::Refresh => {
             let Some(intent) = state.tab.intent() else {

@@ -236,3 +236,233 @@ fn live_appearance_uses_native_floor_and_server_placements_only() -> Result<(), 
     assert_eq!(empty.tile_count(), 0);
     Ok(())
 }
+
+/// Every tile of the shipped World around Thais, for windows of real density.
+fn town(root: &Path) -> Result<Vec<MapTile>, String> {
+    use oteryn_client_assets::world::{
+        Budget, MAX_REGION_BYTES, REGION_TILES, decode_region, palette_entry, read_capped,
+        read_placement_index,
+    };
+    let index = read_placement_index(root)?;
+    let (x, y) = TOWN;
+    let window = (x - 32, x + 32, y - 32, y + 32);
+    let mut budget = Budget {
+        tiles: 1024 * 1024,
+        entries: 1024 * 1024,
+    };
+    let mut tiles = Vec::new();
+    for floor in 0..=9_u8 {
+        for ry in window.2 / REGION_TILES..=window.3 / REGION_TILES {
+            for rx in window.0 / REGION_TILES..=window.1 / REGION_TILES {
+                let name = format!("region-z{floor:02}-x{rx:03}-y{ry:03}.b3");
+                if !index
+                    .regions
+                    .iter()
+                    .any(|entry| entry.path.ends_with(&name))
+                {
+                    continue;
+                }
+                let path = root.join("content/world/placements").join(&name);
+                let data = read_capped(&path, MAX_REGION_BYTES)?;
+                for tile in decode_region(&data, (floor, rx, ry), window, &mut budget)? {
+                    let mut items = Vec::new();
+                    for item in tile.items.iter().filter(|item| item.depth == 0) {
+                        let id = palette_entry(&index.palette, item.palette, &name)?.source_item_id;
+                        items.push(MapItem {
+                            definition: MapDefinition::Item(NonZeroU32::MIN),
+                            count: u32::from(item.attrs.count.unwrap_or(1)).max(1),
+                            sub_type: u32::from(item.attrs.count.unwrap_or(0)),
+                            origin: MapOrigin::DisplayOnly,
+                            appearance_id: u16::try_from(id).map_err(|e| e.to_string())?,
+                        });
+                    }
+                    if !items.is_empty() {
+                        tiles.push(MapTile {
+                            position: ActorPosition {
+                                x: i32::from(tile.x),
+                                y: i32::from(tile.y),
+                                floor: i16::from(floor),
+                            },
+                            items,
+                            more: false,
+                            ground_speed: 100,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    tiles.sort_by_key(|tile| oteryn_session::world_map::tile_order(&tile.position));
+    Ok(tiles)
+}
+
+const TOWN: (i32, i32) = (32369, 32241);
+
+fn town_window(tiles: &[MapTile], (dx, dy, floor): (i32, i32, i16)) -> WorldMapViewSnapshot {
+    let origin = ActorPosition {
+        x: TOWN.0 + dx,
+        y: TOWN.1 + dy,
+        floor,
+    };
+    WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [0; 32],
+            bundle_digest: [0; 32],
+            reset_epoch: 1,
+            origin,
+            first_visible_floor: oteryn_session::world_map::first_visible_floor_start(floor),
+        },
+        tiles: tiles
+            .iter()
+            .filter(|tile| oteryn_session::world_map::in_window(origin, tile.position))
+            .cloned()
+            .collect(),
+    }
+}
+
+#[test]
+fn a_later_map_window_does_not_read_the_asset_pack_again() -> Result<(), Box<dyn std::error::Error>>
+{
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let store = AssetStore::open_pinned(
+        &shipped.join("content/assets/files"),
+        &shipped.join(MANIFEST_PATH),
+        MANIFEST_SHA256,
+    )?;
+    let catalog = Catalog::load(&store)?;
+    let index = AppearanceIndex::load(&store, &catalog)?;
+    let ground = index.get(4526).ok_or("ground appearance")?;
+    let mut files = vec![
+        "catalog-content.json".to_owned(),
+        catalog.appearances_file().to_owned(),
+    ];
+    let sheets = SpriteSheets::new(store, catalog.clone());
+    let mut sprites = ground.sprite_ids.clone();
+    for direction in 0..4 {
+        let outfit = index.resolve_outfit(&sheets, PLAYER_LOOK_TYPE, direction)?;
+        sprites.extend(outfit.cells.iter().map(|cell| cell.sprite_id));
+    }
+    files.extend(
+        sprites
+            .into_iter()
+            .filter_map(|id| Some(catalog.locate(id)?.file.clone())),
+    );
+    // A private asset root, so the files can disappear after the first window.
+    let root = tempfile::tempdir()?;
+    let pack = root.path().join("content/assets/files");
+    std::fs::create_dir_all(&pack)?;
+    let manifest = root.path().join(MANIFEST_PATH);
+    std::fs::create_dir_all(manifest.parent().ok_or("manifest directory")?)?;
+    std::fs::copy(shipped.join(MANIFEST_PATH), &manifest)?;
+    for file in &files {
+        std::fs::copy(
+            shipped.join("content/assets/files").join(file),
+            pack.join(file),
+        )?;
+    }
+    let mut map = town_window(&[], (0, 0, 7));
+    let mut step = |dx: i32| {
+        map.header.origin.x += dx;
+        map.tiles = vec![MapTile {
+            position: map.header.origin,
+            items: vec![MapItem {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                count: 1,
+                sub_type: 0,
+                origin: MapOrigin::DisplayOnly,
+                appearance_id: 4526,
+            }],
+            more: false,
+            ground_speed: 100,
+        }];
+        World::resolve_live_map(root.path(), &map)
+    };
+    step(0)?;
+    std::fs::remove_dir_all(&pack)?;
+    std::fs::remove_file(&manifest)?;
+    let moved = step(1)?;
+    assert_eq!(moved.tile_count(), 1);
+    assert!(moved.atlas().cell_count() as usize > BUILTIN_CELLS);
+    Ok(())
+}
+
+/// Every value the scene, the lights and the minimap read from two worlds.
+fn assert_same_world(reused: &World, fresh: &World, step: &str) -> Result<(), BatchError> {
+    use crate::scene::Scene;
+    assert!(reused.atlas == fresh.atlas, "atlas pixels: {step}");
+    assert_eq!(reused.center, fresh.center, "{step}");
+    assert_eq!(reused.tiles, fresh.tiles, "{step}");
+    assert_eq!(reused.layers, fresh.layers, "{step}");
+    assert_eq!(reused.player, fresh.player, "{step}");
+    assert_eq!(reused.item_lights, fresh.item_lights, "{step}");
+    assert_eq!(reused.minimap_colors, fresh.minimap_colors, "{step}");
+    assert_eq!(reused.covering_tiles, fresh.covering_tiles, "{step}");
+    assert_eq!(reused.first_visible_floor, fresh.first_visible_floor);
+    assert_eq!(
+        format!("{:?}{:?}", reused.animations, reused.effects),
+        format!("{:?}{:?}", fresh.animations, fresh.effects),
+        "{step}"
+    );
+    let draw = |world: &World| {
+        let own = oteryn_renderer::TileCoord::new(world.center.0, world.center.1);
+        Scene::centered_on(
+            std::sync::Arc::new(world.clone()),
+            Some(oteryn_renderer::TileCoord::new(0, 0)),
+            own,
+            StepDir::South,
+            &[],
+        )
+    };
+    assert_eq!(
+        draw(reused)?.sprites().instances(),
+        draw(fresh)?.sprites().instances(),
+        "{step}"
+    );
+    Ok(())
+}
+
+#[test]
+fn reused_assets_draw_every_step_like_a_fresh_load() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let town = town(&root)?;
+    let start = town_window(&town, (0, 0, 7));
+    let mut cleared = start.clone();
+    let removed = cleared.tiles.remove(cleared.tiles.len() / 2);
+    let mut dropped = start.clone();
+    let tile = dropped
+        .tiles
+        .iter_mut()
+        .find(|tile| tile.position == start.header.origin)
+        .ok_or("own tile")?;
+    let gold = MapItem {
+        appearance_id: 3031,
+        count: 50,
+        ..tile.items[0]
+    };
+    tile.items.push(gold);
+    let mut overfull = start.clone();
+    let tile = overfull.tiles.first_mut().ok_or("tile")?;
+    tile.items = vec![gold; MAX_TILE_DRAWS + 1];
+    let mut reused = LiveAssets::open(&root)?;
+    let steps = [
+        ("start", start.clone()),
+        ("east", town_window(&town, (1, 0, 7))),
+        ("back", start.clone()),
+        ("tile cleared", cleared),
+        ("tile back", start.clone()),
+        ("item appears", dropped),
+        ("up", town_window(&town, (0, 0, 6))),
+        ("down", town_window(&town, (0, 0, 8))),
+        ("far", town_window(&town, (8, -6, 7))),
+    ];
+    assert!(!removed.items.is_empty());
+    for (name, map) in &steps {
+        let world = World::resolve_with(&mut reused, map)?;
+        let fresh = World::resolve_with(&mut LiveAssets::open(&root)?, map)?;
+        assert!(world.tile_count() > 0, "{name}");
+        assert_same_world(&world, &fresh, name)?;
+        // A refused window must not disturb the next one.
+        assert!(World::resolve_with(&mut reused, &overfull).is_err());
+    }
+    Ok(())
+}

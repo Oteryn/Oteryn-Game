@@ -6,8 +6,8 @@ use super::native_combat_cast::{
     is_cast_contention, still_owns_cast,
 };
 use super::{
-    ChannelSpellStates, PlayerBatchPreflight, SpellCastIntent, SpellCastOutcome, check_owner_batch,
-    install_owner_batch, stage_player_batch,
+    ChannelSpellStates, PlayerBatchPreflight, SpellCastIntent, SpellCastOutcome,
+    check_committed_owner_batch, install_owner_batch, stage_player_batch,
 };
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
@@ -1208,7 +1208,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|DurabilityError::InvalidStoredState)?;
                 let preview=attempt.training.qualified_preview(&attempt.paid).map_err(|_|DurabilityError::InvalidStoredState)?;
                 attempt.player.check_rebind_training(&runtime,&states,&preview).map_err(|_|DurabilityError::InvalidStoredState)?;
-                let checked=check_owner_batch(&runtime,&states,&attempt.physical,Some(&attempt.player))
+                let checked=check_committed_owner_batch(&runtime,&states,&attempt.physical,Some(&attempt.player))
                     .map_err(|_|DurabilityError::InvalidStoredState)?;
                 if states.presentations.is_none(){return Err(DurabilityError::InvalidStoredState);}
                 checked

@@ -74,7 +74,6 @@ struct Pinned {
     pair: TopologySelection,
     character_id: String,
     train: bool,
-    enforce_preselection: bool,
 }
 
 pub(super) async fn authorize(
@@ -90,7 +89,6 @@ pub(super) async fn authorize(
                 pair: previous.pair.clone(),
                 character_id: previous.character_id.clone(),
                 train: previous.training_requested,
-                enforce_preselection: false,
             }),
         )
     } else {
@@ -106,7 +104,6 @@ pub(super) async fn authorize(
                 },
                 character_id: character_id.clone(),
                 train: false,
-                enforce_preselection: true,
             })
         } else {
             None
@@ -125,12 +122,36 @@ pub(super) async fn authorize(
         .map(|target| target.pair.clone())
         .or_else(|| queued.clone());
     let mut quick = !config.require_character_picker;
+    // Quick login enters the last World and Channel again, instead of the topology chooser.
+    let mut saved = (quick && previous.is_none() && config.select_topology.is_some())
+        .then(|| {
+            config.device_sessions.saved_topology(
+                config
+                    .session_options
+                    .unwrap_or_else(|| session_options(config.preference_path.as_deref())),
+            )
+        })
+        .flatten()
+        // A World typed in the login form wins over the saved pair.
+        .filter(|saved| config.world_ref.is_empty() || saved.world_id == config.world_ref);
+    // True until the character is chosen for a restored World and Channel.
+    let mut restored = false;
     'authorize: loop {
         let directory = directory_client
             .fetch_directory(cancellation.clone())
             .await
             .map_err(topology::refusal)?;
-        let pair = topology::choose(&directory, config, previous.as_ref(), &cancellation).await?;
+        if let Some(saved) = saved.take() {
+            if topology::resolve(&directory, &saved).is_some() {
+                previous = Some(saved);
+                restored = true;
+            } else {
+                // The last Channel is gone: the normal choosers.
+                quick = false;
+            }
+        }
+        let mut pair =
+            topology::choose(&directory, config, previous.as_ref(), &cancellation).await?;
         previous = Some(pair.clone());
 
         check_cancel(&cancellation)?;
@@ -144,7 +165,6 @@ pub(super) async fn authorize(
                 pair: target,
                 character_id: selection.character_id,
                 train: true,
-                enforce_preselection: false,
             });
         }
         let mut device = if matches!(
@@ -165,6 +185,14 @@ pub(super) async fn authorize(
         } else {
             None
         };
+        if restored && device.is_none() {
+            // Quick login needs a device attempt: the normal choosers, before the browser opens.
+            restored = false;
+            quick = false;
+            pair = topology::choose(&directory, config, None, &cancellation).await?;
+            previous = Some(pair.clone());
+            check_cancel(&cancellation)?;
+        }
         let token = if matches!(authentication, Authentication::Initial)
             && device.as_ref().is_some_and(|attempt| attempt.has_session())
         {
@@ -198,6 +226,10 @@ pub(super) async fn authorize(
                         authentication = Authentication::Browser { enroll: true };
                         continue 'authorize;
                     }
+                    Err(error) if browser_fallback(&error, &cancellation) => {
+                        authentication = Authentication::Browser { enroll: true };
+                        continue 'authorize;
+                    }
                     Err(error) => return Err(login_rejected(error)),
                 }
             } else {
@@ -211,19 +243,30 @@ pub(super) async fn authorize(
             let world = topology::resolve(&directory, &pair)
                 .ok_or(GameplayEntryError::TopologyUnavailable)?;
             let channels = world.channels.iter().map(ChannelChoice::from).collect();
+            #[cfg(bevy_shell)]
+            let worlds = topology::world_names(&directory);
             let mut rows = crate::character_selection::join(characters, &directory);
             rows.retain(|row| row.available && row.character.world_id == pair.world_id);
             for row in &mut rows {
                 row.channels.retain(|channel| channel.id == pair.channel_id);
             }
-            let enforce_preselection = pinned
-                .as_ref()
-                .is_none_or(|target| target.enforce_preselection);
-            let explicit_id = if enforce_preselection {
+            // A pinned entry, as a Channel switch, already names its character.
+            let explicit_id = if pinned.is_none() {
                 config.character_id.as_str()
             } else {
                 ""
             };
+            let quick_choice = device
+                .as_ref()
+                .filter(|_| quick && pinned.is_none())
+                .and_then(|attempt| attempt.quick_selection(&rows));
+            if std::mem::take(&mut restored) && quick_choice.is_none() {
+                // The last character cannot be chosen: the normal choosers, on this sign-in.
+                quick = false;
+                pair = topology::choose(&directory, config, None, &cancellation).await?;
+                previous = Some(pair.clone());
+                continue;
+            }
             if !empty && rows.is_empty() {
                 return Err(if explicit_id.is_empty() {
                     GameplayEntryError::CharacterWorldMismatch
@@ -244,11 +287,7 @@ pub(super) async fn authorize(
                         channel_id: None,
                     }
                 }
-            } else if quick
-                && let Some(selection) = device
-                    .as_ref()
-                    .and_then(|attempt| attempt.quick_selection(&rows))
-            {
+            } else if let Some(selection) = quick_choice {
                 selection
             } else {
                 config.training_queue.clear();
@@ -302,22 +341,16 @@ pub(super) async fn authorize(
                     } else if let Some(attempt) = &mut device {
                         match attempt.ticket(client, cancellation.clone()).await {
                             Ok(ticket) => ticket,
-                            Err(
-                                NativeLoginError::TicketSpent
-                                | NativeLoginError::DeviceRefused(DeviceRefusal {
-                                    status: 401, ..
-                                })
-                                | NativeLoginError::Platform(
-                                    oteryn_platform_client::PlatformClientError::InvalidPayload,
-                                ),
-                            ) => {
+                            Err(error) if browser_fallback(&error, &cancellation) => {
                                 pinned = Some(Pinned {
                                     pair: pair.clone(),
                                     character_id,
                                     train: training_requested,
-                                    enforce_preselection: false,
                                 });
-                                authentication = Authentication::Browser { enroll: false };
+                                // Any other failure already dropped the stored family.
+                                let enroll = !matches!(error, NativeLoginError::TicketSpent)
+                                    && !device_roster_fallback(&error);
+                                authentication = Authentication::Browser { enroll };
                                 continue 'authorize;
                             }
                             Err(error) => return Err(login_rejected(error)),
@@ -325,9 +358,7 @@ pub(super) async fn authorize(
                     } else {
                         return Err(rejected(PublicClass::RetryLogin));
                     };
-                    if let Some(attempt) = &device {
-                        attempt.remember_selection(&character_id, Some(&pair.channel_id));
-                    }
+                    config.device_sessions.remember_entry(&character_id, &pair);
                     return Ok(Authorized {
                         ticket,
                         from_device,
@@ -338,6 +369,8 @@ pub(super) async fn authorize(
                         channels,
                         #[cfg(bevy_shell)]
                         roster: rows,
+                        #[cfg(bevy_shell)]
+                        worlds,
                     });
                 }
                 SelectionAction::Create => {
@@ -382,6 +415,18 @@ fn device_roster_fallback(error: &NativeLoginError) -> bool {
                 oteryn_platform_client::PlatformClientError::InvalidPayload
             )
     )
+}
+
+/// A failed remembered login goes to the browser, except on cancel, a release gate or the
+/// Platform's source throttle, which a browser sign-in would only meet again.
+fn browser_fallback(error: &NativeLoginError, cancellation: &CancellationToken) -> bool {
+    !cancellation.is_cancelled()
+        && !matches!(
+            error,
+            NativeLoginError::UpdateRequired(_)
+                | NativeLoginError::Maintenance { .. }
+                | NativeLoginError::DeviceRefused(DeviceRefusal { status: 429, .. })
+        )
 }
 
 async fn account_services(
@@ -454,6 +499,8 @@ pub(super) struct Authorized {
     pub training_requested: bool,
     #[cfg(bevy_shell)]
     pub roster: Vec<CharacterRow>,
+    #[cfg(bevy_shell)]
+    pub worlds: Vec<(String, String)>,
     pub channels: Vec<ChannelChoice>,
 }
 

@@ -75,7 +75,7 @@ impl PlayView {
         let age = now.saturating_duration_since(self.party_icon_epoch);
         let (graphics, icon_cells) = self.scene.hud_graphics();
         let font = graphics.as_deref().map(|graphics| graphics.font());
-        let actor_options = actor_hud::Options::new(
+        let mut actor_options = actor_hud::Options::new(
             self.preferences(),
             self.floor,
             own_ref,
@@ -83,6 +83,12 @@ impl PlayView {
             self.shared_frontend,
             icon_cells,
         );
+        actor_options.offsets = self
+            .entities
+            .iter()
+            .filter(|entity| entity.motion.is_some())
+            .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
+            .collect();
         let opponent = self.combat_target.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
         let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
         let hit_flash = self.hit_flash;

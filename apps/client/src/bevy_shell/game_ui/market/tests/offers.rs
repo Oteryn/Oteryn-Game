@@ -981,3 +981,4 @@ mod character_filter;
 mod open_item;
 mod price_warning;
 mod settlement;
+mod small_findings;

@@ -120,7 +120,13 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
                         || oteryn_client_runtime::forge_preview::resource_operation(r.operation)
                 }) || matches!(reply, super::reply::Reply::CurrentDust { .. }))
             {
-                p.resource_dialog.result(reply.clone());
+                // A history read leaves an outcome the player has not dismissed.
+                if !matches!(
+                    p.resource_dialog.content,
+                    Some(super::resource_dialog::Content::Exaltation { .. })
+                ) {
+                    p.resource_dialog.result(reply.clone());
+                }
             }
             p.decoded = Some(reply);
             p.feedback = None;
@@ -401,3 +407,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/e2e_p18.rs"]
 mod e2e_p18;
+
+#[cfg(test)]
+#[path = "tests/overlays.rs"]
+mod overlay_tests;

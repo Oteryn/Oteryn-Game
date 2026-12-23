@@ -287,6 +287,41 @@ fn gift_cooldown_and_vitals_cross_an_idle_deadline_together() -> Result<(), BoxE
 }
 
 #[test]
+fn a_map_resync_keeps_pushed_rescues_and_the_server_error() -> Result<(), BoxError> {
+    block_on(async {
+        let (mut session, mut peer) = gift_pair(&[6, 23]).await?;
+        write_frame(&mut peer, &gift_cooldown_frame(41)?).await?;
+        let rescued =
+            actor_spell::encode_actor_vitals(&vitals(30, 20)).map_err(|e| format!("{e:?}"))?;
+        send_vitals_delta(&mut peer, 42, 3, 4, &rescued).await?;
+        write_frame(
+            &mut peer,
+            &oteryn_protocol_oteryn::encode_protocol_error(
+                FoundationProtocolError::MalformedFrame,
+                1,
+            )?,
+        )
+        .await?;
+        let request = oteryn_protocol_oteryn::encode_resync_request(1, 40, &[(17, 1)])?;
+        let ended = session.start_map_recovery(&request, 1).await;
+        assert!(
+            matches!(
+                ended,
+                Err(SessionError::ServerProtocolError { code, .. })
+                    if code == FoundationProtocolError::MalformedFrame.code()
+            ),
+            "{ended:?}"
+        );
+        assert_eq!(session.actor_vitals(), Some(&vitals(30, 20)));
+        assert!(matches!(
+            session.take_events().as_slice(),
+            [SessionEvent::GiftOfLife { .. }]
+        ));
+        Ok(())
+    })?
+}
+
+#[test]
 fn cast_claims_the_vitals_in_its_queued_rescue_pair() -> Result<(), BoxError> {
     use oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1;
     block_on(async {

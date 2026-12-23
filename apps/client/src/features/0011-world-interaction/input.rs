@@ -323,6 +323,11 @@ impl PlayView {
                 return true;
             }
         };
+        // The first click is still with the server. A refused repeat would fall through to the
+        // plain left click, which walks to the tile instead.
+        if lock(&link.mailbox).world_context.pending {
+            return true;
+        }
         self.world_context_for(tile, link, true)
             .is_some_and(|menu| {
                 let action = if action == Action::UseWith

@@ -48,6 +48,7 @@ pub(super) mod test_faults {
         Reconnect,
         Tile,
         Rune,
+        Caster,
         Expert,
         ItemsBusy,
     }
@@ -80,6 +81,44 @@ pub(super) mod test_faults {
             pause.reached.notify_one();
             pause.resume.notified().await;
         }
+    }
+
+    thread_local! {
+        static TILE_READS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+    }
+
+    /// Counts a cast's guarded tile read: answered from its prefetch, or read in place.
+    pub(in crate::gameplay_transport) fn count_tile_read(prefetched: bool) {
+        let (served, in_place) = TILE_READS.get();
+        TILE_READS.set(if prefetched {
+            (served + 1, in_place)
+        } else {
+            (served, in_place + 1)
+        });
+    }
+
+    /// The counts since the last call: prefetched, in place.
+    pub(in crate::gameplay_transport) fn take_tile_reads() -> (u32, u32) {
+        TILE_READS.replace((0, 0))
+    }
+
+    thread_local! {
+        static PAIR_READS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+    }
+
+    /// Counts a cast's PvP check of one player: answered from its prefetch, or read in place.
+    pub(in crate::gameplay_transport) fn count_pair_read(prefetched: bool) {
+        let (served, in_place) = PAIR_READS.get();
+        PAIR_READS.set(if prefetched {
+            (served + 1, in_place)
+        } else {
+            (served, in_place + 1)
+        });
+    }
+
+    /// The counts since the last call: prefetched, in place.
+    pub(in crate::gameplay_transport) fn take_pair_reads() -> (u32, u32) {
+        PAIR_READS.replace((0, 0))
     }
 
     /// Pauses the first two rune Item reads (revision lookup, cast reservation).

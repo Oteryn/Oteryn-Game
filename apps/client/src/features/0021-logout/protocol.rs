@@ -1,4 +1,5 @@
 use crate::play::PlayView;
+use oteryn_renderer::BatchError;
 use oteryn_session::LogoutResult;
 
 /// The status line of a refused logout. `None` (the server refused the command before its logout
@@ -19,18 +20,25 @@ pub fn logout_refusal_text(result: Option<LogoutResult>) -> String {
 
 impl PlayView {
     /// Shows why the server refused a logout; the session keeps playing.
-    pub fn apply_logout_refusal(&mut self, result: Option<LogoutResult>) {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the view cannot be redrawn at the character's position.
+    pub fn apply_logout_refusal(&mut self, result: Option<LogoutResult>) -> Result<(), BatchError> {
         self.inputs.clear();
         self.cancel_touch_controls();
         self.cursor_spell = None;
-        self.cancel_logout_step();
         self.logout_line = Some(logout_refusal_text(result));
+        self.cancel_logout_step()
     }
 
-    pub(in crate::play) fn cancel_logout_step(&mut self) {
+    /// Takes back a step that will not be answered and draws the character where it still stands.
+    pub(in crate::play) fn cancel_logout_step(&mut self) -> Result<(), BatchError> {
         self.in_flight = false;
         if let Some((origin, _)) = self.prewalk.take() {
             self.place(origin);
+            self.rebuild()?;
         }
+        Ok(())
     }
 }

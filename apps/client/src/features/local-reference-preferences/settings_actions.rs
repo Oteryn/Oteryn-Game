@@ -263,8 +263,6 @@ impl SettingsState {
             background_preferences: false,
             #[cfg(bevy_shell)]
             session_save: None,
-            #[cfg(bevy_shell)]
-            session_queued: 0,
             preferences: {
                 let mut preferences = preferences;
                 preferences.reconcile_controls(None);
@@ -465,11 +463,17 @@ impl SettingsState {
         improved
     }
 
-    pub fn apply(&mut self, mut preferences: ReferencePreferences) {
+    pub fn apply(&mut self, preferences: ReferencePreferences) {
+        self.accept(preferences);
+    }
+
+    /// Applies `preferences` and reports whether they were accepted. A refusal is a validation
+    /// error; a disk error still accepts the live values.
+    pub fn accept(&mut self, mut preferences: ReferencePreferences) -> bool {
         preferences.impact_records = self.preferences.impact_records;
         if let Err(error) = preferences.validate() {
             self.feedback = error.to_string();
-            return;
+            return false;
         }
         preferences.reconcile_controls(Some(&self.preferences));
         if self.preferences.graphics.engine != preferences.graphics.engine {
@@ -522,6 +526,7 @@ impl SettingsState {
                 error = error
             ),
         };
+        true
     }
 
     #[cfg(bevy_shell)]

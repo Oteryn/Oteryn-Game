@@ -7,6 +7,7 @@ pub(super) enum DraftRole {
     Filter(widgets::FilterKind),
     Depot,
     Offer(Option<u32>, offers::Field),
+    Quantity(Option<[u8; 16]>),
 }
 
 #[derive(Component)]

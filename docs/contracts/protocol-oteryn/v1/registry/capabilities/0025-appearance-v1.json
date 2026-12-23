@@ -13,5 +13,5 @@
     21
   ],
   "offered": false,
-  "offer_gate": "Only the composed APP-3 owner with admitted native cosmetics offers 25. Requires 6. Item Look additionally requires 4 and the exact Item dictionary. Every reconnect starts a new appearance dictionary."
+  "offer_gate": "Only the composed APP-3 owner with admitted native cosmetics offers 25. Requires 6. Item Look additionally requires 4; a supplied Item dictionary must contain the item. Every reconnect starts a new appearance dictionary."
 }

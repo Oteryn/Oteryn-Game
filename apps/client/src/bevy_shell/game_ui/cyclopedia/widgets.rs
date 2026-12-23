@@ -63,13 +63,34 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         content: None,
     }
 }
+/// One remembered row offset per tab and page.
+fn rows_key(tab: Tab, panel: &CyclopediaCharacterPanel) -> u32 {
+    let page = match tab {
+        Tab::Items => panel.items.page.as_ref().map_or(0, |p| u32::from(p.offset)),
+        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => {
+            (panel.gallery.page.as_ref()).map_or(0, |p| u32::from(p.offset))
+        }
+        Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
+            panel.displayed_offset.map_or(0, u32::from)
+        }
+        Tab::Character(CharacterTab::Achievements) => (panel.achievements.page.as_ref())
+            .map_or(panel.achievements.catalog.page as u32, |p| p.page),
+        _ => 0,
+    };
+    let tab = (Tab::ALL.iter().position(|t| *t == tab)).map_or(0, |index| index as u32 + 1);
+    (tab << 20) | (page & 0xf_ffff)
+}
+
 pub(super) fn holdings_editor(commands: &mut Commands, skin: &Skins, search: &str) -> Entity {
+    let mut text = bevy::text::EditableText::new(search);
+    text.max_characters =
+        Some(oteryn_client_runtime::cyclopedia_character::items::filtered::MAX_SEARCH_BYTES);
     commands
         .spawn((
             HoldingsSearch,
             bevy::ui_widgets::TextInput,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            bevy::text::EditableText::new(search),
+            text,
             source::font(skin.font.clone(), false),
             TextColor(source::TEXT_COLOR),
             Node {
@@ -116,6 +137,7 @@ pub(super) fn render(
         .spawn((
             Name::new("cyclopedia.tabs"),
             ScrollArea,
+            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", 1),
             crate::bevy_shell::ui::window_layout::Scaled {
                 height: Some(36.),
                 ..default()
@@ -340,7 +362,7 @@ pub(super) fn render(
     let rows = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", 0),
+            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", rows_key(tab, panel)),
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
@@ -530,6 +552,8 @@ pub(super) fn render(
     let footer = commands
         .spawn(Node {
             column_gap: px(6.),
+            row_gap: px(4.),
+            flex_wrap: FlexWrap::Wrap,
             ..default()
         })
         .id();

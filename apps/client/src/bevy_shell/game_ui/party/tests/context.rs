@@ -97,3 +97,66 @@ fn player_context_revalidates_exact_entity_generation_floor_and_party_snapshot()
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn invite_survives_a_party_change_and_a_refresh_in_flight() -> Result {
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityDisplayName, EntityKind, EntityRef, StepDirection,
+        WorldSpatialEntity,
+    };
+    for in_flight in [false, true] {
+        let (mut owner, mut commands, outbox) = host()?;
+        owner.play.as_ref().ok_or("play")?.link.open_party();
+        command(&outbox, &mut commands)?;
+        publish(&outbox, &state(), party::PartyDisposition::Ok)?;
+        let entity = EntityRef {
+            identity: [4; 16],
+            generation: 8,
+        };
+        let player = |x| -> std::result::Result<WorldSpatialEntity, Box<dyn std::error::Error>> {
+            Ok(WorldSpatialEntity {
+                motion: None,
+                display_name: Some(EntityDisplayName::new("Visible player").map_err(|_| "name")?),
+                kind: EntityKind::Player,
+                entity,
+                position: ActorPosition {
+                    x,
+                    y: 100,
+                    floor: 7,
+                },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            })
+        };
+        let view = |x| -> std::result::Result<PlayView, Box<dyn std::error::Error>> {
+            Ok(PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![player(x)?])?)
+        };
+        owner.play.as_mut().ok_or("play")?.view = view(101)?;
+        let target = context(&owner, TileCoord::new(101, 100)).ok_or("target")?;
+        // While the menu is open the player walks and a refresh changes the party view.
+        owner.play.as_mut().ok_or("play")?.view = view(102)?;
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .party_request(Intent::Refresh);
+        command(&outbox, &mut commands)?;
+        if !in_flight {
+            let mut changed = state();
+            changed.shared_xp_enabled = true;
+            publish(&outbox, &changed, party::PartyDisposition::Ok)?;
+        }
+        assert!(invite(&owner, &target), "in flight: {in_flight}");
+        let sent = command(&outbox, &mut commands)?;
+        assert_eq!(
+            party::decode_party_intent(&sent.payload).map_err(|_| "invite")?,
+            party::PartyIntent::Invite(entity)
+        );
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}

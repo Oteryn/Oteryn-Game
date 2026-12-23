@@ -105,7 +105,7 @@ async fn read_black_skull(
 
 /// Data sampled under current session, lease, scope, World policy and physical owner guards.
 /// This is not a reusable authority token; each harm must re-read it in its own transaction.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LivePvpFacts {
     pub world: WorldPvpType,
     pub protection_level: u32,

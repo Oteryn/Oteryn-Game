@@ -17,6 +17,9 @@ pub fn request(panel: &mut ArenaPanel, intent: Intent) -> Option<FeatureCommand>
         return None;
     }
     if panel.pending.is_some() {
+        if panel.polling {
+            panel.queued = Some(intent);
+        }
         return None;
     }
     let (kind, payload) = match intent {
@@ -30,6 +33,8 @@ pub fn request(panel: &mut ArenaPanel, intent: Intent) -> Option<FeatureCommand>
         }
     };
     panel.pending = Some(intent);
+    panel.polling = false;
+    panel.queued = None;
     panel.feedback = None;
     Some(FeatureCommand {
         capability: arena::CAPABILITY_ARENA_V1,
@@ -42,6 +47,7 @@ pub fn apply_result(panel: &mut ArenaPanel, result: &GatedCommandResult) -> bool
     let Some(kind) = panel.pending.take() else {
         return false;
     };
+    panel.polling = false;
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

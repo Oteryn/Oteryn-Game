@@ -396,3 +396,42 @@ fn vip_grouped_edit_updates_icon_and_membership_together() -> TestResult {
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
     Ok(())
 }
+
+#[test]
+fn vip_copy_result_shows_over_an_earlier_refusal() -> TestResult {
+    let (mut app, _, outbox) = super::super::tests::app()?;
+    app.init_resource::<bevy::clipboard::Clipboard>();
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
+    app.update();
+    outbox.bevy_vip_refusal_fixture(2);
+    app.update();
+    let row = control(&mut app, |action| matches!(action, Action::Edit(73)))?;
+    app.world_mut().trigger(secondary_click(row));
+    app.update();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(id, name)| (name.as_str() == "vip.copy").then_some(id))
+        .ok_or("copy name")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.world().resource::<State>().clipboard_feedback.is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "clipboard worker did not finish"
+        );
+        app.update();
+        std::thread::yield_now();
+    }
+    app.update();
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<Message>>()
+            .iter(app.world())
+            .any(|text| text.0.contains("Alice")),
+        "the copy result is shown"
+    );
+    Ok(())
+}

@@ -29,6 +29,7 @@ pub(crate) async fn run_premium_pass(
         return Ok(());
     }
     let consumer = premium.gate.consumer();
+    let mut failure = GuildPassFailure::default();
     for candidate in root
         .guild_premium_candidates(authority, node, world)
         .await?
@@ -56,10 +57,13 @@ pub(crate) async fn run_premium_pass(
         let result = root
             .observe_guild_premium(authority, node, world, &candidate, &premium.gate)
             .await;
+        let guild = candidate.guild();
         for account in candidate.accounts {
             consumer.release(account);
         }
-        result?;
+        if let Err(error) = result {
+            failure.record("premium", guild, error)?;
+        }
     }
-    Ok(())
+    failure.finish(())
 }

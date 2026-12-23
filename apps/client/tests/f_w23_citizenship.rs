@@ -221,8 +221,10 @@ fn f_w23_private_citizenship_confirmation_and_temple_return_reach_play_view() ->
                     .await?;
                     let mut view = PlayView::from_join(session.join_snapshot())?;
                     let (link, commands, outbox) = play_channel();
-                    let session_task = tokio::spawn(run_session(session, commands, outbox));
+                    // Queue the step before the session starts: admission refuses steps while it
+                    // initializes, and on this multi-thread runtime it runs in parallel with us.
                     link.request(StepDir::East);
+                    let session_task = tokio::spawn(run_session(session, commands, outbox));
                     let mut stepped = false;
                     let mut away = false;
                     while !(stepped && away) {

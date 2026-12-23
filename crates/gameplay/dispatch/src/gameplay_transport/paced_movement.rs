@@ -1814,7 +1814,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::PersonalStepIn => {
                         self.apply_personal_step_in_effects(actor, session, step.at)
-                            .await;
+                            .await?;
                         StepCallback::SourceWorld
                     }
                     StepCallback::SourceWorld => {

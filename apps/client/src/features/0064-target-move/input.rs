@@ -180,7 +180,20 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let slowest_step =
             oteryn_client_ui::target_move::slowest_step(mailbox.bar_actions.own_actor.as_ref());
-        oteryn_client_ui::target_move::progress(&mut mailbox.target_walk, own, slowest_step, now);
+        let step_ms = mailbox
+            .bar_actions
+            .own_actor
+            .as_ref()
+            .filter(|actor| actor.position == own)
+            .and_then(|actor| actor.motion)
+            .map(|motion| motion.step_duration_ms);
+        oteryn_client_ui::target_move::progress(
+            &mut mailbox.target_walk,
+            own,
+            step_ms,
+            slowest_step,
+            now,
+        );
         if mailbox.world_input_blocked() {
             return;
         }

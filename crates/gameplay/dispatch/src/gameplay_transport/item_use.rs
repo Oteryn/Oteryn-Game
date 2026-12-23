@@ -782,6 +782,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !runtime
             .player_control_facts(actor, session)
             .is_ok_and(|facts| facts.control_loss.is_none())
+            || runtime.spell_batch_pending(actor)
         {
             return;
         }

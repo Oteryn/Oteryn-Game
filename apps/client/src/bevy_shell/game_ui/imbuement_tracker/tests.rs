@@ -349,3 +349,6 @@ fn parity_a_tracker_retains_empty_slots_and_independent_duration_groups() -> Tes
     assert!(texts(app.world_mut()).contains("less than 1 minute"));
     Ok(())
 }
+
+#[path = "rebuild_cases.rs"]
+mod rebuild_cases;

@@ -7,6 +7,9 @@ use crate::play::{
 use oteryn_client_ui::house::{parse_ownership_date, sale::Confirmation};
 use tokio::sync::mpsc::UnboundedSender;
 use super::exchange::{Reservation, enqueue};
+/// The House sale actions that carry terms.
+const SCHEDULE_MOVE_OUT: u8 = 1;
+const OFFER_TRANSFER: u8 = 3;
 pub(in crate::play) fn page(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
@@ -47,18 +50,18 @@ pub(in crate::play) fn review(
     // The editors are shared with access lists, doors and bids: read only this action's terms.
     let [recipient, date, price] = fields;
     let terms = match action {
-        1 => [String::new(), date, String::new()],
-        3 => [recipient, date, price],
+        SCHEDULE_MOVE_OUT => [String::new(), date, String::new()],
+        OFFER_TRANSFER => [recipient, date, price],
         _ => Default::default(),
     };
     edit_fields(mailbox, terms)?;
     let state = &mut mailbox.properties.house.ownership;
-    let date = if matches!(action, 1 | 3) {
+    let date = if matches!(action, SCHEDULE_MOVE_OUT | OFFER_TRANSFER) {
         parse_ownership_date(&state.fields[1])?
     } else {
         0
     };
-    let price = if action == 3 {
+    let price = if action == OFFER_TRANSFER {
         state.fields[2]
             .trim()
             .parse::<u64>()

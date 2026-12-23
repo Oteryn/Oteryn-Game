@@ -26,20 +26,35 @@
             (63, 6128, 3, 25, 100)
         );
         assert!(lock(&outbox.0).market.coins.view.is_none());
-        outbox.coin_market_result(&oteryn_session::GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
-            status: oteryn_session::CommandStatus::Accepted,
-            payload: oteryn_protocol_oteryn::coin_market::encode_reply(
-                r#"{"result":"unavailable"}"#,
-            )
-            .map_err(|_| "reply")?,
+        // The recorded operation still waits for the Platform, then a retry finds the market
+        // unavailable: neither result settles the confirmation.
+        let recorded = serde_json::json!({
+            "result": "ok",
+            "operation": link.market_panel().coins.last_operation,
+            "kind": "reserve",
+            "amount": 25,
+            "price": 100,
+            "pending": true,
+            "error": "",
+            "receipt": null
         });
-        link.coin_market_control(7, fields);
-        let PlayCommand::ServerMechanic(retry) = commands.try_recv()? else {
-            return Err("coin retry".into());
-        };
-        assert_eq!(first, retry);
+        for (sequence, reply) in [
+            (1, recorded),
+            (2, serde_json::json!({"result": "unavailable"})),
+        ] {
+            outbox.coin_market_result(&oteryn_session::GatedCommandResult {
+                command_id: sequence,
+                server_sequence: sequence,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload: oteryn_protocol_oteryn::coin_market::encode_reply(&reply.to_string())
+                    .map_err(|_| "reply")?,
+            });
+            link.coin_market_control(7, fields.clone());
+            let PlayCommand::ServerMechanic(retry) = commands.try_recv()? else {
+                return Err("coin retry".into());
+            };
+            assert_eq!(first, retry);
+        }
         Ok(())
     }
 

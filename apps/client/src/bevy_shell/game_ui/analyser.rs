@@ -118,6 +118,8 @@ enum ConfigKind {
     Cost,
     Include(bool),
     Goal,
+    KillGoal(bool),
+    TaskRefresh,
     Loot,
     Supply,
     PartyValuation(oteryn_session::analyser_party::ValuationSource),
@@ -185,7 +187,7 @@ fn finish_configuration(
             pending.0.push_front((entity, generation, tool, kind));
             break;
         }
-        let mut values: [String; 9] = default();
+        let mut values: [String; 11] = default();
         for (field, text) in &fields {
             if field.1 != tool {
                 continue;
@@ -260,6 +262,11 @@ fn finish_configuration(
             ConfigKind::Goal => {
                 play.link.analyser_xp_goal(&values[0]);
             }
+            ConfigKind::KillGoal(set) => {
+                let target = set.then_some(values[10].as_str());
+                play.link.analyser_kill_goal(&values[9], target);
+            }
+            ConfigKind::TaskRefresh => play.link.analyser_refresh_tasks(),
             ConfigKind::PartyValuation(source) => play.link.analyser_party_valuation(source),
             ConfigKind::NpcPrices => play.link.analyser_npc_prices(),
             ConfigKind::Loot | ConfigKind::Supply => {

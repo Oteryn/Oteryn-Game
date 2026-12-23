@@ -39,6 +39,7 @@ fn guild_disband_cleanup_batches_members_leadership_invitations_and_restart() ->
             world_id: world,
             guild_id: gid(1),
         };
+        pay_out_bank(h, &authority, job.clone()).await?;
         event_failure::install(h, true).await?;
         assert!(
             h.root
@@ -123,6 +124,11 @@ fn guild_disband_cleanup_guard_requires_exact_batch_accounts_and_removal() -> Te
         ));
         assert_eq!(h.count("game_guild_job_checkpoints").await?, 0);
         assert_eq!(guild_job_start(h, 1).await?, GuildDeadlineOutcome::Started);
+        let job = GuildDisbandJobRequest {
+            world_id: fence()?.runtime_scope.world_id(),
+            guild_id: gid(1),
+        };
+        pay_out_bank(h, &authority, job.clone()).await?;
         for accounts in [
             Vec::new(),
             vec![uuid(account(0))],
@@ -137,10 +143,6 @@ fn guild_disband_cleanup_guard_requires_exact_batch_accounts_and_removal() -> Te
             );
             tx.rollback().await?;
         }
-        let job = GuildDisbandJobRequest {
-            world_id: fence()?.runtime_scope.world_id(),
-            guild_id: gid(1),
-        };
         // A trigger that suppresses the account deletion must fail the deferred snapshot proof.
         h.pool.execute("CREATE FUNCTION guild_cleanup_keep_account() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NULL;END$$;CREATE TRIGGER aaa_guild_cleanup_keep_account BEFORE DELETE ON game_account_guild_leadership FOR EACH ROW EXECUTE FUNCTION guild_cleanup_keep_account()").await?;
         assert!(

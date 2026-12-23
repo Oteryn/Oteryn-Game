@@ -12,6 +12,9 @@ pub struct AdmittedSession {
     pub(super) training_requested: bool,
     #[cfg(bevy_shell)]
     pub(crate) roster: Vec<crate::character_selection::CharacterRow>,
+    /// Every World the directory named at this admission.
+    #[cfg(bevy_shell)]
+    pub(crate) worlds: Vec<(String, String)>,
     pub(super) session: Session<Counting<TcpTlsStream>>,
     pub(super) traffic: Arc<Traffic>,
     pub(super) world_id: String,

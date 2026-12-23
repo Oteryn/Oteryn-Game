@@ -852,3 +852,94 @@ fn forge_markers_remain_visible_when_creature_names_are_hidden() -> Result<(), B
     assert_eq!(scene.name_count(), 0);
     Ok(())
 }
+
+/// Animation phases share the base atlas, so outfits, items and glyphs keep their cells.
+#[test]
+fn an_animation_phase_keeps_the_packed_cells() -> Result<(), BatchError> {
+    let world = Arc::new(World::builtin()?);
+    let tile = TileCoord::new(100, 200);
+    let mut scene = Scene::centered_on(world.clone(), None, tile, StepDir::South, &[])?;
+    let entry = VisibleAppearance {
+        forge_stacks: None,
+        light: None,
+        entity: oteryn_session::WorldSpatialEntity {
+            motion: None,
+            display_name: Some(
+                oteryn_session::EntityDisplayName::new("Citizen")
+                    .map_err(|_| BatchError::InvalidView)?,
+            ),
+            kind: oteryn_session::EntityKind::Player,
+            entity: oteryn_session::EntityRef {
+                identity: [2; 16],
+                generation: 1,
+            },
+            position: oteryn_session::ActorPosition {
+                x: 101,
+                y: 200,
+                floor: 0,
+            },
+            detail: EntityDetail::Actor {
+                direction: oteryn_session::StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        },
+        look: None,
+    };
+    scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
+    let counts = scene.cache.counts();
+    // `World::animated_at` also clones the world around the same atlas pixels.
+    let phase = Arc::new((*world).clone());
+    scene.recenter_with(phase, None, tile, StepDir::South, &[], &[])?;
+    scene.set_presentations_from(&[entry], 0, None)?;
+    assert_eq!(scene.cache.counts(), counts);
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn typing_dots_stay_inside_the_top_row() -> Result<(), BatchError> {
+    let tile = TileCoord::new(100, 200);
+    let mut scene =
+        Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
+    let top = scene.view().origin().y;
+    scene.set_presentations_from(
+        &[VisibleAppearance {
+            forge_stacks: None,
+            light: None,
+            entity: oteryn_session::WorldSpatialEntity {
+                motion: None,
+                display_name: Some(
+                    oteryn_session::EntityDisplayName::new("Speaker")
+                        .map_err(|_| BatchError::InvalidView)?,
+                ),
+                kind: oteryn_session::EntityKind::Player,
+                entity: oteryn_session::EntityRef {
+                    identity: [2; 16],
+                    generation: 1,
+                },
+                position: oteryn_session::ActorPosition {
+                    x: 100,
+                    y: top,
+                    floor: 0,
+                },
+                detail: EntityDetail::Actor {
+                    direction: oteryn_session::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            },
+            look: None,
+        }],
+        0,
+        None,
+    )?;
+    let position = scene
+        .typing_position(&oteryn_client_ui::player_typing::TypingIndicator {
+            identity: [2; 16],
+            generation: std::num::NonZeroU64::MIN,
+        })
+        .ok_or(BatchError::InvalidView)?;
+    assert_eq!(position[1], 0.);
+    Ok(())
+}

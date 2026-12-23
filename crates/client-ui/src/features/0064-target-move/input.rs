@@ -31,15 +31,27 @@ pub fn slowest_step(
     std::time::Duration::from_millis(u64::from(slowest))
 }
 
-/// Arrival ends the walk; a new own position restarts the stall window.
+/// Arrival ends the walk; a new own position restarts the stall window. `step_ms` is the step
+/// time the server reports for `own`: zero means a relocation, unknown when there is no motion.
 pub fn progress(
     state: &mut WalkState,
     own: ActorPosition,
+    step_ms: Option<u32>,
     slowest_step: std::time::Duration,
     now: std::time::Instant,
 ) {
     state.slowest_step = slowest_step;
-    if state.goal == Some(own) {
+    // Stairs, holes and teleports leave the clicked route behind; asking again would walk back.
+    let displaced = state.last_position.is_some_and(|last| {
+        last.floor != own.floor
+            || (last != own
+                && match step_ms {
+                    Some(ms) => ms == 0,
+                    // Two merged steps arrive as one update.
+                    None => last.x.abs_diff(own.x) > 2 || last.y.abs_diff(own.y) > 2,
+                })
+    });
+    if state.goal == Some(own) || displaced {
         cancel(state);
     } else if state.last_position != Some(own) || state.last_progress.is_none() {
         state.last_progress = Some(now);

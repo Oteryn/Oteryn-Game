@@ -60,6 +60,14 @@ pub(super) fn build(
     commands
         .entity(parent)
         .add_children(&[label, field, button]);
+    section::label(
+        commands,
+        parent,
+        skins,
+        oteryn_client_ui::tr!(
+            "The backlog holds at most 64 MiB of frames, about 8 at 1920x1080 and 2 at 4K."
+        ),
+    );
 }
 #[derive(Resource, Default)]
 pub(super) struct FolderLaunch(Option<(u64, bevy_tasks::Task<std::io::Result<()>>)>);
@@ -183,6 +191,21 @@ fn use_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_states_the_backlog_frame_limit() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = super::super::navigation_tests::options_page(Page::Screenshots)?;
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0.contains("64 MiB"))
+        );
+        Ok(())
+    }
     #[test]
     fn folder_action_uses_applied_capture_directory() -> Result<(), Box<dyn std::error::Error>> {
         let fixture = tempfile::tempdir()?;

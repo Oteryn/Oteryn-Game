@@ -30,12 +30,17 @@ pub async fn send<S: SessionStream>(
     } else {
         let query = session
             .gated_command(prey::CAPABILITY_PREY_V1, prey::COMMAND_TYPE_PREY, &[8, 0])
-            .await?;
-        matches!(
-            query.status,
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        )
-        .then_some(query.payload)
+            .await;
+        match query {
+            Ok(query) => matches!(
+                query.status,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay
+            )
+            .then_some(query.payload),
+            // The logout fence stopped the read; the change keeps its receipt.
+            Err(SessionError::LogoutInterrupted { .. }) => None,
+            Err(error) => return Err(error),
+        }
     };
     Ok(PreyResponse {
         request: request.clone(),

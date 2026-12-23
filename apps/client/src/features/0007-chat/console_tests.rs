@@ -830,3 +830,43 @@ fn speaker_level_query_failures_reach_the_chat_transcript() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_charm_damage_line_does_not_hide_messages_after_clear() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (link, _, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    let panel = link.chat_panel();
+    link.chat_clear_transcript(panel.scope, panel.console.tab, panel.console.current.as_ref());
+    let lines = vec![
+        ChatLine::Private {
+            speaker_name: "Bryn".into(),
+            text: "Hello".into(),
+        },
+        ChatLine::System {
+            text: "A rat loses 40 hitpoints due to your attack. (enflame charm)".into(),
+        },
+    ];
+    outbox.push(
+        lines
+            .iter()
+            .map(|line| {
+                oteryn_session::SessionEvent::ChatLine(oteryn_session::AppliedDelta {
+                    server_sequence: 1,
+                    base_revision: 1,
+                    new_revision: 2,
+                    value: line.clone(),
+                })
+            })
+            .collect(),
+    );
+    outbox.chat_public_state(ChatRoomSet::default(), lines.clone());
+    let panel = link.chat_panel();
+    let shown = panel
+        .transcript_after_clear(panel.console.tab, panel.console.current.as_ref())
+        .lines
+        .clone();
+    assert_eq!(shown, lines);
+    Ok(())
+}

@@ -323,6 +323,9 @@ fn dispatch(
                         None
                     } else {
                         let Ok(level) = value.trim().parse::<u16>() else {
+                            if let Some(play) = &owner.play {
+                                play.link.team_finder_refuse_level();
+                            }
                             return;
                         };
                         Some(level)

@@ -146,6 +146,7 @@ impl PreparedRequest {
             },
             Intent::Protection => CharacterReply::Protection,
             Intent::Appearances
+            | Intent::GalleryRefresh
             | Intent::GalleryNext
             | Intent::GalleryPrevious
             | Intent::GallerySource(_) => CharacterReply::Gallery {

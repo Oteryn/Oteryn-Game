@@ -67,6 +67,11 @@ impl Outbox {
     pub(in crate::play) fn container_result(&self, outcome: Option<ContainerViewOutcome>) {
         self.container_view_result(None, outcome);
     }
+    /// The server's answer to a container open, for window tests outside `play`.
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn container_opened(&self) {
+        self.container_result(Some(ContainerViewOutcome::Opened));
+    }
 
     pub(in crate::play) fn container_view_result(
         &self,
@@ -76,6 +81,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         browse_field::container_result(&mut mailbox.browse_field, intent, outcome);
         oteryn_client_ui::container_tree::protocol::apply_result(&mut mailbox.containers, outcome);
+        mailbox.containers.reveal |= outcome == Some(ContainerViewOutcome::Opened);
     }
     pub(in crate::play) fn container_end(&self) {
         let mut mailbox = lock(&self.0);
@@ -86,6 +92,14 @@ impl Outbox {
 impl PlayLink {
     pub fn container_panel(&self) -> oteryn_client_ui::container_tree::ContainerPanel {
         lock(&self.mailbox).containers.clone()
+    }
+    #[cfg(bevy_shell)]
+    /// The open view ids and the pending reveal, taken together without cloning the panel.
+    pub(crate) fn take_containers_reveal(&self) -> (Vec<u8>, bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let views = mailbox.containers.views.iter().flat_map(|views| &views.views);
+        let views = views.map(|view| view.view_id).collect();
+        (views, std::mem::take(&mut mailbox.containers.reveal))
     }
 }
 
@@ -106,6 +120,19 @@ pub(in crate::play) use session_trait;
 pub(in crate::play) fn is_page_seek(command: &FeatureCommand) -> bool {
     command.capability == CAPABILITY_CONTAINER_PAGES_V1
         && command.kind == COMMAND_TYPE_CONTAINER_VIEW_SEEK
+}
+
+/// A page read without an answer counts as refused, so a background read is made again.
+pub(in crate::play) fn seek_dropped(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    command: &FeatureCommand,
+) {
+    if let Some(seek) = ContainerSeek::decode(&command.payload)
+        && mailbox.containers.page_request_matches(seek)
+    {
+        let now = tokio::time::Instant::now().into_std();
+        mailbox.containers.apply_page_refusal(seek, now);
+    }
 }
 
 macro_rules! dispatch {
@@ -150,6 +177,14 @@ impl crate::play::mailbox::Mailbox {
                     self.containers.apply_page_projection(delta.server_sequence);
                 }
             } else if let SessionEvent::OpenContainer(delta) = event {
+                // A new corpse, a dismissed one, or the same answer again (the same corpse
+                // used once more); a change of the shown corpse's content is no open.
+                let opened = delta.value.container_handle.is_some()
+                    && self.containers.corpse().is_none_or(|shown| {
+                        shown.container_handle != delta.value.container_handle
+                            || *shown == delta.value
+                    });
+                self.containers.reveal |= opened;
                 self.containers.apply_corpse(delta.value.clone());
             }
         }

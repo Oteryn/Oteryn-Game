@@ -880,3 +880,33 @@ fn party_notice_auto_refresh_preserves_user_action_feedback() -> Result<(), Erro
     assert!(after.state.is_some());
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn refresh_during_a_quiet_poll_clears_the_last_action_feedback() -> Result<(), Error> {
+    use crate::play::feature_0042_party::view::PartyViewAction;
+    use crate::play::{PlayView, mailbox::lock};
+    use oteryn_client_runtime::party::party::PartyDisposition;
+    use oteryn_client_ui::party::Intent;
+
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 7, &[])?;
+    link.party_request(Intent::Leave);
+    commands.try_recv()?;
+    push_party_leave(&outbox, 1);
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    outbox.party_result(&party_response(PartyDisposition::LogoutBlocked)?);
+    lock(&outbox.0).party.server_feedback = Some("Party action refused during logout".into());
+    lock(&outbox.0).party.open = true;
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    commands.try_recv()?;
+
+    let shown = link.party_panel();
+    assert!(shown.feedback.is_some());
+    assert!(link.party_action_bound(&shown, PartyViewAction::Request(Intent::Refresh)));
+    let pressed = link.party_panel();
+    assert_eq!(pressed.feedback, None);
+    assert_eq!(pressed.server_feedback, None);
+    Ok(())
+}

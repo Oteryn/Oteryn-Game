@@ -310,14 +310,21 @@ pub(super) fn message_menu(
     let position = event.pointer.location().position;
     let name = message.row.target();
     let mut actions = Vec::new();
+    // Offered only when the report form can open (`rule_violation_open`).
+    let can_report = owner.play.as_ref().is_some_and(|play| {
+        let report = play.link.player_report_panel();
+        report.selected && !report.pending
+    });
     if let Some(name) = name {
         actions.extend([
             (Some(MessageAction::Private), format!("Message to {name}")),
             (Some(MessageAction::Ignore), format!("Ignore {name}")),
-            (Some(MessageAction::Report), format!("Report {name}")),
             (Some(MessageAction::CopyName), "Copy Name".into()),
             (None, String::new()),
         ]);
+        if can_report {
+            actions.insert(2, (Some(MessageAction::Report), format!("Report {name}")));
+        }
     }
     actions.extend([
         (Some(MessageAction::Copy), "Copy Message".to_string()),

@@ -26,8 +26,17 @@ impl Outbox {
             } => Some(result.code),
             _ => None,
         };
+        let mut interrupted = Ok(());
         let query = if matches!(code, Some(1 | 13)) {
-            session.guild(&GuildCommand::ChatOwn).await?
+            match session.guild(&GuildCommand::ChatOwn).await {
+                Ok(own) => own,
+                // The answer stands without the read behind it.
+                Err(error @ SessionError::LogoutInterrupted { .. }) => {
+                    interrupted = Err(error);
+                    reply
+                }
+                Err(error) => return Err(error),
+            }
         } else {
             reply
         };
@@ -73,7 +82,7 @@ impl Outbox {
         } else if !read {
             mailbox.chat.feedback = Some(tr!("Guild request refused by the server").into());
         }
-        Ok(())
+        interrupted
     }
 
     pub(in crate::play) fn guild_chat_publish(&self, session: &impl Stepper) {

@@ -10,6 +10,8 @@ use oteryn_session::{
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Window {
+    /// The body's scroll offset, carried over a rebuild.
+    pub scroll: IVec2,
     pub handle: ItemHandle,
     pub minimized: bool,
     pub containers_first: bool,
@@ -51,8 +53,22 @@ impl Window {
             rows: view.capacity.div_ceil(4).min(5),
             name: None,
             name_requested: false,
+            scroll: IVec2::ZERO,
         }
     }
+}
+/// A container window's scrolling body.
+#[derive(Component)]
+pub(super) struct Body(pub u8, pub oteryn_session::ItemHandle, pub u16);
+/// The first item shown: another page is another list and starts at the top.
+pub(super) fn page_offset(
+    panel: &oteryn_client_ui::container_tree::ContainerPanel,
+    view: &ContainerView,
+) -> u16 {
+    view.browse
+        .map(|page| page.index)
+        .or_else(|| panel.page(view).map(|page| page.offset))
+        .unwrap_or(0)
 }
 pub(super) fn retain(ui: &mut InventoryUi, owner: &HostOwner, views: Option<&ContainerViews>) {
     ui.windows.retain(|id, window| {
@@ -275,7 +291,7 @@ pub(super) fn body(
                 ..default()
             },
             ScrollArea,
-            ScrollPosition::default(),
+            ScrollPosition(window.scroll.as_vec2()),
         ))
         .id();
     commands.entity(panel).add_child(body);

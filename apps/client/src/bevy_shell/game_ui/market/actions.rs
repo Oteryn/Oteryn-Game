@@ -222,16 +222,27 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             if delta > 0 && !panel.details.book_has_next {
                 return false;
             }
-            MarketQuery::Book {
-                definition,
-                page: panel.page.saturating_add_signed(delta),
-            }
+            // My offers and history count their own pages; the book starts at its first.
+            let page = if panel.view == MarketView::Browse {
+                panel.page.saturating_add_signed(delta)
+            } else {
+                0
+            };
+            MarketQuery::Book { definition, page }
         }
         Kind::Statistics => {
             let Some(definition) = panel.book_definition() else {
                 return false;
             };
-            MarketQuery::Statistics { definition }
+            // Details are drawn under the item book only.
+            if panel.view == MarketView::Browse {
+                MarketQuery::Statistics { definition }
+            } else {
+                MarketQuery::Book {
+                    definition,
+                    page: 0,
+                }
+            }
         }
         Kind::Close => return false,
         Kind::Coins => {
@@ -276,6 +287,11 @@ pub(super) fn finish_character_filter(owner: &HostOwner, state: &mut State) {
         (hud_pending || (stats.pending && !available), available)
     };
     if !waiting {
+        let panel = play.link.market_panel();
+        // A market read in flight would refuse the filter; send it after the reply.
+        if available && (panel.details.pending.is_some() || panel.pending.is_some()) {
+            return;
+        }
         state.character_filter = None;
         if available {
             perform(owner, state, action, "");

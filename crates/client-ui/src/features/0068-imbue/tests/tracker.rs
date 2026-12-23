@@ -71,3 +71,37 @@ mod time_filter_tests {
         assert!(tracker_text(&panel).contains("Enter minutes"));
     }
 }
+
+#[cfg(test)]
+mod scope_tests {
+    use crate::imbue::equipment_tracker::{GearRecord, GearScope};
+    use crate::imbue::*;
+
+    #[test]
+    fn leaving_the_item_scope_keeps_the_equipment_timers() {
+        let mut panel = ImbuePanel {
+            tracker_open: true,
+            ..Default::default()
+        };
+        panel.equipment.available = true;
+        panel.equipment.scope = vec![GearScope {
+            handle: ItemHandle::MIN,
+            definition_ref: 42,
+            label: "Head".into(),
+        }];
+        panel.equipment.pending = Some(ItemHandle::MIN);
+        panel.equipment.records.insert(
+            ItemHandle::MIN,
+            GearRecord {
+                name: "Helmet".into(),
+                timers: Vec::new(),
+                empty: Vec::new(),
+                ended: Vec::new(),
+            },
+        );
+        panel.invalidate_item_scope();
+        assert!(panel.equipment.available);
+        assert_eq!(panel.equipment.records.len(), 1);
+        assert_eq!(panel.equipment.pending, None, "the inspection was dropped");
+    }
+}

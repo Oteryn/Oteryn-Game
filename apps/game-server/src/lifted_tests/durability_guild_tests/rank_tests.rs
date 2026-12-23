@@ -827,7 +827,7 @@ fn guild_rank_native_exact_database_transaction_deadline_boundaries() -> TestRes
                         let now:i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint").fetch_one(&mut **tx).await?;
                         sqlx::query("UPDATE game_guilds SET state=$1,formation_deadline=$2,vice_deficit_since=$3")
                             .bind(state).bind(now+delta).bind(if state==2 {Some(now-1_209_600_000+delta)}else{None}).execute(&mut **tx).await?;
-                        (&mut **tx).execute(*GUILD_GUARDS_PROPOSAL).await?;
+                        (&mut **tx).execute(GUILD_GUARDS_ON).await?;
                         let outcome=write.execute(tx,&recovery,Some(&status)).await?;
                         Ok::<_,GuildError>((outcome,now))
                     })

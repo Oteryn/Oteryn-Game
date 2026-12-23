@@ -9,7 +9,7 @@ use super::native_combat_cast::{
     is_cast_contention, still_owns_cast,
 };
 use super::{
-    ChannelSpellStates, PlayerBatchPreflight, SpellCastOutcome, check_owner_batch,
+    ChannelSpellStates, PlayerBatchPreflight, SpellCastOutcome, check_committed_owner_batch,
     commit_owner_batch, install_owner_batch, stage_player_batch,
 };
 use crate::ability::{AbilityOccurrence, RevisionSet};
@@ -1729,7 +1729,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|DurabilityError::InvalidStoredState)?;
                 let preview=installation.training.qualified_preview(&installation.paid).map_err(|_|DurabilityError::InvalidStoredState)?;
                 installation.player.check_rebind_training(&runtime,&states,&preview).map_err(|_|DurabilityError::InvalidStoredState)?;
-                check_owner_batch(&runtime,&states,&installation.physical,Some(&installation.player))
+                check_committed_owner_batch(&runtime,&states,&installation.physical,Some(&installation.player))
                     .map_err(|_|DurabilityError::InvalidStoredState)?
             };
             // Phase 2: no awaited work, allocation, new random draw or fallible branch.
