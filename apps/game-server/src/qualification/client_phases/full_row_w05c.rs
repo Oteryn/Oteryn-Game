@@ -415,7 +415,9 @@ fn outside_rashid_range(at: TilePos, anchor: TilePos) -> bool {
 }
 
 fn range_refused(status: CommandStatus, disposition: npc::NpcIntentDisposition) -> bool {
-    status == CommandStatus::Rejected && disposition == npc::NpcIntentDisposition::NotInRange
+    // The NPC result contract: only `Rejected` carries a rejected status; every
+    // other disposition, the range refusal included, is an accepted command.
+    status == CommandStatus::Accepted && disposition == npc::NpcIntentDisposition::NotInRange
 }
 
 async fn refusal(
@@ -445,7 +447,7 @@ async fn refusal(
     let disposition = npc::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("refusal reply: {error:?}"))?;
     if !range_refused(reply.status, disposition) {
-        return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Rejected/NotInRange", reply.status).into());
+        return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Accepted/NotInRange", reply.status).into());
     }
     client.service_liveness(Duration::from_millis(250)).await?;
     let trade_window = client
@@ -461,7 +463,7 @@ async fn refusal(
         });
     if let Some(delta) = trade_window {
         return Err(format!(
-            "step=out-of-range-refusal observed=status:{:?},reply:{disposition:?},new-trade-window:{:?} need=Rejected/NotInRange-without-new-trade-window",
+            "step=out-of-range-refusal observed=status:{:?},reply:{disposition:?},new-trade-window:{:?} need=Accepted/NotInRange-without-new-trade-window",
             reply.status, delta.value
         )
         .into());
@@ -729,12 +731,16 @@ mod tests {
         assert!(!outside_rashid_range(TilePos { x: 107, ..anchor }, anchor));
         assert!(outside_rashid_range(TilePos { x: 108, ..anchor }, anchor));
         assert!(range_refused(
-            CommandStatus::Rejected,
+            CommandStatus::Accepted,
             npc::NpcIntentDisposition::NotInRange
         ));
         assert!(!range_refused(
-            CommandStatus::Rejected,
+            CommandStatus::Accepted,
             npc::NpcIntentDisposition::RateLimited
+        ));
+        assert!(!range_refused(
+            CommandStatus::Rejected,
+            npc::NpcIntentDisposition::NotInRange
         ));
     }
 
