@@ -199,9 +199,31 @@ use oteryn_protocol_oteryn::browse_field as browse;
 use oteryn_protocol_oteryn::container_tree as tree;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 
-fn view_of(selected: &[u32], payload: &[u8]) -> TestResult<tree::ContainerViews> {
-    selected_container_views(selected, payload)
-        .map_err(|error| format!("step=views-decode observed={error:?}").into())
+/// Waits for the container views pushed after the command result at `after`, folding other
+/// pushed deltas (the server may push an unrelated one first).
+async fn pushed_views(
+    client: &mut DevClientSession,
+    after: u64,
+) -> TestResult<tree::ContainerViews> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let views = client
+            .take_events()
+            .into_iter()
+            .find_map(|event| match event {
+                SessionEvent::ContainerViews(update) if update.server_sequence > after => {
+                    Some(update.value)
+                }
+                _ => None,
+            });
+        if let Some(views) = views {
+            return Ok(views);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=views observed=no-container-view-delta".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
 }
 
 async fn browse_open(
@@ -224,14 +246,8 @@ async fn browse_open(
     if outcome != tree::ContainerViewOutcome::Opened {
         return Ok((outcome, None));
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
-            tree::STATE_DOMAIN_CONTAINER_VIEWS,
-            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
-    let view = view_of(client.selected_capabilities(), &delta.payload)?
+    let view = pushed_views(client, reply.server_sequence)
+        .await?
         .views
         .into_iter()
         .find(|view| view.browse.is_some());
@@ -254,16 +270,9 @@ async fn view_intent(
         .await?;
     let outcome = tree::decode_container_view_result(&reply.payload)
         .map_err(|error| format!("step=view-reply observed={error:?}"))?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
-            tree::STATE_DOMAIN_CONTAINER_VIEWS,
-            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
     Ok((
         outcome,
-        view_of(client.selected_capabilities(), &delta.payload)?.views,
+        pushed_views(client, reply.server_sequence).await?.views,
     ))
 }
 
