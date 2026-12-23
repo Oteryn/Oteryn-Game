@@ -10,7 +10,7 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use std::collections::{BTreeMap, BTreeSet};
 
-const SELLER: &str = "oteryn:npc.al_dee";
+const SELLER: &str = "oteryn:npc.richard";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -268,8 +268,8 @@ async fn buy(
         })
 }
 
-/// The walkable tile beside Al Dee, a bag and leather helmet seller. No seller of the bag
-/// has a walking route from the town.
+/// The walkable tile beside Richard, a bag seller whose placement lies inside the served town
+/// regions. No seller of the bag has a walking route from the town.
 fn seller_side(world: &BundleWorld) -> TestResult<TilePos> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
