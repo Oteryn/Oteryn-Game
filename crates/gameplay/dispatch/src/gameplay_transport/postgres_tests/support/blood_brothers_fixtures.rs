@@ -7,7 +7,10 @@ use super::{
 use crate::{
     durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest},
     foundation::{CommandId, CommandRef},
-    gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession},
+    gameplay_transport::{
+        ComposedFreshAdmission,
+        connection::{AdmittedSession, FreshAdmissionAuthority},
+    },
     map::{boot::BundleWorld, view::MapFacts},
 };
 use oteryn_gameplay_quests::quest::{
