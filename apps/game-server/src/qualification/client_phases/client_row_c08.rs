@@ -60,7 +60,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0x30).await?;
+    // The served `exana pox` needs level 10 (player-spells.json), so seed the fixture build first.
+    let client = connect_world(clients, 0x30).await?;
+    let mut client = provisioning::provision_fixture(client, clients, 1, 100).await?;
     travel_to_spawn(
         &mut client,
         world,
