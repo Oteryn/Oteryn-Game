@@ -11,7 +11,8 @@
 -- The rule is unchanged. The kit's own definition is its origin, for its one donor target,
 -- and only while the item has no wrap history. The conversion keeps the item instance, so
 -- one kit becomes one piece of furniture. A placed piece wraps as before (the oven to 6371,
--- the others to the decoration kit 23398), and each later unwrap needs the matching wrap.
+-- the others to the decoration kit 23398; 3513 from kit 2806 and 2986 from kit 2812 cannot be
+-- wrapped), and each later unwrap needs the matching wrap.
 -- Decoration kits (23398) keep their origin checks.
 CREATE OR REPLACE FUNCTION game_house_construction_kit_pair(p_kit TEXT, p_target TEXT) RETURNS BOOLEAN
 LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS $$

@@ -8,14 +8,18 @@ GRANT EXECUTE ON FUNCTION game_bazaar_escrows_invalid(), game_bazaar_holds_inval
     game_bazaar_bank_invalid() TO oteryn_game_control;
 GRANT SELECT ON game_world_raid_firings TO oteryn_game_control;
 
--- Admit the one successor of the current admission. There is still no direct
--- INSERT on the table: the function proves the predecessor itself. It returns
--- FALSE, and writes nothing, when the current admission is not the named
--- predecessor, has another scope or issuer, does not have the given digest, or
--- still waits for Platform to record its restore notice.
+-- Admit the one successor of the current admission together with the notice that
+-- Platform must record; until then no further successor is admitted. There is
+-- still no direct INSERT on the admissions. The function checks the predecessor
+-- against the database chain only: it cannot see the fence file outside the
+-- database, so the caller answers for that one. It returns FALSE, and writes
+-- nothing, when the current admission is not the named predecessor, has another
+-- scope or issuer, does not have the given digest, was issued later than the
+-- successor, or still waits for its own notice, and when the notice does not name
+-- this event and these generations.
 CREATE FUNCTION game_character_admit_successor_recovery(
     p_authority_scope_id TEXT, p_recovery_event_id UUID, p_predecessor_generation NUMERIC,
-    p_predecessor_digest BYTEA, p_issued_at NUMERIC, p_issuer_identity TEXT
+    p_predecessor_digest BYTEA, p_issued_at NUMERIC, p_issuer_identity TEXT, p_notice TEXT
 ) RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -32,6 +36,10 @@ BEGIN
         v_current.recovery_generation = p_predecessor_generation
         AND v_current.authority_scope_id = p_authority_scope_id
         AND v_current.issuer_identity = p_issuer_identity
+        AND v_current.issued_at <= p_issued_at
+        AND (p_notice::jsonb ->> 'restore_event_id')::uuid = p_recovery_event_id
+        AND (p_notice::jsonb ->> 'restored_generation')::numeric = v_current.recovery_generation
+        AND (p_notice::jsonb ->> 'new_recovery_generation')::numeric = v_current.recovery_generation + 1
         AND p_predecessor_digest = sha256(convert_to(format(
             E'CHARACTER_RESTORE_NONROLLBACK_FENCE_V1\nscope=%s\ngeneration=%s\nevent=%s\npredecessor=%s\npredecessor_digest=%s\nissued_at=%s\nissuer=%s\n',
             v_current.authority_scope_id, v_current.recovery_generation,
@@ -50,12 +58,14 @@ BEGIN
     VALUES (p_authority_scope_id, v_current.recovery_generation + 1, p_recovery_event_id,
         v_current.recovery_generation, p_predecessor_digest, p_issued_at, p_issuer_identity,
         floor(extract(epoch FROM statement_timestamp()) * 1000)::BIGINT);
+    INSERT INTO game_character_restore_notices(recovery_generation, notice)
+    VALUES (v_current.recovery_generation + 1, p_notice);
     RETURN TRUE;
 END; $$;
 REVOKE ALL ON FUNCTION game_character_admit_successor_recovery(
-    TEXT, UUID, NUMERIC, BYTEA, NUMERIC, TEXT) FROM PUBLIC;
+    TEXT, UUID, NUMERIC, BYTEA, NUMERIC, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_character_admit_successor_recovery(
-    TEXT, UUID, NUMERIC, BYTEA, NUMERIC, TEXT) TO oteryn_game_control;
+    TEXT, UUID, NUMERIC, BYTEA, NUMERIC, TEXT, TEXT) TO oteryn_game_control;
 
 -- `--node-config`: publish the retained Store and Prey Store decisions while
 -- Platform reconciles. A surviving Prey receipt is attested again in the new

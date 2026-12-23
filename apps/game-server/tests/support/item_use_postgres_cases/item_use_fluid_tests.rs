@@ -266,6 +266,50 @@ fn pouring_on_ground_empties_the_container_and_the_splash_decays_in_donor_stages
         assert_eq!(tick().await?, 64);
         assert_eq!(tick().await?, 1);
         assert_eq!(tick().await?, 0);
+
+        // Pools of an older server have the 10 second rule of migration 0910. Migration 5225
+        // gives them the first donor stage, measured from the moment they were poured.
+        let mut tx = used.harness.pool.begin().await?;
+        sqlx::raw_sql(
+            "ALTER TABLE game_item_fluid_splashes DROP CONSTRAINT game_item_fluid_splashes_stage_check, \
+               ADD CONSTRAINT game_item_fluid_splashes_splash_item_id_check CHECK (splash_item_id=2886), \
+               ADD CONSTRAINT game_item_fluid_splashes_check CHECK (expires_at=created_at+interval '10 seconds')",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO game_item_fluid_splashes(transaction_id,item_instance_id,world_id,channel_id,placement,fluid_subtype,splash_item_id,created_at,expires_at) SELECT transaction_id,item_instance_id,encode($1,'hex')::uuid,encode($2,'hex')::uuid,'\\x02'::bytea,fluid_before,2886,statement_timestamp()-interval '60 seconds',statement_timestamp()-interval '50 seconds' FROM game_item_fluid_transitions WHERE command_id IN (1001,1002)")
+            .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+        sqlx::raw_sql(include_str!(
+            "../../../migrations/5225_fluid_splash_decay_stages.sql"
+        ))
+        .execute(&mut *tx)
+        .await?;
+        let upgraded: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_fluid_splashes WHERE splash_item_id=2886 AND expires_at=created_at+interval '45 seconds'")
+            .fetch_one(&mut *tx).await?;
+        assert_eq!(upgraded, 2);
+        // A closed account holds the container of one of the two pools.
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE game_item_fluid_splashes SET item_instance_id=encode($1,'hex')::uuid WHERE transaction_id=(SELECT transaction_id FROM game_item_fluid_transitions WHERE command_id=1001)")
+            .bind(id(CUP).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,6,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+            .bind(id(230).as_slice()).bind(id(CUP).as_slice()).bind(id(WORLD).as_slice()).bind(id(231).as_slice())
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_account_closure_members(close_operation_id,character_id,account_id,root_revision,step) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,1)")
+            .bind(id(232).as_slice()).bind(id(230).as_slice()).bind(id(233).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        assert_eq!(
+            tick().await?,
+            1,
+            "the blocked pool does not stop the other one"
+        );
+        let stages: Vec<i32> = sqlx::query_scalar(
+            "SELECT splash_item_id FROM game_item_fluid_splashes ORDER BY splash_item_id",
+        )
+        .fetch_all(&used.harness.pool)
+        .await?;
+        assert_eq!(stages, [2886, 2887]);
         drop(authority);
         drop(seal);
         used.cleanup().await

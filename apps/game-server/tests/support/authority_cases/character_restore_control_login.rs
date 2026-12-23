@@ -2,7 +2,7 @@
 //! the control role runs the whole restore path, with no owner rights.
 use super::*;
 use native_admission_source::{
-    restore_notice::{Ack, NotDelivered, Report, RestoreNotice},
+    restore_notice::{self, Ack, NotDelivered, Report, RestoreNotice},
     store::prey_v2::{Evidence, PreyStoreCodec},
 };
 
@@ -97,21 +97,27 @@ fn prey_intent(operation: u8) -> String {
     )
 }
 
-/// Ask the admission function for the successor of `predecessor`.
-async fn admit(
-    connection: &mut sqlx::PgConnection,
-    scope: &str,
-    predecessor: &str,
-    digest: &[u8],
-) -> TestResult<bool> {
-    let event = uuid(id(90));
+/// One request to the admission function for the successor of generation 2.
+struct Ask<'a> {
+    scope: &'a str,
+    predecessor: &'a str,
+    digest: &'a [u8],
+    issued_at: i64,
+    issuer: &'a str,
+    notice: Option<String>,
+}
+
+async fn admit(connection: &mut sqlx::PgConnection, ask: Ask<'_>) -> TestResult<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT game_character_admit_successor_recovery($1, $2::text::uuid, $3::text::numeric, $4, 900, 'game-ops')",
+        "SELECT game_character_admit_successor_recovery($1, $2::text::uuid, $3::text::numeric, $4, $5, $6, $7)",
     )
-    .bind(scope)
-    .bind(event)
-    .bind(predecessor)
-    .bind(digest)
+    .bind(ask.scope)
+    .bind(uuid(id(90)))
+    .bind(ask.predecessor)
+    .bind(ask.digest)
+    .bind(ask.issued_at)
+    .bind(ask.issuer)
+    .bind(ask.notice)
     .fetch_one(connection)
     .await?)
 }
@@ -177,14 +183,24 @@ async fn exercise(database: &Database, role: &str) -> TestResult {
         .map_err(debug)?;
     assert_eq!(pending.result, Err(NotDelivered::Unavailable));
 
-    // The admission function proves the predecessor itself.
+    // The admission function checks the database chain itself.
     let digest = {
         let seal = recovery.seal_current().map_err(debug)?;
         assert_eq!(seal.record().recovery_generation, 2);
         recovery_record_digest(seal.record()).map_err(debug)?
     };
+    let named = |generation, event| restore_notice::encode(&notice(generation, id(event))).ok();
+    let valid = || Ask {
+        scope: "character-primary",
+        predecessor: "2",
+        digest: &digest,
+        issued_at: 900,
+        issuer: "game-ops",
+        notice: named(2, 90),
+    };
+    assert!(valid().notice.is_some());
     assert!(
-        !admit(&mut direct, "character-primary", "2", &digest).await?,
+        !admit(&mut direct, valid()).await?,
         "a pending restore notice must refuse the next successor"
     );
 
@@ -205,9 +221,40 @@ async fn exercise(database: &Database, role: &str) -> TestResult {
         .map_err(debug)?;
     assert_eq!(report.result, Ok(reopened));
 
-    assert!(!admit(&mut direct, "character-primary", "2", &[7; 32]).await?);
-    assert!(!admit(&mut direct, "character-other", "2", &digest).await?);
-    assert!(!admit(&mut direct, "character-primary", "1", &digest).await?);
+    // Nothing is pending now: each request differs from the valid one in one field.
+    #[rustfmt::skip]
+    let refusals = [
+        ("digest", Ask { digest: &[7; 32], ..valid() }),
+        ("scope", Ask { scope: "character-other", ..valid() }),
+        ("predecessor", Ask { predecessor: "1", ..valid() }),
+        ("issuer", Ask { issuer: "game-other", ..valid() }),
+        ("issued before the predecessor", Ask { issued_at: 199, ..valid() }),
+        ("no notice", Ask { notice: None, ..valid() }),
+        ("notice of another event", Ask { notice: named(2, 91), ..valid() }),
+        ("notice of another generation", Ask { notice: named(1, 90), ..valid() }),
+    ];
+    for (field, ask) in refusals {
+        assert!(!admit(&mut direct, ask).await?, "{field}");
+    }
+    // The valid request is admitted with its notice; it is rolled back here.
+    {
+        let mut tx = direct.begin().await?;
+        assert!(admit(&mut tx, valid()).await?);
+        let kept: (Option<String>, bool) = sqlx::query_as(
+            "SELECT notice, platform_recorded FROM game_character_restore_notices WHERE recovery_generation=3",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        assert_eq!(kept, (named(2, 90), false));
+        tx.rollback().await?;
+    }
+    let runtime_may_admit: bool = sqlx::query_scalar(
+        "SELECT has_function_privilege('oteryn_game_runtime', \
+         'game_character_admit_successor_recovery(text,uuid,numeric,bytea,numeric,text,text)', 'EXECUTE')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert!(!runtime_may_admit);
     let refused = sqlx::query(
         "INSERT INTO game_character_recovery_admissions(authority_scope_id, recovery_generation, \
          recovery_event_id, predecessor_generation, predecessor_digest, issued_at, issuer_identity, reconciled_at) \

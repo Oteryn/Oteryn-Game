@@ -66,6 +66,12 @@ BEGIN
  PERFORM pg_temp.place('nested',9,pg_temp.item(9,2),pg_temp.item(9,0),2);
  UPDATE game_item_nested_entries SET world_id=pg_temp.v7(1,2) WHERE item_instance_id=pg_temp.item(9,2);
  UPDATE game_item_container_entries SET world_id=pg_temp.v7(1,2) WHERE item_instance_id=pg_temp.item(9,1);
+ -- 10: bag 1 has two places in the backpack and holds 300 stacks. The walk meets them twice.
+ FOR n IN 0..301 LOOP PERFORM pg_temp.mint(10,n); END LOOP;
+ PERFORM pg_temp.place('backpack',10,pg_temp.item(10,0),NULL,1);
+ PERFORM pg_temp.place('container',10,pg_temp.item(10,1),pg_temp.item(10,0),1);
+ PERFORM pg_temp.place('nested',10,pg_temp.item(10,1),pg_temp.item(10,0),1);
+ PERFORM pg_temp.place('nested',10,pg_temp.item(10,g),pg_temp.item(10,1),g) FROM generate_series(2,301) g;
 END $setup$;
 SET LOCAL session_replication_role=origin;
 
@@ -80,14 +86,14 @@ BEGIN
   UNION ALL SELECT item_instance_id,'nested',to_jsonb(l) FROM game_item_nested_entries l
   UNION ALL SELECT item_instance_id,'equipment',to_jsonb(l) FROM game_character_equipment_slots l;
  CREATE TEMP TABLE walked ON COMMIT DROP AS
-  SELECT c,w,g.* FROM generate_series(1,9) c, generate_series(1,2) w,
+  SELECT c,w,g.* FROM generate_series(1,10) c, generate_series(1,2) w,
    LATERAL game_quest_callback_carried(pg_temp.actor(c),pg_temp.v7(1,w)) g;
  -- The wrong location is the item's own row with another placement.
  SELECT count(*),count(*) FILTER(WHERE old<>new),count(*) FILTER(WHERE new) INTO compared,different,accepted FROM (
   SELECT EXISTS(SELECT 1 FROM walked q WHERE q.c=a.c AND q.w=a.w AND q.item=p.item AND q.kind=k.kind AND q.location=l.location) old,
          game_quest_callback_carried_at(pg_temp.actor(a.c),pg_temp.v7(1,a.w),p.item,k.kind,l.location) new
-  FROM (SELECT * FROM placed WHERE item IN(SELECT pg_temp.item(c,n) FROM generate_series(1,9) c, unnest(ARRAY[0,1,2,3,4,7,8,9,21,498,499,500,501]) n)) p
-  CROSS JOIN (SELECT c,w FROM generate_series(1,9) c,generate_series(1,2) w) a
+  FROM (SELECT * FROM placed WHERE item IN(SELECT pg_temp.item(c,n) FROM generate_series(1,10) c, unnest(ARRAY[0,1,2,3,4,7,8,9,21,498,499,500,501]) n)) p
+  CROSS JOIN (SELECT c,w FROM generate_series(1,10) c,generate_series(1,2) w) a
   CROSS JOIN (VALUES('backpack'),('container'),('nested'),('equipment'),('ground')) k(kind)
   CROSS JOIN LATERAL (VALUES(p.location),(p.location||jsonb_build_object('placed_transaction_id',pg_temp.v7(6,0)))) l(location)
  ) z;
@@ -98,7 +104,7 @@ BEGIN
    game_quest_callback_carried_at(pg_temp.actor(want.c),pg_temp.v7(1,1),p.item,p.kind,p.location),want.ok)
  FROM (VALUES('500 rows',3,499,true),('501 rows',4,499,false),('501 rows, worn',4,501,true),
    ('depth 8',5,8,true),('depth 9, deepest',6,9,false),('depth 9, first',6,1,false),
-   ('entry of another character',7,1,false),
+   ('entry of another character',7,1,false),('under an item with two places',10,2,false),
    ('entry of another world',9,1,false)) want(label,c,n,ok)
  JOIN placed p ON p.item=pg_temp.item(want.c,want.n);
  PERFORM pg_temp.expect('no location',game_quest_callback_carried_at(pg_temp.actor(1),pg_temp.v7(1,1),pg_temp.item(1,2),'container',NULL),false);

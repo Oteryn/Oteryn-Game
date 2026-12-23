@@ -168,8 +168,10 @@ impl DurabilityRoot {
     /// The import's `items.xml:6170-6181` decays 2886 (45 s) to 2887 (45 s) to 2888 (600 s) to
     /// nothing. Each stage starts when the one before it ended, not when this tick runs, so
     /// after a pause or a restart a pool goes to the stage it would have now, or is removed.
-    /// One tick takes at most `SPLASH_DECAY_BATCH` overdue pools, the oldest first. Returns how
-    /// many pools changed stage or were removed.
+    /// One tick takes at most `SPLASH_DECAY_BATCH` overdue pools, the oldest first. The custody
+    /// guard raises for a pool whose container a closed account holds, so such a pool waits
+    /// (hidden from reads) and does not stop the others. Returns how many pools changed stage or
+    /// were removed.
     pub async fn expire_item_fluid_splashes(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -188,11 +190,24 @@ impl DurabilityRoot {
                         "WITH due AS (
                            SELECT transaction_id,splash_item_id,expires_at AS ended,
                                   statement_timestamp()-expires_at AS overdue
-                             FROM game_item_fluid_splashes
+                             FROM game_item_fluid_splashes AS pool
                             WHERE world_id=encode($1,'hex')::uuid
                               AND channel_id=encode($2,'hex')::uuid
                               AND expires_at<=statement_timestamp()
-                            ORDER BY expires_at,transaction_id LIMIT $3 FOR UPDATE SKIP LOCKED
+                              AND NOT EXISTS(SELECT 1 FROM (
+                                SELECT s.character_id FROM game_item_container_slots s
+                                 WHERE s.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT e.character_id FROM game_item_container_entries e
+                                 WHERE e.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT q.character_id FROM game_character_equipment_slots q
+                                 WHERE q.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT d.character_id FROM game_item_character_depot_locations d
+                                 WHERE d.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT i.character_id FROM game_item_character_inbox_locations i
+                                 WHERE i.item_instance_id=pool.item_instance_id
+                              ) holder WHERE game_account_closure_detached(holder.character_id))
+                            ORDER BY expires_at,transaction_id LIMIT $3
+                              FOR UPDATE OF pool SKIP LOCKED
                          ), next AS (
                            SELECT due.transaction_id,stage.item,due.ended+stage.delay AS starts,
                                   stage.lasts

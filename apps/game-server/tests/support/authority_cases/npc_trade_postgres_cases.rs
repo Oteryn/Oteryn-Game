@@ -716,6 +716,11 @@ fn a_forged_item_in_the_backpack_is_never_sold() -> TestResult {
             other => return Err(format!("expected ItemNotFound, got {other:?}").into()),
         }
         assert_eq!(footprint(&harness).await?, before);
+        // A sale takes the newest entry first. The newest one is forged, so the plain stack pays.
+        let single = committed(&harness, &authority, trade(20, NpcTradeSide::Sell, 1, 4)?).await?;
+        assert_eq!(single.total_gold_units, 4);
+        assert_eq!(harness.item_state(plain).await?, (99, 1));
+        assert_eq!(harness.item_state(forged).await?, (1, 1));
         let sold = match harness
             .root
             .commit_npc_sell_all(
@@ -730,7 +735,7 @@ fn a_forged_item_in_the_backpack_is_never_sold() -> TestResult {
             NpcTradeOutcome::Committed(sold) => sold,
             other => return Err(format!("expected a fresh commit, got {other:?}").into()),
         };
-        assert_eq!(sold.total_gold_units, 400);
+        assert_eq!(sold.total_gold_units, 396);
         assert_eq!(harness.item_state(plain).await?, (0, 2));
         assert_eq!(harness.item_state(forged).await?, (1, 1));
 
