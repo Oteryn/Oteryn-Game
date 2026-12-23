@@ -1,4 +1,5 @@
 use super::super::GameModal;
+use super::extras::ItemExtras;
 use super::view::Projection;
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
@@ -63,11 +64,12 @@ fn focus_amount_field(
     }
 }
 /// Logical height of the item context menu: five fixed entries plus the admitted `extra`
-/// entries, each 16 pixels high with 3-pixel spacing inside the 4-pixel popup padding.
+/// and `more` entries, each 16 pixels high with 3-pixel spacing inside the 4-pixel popup padding.
 pub(super) fn menu_height(
     slot: Slot,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    more: ItemExtras,
 ) -> f32 {
     let rows = 5.
         + f32::from(u8::from(parent.is_some()))
@@ -75,7 +77,8 @@ pub(super) fn menu_height(
             slot.location,
             Location::Container { .. }
         )))
-        + f32::from(u8::from(extra.0) + u8::from(extra.1) + u8::from(extra.2));
+        + f32::from(u8::from(extra.0) + u8::from(extra.1) + u8::from(extra.2))
+        + f32::from(more.count());
     rows * popup::ENTRY_HEIGHT + (rows - 1.) * popup::ENTRY_SPACING + 8.
 }
 /// The item menu entries in Tibia order. `extra` admits writing, timed items and Quick Loot.
@@ -83,6 +86,7 @@ pub(super) fn menu_entries(
     slot: Slot,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    more: ItemExtras,
 ) -> Vec<(popup::Item, Control)> {
     use oteryn_client_ui::world_interaction::menu::Action;
     let mut entries = vec![
@@ -122,6 +126,38 @@ pub(super) fn menu_entries(
     if extra.2 {
         entries.push((popup::Item::entry("Quick Loot"), Control::QuickLoot(slot)));
     }
+    if let Some((_, listed)) = more.loot {
+        let caption = if listed {
+            "Remove from Loot List"
+        } else {
+            "Add to Loot List"
+        };
+        entries.push((popup::Item::entry(caption), Control::LootList(slot)));
+    }
+    if more.stow {
+        entries.push((popup::Item::entry("Stow"), Control::Stow(slot)));
+    }
+    if more.stow_matching {
+        entries.push((
+            popup::Item::entry("Stow all items of this type"),
+            Control::StowMatching(slot),
+        ));
+    }
+    if more.stow_contents {
+        entries.push((
+            popup::Item::entry("Stow container's content"),
+            Control::StowContents(slot),
+        ));
+    }
+    if more.cyclopedia {
+        entries.push((popup::Item::entry("Cyclopedia"), Control::Cyclopedia(slot)));
+    }
+    if more.proficiency {
+        entries.push((
+            popup::Item::entry("Weapon Proficiency"),
+            Control::Proficiency(slot),
+        ));
+    }
     entries
 }
 /// The item popup menu at `position`; a click outside or Escape closes it.
@@ -133,8 +169,9 @@ pub(super) fn context(
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
     rotate: bool,
+    more: ItemExtras,
 ) {
-    let entries = menu_entries(slot, extra, parent);
+    let entries = menu_entries(slot, extra, parent, more);
     let entries = if rotate {
         let mut entries = entries;
         let index = entries
@@ -142,7 +179,15 @@ pub(super) fn context(
             .position(|(_, control)| {
                 matches!(
                     control,
-                    Control::Write(_) | Control::Timed(_) | Control::QuickLoot(_)
+                    Control::Write(_)
+                        | Control::Timed(_)
+                        | Control::QuickLoot(_)
+                        | Control::LootList(_)
+                        | Control::Stow(_)
+                        | Control::StowMatching(_)
+                        | Control::StowContents(_)
+                        | Control::Cyclopedia(_)
+                        | Control::Proficiency(_)
                 )
             })
             .unwrap_or(entries.len());

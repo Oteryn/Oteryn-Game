@@ -103,6 +103,11 @@ impl Outbox {
     }
 
     #[cfg(bevy_shell)]
+    pub(crate) fn bevy_party_outgoing(&self, invitees: Vec<oteryn_session::EntityRef>) {
+        lock(&self.0).party.outgoing_invitations = invitees;
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn bevy_party_response(&self, response: &PartyResponse) {
         self.party_result(response);
     }

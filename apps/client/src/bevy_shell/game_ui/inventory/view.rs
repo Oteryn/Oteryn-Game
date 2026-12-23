@@ -1,5 +1,6 @@
 use super::super::{GameRegions, ItemIcon};
 use super::dialogs::{button, context};
+use super::extras::ItemExtras;
 use super::*;
 use bevy::ui_widgets::Button;
 use oteryn_client_ui_bevy as source;
@@ -26,6 +27,7 @@ struct Snapshot {
     timed: bool,
     quick_loot: bool,
     rotate: bool,
+    more: ItemExtras,
     /// Tibia Global's Manual Sort Mode: orange container titles, and drops name their slot.
     manual_sort: bool,
 }
@@ -117,6 +119,9 @@ pub(super) fn project(
         rotate: ui
             .menu
             .is_some_and(|(slot, _)| super::actions::can_rotate(slot, &owner)),
+        more: ui.menu.map_or_else(ItemExtras::default, |(slot, _)| {
+            ItemExtras::of(slot, &owner)
+        }),
         slots: play.link.equipment_slots(),
         movement,
         selection: ui.selection,
@@ -160,6 +165,7 @@ pub(super) fn project(
             && old.timed == snapshot.timed
             && old.quick_loot == snapshot.quick_loot
             && old.rotate == snapshot.rotate
+            && old.more == snapshot.more
             && old.manual_sort == snapshot.manual_sort
     }) {
         previous.0 = Some(snapshot);
@@ -274,6 +280,7 @@ pub(super) fn project(
             (snapshot.write, snapshot.timed, snapshot.quick_loot),
             slot.parent_container(&snapshot.containers),
             snapshot.rotate,
+            snapshot.more,
         );
     }
     previous.0 = Some(snapshot);

@@ -1,0 +1,82 @@
+//! The item menu entries whose functions otherwise live in their own windows. One function
+//! decides which are offered, for the menu rows and again when a row is chosen.
+use super::*;
+use oteryn_client_ui::quick_loot::QuickLootFilterMode;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ItemExtras {
+    /// Add to or remove from the active Loot List; `true` when the item is listed.
+    pub(super) loot: Option<(QuickLootFilterMode, bool)>,
+    pub(super) stow: bool,
+    pub(super) stow_matching: bool,
+    pub(super) stow_contents: bool,
+    pub(super) cyclopedia: bool,
+    pub(super) proficiency: bool,
+}
+
+impl ItemExtras {
+    pub(super) fn count(self) -> u8 {
+        u8::from(self.loot.is_some())
+            + u8::from(self.stow)
+            + u8::from(self.stow_matching)
+            + u8::from(self.stow_contents)
+            + u8::from(self.cyclopedia)
+            + u8::from(self.proficiency)
+    }
+
+    pub(super) fn of(slot: Slot, owner: &HostOwner) -> Self {
+        let Some((play, item)) = owner.play.as_ref().zip(slot.current_item(owner)) else {
+            return Self::default();
+        };
+        let definition = item.item_definition_ref.get();
+        let loot_panel = play.link.quick_loot_panel();
+        let loot = loot_panel
+            .active_filter_mode
+            .filter(|_| loot_panel.selected && loot_panel.pending.is_none())
+            .map(|mode| {
+                let listed = if mode == QuickLootFilterMode::Accept {
+                    loot_panel.accepted.contains(&definition)
+                } else {
+                    loot_panel.skipped.contains(&definition)
+                };
+                (mode, listed)
+            });
+        let stash = play.link.stash_panel();
+        let carried = stash.selected
+            && !stash.pending
+            && stash
+                .carried
+                .iter()
+                .any(|entry| entry.handle == item.handle);
+        // The stash window's own test of what is a container.
+        let container = stash.backpack == Some(item.handle)
+            || play.view.scene().container_flag(item.appearance_id) == Some(true)
+            || play.link.container_panel().views.is_some_and(|set| {
+                set.views
+                    .iter()
+                    .any(|view| view.browse.is_none() && view.container_handle == item.handle)
+            });
+        let stackable =
+            !container && play.view.scene().stackable_flag(item.appearance_id) != Some(false);
+        let inspection = play.link.inspection_panel();
+        let proficiency = play.link.weapon_proficiency_panel();
+        Self {
+            loot,
+            stow: carried && stackable,
+            stow_matching: carried && stackable && stash.actions_selected,
+            // Only the preview path asks for confirmation before it stows.
+            stow_contents: carried
+                && container
+                && stash.container_selected
+                && stash.container_stow == oteryn_client_ui::stash::ContainerStow::Idle,
+            cyclopedia: inspection.selected && !inspection.pending,
+            // The server's catalogue lists the weapons.
+            proficiency: proficiency.selected
+                && proficiency.catalogue.is_some_and(|page| {
+                    page.entries
+                        .iter()
+                        .any(|entry| entry.definition == definition)
+                }),
+        }
+    }
+}

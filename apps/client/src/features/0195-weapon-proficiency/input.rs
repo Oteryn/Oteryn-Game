@@ -110,13 +110,22 @@ impl PlayLink {
         {
             return;
         }
+        self.open_catalogued_proficiency(&mut mailbox, definition);
+    }
+    /// The item menu opens any weapon the server's catalogue lists, equipped or not.
+    #[cfg(bevy_shell)]
+    pub(crate) fn open_weapon_proficiency(&self, definition: u32) {
+        self.open_catalogued_proficiency(&mut lock(&self.mailbox), definition);
+    }
+    #[cfg(bevy_shell)]
+    fn open_catalogued_proficiency(&self, mailbox: &mut Mailbox, definition: u32) {
         let panel = &mut mailbox.weapon_proficiency;
         let row = panel
             .catalogue
             .as_ref()
             .and_then(|page| page.entries.iter().position(|e| e.definition == definition));
         if panel.selected && row.is_some_and(|r| panel.select_equipped_weapon(r)) {
-            self.open_proficiency_state(&mut mailbox);
+            self.open_proficiency_state(mailbox);
         }
     }
     fn open_proficiency_state(&self, mailbox: &mut Mailbox) {

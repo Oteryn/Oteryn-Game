@@ -105,6 +105,36 @@ impl PlayLink {
         }
         true
     }
+
+    /// A context menu choice on the party view it was offered on. `handle` is the invitation
+    /// to join or the member to lead. The Party List opens to show the answer, as for Invite.
+    #[cfg(bevy_shell)]
+    pub(crate) fn party_menu_request(
+        &self,
+        expected: &PartyPanel,
+        intent: oteryn_client_ui::party::Intent,
+        handle: Option<u64>,
+    ) -> bool {
+        use oteryn_client_ui::party::Intent;
+        let mut mailbox = lock(&self.mailbox);
+        if !same_party_view(&mailbox.party, expected) {
+            return false;
+        }
+        match intent {
+            Intent::Join => mailbox.party.selected_invitation = handle,
+            Intent::PassLeadership => mailbox.party.selected_member = handle,
+            _ => {}
+        }
+        if !super::protocol::submit(&mut mailbox, &self.commands, intent) {
+            return false;
+        }
+        if !mailbox.party.open {
+            mailbox.party.open = true;
+            drop(mailbox);
+            self.start_party_refresh();
+        }
+        true
+    }
 }
 #[cfg(bevy_shell)]
 impl crate::play::PlayView {

@@ -25,6 +25,7 @@ struct Request {
         TileCoord,
         oteryn_session::world_context::world_object::UseTarget,
     )>,
+    extras: StateEntries,
 }
 struct AttackChoice {
     position: oteryn_session::ActorPosition,
@@ -81,6 +82,16 @@ enum Choice {
     Vip,
     Ignore,
     CopyName,
+    StopFollow,
+    JoinParty,
+    RevokeInvitation,
+    PassLeadership,
+    InviteChat,
+    ExcludeChat,
+    Customise,
+    Mount,
+    LeaveParty,
+    SharedExperience,
 }
 impl Dialogs {
     pub fn active(&self) -> bool {
@@ -119,6 +130,7 @@ impl Dialogs {
             generation,
             content,
             rotation: None,
+            extras: StateEntries::default(),
         });
     }
 }
@@ -407,6 +419,19 @@ impl HostOwner {
                     true
                 })
             }
+            (
+                Content::Context { .. },
+                Choice::StopFollow
+                | Choice::JoinParty
+                | Choice::RevokeInvitation
+                | Choice::PassLeadership
+                | Choice::InviteChat
+                | Choice::ExcludeChat
+                | Choice::Customise
+                | Choice::Mount
+                | Choice::LeaveParty
+                | Choice::SharedExperience,
+            ) => request.extras.choose(self, choice),
             _ => false,
         }
     }
@@ -594,8 +619,12 @@ mod npc;
 pub(super) mod popup;
 mod projection;
 pub(super) mod scale;
+mod state_entries;
+#[cfg(test)]
+mod state_entries_tests;
 mod viewport_marker;
 use projection::project;
+use state_entries::StateEntries;
 
 #[cfg(test)]
 mod furniture_tests;
