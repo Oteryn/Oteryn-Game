@@ -105,6 +105,7 @@ fn link(app: &App) -> std::result::Result<&crate::play::PlayLink, Box<dyn std::e
 
 fn entry(handle: u64, name: &str, leader: bool, expires_at: u64) -> party::PartyEntry {
     party::PartyEntry {
+        channel: None,
         list: Vec::new(),
         handle,
         name: name.into(),
@@ -270,7 +271,7 @@ fn leader_menus_revoke_pass_leave_and_share() -> Result {
 #[test]
 fn player_menu_offers_private_chat_only_to_an_own_channel() -> Result {
     use oteryn_client_runtime::chat_private_channel::PrivateChannelIntent;
-    let (mut app, _commands, events) = app()?;
+    let (mut app, _commands, _events) = app()?;
     // No own channel: nothing to invite to.
     open(&mut app, OTHER);
     assert!(shown(&mut app).is_empty());

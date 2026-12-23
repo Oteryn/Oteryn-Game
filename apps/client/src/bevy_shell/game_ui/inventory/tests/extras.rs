@@ -7,7 +7,7 @@ use crate::bevy_shell::gameplay_dialogs::popup;
 use crate::combat_input::PlayCommand;
 use oteryn_client_runtime::{
     raw_feature::GatedCommandResult,
-    stash,
+    stash::stash,
     weapon_proficiency::{
         ProficiencyCatalogueEntry, ProficiencyCatalogueLevel, ProficiencyCataloguePage,
     },
