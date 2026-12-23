@@ -836,6 +836,46 @@ fn click_item_payload(handle: ItemHandle) -> TestResult<Vec<u8>> {
         .map_err(|error| format!("quick loot handle encode: {error:?}").into())
 }
 
+/// A click on the corpse itself quick loots all of it.
+async fn click_whole_corpse(client: &mut DevClientSession, corpse: &mut Corpse) -> TestResult {
+    let mut expected = backpack(client).await?;
+    for entry in &corpse.entries {
+        *expected.entry(entry.item_definition_ref.get()).or_default() +=
+            u64::from(entry.count.get());
+    }
+    let (status, reply) = quick(
+        client,
+        loot::QuickLootRequest {
+            corpse: Some(corpse.entity.entity.identity),
+            ..request(Action::Click)
+        },
+    )
+    .await?;
+    if status != CommandStatus::Accepted
+        || reply.items.len() != corpse.entries.len()
+        || reply.items.iter().any(|item| !item.accepted)
+    {
+        return Err(format!(
+            "corpse Click did not loot {:?}: {status:?}/{reply:?}",
+            corpse.entries
+        )
+        .into());
+    }
+    corpse.entries.clear();
+    refresh_corpse(client, corpse).await?;
+    let observed = backpack(client).await?;
+    if observed != expected {
+        return Err(
+            format!("corpse Click backpack expected={expected:?};observed={observed:?}").into(),
+        );
+    }
+    evidence(&format!(
+        "I07 whole-corpse-click={:?} status={status:?} reply={reply:?}",
+        corpse.entity.entity.identity
+    ));
+    Ok(())
+}
+
 async fn click_corpse_item(client: &mut DevClientSession, corpse: &mut Corpse) -> TestResult {
     let selected = *corpse
         .entries
@@ -874,26 +914,11 @@ async fn loot_policy(
         .lootable(live, step, "loot-all", "loot-all", deadline)
         .await?;
     *step = "manual-click";
-    let before = quantities(live)?;
-    let (status, reply) = quick(
-        live,
-        loot::QuickLootRequest {
-            corpse: Some(corpse.entity.entity.identity),
-            ..request(Action::Click)
-        },
-    )
-    .await?;
-    refresh_corpse(live, &corpse).await?;
-    if status != CommandStatus::Accepted || !reply.items.is_empty() || quantities(live)? != before {
-        return Err(format!(
-            "negative Click changed custody or did not return an empty result: {status:?}/{reply:?}"
-        )
-        .into());
-    }
-    evidence(&format!(
-        "I07 negative Click spatial={:?} status={status:?} reply={reply:?}",
-        corpse.entity.entity.identity
-    ));
+    click_whole_corpse(live, &mut corpse).await?;
+    corpse = hunt
+        .lootable(live, step, "loot-all", "loot-all", deadline)
+        .await?;
+    *step = "manual-click";
     click_corpse_item(live, &mut corpse).await?;
     if corpse.entries.is_empty() {
         corpse = hunt
