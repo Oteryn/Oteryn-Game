@@ -153,13 +153,6 @@ impl<S: SessionStream> Session<S> {
             write_frame(&mut self.stream, &frame),
         )
         .await?;
-        // Dropping with unread inbound resets the connection, which can discard the step before
-        // the peer reads it: half-close and drain, best effort within the session deadline.
-        let _drained = tokio::time::timeout(self.deadline, async {
-            self.stream.shutdown().await?;
-            tokio::io::copy(&mut self.stream, &mut tokio::io::sink()).await
-        })
-        .await;
         Ok(self.disconnect())
     }
 
