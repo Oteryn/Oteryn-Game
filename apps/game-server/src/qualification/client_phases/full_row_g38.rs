@@ -156,7 +156,6 @@ async fn hotbar_use(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-
     let world = load_world(
         std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
         &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
