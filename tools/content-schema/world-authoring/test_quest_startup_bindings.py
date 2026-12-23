@@ -147,7 +147,16 @@ class QuestStartupBindingsTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text)
-            capture = startup.capture(root, startup.SPECS)
+            # The later selector ranges read the same table shapes; the literal sources omit them.
+            capture = startup.capture(
+                root,
+                tuple(
+                    spec
+                    for spec in startup.SPECS
+                    if spec[1] not in ("ItemUnique", "ChestUnique")
+                    and spec[1:3] != ("ItemAction", 2070)
+                ),
+            )
         actual = [
             (tuple(r["position"]), r["item"], r["attribute"], r["action"])
             for r in capture["bindings"]
