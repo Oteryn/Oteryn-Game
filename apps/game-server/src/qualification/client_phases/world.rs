@@ -1002,8 +1002,15 @@ async fn walk_with_landing_budget(
             // around exists. Creatures move on; a tile that stays blocked still fails.
             if waits < BLOCKED_STEP_WAITS {
                 waits += 1;
+                let occupant: Vec<_> = client
+                    .world_entities()
+                    .into_iter()
+                    .flat_map(|entities| entities.others())
+                    .filter(|entry| tile(entry.position).is_ok_and(|at| at == occupied))
+                    .map(|entry| (entry.kind, entry.entity))
+                    .collect();
                 evidence(&format!(
-                    "town_route step_blocked wait={waits} direction={direction:?} from={before:?} occupied={occupied:?} seen={}",
+                    "town_route step_blocked wait={waits} direction={direction:?} from={before:?} occupied={occupied:?} seen={} occupant={occupant:?}",
                     visible_blockers.contains(&occupied),
                 ));
                 client.service_liveness(Duration::from_millis(500)).await?;

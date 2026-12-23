@@ -909,18 +909,12 @@ mod e2ef1 {
         // Leave the rat spawn before the row's logout waits out the in-fight lock:
         // left there, the live rats kill this core Character, which then respawns
         // at the home temple beyond the core's town route budget.
-        let left: TestResult = async {
-            let from = tile(client.world_spatial().actor_position)?;
-            let back =
-                push_creature_return_route(world, from).ok_or("push-creature return route")?;
-            let walk = town_actions::walk_town_actions(client, world, &back);
-            if peer_online {
-                with_peer_liveness(peer, walk).await
-            } else {
-                walk.await
-            }
-        }
-        .await;
+        let back = leave_rat_spawn(client, world);
+        let left = if peer_online {
+            with_peer_liveness(peer, back).await
+        } else {
+            back.await
+        };
         // `and` keeps only the first error, and a failed return leaves the logout in-fight.
         if let Err(error) = &left {
             evidence(&format!("E2EF1_GAP row=M04 case=return error={error}"));
@@ -929,6 +923,59 @@ mod e2ef1 {
     }
     fn push_creature_return_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
         town_action_route(world, from, |at| at == TOWN, true)
+    }
+
+    /// Walk back to town past the rats. A rat beside the actor does not move away, so a
+    /// return it seals is opened as a player opens it: attack that rat, then replan.
+    async fn leave_rat_spawn(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            let from = tile(client.world_spatial().actor_position)?;
+            let occupied = full_e2ef3::occupied_tiles(client);
+            let back = town_actions::town_action_route_avoiding(
+                world,
+                from,
+                |at| at == TOWN,
+                true,
+                |at| !occupied.contains(&at),
+            )
+            .or_else(|| push_creature_return_route(world, from))
+            .ok_or("push-creature return route")?;
+            let Err(error) = town_actions::walk_town_actions(client, world, &back).await else {
+                return Ok(());
+            };
+            let here = tile(client.world_spatial().actor_position)?;
+            let beside = |at: ActorPosition| tile(at).is_ok_and(|at| distance(at, here) == 1);
+            let Some(rat) = client.world_entities().and_then(|entities| {
+                entities
+                    .iter()
+                    .find(|e| e.kind == EntityKind::Creature && beside(e.position))
+                    .map(|e| e.entity)
+            }) else {
+                return Err(error);
+            };
+            if tokio::time::Instant::now() >= deadline {
+                return Err(error);
+            }
+            evidence(&format!(
+                "E2EF1_RETURN_BLOCKED from={here:?} attack={rat:?} error={error}"
+            ));
+            let outcome = client.session_mut().attack_target(Some(&rat)).await?;
+            if outcome.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+                return Err(format!("return blocker attack refused: {outcome:?}").into());
+            }
+            while client
+                .world_entities()
+                .and_then(|entities| entities.get(&rat))
+                .is_some_and(|e| beside(e.position))
+            {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("return blocker survived the attack: {error}").into());
+                }
+                pump(client).await?;
+            }
+            client.session_mut().attack_target(None).await?;
+        }
     }
 
     async fn player_push(
