@@ -983,3 +983,126 @@ What stays open:
 - Logins with an unknown key id read the database before their grant is checked, at most 256 at once.
 - The slots and the queue together hold 232 logins. With more than 232 in the evidence step at once, the rest
   are refused for the moment and retry inside their admission.
+
+## 13. Stage 4: the plan before the code, 2026-12-23
+
+Paper only. The code starts after the promotion to `main`. This chapter answers the four questions asked
+before stage 4 and changes the order of work where the first load test showed something new. The rules
+themselves stay in chapter 5.
+
+### 13.1 What the first load test showed
+
+One node with the code of `ed701dd526`, the owner's computer, all logins released at once:
+
+- One player got in after 2.7 to 4.5 s and was cut off after 12 to 23 s. Of 10 and of 50 players none got
+  in. Each was refused with `postgres_holder` after about 5 s.
+- The single connection was **not** full. It worked 2 to 3 s in each 10 s, stood idle for up to 0.8 s at a
+  time, and logins waited 1 to 37 s meanwhile. A returned connection was kept for an owner that was not there.
+- One login takes about 59 passes of about 7 ms. For 200 logins this is about 80 s on one connection. This
+  is arithmetic from two measured numbers, not a measurement.
+
+Two things follow. A queue must hand the connection to a task that is **waiting**, never to a name. And
+even a queue without gaps misses the target of 3 s by far, so both are needed: several connections and
+fewer passes.
+
+### 13.2 Which passes may run side by side
+
+| Group | Side by side with | Key | When |
+|---|---|---|---|
+| Login of different accounts | each other and every group below | account, then character | first, stage 5 |
+| Logout, save, reconnect | the same, other characters | account, then character | first, with the login |
+| Raids, soulpits, projections of one scope | logins, and other scopes | scope | second. They load the connection with no player online |
+| Reads of the periodic refresh | everything | none, a snapshot and a check of the revision | second, on the read pool where 4.1 allows it |
+| Change of one character's items | other characters | character, then item | stage 6; see 13.6 first |
+| Trade, gift, market, guild, house | what shares no key | all characters sorted, then the group | stage 6 |
+| Trust writer | not with a login's commit | trust lock, exclusive | as in stage 3 |
+| World reset, active content, admin tools, everything not converted | **nothing** | gate, alone | stays |
+
+Two passes of the same character never run side by side.
+
+### 13.3 What replaces the single holder as guarantee of order
+
+The single connection gives five guarantees at once. Each gets its own replacement, and each has its own
+test on two connections before a second write connection exists:
+
+| Guarantee today | Replacement | Chapter |
+|---|---|---|
+| Nobody writes between my check and my write | row or advisory lock by key, in the order of 5.3; unconverted passes stay alone behind the gate | 5.2, 5.3 |
+| Results of one character reach memory in the order of their commits | place in the character's queue, taken before the gate, left after memory was updated | 5.7 |
+| Numbers of a feed are committed in their order | lock per feed, taken last; or the reader stops at the oldest open transaction | 5.7 |
+| Only one process writes for the slot | fence connection, member lock, slot number | 5.8 |
+| A lost answer to a commit stops all that depends on it | the keys of that transaction stay blocked until its server process has ended | 5.6 |
+
+**Order of arrival.** The queue for a connection serves waiting tasks in the order of arrival. It wakes the
+next one when a connection returns, and the connection is not kept for anyone who is not waiting at that
+moment. A login that makes many passes keeps its **old ticket** between them, so it is always ahead of later
+arrivals when it asks again. The repair of 2026-12-23 keeps this for one connection; its test, a login of 59
+passes against eight fast repeaters inside 5 s, stays valid for the queue of stage 4.
+
+**A pass that must be alone** waits in the same queue. While it is first, no later shared pass overtakes it.
+Otherwise a steady stream of logins would keep it out for ever.
+
+### 13.4 Session fencing
+
+Nothing about the generation changes, and no pass may drop its check because it now has a lock:
+
+- Each writing pass reads the session's generation **after** it has the lock on account and character, in its
+  own statement, and writes only if it is still the current one.
+- Login, reconnect and logout raise or end the generation under the same two locks. So a pass of the old
+  connection is either finished before the change, or it finds the new generation and writes nothing.
+- The generation of the scope and the slot number are read in the same transaction. They fence the process;
+  the session's generation fences the connection of the player.
+- The unique indexes for one live session per character and per account stay as the last barrier.
+
+Test: two connections, the old session stopped between check and write, the new login commits. The old one
+must write nothing. The test must fail when the check is moved in front of the lock.
+
+### 13.5 Lock order
+
+5.3 stays as it is. Three additions from the work since then:
+
+- The raid scheduler takes the World lock at the start of its pass to avoid a deadlock with the `EXCLUSIVE`
+  relation locks of the evidence tables (chapter 12). Both are removed in **one** change, never one alone.
+- The reconnect takes the registration row `FOR UPDATE`. Change it to a shared lock before stage 5.
+- **Busy is never an answer about data.** On `ed701dd526` a busy connection was read as "this map is not
+  served" and ended the session. With more connections a lock that cannot be had at once becomes a
+  normal event, so this mistake would grow. A read for a refresh returns three different things: the value,
+  "not now", and "wrong". Only the last one ends a session. "Not now" is repeated only while nothing was
+  written in the pass. A source scan looks for places that turn the first error into "nothing found".
+
+### 13.6 What remains if the state of a character lives in memory
+
+The owner approved the principle that progress is kept in memory and saved within 5 s, 10 s at most.
+Another lane writes that design. This is what it means for the stages here:
+
+| Work | With that model |
+|---|---|
+| Gate, lock order, queue for the connection | **stays** |
+| Login, logout, reconnect side by side | **stays**; that model does not touch them |
+| Member lock, slot number, unknown commit | **stays**, and matters more: a save that was lost now holds seconds of play |
+| Queue per character (5.7) | **stays**; the save of a character uses the same queue |
+| Trade, market, guild, houses with their keys | **stays**; value that moves between two owners is not saved later |
+| Converting each step, swing, cast and drop on the ground on its own | **falls away**; one pass, the save of a character, takes their place |
+| Read pool for the reads of a step | mostly falls away |
+
+So stages 4, 4b and 5 can be built before that design is ready. Stage 6 starts with the save of a character
+and with trade and market. The conversion of single game actions waits for the decision.
+
+### 13.7 Order of work
+
+1. The lists: unconverted places, raw checkouts, writers at `REPEATABLE READ`, item writes without a
+   compare, locks of triggers and foreign keys, memory locks taken inside an open transaction. Output: a
+   table and a test that holds the numbers.
+2. Gate and the queue for the connection, still one write connection. The busy variant for callers that hold a
+   lane, the waiting variant for all others.
+3. The lock helper with the levels of 5.3 and its debug check.
+4. Conversion of the login with its tests on two connections, together with the relation locks of the
+   evidence tables and the raid scheduler.
+5. Stage 4b: member lock and slot number.
+6. Load test with one write connection. It must be no worse than before.
+7. Stage 5: second write connection, then the same load test with 10, 50, 100 and 200 players.
+
+Each step is one change with its own review. After step 7 the numbers decide between more connections and
+fewer passes for each login. With 59 passes of 7 ms, 200 logins in 3 s would need about 28 connections, so
+fewer passes are needed in any case; with the 4 write connections of stage 6 the writing part of a login may
+take about 60 ms.
