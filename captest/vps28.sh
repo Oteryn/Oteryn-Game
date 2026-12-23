@@ -59,9 +59,11 @@ done
 [ -n "$NORAID" ] && exit 0
 tree $RAID; export CAP_KEEP=raid_live,f_w04_query,worker_liveness_inventory
 say "TREE raid loop $RAID, old loop first"
+if [ -z "$NORED" ]; then
 (cd src && git checkout -q f132b688af1e5c3b6619a395c98468cc2f7f7e53 -- $D/raid_live.rs $D/raid_live_tests.rs)
 built build-raid-red; run raid-red $T -- --test-threads=2 --nocapture ${P}f_w04_query::
 grep -aA2 'panicked at' out/raid-red.txt | cut -c1-500 | head -6 >> $S
+fi
 (cd src && git checkout -q $RAID -- $D/raid_live.rs $D/raid_live_tests.rs)
 # The unit tests sit in the other shard; mount them here too (test selection only).
 (cd src && sed -i "s/^#\[cfg(all(test, not(oteryn_pg_shard_secondary)))\]/#[cfg(test)]/" $D/raid_live.rs)
