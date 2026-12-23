@@ -80,7 +80,7 @@ impl ChannelActorCarrier {
         self.validate_current_continuity(continuity)?;
         self.validate_position_context(context)?;
         let mut selected = None;
-        for (index, slot) in self.slots.iter().enumerate() {
+        for (index, slot) in self.slots.slots_at(context, cell) {
             let position = match slot {
                 Slot::Occupied {
                     committed: true,

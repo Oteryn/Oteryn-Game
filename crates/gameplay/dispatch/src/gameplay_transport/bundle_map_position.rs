@@ -143,7 +143,17 @@ async fn observe_in_lane(
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.
-    let permit = admission.optional_spell_lane_permit().await?;
+    let permit = match Box::pin(admission.queued_spell_lane()).await {
+        Ok(permit) => permit,
+        Err(error) => {
+            // A lane step refused by a busy holder changed nothing: `observe` retries it
+            // or keeps the sent cursors, and never reports the map as unserved.
+            if let Some(busy) = super::checkout_outcome(&error) {
+                super::flag_busy(busy);
+            }
+            return None;
+        }
+    };
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = item_ref_admission::pinned_index(&runtime, admission.active_generation)?;
@@ -154,7 +164,7 @@ async fn observe_in_lane(
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
     // A busy holder also marks the enclosing attempt, which `observe` retries.
-    let ground = match loop_move::loop_ground_in_lane(
+    let ground = match loop_move::poll_ground_in_lane(
         admission,
         &permit,
         at.map.overlay.base(),

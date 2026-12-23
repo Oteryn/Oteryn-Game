@@ -114,15 +114,13 @@ fn fresh_cast_facts_need_only_one_holder_pass_postgres() -> TestResult {
 
                 // Reserve the next checkout after the cast-facts read has taken
                 // its first holder. Another owner must not split its snapshot.
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("next holder reservation")?;
-                let loaded = read.await;
+                let loaded = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), read,
+                ).await;
                 assert!(matches!(loaded, CastFactsLoad::Ready { facts, character_revision }
                     if character_revision.get() == 1
                         && facts.vocation == crate::spell::Vocation::Druid
                         && facts.level == 1), "{loaded:?}");
-                drop(queued);
             }
             drop(authority);
             drop(seal);
@@ -158,15 +156,13 @@ fn fresh_promotion_snapshot_needs_only_one_holder_pass_postgres() -> TestResult 
                 assert!(first.is_pending() && !h.root.is_ready());
 
                 // Reserve the next pass for a different owner while login reads its snapshot.
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("next holder reservation")?;
-                reading.await.map_err(debug)?;
+                crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), reading,
+                ).await.map_err(debug)?;
                 assert_eq!(
                     owner.states.premium_sessions.lock().map_err(debug)?.promotion_snapshot(session),
                     PromotionSnapshot::Known(false),
                 );
-                drop(queued);
             }
             drop(owner);
             drop(authority);
@@ -675,11 +671,10 @@ fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestR
                 let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(read()));
                 let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
                 assert!(first.is_pending() && !h.root.is_ready());
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("reserve next checkout for a different owner")?;
-                assert_eq!(reading.await, Some(expected));
-                drop(queued);
+                let read = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), reading,
+                ).await;
+                assert_eq!(read, Some(expected));
             }
             drop(owner);
             drop(authority);

@@ -694,7 +694,13 @@ impl ChannelRuntimeV1 {
         if self.position_occupied_by_other(actor, cell)? {
             return Ok(false);
         }
-        for (i, slot) in self.carrier.slots.iter().enumerate() {
+        let place = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let context = self.pinned_position_context();
+        for (i, slot) in self.carrier.slots.slots_at(context, place) {
             if i == index {
                 continue;
             }

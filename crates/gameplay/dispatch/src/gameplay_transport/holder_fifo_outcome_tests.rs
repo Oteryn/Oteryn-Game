@@ -14,6 +14,28 @@ fn a_busy_holder_is_not_a_retryable_move() {
     assert!(super::checkout_outcome(&DurabilityError::RootPassDeadlineExceeded).is_none());
 }
 
+/// A map read that lost a lock race is repeated like a busy holder; a read that proves
+/// bad stored state, or lost its connection, still ends the view.
+#[test]
+fn only_contention_makes_a_map_read_repeatable() {
+    use crate::durability::{DurabilityError, HolderBusy, SqlxFailureClass};
+    for repeated in [
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+        DurabilityError::HolderBusy(HolderBusy::for_test()),
+        DurabilityError::RootNotReady,
+    ] {
+        assert!(super::repeatable_read_refusal(&repeated).is_some());
+    }
+    for fatal in [
+        DurabilityError::InvalidStoredState,
+        DurabilityError::Unavailable,
+        DurabilityError::RootPassDeadlineExceeded,
+        DurabilityError::CommitOutcomeUnknown,
+    ] {
+        assert!(super::repeatable_read_refusal(&fatal).is_none());
+    }
+}
+
 #[test]
 fn lane_step_error_classifies_typed_and_root_busy() {
     use crate::durability::{DurabilityError, HolderBusy};
