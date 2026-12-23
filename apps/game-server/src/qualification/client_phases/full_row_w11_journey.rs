@@ -169,14 +169,23 @@ async fn speak(
     walk_to(client, world, key, |at| in_talk_range(npc, at)).await?;
     let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in lines {
-        let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
-            client.session_mut(),
-            &npc_service::NpcTalkIntent {
-                npc_actor: actor,
-                text: (*text).into(),
-            },
-        )
-        .await?;
+        let intent = npc_service::NpcTalkIntent {
+            npc_actor: actor,
+            text: (*text).into(),
+        };
+        // The server rate limits talk; the same line is said again until it is admitted.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let disposition = loop {
+            let disposition =
+                oteryn_dev_client::client_runtime::npc_shop::talk(client.session_mut(), &intent)
+                    .await?;
+            if disposition != npc_service::NpcIntentDisposition::RateLimited
+                || tokio::time::Instant::now() >= deadline
+            {
+                break disposition;
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        };
         if disposition != npc_service::NpcIntentDisposition::Ok {
             return Err(format!("{key} {text}: {disposition:?}").into());
         }
