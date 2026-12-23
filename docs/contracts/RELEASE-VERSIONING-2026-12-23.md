@@ -20,7 +20,7 @@ of its own: the server commit and the World digest identify it. Library crates s
 
 `<x.y.z>+<channel>.<route>.g<first 12 hex of the commit>`, the grammar that the client already
 validates in `apps/client/src/build_info.rs`: at most 50 bytes, channel `dev`, `preproduction` or
-`stable`, route `ci`, `rel` or `local`. Machine-readable places also carry the full 40-character
+`stable`, route `ci`, `rel` or `local` (`local` only with twelve zeros). Machine-readable places also carry the full 40-character
 commit.
 
 - `x`: a break that players or operators must act on. It stays `0` until the public opening.
@@ -41,8 +41,16 @@ digest and catalogue schema.
 A too old client is refused by its Downloads **release sequence** for its channel, never by the
 version text, and it must show the existing "Update required" message with the download address.
 Downloads channels map to release channels: `stable` to `stable`, `beta` to `preproduction`. `dev`
-builds have no Downloads release and no sequence. The Downloads release id keeps its own grammar;
-the signed release entry names the client release id.
+builds have no Downloads release and no sequence. A client build checks this mapping at compile time.
+
+The Downloads release id is `<x.y.z>-<stable|beta>.g<12 hex>`, at most 64 bytes including a `~n`
+suffix, because the updater also names the installed directory after it. The signed policy keeps its
+schema, since existing clients reject unknown fields: `current_version_display` holds the client
+release id. The client never compares the two ids with each other.
+
+Platform reserves the sequence for a release before the client is built, because the number is
+compiled in. A reserved sequence that is never published stays unused. (Platform to confirm both
+paragraphs.)
 
 ## 5. Release manifest
 
@@ -67,7 +75,9 @@ the earlier server accepts the database at its current migration.
 ## 7. Work after the promotion
 
 1. Server lane: own server version, release id in the server, full build id in the audit rows.
-2. Client lane: own client version, update channel, release id and sequence in release builds.
+2. Client lane: own client version, update channel, release id and sequence in release
+   builds; the updater reads the build's own channel and compares sequences; the launcher's package
+   check accepts the Downloads directory name.
 3. Platform lane: Platform release id, minimum client sequence per channel, manifest on the admin page.
 4. Content lane: read-only list of content changes between two commits, for release notes.
 5. Coordinator: image labels and client number in `full-stack-e2e.yml` and `merge-group-gate.yml`
