@@ -378,7 +378,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     .await?;
     if duplicate.code != 3 || duplicate.revision != retained.revision {
         return Err(format!(
-            "step=duplicate-refusal observed=reply:{duplicate:?} need=code-3-no-revision-delta"
+            "step=duplicate-refusal observed=reply:{duplicate:?} need=code-3-no-revision-delta retained-revision={}",
+            retained.revision
         )
         .into());
     }
