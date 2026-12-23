@@ -47,7 +47,7 @@ pub(super) struct CompanionView<'a> {
     pub(super) health: i64,
     pub(super) maximum_health: i64,
     pub(super) forge: Option<oteryn_gameplay_domain::domain::forge_creature::ForgeCreature>,
-    position: &'a VersionedPosition,
+    pub(super) position: &'a VersionedPosition,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
