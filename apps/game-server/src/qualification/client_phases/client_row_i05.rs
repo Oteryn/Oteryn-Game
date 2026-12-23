@@ -15,7 +15,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     evidence(&format!(
         "e2e_all scenario=I05.client status={}{}",
         if result.is_ok() { "PASS" } else { "FAIL" },
-        result.as_ref().err().map_or(String::new(), |error| format!(" evidence={error}"))
+        result
+            .as_ref()
+            .err()
+            .map_or(String::new(), |error| format!(" evidence={error}"))
     ));
 }
 
@@ -42,6 +45,8 @@ pub(super) async fn wear_energy_ring(
     super::character_prep::declare_seeded("I05.client", "item-3051", "energy_ring_lifecycle");
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
+    // The committed Energy Ring definition admits only Knight, Monk and Paladin.
+    super::character_prep::prepare_build(clients, 1, 100, "knight").await?;
     let mut client =
         super::character_prep::connect_world_with_items(clients, tag, &[(3051, 1)]).await?;
     let handle = client
@@ -72,9 +77,11 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let active = provisioning::item_reference(&provisioning::item_index()?, ACTIVE_ENERGY_RING)?;
     let handle = client
         .inventory()
-        .and_then(|view| view.equipment.iter().find(|row| {
-            row.slot == items::EquipmentSlot::Ring && row.item.item_definition_ref == active
-        }))
+        .and_then(|view| {
+            view.equipment.iter().find(|row| {
+                row.slot == items::EquipmentSlot::Ring && row.item.item_definition_ref == active
+            })
+        })
         .map(|row| row.item.handle)
         .ok_or("i05-active-ring-not-durable")?;
 
@@ -150,7 +157,9 @@ fn write_capture(name: &str, payload: &[u8], expected: &str) {
     };
     let path = Path::new(&path);
     if let Err(error) = std::fs::write(path.join(name), payload) {
-        evidence(&format!("I05_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "I05_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
     if let Err(error) = std::fs::write(path.join("i05-expected.txt"), expected) {
         evidence(&format!(
