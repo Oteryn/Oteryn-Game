@@ -106,7 +106,7 @@ async fn cast_and_logout(
         send(&mut client, command_id, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
         let (_, payload) = tokio::try_join!(
             async {
-                probe.contend(&harness.root).await?;
+                probe.contend_until_waiting(&harness.root).await?;
                 Ok::<_, Box<dyn std::error::Error>>(())
             },
             accepted_reply(&mut client, command_id),
