@@ -7,12 +7,15 @@
 use crate::durability::db::commit_semantic_read;
 use std::collections::BTreeSet;
 
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
 };
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
@@ -60,17 +63,16 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let keys = read_known_spells_in_transaction(&mut tx, character).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(keys)
-                })
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                let mut tx = begin_observation_transaction(connection, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                let keys = read_known_spells_in_transaction(&mut tx, character).await?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(keys)
             })
-            .await
+        })
+        .await
     }
 
     /// Add dispatch-qualified keys under the current session and catalogue snapshot revision.

@@ -199,7 +199,6 @@ impl <'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 selection: destination
                     .continuity
                     .selected_capabilities
-                    .as_slice()
                     .to_vec(),
             })
             .map_err(|_| ())?;

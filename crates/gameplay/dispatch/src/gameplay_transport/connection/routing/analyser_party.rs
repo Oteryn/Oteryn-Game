@@ -55,7 +55,7 @@ fn refuse(admitted: &AdmittedSession, reason: RefusalDetail) -> Dispatch {
     let mut payload = Vec::new();
     append_command_refusal_detail(
         &mut payload,
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         reason,
     );
     Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload)

@@ -52,7 +52,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let issued_unknown = WriteState::IssuedUnknown(original);
     let read_failed = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
     let decoded = decode_use_intent_target(
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         command.payload,
     );
     let ledger = authority.session_commands();

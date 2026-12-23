@@ -17,6 +17,9 @@ pub(super) struct HolderRecovery {
     pub(super) started: AtomicBool,
     pub(super) requested: AtomicBool,
     pub(super) validated: AtomicU64,
+    /// The checkout that has the holder, and the one whose write outcome is not known yet.
+    checkout: AtomicU64,
+    unsettled: AtomicU64,
     pub(super) readiness: Arc<Notify>,
     pub(super) wake: Arc<Notify>,
     pub(super) incompatible: StdMutex<Option<SchemaCompatibility>>,
@@ -29,11 +32,34 @@ impl HolderRecovery {
             started: AtomicBool::new(false),
             requested: AtomicBool::new(false),
             validated: AtomicU64::new(0),
+            checkout: AtomicU64::new(0),
+            unsettled: AtomicU64::new(0),
             readiness: Arc::default(),
             wake: Arc::default(),
             incompatible: StdMutex::new(None),
             slot,
         }
+    }
+
+    /// Zero means "none" in both fields, so a checkout id is stored one higher.
+    pub(super) fn checked_out(&self, id: u64) {
+        self.checkout.store(id.wrapping_add(1), Ordering::Release);
+    }
+
+    /// The holder of checkout `id` came back idle, so its transaction has ended.
+    pub(super) fn settle_writes(&self, id: u64) {
+        let _ = self.unsettled.compare_exchange(
+            id.wrapping_add(1),
+            0,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+
+    /// No write of this node has an unknown outcome: the holder is established and no pass
+    /// ended without the answer of the server.
+    pub(super) fn writes_settled(&self) -> bool {
+        self.validated.load(Ordering::Acquire) != 0 && self.unsettled.load(Ordering::Acquire) == 0
     }
 
     pub(super) fn returned(
@@ -95,6 +121,9 @@ impl HolderRecovery {
                 if result.is_ok() {
                     generation = generation.wrapping_add(1).max(1);
                     state.requested.store(false, Ordering::Release);
+                    // The slot fence was free, so the old server process and its transaction
+                    // have ended.
+                    state.unsettled.store(0, Ordering::Release);
                     state.validated.store(generation, Ordering::Release);
                     state.readiness.notify_waiters();
                     if let Ok(queue) = queue.lock() {
@@ -162,6 +191,34 @@ impl HolderRecovery {
     }
 }
 
+/// Marks the running pass's writes as unsettled unless its outcome is known.
+pub(super) struct UnsettledWrites {
+    recovery: Option<Arc<HolderRecovery>>,
+}
+
+impl UnsettledWrites {
+    pub(super) fn new(recovery: &Arc<HolderRecovery>) -> Self {
+        Self {
+            recovery: Some(Arc::clone(recovery)),
+        }
+    }
+
+    pub(super) fn settled(mut self) {
+        self.recovery = None;
+    }
+}
+
+impl Drop for UnsettledWrites {
+    fn drop(&mut self) {
+        if let Some(recovery) = &self.recovery {
+            recovery.unsettled.store(
+                recovery.checkout.load(Ordering::Acquire),
+                Ordering::Release,
+            );
+        }
+    }
+}
+
 impl Drop for HolderRecovery {
     fn drop(&mut self) {
         self.wake.notify_one();
@@ -214,4 +271,29 @@ pub(super) fn idle_on_return(
         sqlx::Connection::ping(connection).await?;
         Ok(connection.oteryn_is_idle())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_stop_from_an_unknown_write_until_its_checkout_ends() {
+        let recovery = Arc::new(HolderRecovery::new(0));
+        assert!(!recovery.writes_settled(), "no holder yet");
+        recovery.validated.store(1, Ordering::Release);
+        assert!(recovery.writes_settled());
+
+        // Checkout zero is a real one: the first pass of a root has it.
+        recovery.checked_out(0);
+        UnsettledWrites::new(&recovery).settled();
+        assert!(recovery.writes_settled(), "a known outcome blocks nothing");
+
+        drop(UnsettledWrites::new(&recovery));
+        assert!(!recovery.writes_settled());
+        recovery.settle_writes(1);
+        assert!(!recovery.writes_settled(), "another checkout settles nothing");
+        recovery.settle_writes(0);
+        assert!(recovery.writes_settled());
+    }
 }

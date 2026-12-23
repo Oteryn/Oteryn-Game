@@ -685,10 +685,69 @@ async fn bootstrap_audit_flow(database: &Database) -> TestResult {
         )?,
         body
     );
-    let facts = root
-        .account_characters_watermark_facts(&authority)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
+    let facts = {
+        use durability::CheckoutOutcome;
+        use durability::account_characters_projection::AccountCharactersStore;
+        use native_admission_source::account_characters::ProjectionStore;
+        use std::{future::Future, task::Poll};
+
+        let hold = || match root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => Ok(pass),
+            CheckoutOutcome::Busy(_) => Err("fixture holder was already busy".to_owned()),
+            CheckoutOutcome::Failed(error) => Err(format!("fixture holder checkout: {error:?}")),
+        };
+        let mut store = AccountCharactersStore {
+            root: &root,
+            authority: &authority,
+        };
+
+        // Expiration while still held cannot synthesize or reuse a previous cut.
+        let held = hold()?;
+        let blocked =
+            tokio::time::timeout(std::time::Duration::from_secs(2), store.watermark_facts())
+                .await?;
+        assert!(
+            blocked.is_err(),
+            "a still-held holder must not return facts"
+        );
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+
+        // Poll while still held, and only then return the holder. The old publisher
+        // immediately returned unavailable; the fixed one waits and reads fresh SQL.
+        let held = hold()?;
+        let (allow_older, resume_older) = tokio::sync::oneshot::channel();
+        let mut older = Box::pin(DurabilityRoot::with_holder_owner(async {
+            let _earlier = root.holder_waiter().ok_or("older waiter not registered")?;
+            resume_older.await?;
+            hold()?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }));
+        std::future::poll_fn(|cx| {
+            assert!(older.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        let mut watermark = Box::pin(store.watermark_facts());
+        std::future::poll_fn(|cx| {
+            assert!(watermark.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        std::future::poll_fn(|cx| {
+            assert!(
+                watermark.as_mut().poll(cx).is_pending(),
+                "older waiter keeps its turn"
+            );
+            Poll::Ready(())
+        })
+        .await;
+        allow_older.send(()).map_err(|()| "older waiter dropped")?;
+        older.await?;
+        watermark
+            .await
+            .map_err(|_| "publisher could not read fresh watermark facts")?
+    };
     assert_eq!(facts.projection_epoch, 1);
     // Never later than the read.
     assert!(retry.source_observed_at * 1000 <= facts.now_ms);

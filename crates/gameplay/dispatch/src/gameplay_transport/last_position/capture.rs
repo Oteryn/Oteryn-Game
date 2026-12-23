@@ -367,10 +367,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// first-entry owner step: a pending respawn (step 1), else the last position (steps 3 and
     /// 4). `Err` for a failed read (a storage or fence error): the actor is left unpositioned
     /// and the admission is not playable.
+    #[cfg(test)]
     pub(super) async fn read_admission_position(
         &self,
         fence: CurrentCharacterGameplayFence,
     ) -> Result<AdmissionPosition, ()> {
+        self.read_login_position(fence)
+            .await
+            .map(|read| admission_position(&read))
+    }
+
+    /// The position facts of one login in one snapshot, after the bed regeneration is settled.
+    pub(super) async fn read_login_position(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<LoginPosition, ()> {
         if let Some(coordinator) = self.premium_coordinator {
             // First entry has not registered its session's Premium account yet.
             // Settle deployment delivery before borrowing the bed transaction's
@@ -385,30 +396,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .settle_bed_regen(self.character, self.holder, fence, premium)
             .await
             .map_err(|_| ())?;
-        match self
-            .root
-            .pending_respawn(self.character, self.holder, fence)
+        self.root
+            .read_login_position(self.character, self.holder, fence)
             .await
-        {
-            Ok(Some(pending)) => return Ok(AdmissionPosition::Respawn(pending)),
-            Ok(None) => {}
-            Err(error) => {
-                operator_event(&format!("pending_respawn_read_failed reason={error}"));
-                return Err(());
-            }
-        }
-        match self
-            .root
-            .read_character_last_position(self.character, self.holder, fence)
-            .await
-        {
-            Ok(Some(stored)) => Ok(AdmissionPosition::Stored(stored)),
-            Ok(None) => Ok(AdmissionPosition::FirstLogin),
-            Err(error) => {
+            .map_err(|error| {
                 operator_event(&format!("last_position_read_failed reason={error}"));
-                Err(())
-            }
-        }
+            })
     }
 
     /// §3.3 in the first-entry owner step, under the Channel-owner lock the caller holds:
@@ -490,5 +483,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             fence.expected_character_revision,
         );
         true
+    }
+}
+
+/// The first choice of the entry cell: the pending respawn, else the last position.
+pub(super) fn admission_position(read: &LoginPosition) -> AdmissionPosition {
+    match (&read.respawn, &read.last) {
+        (Some(pending), _) => AdmissionPosition::Respawn(pending.clone()),
+        (None, Some(stored)) => AdmissionPosition::Stored(*stored),
+        (None, None) => AdmissionPosition::FirstLogin,
     }
 }
