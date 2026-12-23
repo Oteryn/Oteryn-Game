@@ -248,6 +248,18 @@ The pass keeps the cast visible to `has_pending_spell_commit` from the start of 
 6. Prepare reads the database only through the prefetch view. A request outside the prefetch is
    a refusal, never an await.
 
+**Built so far (2026-12-23), native casts except Animate Dead, which has its own snapshot read:**
+
+- Read with no Channel guard held: `begin`, the authority step, the owned facts, the promotion,
+  the black skull, the bounty talisman, the rune reservation and the reconnect proof. The guards
+  are then taken again in the usual order, `attack` last. The pass proves the owner, the control
+  and the content pin again, repeats the checks of a fresh rune use, and reads the held target
+  and the fight modes again. The pose-bound health observations are taken only after that.
+- A held target that changed is not a miss here, because nothing read so far depends on it. S
+  uses the target it reads. A caster that stepped reserves its rune again inside S.
+- Still awaited inside S: tile rows, the monk party world, party and field-policy re-reads, the
+  quest command source, companion restrictions, field creations and the PvP harm record.
+
 In 2a the held target is read inside S, as today, so no stale read can occur. The re-read is
 needed only once 2b releases the guards before S.
 

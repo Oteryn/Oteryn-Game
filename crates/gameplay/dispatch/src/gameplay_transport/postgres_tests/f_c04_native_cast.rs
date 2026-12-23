@@ -112,6 +112,24 @@ fn native_combat_runtime_wait_leaves_the_durability_holder_ready() -> TestResult
     pg_case("native_combat_runtime_wait", Case::AttackLock)
 }
 
+/// ARCH-SPELL-LOCK-2 §1.5: the caster's rows are read with no Channel guard held, and a cast
+/// at the held target follows the target the caster holds afterwards.
+#[test]
+fn a_target_switched_during_the_caster_reads_takes_the_strike() -> TestResult {
+    pg_case(
+        "a_target_switched_during_the_caster_reads_takes_the_strike",
+        Case::TargetSwitched,
+    )
+}
+
+#[test]
+fn a_target_cleared_during_the_caster_reads_refuses_the_strike() -> TestResult {
+    pg_case(
+        "a_target_cleared_during_the_caster_reads_refuses_the_strike",
+        Case::TargetCleared,
+    )
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     Client,
@@ -123,6 +141,8 @@ enum Case {
     LostReply,
     Refusals,
     Secondary,
+    TargetSwitched,
+    TargetCleared,
 }
 
 pub(super) fn client_case(name: &'static str) -> TestResult {
@@ -191,13 +211,14 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room().clone();
-    let secondary = matches!(case, Case::Secondary);
+    let target_change = matches!(case, Case::TargetSwitched | Case::TargetCleared);
+    let secondary = target_change || matches!(case, Case::Secondary);
     let focus = matches!(case, Case::ClientFocus);
     let challenge = matches!(case, Case::ClientChallenge);
     let premium_cast = secondary || focus || challenge;
     let level = match case {
         Case::ClientFocus => 150,
-        Case::Secondary => 80,
+        Case::Secondary | Case::TargetSwitched | Case::TargetCleared => 80,
         Case::Refusals => 22,
         _ => 20,
     };
@@ -347,27 +368,33 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .companion_policy(creature)
                 .map_err(debug)?
                 .maximum_health;
-            runtime
-                .realize_activation_spawns(vec![(
-                    vec![(
-                        origin.x + if challenge { -1 } else { 1 },
-                        origin.y,
-                        origin.floor,
-                    )],
-                    60_000,
-                    5_000,
-                    creature.into(),
-                    u64::try_from(health)?,
-                )])
-                .map_err(debug)?;
+            let mut spawns = vec![(
+                vec![(
+                    origin.x + if challenge { -1 } else { 1 },
+                    origin.y,
+                    origin.floor,
+                )],
+                60_000,
+                5_000,
+                creature.into(),
+                u64::try_from(health)?,
+            )];
+            if target_change {
+                let mut other = spawns[0].clone();
+                other.0[0].0 = origin.x - 1;
+                spawns.push(other);
+            }
+            runtime.realize_activation_spawns(spawns).map_err(debug)?;
             let visible = runtime.visible_entities();
             let rat = visible.creatures.first().ok_or("strike target")?;
             runtime.companion_snapshot(rat.actor).map_err(debug)?;
             if secondary {
-                // Neither of the two strikes can kill the shared test target.
-                runtime
-                    .set_test_creature_health(rat.actor, 10_000)
-                    .map_err(debug)?;
+                // No strike can kill a test target.
+                for rat in &visible.creatures {
+                    runtime
+                        .set_test_creature_health(rat.actor, 10_000)
+                        .map_err(debug)?;
+                }
             }
             Some((
                 rat.actor,
@@ -548,6 +575,19 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .1;
         if let Some((target, target_ref)) = target {
             let ice = index(book, "exori gran frigo")?;
+            if target_change {
+                strike_after_target_change(
+                    &owner,
+                    &mut client,
+                    (actor, session),
+                    ice,
+                    target_ref,
+                    matches!(case, Case::TargetSwitched),
+                )
+                .await?;
+                client.shutdown().await?;
+                return Ok(());
+            }
             let terra = index(book, "exori gran tera")?;
             let mismatched_floor =
                 actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
@@ -1221,6 +1261,101 @@ async fn send_aimed_cast(client: &mut DuplexStream, command: u64, spell: NonZero
         &payload,
     )
     .await
+}
+
+/// Holds the cast right after its caster reads, changes the held target there and checks who is
+/// hit. The other owners take every Channel guard while the cast waits.
+async fn strike_after_target_change(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    client: &mut DuplexStream,
+    (actor, session): (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
+    spell: NonZeroU32,
+    first: EntityRef,
+    switch: bool,
+) -> TestResult {
+    use crate::gameplay_transport::rune_use_bridge::test_faults::{Read, pause_after};
+    let health = async || -> TestResult<Vec<(EntityRef, u64)>> {
+        let runtime = owner.runtime.lock().await;
+        runtime
+            .visible_entities()
+            .creatures
+            .iter()
+            .map(|rat| {
+                let entity = EntityRef {
+                    identity: rat.actor.placement_identity(),
+                    generation: rat.generation,
+                };
+                let health = runtime
+                    .live_creature_health(rat.actor)
+                    .ok_or("rat health")?;
+                Ok((entity, health))
+            })
+            .collect()
+    };
+    let before = health().await?;
+    let second = before
+        .iter()
+        .map(|(rat, _)| *rat)
+        .find(|rat| *rat != first)
+        .ok_or("second rat")?;
+    assert_eq!(
+        owner
+            .select_attack_target(actor, session, 1, Some(first))
+            .await,
+        attack::AttackIntentDisposition::Ok,
+    );
+    let mana = owner
+        .observe_vitals(actor, session)
+        .await
+        .ok_or("vitals before the strike")?
+        .1
+        .mana;
+    let pause = pause_after(Read::Caster);
+    send_aimed_cast(client, 1, spell).await?;
+    tokio::time::timeout(Duration::from_secs(30), pause.reached.notified())
+        .await
+        .map_err(|_| "the cast never finished its caster reads")?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let runtime = owner.runtime.lock().await;
+        let _states = owner.states.spell_states.lock().await;
+        let _objects = owner.door.lock().await;
+        let mut attack = owner.states.attack.lock().await;
+        assert_eq!(
+            attack.set_target(
+                &runtime,
+                owner.rooms().gate_attack_target(),
+                actor,
+                session,
+                owner.owner_now(),
+                switch.then_some(second),
+                2,
+            ),
+            attack::AttackIntentDisposition::Ok,
+        );
+    })
+    .await
+    .map_err(|_| "a Channel guard was held across the caster reads")?;
+    pause.resume.notify_one();
+    let answer = reply(client, 1).await?;
+    let expected = if switch {
+        Cast::Cast
+    } else {
+        Cast::TargetRequired
+    };
+    assert_eq!(
+        (answer.status, answer.payload.as_slice()),
+        (CommandStatus::Accepted, &[8, expected as u8][..])
+    );
+    if switch {
+        assert_eq!(cast_vitals(client).await?.mana, mana - 60);
+    }
+    for ((rat, before), (_, after)) in before.into_iter().zip(health().await?) {
+        assert_eq!(after < before, switch && rat == second, "{rat:?}");
+    }
+    Ok(())
 }
 
 async fn wait_for_snapshot(client: &mut DuplexStream) -> TestResult<presentation::ActorCooldowns> {

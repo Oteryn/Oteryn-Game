@@ -37,12 +37,26 @@ pub(super) async fn skull_allows_spell(
     spell: &crate::spell::SpellDefinition,
     has_attacked_creature: bool,
 ) -> bool {
-    !spell.aggressive
-        || (spell.range_tiles.is_some_and(|range| range > 0) && has_attacked_creature)
-        || matches!(
-            storage::read_current_black_skull_in_transaction(tx, authority).await,
-            Ok(false)
-        )
+    skull_permits_spell(spell, has_attacked_creature) || black_skull_is_clear(tx, authority).await
+}
+
+/// The part of [`skull_allows_spell`] that needs no database read.
+pub(super) fn skull_permits_spell(
+    spell: &crate::spell::SpellDefinition,
+    has_attacked_creature: bool,
+) -> bool {
+    !spell.aggressive || (spell.range_tiles.is_some_and(|range| range > 0) && has_attacked_creature)
+}
+
+/// Whether the caster has no black skull. A failed read counts as a skull.
+pub(super) async fn black_skull_is_clear(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &item_tx::SpellItemAuthority,
+) -> bool {
+    matches!(
+        storage::read_current_black_skull_in_transaction(tx, authority).await,
+        Ok(false)
+    )
 }
 
 pub(super) const POISON_ARROW_CONDITION: &str = "oteryn:weapon.poison_arrow";

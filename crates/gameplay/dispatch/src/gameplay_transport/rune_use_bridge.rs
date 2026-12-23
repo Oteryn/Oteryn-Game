@@ -48,6 +48,7 @@ pub(super) mod test_faults {
         Reconnect,
         Tile,
         Rune,
+        Caster,
         Expert,
         ItemsBusy,
     }
