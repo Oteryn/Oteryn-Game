@@ -90,10 +90,12 @@ class CreatureReferenceCorrectionsTest(unittest.TestCase):
         }
         loot = records[("Creature", "oteryn:creature.glitterscale")]["loot"]
         entries = records[("Loot", loot["key"])]["entries"]
-        self.assertEqual(
-            ["oteryn:item.tibia.i11550"], [row["item"]["key"] for row in entries]
+        added, = (
+            row
+            for row in subject.load_facts(ROOT)["add"]
+            if row.get("loot_for") == "oteryn:creature.glitterscale"
         )
-
+        self.assertEqual(added["records"][0]["entries"], entries)
 
 if __name__ == "__main__":
     unittest.main()

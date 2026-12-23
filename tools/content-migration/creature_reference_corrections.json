@@ -10273,7 +10273,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Achad revision 1054913 damage modifiers (earth 80%, ice 100%, physical 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Achad revision 1054913 damage modifiers; earth 80%, ice 100%, physical 100% replaces TibiaWiki BR revision 413099, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.achad"
@@ -10301,66 +10301,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Aggressive_Lava revision 1107100 damage modifiers (fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Aggressive_Lava revision 1107100 damage modifiers; fire 0% replaces TibiaWiki BR revision 398835, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.aggressive_lava"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 3
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Alptramun revision 1116547 damage modifiers (energy 95%, ice 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.alptramun"
    ]
   },
   {
@@ -10453,7 +10397,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Ancient_Lion_Knight revision 1137086 damage modifiers (death 130%, ice 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Ancient_Lion_Knight revision 1137086 damage modifiers; death 130%, ice 80% replaces TibiaWiki BR revision 428460, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.ancient_lion_knight"
@@ -10593,7 +10537,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Angry_Demon revision 1181537 damage modifiers (death 80%, physical 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Angry_Demon revision 1181537 damage modifiers; death 80%, physical 75% replaces TibiaWiki BR revision 398853, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.angry_demon"
@@ -10689,7 +10633,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Annihilon revision 1181514 damage modifiers (earth 100%, energy 5%, holy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Annihilon revision 1181514 damage modifiers; earth 100%, energy 5%, holy 105% replaces TibiaWiki BR revision 445320, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.annihilon"
@@ -10787,7 +10731,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Apocalypse revision 1181357 damage modifiers (earth 0%, energy 0%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Apocalypse revision 1181357 damage modifiers; earth 0%, energy 0%, fire 0% replaces TibiaWiki BR revision 398874, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.apocalypse"
@@ -10911,7 +10855,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Arachir_the_Ancient_One revision 1154865 damage modifiers (earth 0%, energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Arachir_the_Ancient_One revision 1154865 damage modifiers; earth 0%, energy 95% replaces TibiaWiki BR revision 428732, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.arachir_the_ancient_one"
@@ -10967,7 +10911,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Axeitus_Headbanger revision 938049 damage modifiers (death 100%, earth 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Axeitus_Headbanger revision 938049 damage modifiers; death 100%, earth 100% replaces TibiaWiki BR revision 398893, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.axeitus_headbanger"
@@ -11037,7 +10981,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bazir revision 1181359 damage modifiers (earth 0%, energy 0%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bazir revision 1181359 damage modifiers; earth 0%, energy 0%, fire 0% replaces TibiaWiki BR revision 398922, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bazir"
@@ -11149,7 +11093,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Black_Knight revision 963732 damage modifiers (physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Black_Knight revision 963732 damage modifiers; physical 90% replaces TibiaWiki BR revision 445524, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.black_knight"
@@ -11247,7 +11191,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Blazing_Fire_Elemental revision 1124170 damage modifiers (earth 100%, holy 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Blazing_Fire_Elemental revision 1124170 damage modifiers; earth 100%, holy 100% replaces TibiaWiki BR revision 398945, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.blazing_fire_elemental"
@@ -11329,7 +11273,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bloodback revision 1140867 damage modifiers (fire 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bloodback revision 1140867 damage modifiers; fire 105% replaces TibiaWiki BR revision 445088, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bloodback"
@@ -11399,7 +11343,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bloodpaw revision 985628 damage modifiers (earth 80%, ice 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bloodpaw revision 985628 damage modifiers; earth 80%, ice 100% replaces TibiaWiki BR revision 398958, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bloodpaw"
@@ -11497,7 +11441,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bonny_Bunny revision 1152228 damage modifiers (death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bonny_Bunny revision 1152228 damage modifiers; death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0% replaces TibiaWiki BR revision 401383, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bonny_bunny"
@@ -11623,7 +11567,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Boogey revision 1068595 damage modifiers (death 0%, ice 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Boogey revision 1068595 damage modifiers; death 0%, ice 75% replaces TibiaWiki BR revision 445089, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.boogey"
@@ -11721,7 +11665,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bound_Astral_Power revision 1116445 damage modifiers (death 65%, energy 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bound_Astral_Power revision 1116445 damage modifiers; death 65%, energy 70% replaces TibiaWiki BR revision 398983, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bound_astral_power"
@@ -11805,7 +11749,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bovinus revision 985635 damage modifiers (death 100%, earth 80%, energy 95%, ice 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bovinus revision 985635 damage modifiers; death 100%, earth 80%, energy 95%, ice 100% replaces TibiaWiki BR revision 413100, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bovinus"
@@ -11861,7 +11805,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bragrumol revision 1119930 damage modifiers (fire 30%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bragrumol revision 1119930 damage modifiers; fire 30% replaces TibiaWiki BR revision 445091, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bragrumol"
@@ -11957,7 +11901,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bretzecutioner revision 1171712 damage modifiers (ice 115%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bretzecutioner revision 1171712 damage modifiers; ice 115% replaces TibiaWiki BR revision 445093, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bretzecutioner"
@@ -12027,7 +11971,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Brokul revision 1208471 damage modifiers (energy 115%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Brokul revision 1208471 damage modifiers; energy 115% replaces TibiaWiki BR revision 445060, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.brokul"
@@ -12111,7 +12055,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Bullwark revision 1106244 damage modifiers (death 90%, earth 0%, energy 85%, fire 95%, ice 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Bullwark revision 1106244 damage modifiers; death 90%, earth 0%, energy 85%, fire 95%, ice 85% replaces TibiaWiki BR revision 402858, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.bullwark"
@@ -12209,7 +12153,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Captain_Jones revision 1129710 damage modifiers (energy 90%, fire 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Captain_Jones revision 1129710 damage modifiers; energy 90%, fire 90% replaces TibiaWiki BR revision 431559, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.captain_jones"
@@ -12251,7 +12195,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Cave_Spider revision 1181437 damage modifiers (earth 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Cave_Spider revision 1181437 damage modifiers; earth 0% replaces TibiaWiki BR revision 399034, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.cave_spider"
@@ -12333,7 +12277,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Chikhaton revision 1126270 damage modifiers (energy 110%, physical 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Chikhaton revision 1126270 damage modifiers; energy 110%, physical 50% replaces TibiaWiki BR revision 444992, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.chikhaton"
@@ -12389,7 +12333,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Containment_Crystal revision 971836 damage modifiers (death 5%, energy 5%, fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Containment_Crystal revision 971836 damage modifiers; death 5%, energy 5%, fire 110% replaces TibiaWiki BR revision 405095, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.containment_crystal"
@@ -12471,7 +12415,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Containment_Machine revision 971872 damage modifiers (energy 95%, fire 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Containment_Machine revision 971872 damage modifiers; energy 95%, fire 95% replaces TibiaWiki BR revision 405094, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.containment_machine"
@@ -12541,7 +12485,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Control_Tower revision 1104974 damage modifiers (earth 45%, energy 45%, fire 45%, holy 45%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Control_Tower revision 1104974 damage modifiers; earth 45%, energy 45%, fire 45%, holy 45% replaces TibiaWiki BR revision 419464, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.control_tower"
@@ -12583,7 +12527,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Corrupt_Naga revision 1175887 damage modifiers (energy 90%, fire 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Corrupt_Naga revision 1175887 damage modifiers; energy 90%, fire 75% replaces TibiaWiki BR revision 399079, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.corrupt_naga"
@@ -12599,76 +12543,6 @@
    "target": [
     "Creature",
     "oteryn:creature.corym_skirmisher"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 3
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Count_Vlarkorth revision 1140872 damage modifiers (energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.count_vlarkorth"
    ]
   },
   {
@@ -12777,7 +12651,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Countess_Sorrow revision 1181316 damage modifiers (energy 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Countess_Sorrow revision 1181316 damage modifiers; energy 90% replaces TibiaWiki BR revision 399090, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.countess_sorrow"
@@ -12833,7 +12707,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Custodian revision 1107956 damage modifiers (earth 0%, fire 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Custodian revision 1107956 damage modifiers; earth 0%, fire 80% replaces TibiaWiki BR revision 445107, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.custodian"
@@ -12849,144 +12723,6 @@
    "target": [
     "Creature",
     "oteryn:creature.cyclops_smith"
-   ]
-  },
-  {
-   "after": 1,
-   "before": 0,
-   "path": [
-    "experience"
-   ],
-   "source": "tibia.fandom.com/wiki/Damned_Soul revision 1040235 exp = 1; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.damned_soul"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "drowning",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "life_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "mana_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "drowning",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "life_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "mana_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Damned_Soul revision 1040235 damage modifiers (ice 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.damned_soul"
    ]
   },
   {
@@ -13081,7 +12817,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Darkfang revision 1140874 damage modifiers (energy 80%, fire 105%, ice 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Darkfang revision 1140874 damage modifiers; energy 80%, fire 105%, ice 90% replaces TibiaWiki BR revision 445108, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.darkfang"
@@ -13097,76 +12833,6 @@
    "target": [
     "Creature",
     "oteryn:creature.deadeye_devious"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 60
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 3
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Death_Priest_Shargon revision 1186615 damage modifiers (earth 40%, energy 97%, fire 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.death_priest_shargon"
    ]
   },
   {
@@ -13275,7 +12941,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Deathbringer revision 1179496 damage modifiers (energy 110%, fire 0%, holy 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Deathbringer revision 1179496 damage modifiers; energy 110%, fire 0%, holy 110% replaces TibiaWiki BR revision 399161, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.deathbringer"
@@ -13291,60 +12957,6 @@
    "target": [
     "Creature",
     "oteryn:creature.deathstrike"
-   ]
-  },
-  {
-   "after": 35000,
-   "before": 30000,
-   "path": [
-    "experience"
-   ],
-   "source": "tibia.fandom.com/wiki/Deep_Terror revision 1101123 exp = 35000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.deep_terror"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": -1
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -1
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Deep_Terror revision 1101123 damage modifiers (death 90%, holy 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.deep_terror"
    ]
   },
   {
@@ -13381,7 +12993,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Demon_Blood revision 1116513 damage modifiers (ice 125%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Demon_Blood revision 1116513 damage modifiers; ice 125% replaces TibiaWiki BR revision 399184, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.demon_blood"
@@ -13535,22 +13147,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Desperate_Soul revision 1116551 damage modifiers (death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%, physical 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Desperate_Soul revision 1116551 damage modifiers; death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%, physical 0% replaces TibiaWiki BR revision 399194, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.desperate_soul"
-   ]
-  },
-  {
-   "after": 55,
-   "before": 255,
-   "path": [
-    "health"
-   ],
-   "source": "tibia.fandom.com/wiki/Desperate_White_Deer revision 1070447 hp = 55; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.desperate_white_deer"
    ]
   },
   {
@@ -13587,7 +13187,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Dharalion revision 1179207 damage modifiers (holy 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Dharalion revision 1179207 damage modifiers; holy 110% replaces TibiaWiki BR revision 399201, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.dharalion"
@@ -13699,7 +13299,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Diseased_Bill revision 1181471 damage modifiers (death 25%, physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Diseased_Bill revision 1181471 damage modifiers; death 25%, physical 90% replaces TibiaWiki BR revision 404598, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.diseased_bill"
@@ -13811,7 +13411,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Diseased_Dan revision 1181472 damage modifiers (death 95%, fire 65%, physical 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Diseased_Dan revision 1181472 damage modifiers; death 95%, fire 65%, physical 105% replaces TibiaWiki BR revision 432677, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.diseased_dan"
@@ -13923,80 +13523,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Diseased_Fred revision 1181473 damage modifiers (death 45%, energy 85%, physical 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Diseased_Fred revision 1181473 damage modifiers; death 45%, energy 85%, physical 85% replaces TibiaWiki BR revision 432676, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.diseased_fred"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Disgusting_Ooze revision 989432 damage modifiers (ice 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.disgusting_ooze"
    ]
   },
   {
@@ -14045,7 +13575,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Dragon_Warden revision 1085626 damage modifiers (fire 5%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Dragon_Warden revision 1085626 damage modifiers; fire 5% replaces TibiaWiki BR revision 399231, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.dragon_warden"
@@ -14115,7 +13645,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Drasilla revision 985778 damage modifiers (earth 20%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Drasilla revision 985778 damage modifiers; earth 20% replaces TibiaWiki BR revision 399240, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.drasilla"
@@ -14239,38 +13769,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Dreadful_Disruptor revision 1055702 damage modifiers (death 85%, earth 90%, fire 75%, ice 75%, physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Dreadful_Disruptor revision 1055702 damage modifiers; death 85%, earth 90%, fire 75%, ice 75%, physical 90% replaces TibiaWiki BR revision 423019, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.dreadful_disruptor"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Dreadful_Harvester revision 1036113 damage modifiers (death 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.dreadful_harvester"
    ]
   },
   {
@@ -14351,7 +13853,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Duke_Krule revision 1140878 damage modifiers (energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Duke_Krule revision 1140878 damage modifiers; energy 95% replaces TibiaWiki BR revision 445119, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.duke_krule"
@@ -14463,7 +13965,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Earl_Osam revision 1140879 damage modifiers (energy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Earl_Osam revision 1140879 damage modifiers; energy 105% replaces TibiaWiki BR revision 445120, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.earl_osam"
@@ -14533,7 +14035,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Earth_Overlord revision 1181463 damage modifiers (ice 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Earth_Overlord revision 1181463 damage modifiers; ice 80% replaces TibiaWiki BR revision 423086, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.earth_overlord"
@@ -14561,58 +14063,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Eclipse_Knight revision 978569 damage modifiers (fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Eclipse_Knight revision 978569 damage modifiers; fire 0% replaces TibiaWiki BR revision 445002, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.eclipse_knight"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": -5
-     }
-    }
-   ],
-   "before": null,
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Elder_Bloodjaw revision 1213884 damage modifiers (death 90%, earth 110%, energy 110%, fire 85%, physical 105%); the value we had came from an older Fandom revision",
-   "target": [
-    "Creature",
-    "oteryn:creature.elder_bloodjaw"
    ]
   },
   {
@@ -14679,7 +14133,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Elvira_Hammerthrust revision 995810 damage modifiers (earth 80%, fire 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Elvira_Hammerthrust revision 995810 damage modifiers; earth 80%, fire 105% replaces TibiaWiki BR revision 415922, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.elvira_hammerthrust"
@@ -14763,7 +14217,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Energy_Overlord revision 1181462 damage modifiers (earth 110%, fire 80%, physical 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Energy_Overlord revision 1181462 damage modifiers; earth 110%, fire 80%, physical 50% replaces TibiaWiki BR revision 423089, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.energy_overlord"
@@ -14861,108 +14315,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Enslaved_Dwarf revision 1191894 damage modifiers (death 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Enslaved_Dwarf revision 1191894 damage modifiers; death 85% replaces TibiaWiki BR revision 441099, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.enslaved_dwarf"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": -50
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -50
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -50
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -50
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -50
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Essence_of_Malice revision 1205818 damage modifiers (earth 150%, fire 150%, holy 150%, ice 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.essence_of_malice"
    ]
   },
   {
@@ -15067,7 +14423,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Fallen_Challenger revision 1084452 damage modifiers (death 0%, ice 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Fallen_Challenger revision 1084452 damage modifiers; death 0%, ice 0% replaces TibiaWiki BR revision 399338, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.fallen_challenger"
@@ -15095,7 +14451,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Fallen_Mooh'Tah_Master_Ghar revision 1083839 damage modifiers (fire 40%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Fallen_Mooh'Tah_Master_Ghar revision 1083839 damage modifiers; fire 40% replaces TibiaWiki BR revision 413112, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.fallen_mooh_tah_master_ghar"
@@ -15137,7 +14493,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Fatality revision 1116338 damage modifiers (fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Fatality revision 1116338 damage modifiers; fire 110% replaces TibiaWiki BR revision 399342, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.fatality"
@@ -15263,22 +14619,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Ferumbras revision 1181227 damage modifiers (death 95%, earth 10%, energy 10%, holy 80%, ice 80%, physical 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Ferumbras revision 1181227 damage modifiers; death 95%, earth 10%, energy 10%, holy 80%, ice 80%, physical 95% replaces TibiaWiki BR revision 405836, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.ferumbras"
-   ]
-  },
-  {
-   "after": 5500,
-   "before": 5800,
-   "path": [
-    "health"
-   ],
-   "source": "tibia.fandom.com/wiki/Fetter revision 1083419 hp = 5500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.fetter"
    ]
   },
   {
@@ -15411,7 +14755,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Force_Field revision 1116510 damage modifiers (death 10%, earth 75%, energy 75%, fire 75%, ice 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Force_Field revision 1116510 damage modifiers; death 10%, earth 75%, energy 75%, fire 75%, ice 75% replaces TibiaWiki BR revision 399389, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.force_field"
@@ -15479,7 +14823,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Frostfur revision 985621 damage modifiers (earth 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Frostfur revision 985621 damage modifiers; earth 80% replaces TibiaWiki BR revision 413104, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.frostfur"
@@ -15535,7 +14879,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Fungosaurus revision 1213545 damage modifiers (energy 90%, fire 90%, holy 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Fungosaurus revision 1213545 damage modifiers; energy 90%, fire 90%, holy 80% replaces TibiaWiki BR revision 399412, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.fungosaurus"
@@ -15591,7 +14935,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Furious_Scorpion revision 1116524 damage modifiers (earth 30%, fire 80%, ice 120%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Furious_Scorpion revision 1116524 damage modifiers; earth 30%, fire 80%, ice 120% replaces TibiaWiki BR revision 399416, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.furious_scorpion"
@@ -15689,78 +15033,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Furyosa revision 1181674 damage modifiers (physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Furyosa revision 1181674 damage modifiers; physical 90% replaces TibiaWiki BR revision 399419, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.furyosa"
-   ]
-  },
-  {
-   "after": 48500,
-   "before": 48000,
-   "path": [
-    "health"
-   ],
-   "source": "tibia.fandom.com/wiki/Gaffir revision 1116558 hp = 48500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.gaffir"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 40
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Gaffir revision 1116558 damage modifiers (physical 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.gaffir"
    ]
   },
   {
@@ -15827,7 +15103,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Gelidrazah_the_Frozen revision 1181540 damage modifiers (death 90%, fire 120%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Gelidrazah_the_Frozen revision 1181540 damage modifiers; death 90%, fire 120% replaces TibiaWiki BR revision 445049, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.gelidrazah_the_frozen"
@@ -15855,7 +15131,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/General_Murius revision 1194032 damage modifiers (fire 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/General_Murius revision 1194032 damage modifiers; fire 80% replaces TibiaWiki BR revision 431866, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.general_murius"
@@ -15879,90 +15155,6 @@
      "damage_type": "death",
      "percent": {
       "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": -5
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -5
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Ghulosh revision 1140884 damage modifiers (death 90%, earth 105%, energy 95%, holy 105%, ice 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.ghulosh"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
       "numerator": 100
      }
     },
@@ -16105,7 +15297,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Giant_Beaver revision 938154 damage modifiers (death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%, physical 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Giant_Beaver revision 938154 damage modifiers; death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%, physical 0% replaces TibiaWiki BR revision 399442, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.giant_beaver"
@@ -16175,7 +15367,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Glitterscale revision 1051283 damage modifiers (energy 80%, ice 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Glitterscale revision 1051283 damage modifiers; energy 80%, ice 110% replaces TibiaWiki BR revision 445545, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.glitterscale"
@@ -16259,7 +15451,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Glooth_Battery revision 1104973 damage modifiers (energy 75%, fire 75%, holy 75%, ice 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Glooth_Battery revision 1104973 damage modifiers; energy 75%, fire 75%, holy 75%, ice 75% replaces TibiaWiki BR revision 419465, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.glooth_battery"
@@ -16343,7 +15535,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Glooth_Fairy revision 1181529 damage modifiers (earth 0%, energy 95%, fire 105%, holy 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Glooth_Fairy revision 1181529 damage modifiers; earth 0%, energy 95%, fire 105%, holy 85% replaces TibiaWiki BR revision 399457, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.glooth_fairy"
@@ -16455,7 +15647,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Glooth_Powered_Minotaur revision 1104958 damage modifiers (death 5%, earth 5%, energy 5%, fire 5%, holy 5%, ice 5%, physical 5%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Glooth_Powered_Minotaur revision 1104958 damage modifiers; death 5%, earth 5%, energy 5%, fire 5%, holy 5%, ice 5%, physical 5% replaces TibiaWiki BR revision 399461, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.glooth_powered_minotaur"
@@ -16567,7 +15759,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Gnomevil revision 1179417 damage modifiers (death 73%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Gnomevil revision 1179417 damage modifiers; death 73% replaces TibiaWiki BR revision 445137, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.gnomevil"
@@ -16665,7 +15857,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Gnorre_Chyllson revision 1181577 damage modifiers (energy 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Gnorre_Chyllson revision 1181577 damage modifiers; energy 110% replaces TibiaWiki BR revision 399470, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.gnorre_chyllson"
@@ -16713,118 +15905,6 @@
      "damage_type": "death",
      "percent": {
       "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Gorzindel revision 1175294 damage modifiers (earth 100%, energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.gorzindel"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
       "numerator": 50
      }
     },
@@ -16911,7 +15991,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Grand_Canon_Dominus revision 1191547 damage modifiers (earth 50%, fire 50%, ice 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Grand_Canon_Dominus revision 1191547 damage modifiers; earth 50%, fire 50%, ice 50% replaces TibiaWiki BR revision 399492, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.grand_canon_dominus"
@@ -17023,7 +16103,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Grand_Chaplain_Gaunder revision 1181547 damage modifiers (earth 50%, energy 50%, fire 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Grand_Chaplain_Gaunder revision 1181547 damage modifiers; earth 50%, energy 50%, fire 50% replaces TibiaWiki BR revision 427629, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.grand_chaplain_gaunder"
@@ -17147,108 +16227,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Grand_Commander_Soeren revision 1181546 damage modifiers (holy 125%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Grand_Commander_Soeren revision 1181546 damage modifiers; holy 125% replaces TibiaWiki BR revision 402878, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.grand_commander_soeren"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -20
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Grand_Master_Oberon revision 1154644 damage modifiers (earth 100%, energy 100%, fire 100%, holy 120%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.grand_master_oberon"
    ]
   },
   {
@@ -17369,7 +16351,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Gravelord_Oshuran revision 1181475 damage modifiers (fire 90%, holy 110%, ice 65%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Gravelord_Oshuran revision 1181475 damage modifiers; fire 90%, holy 110%, ice 65% replaces TibiaWiki BR revision 399501, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.gravelord_oshuran"
@@ -17385,146 +16367,6 @@
    "target": [
     "Creature",
     "oteryn:creature.grorlam"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Guard_Captain_Quaid revision 1206560 damage modifiers (earth 50%, physical 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.guard_captain_quaid"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Hardened_Usurper_Archer revision 906658 damage modifiers (fire 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.hardened_usurper_archer"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Hardened_Usurper_Knight revision 906659 damage modifiers (fire 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.hardened_usurper_knight"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Hardened_Usurper_Warlock revision 906660 damage modifiers (fire 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.hardened_usurper_warlock"
    ]
   },
   {
@@ -17563,7 +16405,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Hemming revision 1096322 damage modifiers (death 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Hemming revision 1096322 damage modifiers; death 50% replaces TibiaWiki BR revision 445148, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.hemming"
@@ -17619,7 +16461,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Heoni revision 1181373 damage modifiers (energy 80%, ice 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Heoni revision 1181373 damage modifiers; energy 80%, ice 90% replaces TibiaWiki BR revision 445543, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.heoni"
@@ -17717,7 +16559,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Hirintror revision 1181524 damage modifiers (energy 120%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Hirintror revision 1181524 damage modifiers; energy 120%, fire 0% replaces TibiaWiki BR revision 402890, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.hirintror"
@@ -17827,66 +16669,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Horadron revision 852549 damage modifiers (earth 70%, energy 70%, fire 70%, holy 140%, ice 70%, physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Horadron revision 852549 damage modifiers; earth 70%, energy 70%, fire 70%, holy 140%, ice 70%, physical 90% replaces TibiaWiki BR revision 423188, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.horadron"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Horrible_Dream revision 906680 damage modifiers (energy 90%, fire 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.horrible_dream"
    ]
   },
   {
@@ -18003,7 +16789,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Infernatil revision 1181663 damage modifiers (death 0%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Infernatil revision 1181663 damage modifiers; death 0%, fire 0% replaces TibiaWiki BR revision 399614, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.infernatil"
@@ -18087,7 +16873,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Infernoid_Spiritual revision 1191732 damage modifiers (death 100%, physical 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Infernoid_Spiritual revision 1191732 damage modifiers; death 100%, physical 95% replaces TibiaWiki BR revision 443724, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.infernoid_spiritual"
@@ -18171,7 +16957,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Irgix_the_Flimsy revision 1140895 damage modifiers (energy 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Irgix_the_Flimsy revision 1140895 damage modifiers; energy 0% replaces TibiaWiki BR revision 445154, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.irgix_the_flimsy"
@@ -18251,7 +17037,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Knowledge_Raider revision 906730 damage modifiers (energy 95%, fire 115%, ice 115%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Knowledge_Raider revision 906730 damage modifiers; energy 95%, fire 115%, ice 115% replaces TibiaWiki BR revision 399658, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.knowledge_raider"
@@ -18389,7 +17175,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Koshei_the_Deathless revision 1181298 damage modifiers (energy 10%, holy 115%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Koshei_the_Deathless revision 1181298 damage modifiers; energy 10%, holy 115% replaces TibiaWiki BR revision 399662, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.koshei_the_deathless"
@@ -18487,7 +17273,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Kroazur revision 1116456 damage modifiers (earth 20%, energy 80%, fire 45%, holy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Kroazur revision 1116456 damage modifiers; earth 20%, energy 80%, fire 45%, holy 105% replaces TibiaWiki BR revision 445159, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.kroazur"
@@ -18571,7 +17357,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Last_Planegazer revision 1176225 damage modifiers (earth 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Last_Planegazer revision 1176225 damage modifiers; earth 0% replaces TibiaWiki BR revision 445162, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.last_planegazer"
@@ -18679,7 +17465,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Latrivan revision 1202238 damage modifiers (energy 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Latrivan revision 1202238 damage modifiers; energy 70% replaces TibiaWiki BR revision 445323, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.latrivan"
@@ -18695,258 +17481,6 @@
    "target": [
     "Creature",
     "oteryn:creature.leviathan"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -3
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Lisa revision 1107900 damage modifiers (death 50%, earth 0%, energy 85%, fire 103%, ice 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.lisa"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Lloyd revision 1186449 damage modifiers (fire 95%, holy 90%, ice 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.lloyd"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -5
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 30
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Lokathmor revision 1140901 damage modifiers (energy 105%, fire 70%, ice 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.lokathmor"
    ]
   },
   {
@@ -19013,7 +17547,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Lord_Azaram revision 1181365 damage modifiers (energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Lord_Azaram revision 1181365 damage modifiers; energy 95% replaces TibiaWiki BR revision 445170, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.lord_azaram"
@@ -19139,7 +17673,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Lord_of_the_Elements revision 1103853 damage modifiers (physical 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Lord_of_the_Elements revision 1103853 damage modifiers; physical 50% replaces TibiaWiki BR revision 423181, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.lord_of_the_elements"
@@ -19181,7 +17715,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Lost_Gnome revision 1116483 damage modifiers (death 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Lost_Gnome revision 1116483 damage modifiers; death 0% replaces TibiaWiki BR revision 399739, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.lost_gnome"
@@ -19291,7 +17825,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Lost_Thrower revision 1191901 damage modifiers (physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Lost_Thrower revision 1191901 damage modifiers; physical 90% replaces TibiaWiki BR revision 441119, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.lost_thrower"
@@ -19425,7 +17959,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Mahrdis revision 1181288 damage modifiers (energy 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Mahrdis revision 1181288 damage modifiers; energy 80% replaces TibiaWiki BR revision 445177, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.mahrdis"
@@ -19434,90 +17968,6 @@
   {
    "after": [
     {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -25
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -25
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 90
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Makeshift_Home revision 1116472 damage modifiers (death 100%, energy 100%, ice 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.makeshift_home"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "earth",
      "percent": {
       "denominator": 1,
@@ -19565,52 +18015,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Malicious_Minion revision 1116538 damage modifiers (energy 85%, fire 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Malicious_Minion revision 1116538 damage modifiers; energy 85%, fire 85% replaces TibiaWiki BR revision 399770, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.malicious_minion"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 35
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Malofur_Mangrinder revision 1129099 damage modifiers (energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.malofur_mangrinder"
    ]
   },
   {
@@ -19729,7 +18137,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Massacre revision 1193090 damage modifiers (death 110%, fire 0%, physical 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Massacre revision 1193090 damage modifiers; death 110%, fire 0%, physical 100% replaces TibiaWiki BR revision 399784, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.massacre"
@@ -19841,164 +18249,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Mawhawk revision 1036064 damage modifiers (earth 80%, fire 80%, holy 105%, ice 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Mawhawk revision 1036064 damage modifiers; earth 80%, fire 80%, holy 105%, ice 85% replaces TibiaWiki BR revision 399790, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.mawhawk"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Maxxenius revision 1116545 damage modifiers (death 80%, ice 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.maxxenius"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Mazzinor revision 1140906 damage modifiers (energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.mazzinor"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Mean_Minion revision 1116505 damage modifiers (energy 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.mean_minion"
    ]
   },
   {
@@ -20093,94 +18347,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Megasylvan_Yselda revision 1176233 damage modifiers (energy 20%, fire 40%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Megasylvan_Yselda revision 1176233 damage modifiers; energy 20%, fire 40% replaces TibiaWiki BR revision 445185, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.megasylvan_yselda"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -5
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -15
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Melting_Frozen_Horror revision 1140908 damage modifiers (energy 105%, fire 115%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.melting_frozen_horror"
    ]
   },
   {
@@ -20231,7 +18401,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Menace revision 1116334 damage modifiers (fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Menace revision 1116334 damage modifiers; fire 110% replaces TibiaWiki BR revision 399830, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.menace"
@@ -20283,7 +18453,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Minotaur_Bruiser revision 1133259 damage modifiers (fire 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Minotaur_Bruiser revision 1133259 damage modifiers; fire 80% replaces TibiaWiki BR revision 399860, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.minotaur_bruiser"
@@ -20381,7 +18551,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Minotaur_Idol revision 1206679 damage modifiers (fire 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Minotaur_Idol revision 1206679 damage modifiers; fire 75% replaces TibiaWiki BR revision 399866, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.minotaur_idol"
@@ -20423,7 +18593,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Minotaur_Occultist revision 968090 damage modifiers (energy 90%, fire 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Minotaur_Occultist revision 968090 damage modifiers; energy 90%, fire 90% replaces TibiaWiki BR revision 399869, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.minotaur_occultist"
@@ -20491,7 +18661,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Minotaur_Poacher revision 906872 damage modifiers (earth 80%, energy 80%, fire 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Minotaur_Poacher revision 906872 damage modifiers; earth 80%, energy 80%, fire 80% replaces TibiaWiki BR revision 399870, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.minotaur_poacher"
@@ -20545,7 +18715,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Misguided_Shadow revision 851455 damage modifiers (holy 100%, physical 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Misguided_Shadow revision 851455 damage modifiers; holy 100%, physical 100% replaces TibiaWiki BR revision 405043, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.misguided_shadow"
@@ -20622,7 +18792,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Mitmah_Vanguard revision 1214679 damage modifiers (death 50%, earth 110%, energy 110%, fire 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Mitmah_Vanguard revision 1214679 damage modifiers; death 50%, energy 110%, fire 75% replaces TibiaWiki BR revision 445190, ranked below a certain Fandom value; earth 110%: the value we had came from Fandom revision 1197459",
    "target": [
     "Creature",
     "oteryn:creature.mitmah_vanguard"
@@ -20760,7 +18930,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Mooh'Tah_Master revision 1181483 damage modifiers (fire 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Mooh'Tah_Master revision 1181483 damage modifiers; fire 70% replaces TibiaWiki BR revision 445192, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.mooh_tah_master"
@@ -20872,7 +19042,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Morgaroth revision 1181607 damage modifiers (holy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Morgaroth revision 1181607 damage modifiers; holy 105% replaces TibiaWiki BR revision 405846, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.morgaroth"
@@ -20984,7 +19154,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Morguthis revision 1181619 damage modifiers (energy 75%, fire 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Morguthis revision 1181619 damage modifiers; energy 75%, fire 75% replaces TibiaWiki BR revision 445193, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.morguthis"
@@ -21026,7 +19196,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Morshabaal revision 1151861 damage modifiers (energy 95%, fire 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Morshabaal revision 1151861 damage modifiers; energy 95%, fire 95% replaces TibiaWiki BR revision 435738, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.morshabaal"
@@ -21096,7 +19266,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Mozradek revision 1116556 damage modifiers (death 75%, energy 90%, fire 0%, ice 130%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Mozradek revision 1116556 damage modifiers; death 75%, energy 90%, fire 0%, ice 130% replaces TibiaWiki BR revision 445195, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.mozradek"
@@ -21112,118 +19282,6 @@
    "target": [
     "Creature",
     "oteryn:creature.mr_punish"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 25
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 35
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -15
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": -15
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Murcion revision 1213882 damage modifiers (earth 75%, energy 65%, holy 115%, ice 115%, physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.murcion"
    ]
   },
   {
@@ -21312,7 +19370,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Neferi_the_Spy revision 1174587 damage modifiers (death 80%, earth 100%, ice 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Neferi_the_Spy revision 1174587 damage modifiers; death 80%, earth 100%, ice 110% replaces TibiaWiki BR revision 445420, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.neferi_the_spy"
@@ -21410,38 +19468,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Neutral_Deepling_Warrior revision 1116514 damage modifiers (earth 110%, energy 110%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Neutral_Deepling_Warrior revision 1116514 damage modifiers; earth 110%, energy 110%, fire 0% replaces TibiaWiki BR revision 445508, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.neutral_deepling_warrior"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -20
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Nightmarish_Dream revision 906906 damage modifiers (energy 120%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.nightmarish_dream"
    ]
   },
   {
@@ -21494,7 +19524,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Norgle_Glacierbeard revision 1181456 damage modifiers (energy 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Norgle_Glacierbeard revision 1181456 damage modifiers; energy 110% replaces TibiaWiki BR revision 399944, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.norgle_glacierbeard"
@@ -21510,214 +19540,6 @@
    "target": [
     "Creature",
     "oteryn:creature.ocyakao"
-   ]
-  },
-  {
-   "after": 322000,
-   "before": 200000,
-   "path": [
-    "health"
-   ],
-   "source": "tibia.fandom.com/wiki/Omrafir revision 1077955 hp = 322000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.omrafir"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Omrafir revision 1077955 damage modifiers (death 50%, earth 50%, energy 50%, holy 50%, ice 50%, physical 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.omrafir"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Outburst revision 1140912 damage modifiers (energy 110%, fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.outburst"
    ]
   },
   {
@@ -21770,7 +19592,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Paiz_the_Pauperizer revision 1181425 damage modifiers (energy 60%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Paiz_the_Pauperizer revision 1181425 damage modifiers; energy 60%, fire 0% replaces TibiaWiki BR revision 445203, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.paiz_the_pauperizer"
@@ -21826,7 +19648,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Phosphorus revision 1214685 damage modifiers (earth 105%, energy 100%, fire 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Phosphorus revision 1214685 damage modifiers; earth 105%, energy 100%, fire 95% replaces TibiaWiki BR revision 445204, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.phosphorus"
@@ -21938,7 +19760,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Pirat_Artillerist revision 958097 damage modifiers (death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%, physical 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Pirat_Artillerist revision 958097 damage modifiers; death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%, physical 0% replaces TibiaWiki BR revision 400018, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.pirat_artillerist"
@@ -22022,7 +19844,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Pirate_Quartermaster revision 1191851 damage modifiers (earth 100%, energy 100%, fire 100%, holy 100%, ice 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Pirate_Quartermaster revision 1191851 damage modifiers; earth 100%, energy 100%, fire 100%, holy 100%, ice 100% replaces TibiaWiki BR revision 441405, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.pirate_quartermaster"
@@ -22031,62 +19853,6 @@
   {
    "after": [
     {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Plagueroot revision 1158766 damage modifiers (fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.plagueroot"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "energy",
      "percent": {
       "denominator": 1,
@@ -22120,7 +19886,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Primitive revision 1181314 damage modifiers (energy 0%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Primitive revision 1181314 damage modifiers; energy 0%, fire 0% replaces TibiaWiki BR revision 400069, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.primitive"
@@ -22244,64 +20010,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Prince_Drazzak revision 1188869 damage modifiers (energy 65%, fire 65%, holy 65%, ice 65%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Prince_Drazzak revision 1188869 damage modifiers; energy 65%, fire 65%, holy 65%, ice 65% replaces TibiaWiki BR revision 429713, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.prince_drazzak"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 40
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Razzagorn revision 1140917 damage modifiers (fire 60%, holy 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.razzagorn"
-   ]
-  },
-  {
-   "after": 20000,
-   "before": 32000,
-   "path": [
-    "experience"
-   ],
-   "source": "tibia.fandom.com/wiki/Realityquake revision 1140918 exp = 20000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.realityquake"
    ]
   },
   {
@@ -22406,7 +20118,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Rift_Brood revision 1084194 damage modifiers (fire 0%, ice 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Rift_Brood revision 1084194 damage modifiers; fire 0%, ice 0% replaces TibiaWiki BR revision 400134, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.rift_brood"
@@ -22448,7 +20160,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Rift_Invader revision 907022 damage modifiers (holy 115%, ice 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Rift_Invader revision 907022 damage modifiers; holy 115%, ice 90% replaces TibiaWiki BR revision 400136, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.rift_invader"
@@ -22560,7 +20272,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Rift_Scythe revision 1099031 damage modifiers (earth 60%, holy 110%, ice 35%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Rift_Scythe revision 1099031 damage modifiers; earth 60%, holy 110%, ice 35% replaces TibiaWiki BR revision 400140, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.rift_scythe"
@@ -22576,18 +20288,6 @@
    "target": [
     "Creature",
     "oteryn:creature.rift_worm"
-   ]
-  },
-  {
-   "after": 6000,
-   "before": 7000,
-   "path": [
-    "health"
-   ],
-   "source": "tibia.fandom.com/wiki/Risen_Soldier revision 1083418 hp = 6000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.risen_soldier"
    ]
   },
   {
@@ -22708,7 +20408,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Roaring_Water_Elemental revision 1181281 damage modifiers (holy 60%, physical 55%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Roaring_Water_Elemental revision 1181281 damage modifiers; holy 60%, physical 55% replaces TibiaWiki BR revision 400146, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.roaring_water_elemental"
@@ -22750,7 +20450,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Rogue_Naga revision 1175886 damage modifiers (energy 70%, fire 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Rogue_Naga revision 1175886 damage modifiers; energy 70%, fire 90% replaces TibiaWiki BR revision 400151, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.rogue_naga"
@@ -22806,7 +20506,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Rotworm_Queen revision 1177626 damage modifiers (earth 60%, fire 120%, ice 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Rotworm_Queen revision 1177626 damage modifiers; earth 60%, fire 120%, ice 100% replaces TibiaWiki BR revision 400159, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.rotworm_queen"
@@ -22890,7 +20590,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Rukor_Zad revision 1181259 damage modifiers (earth 80%, energy 90%, fire 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Rukor_Zad revision 1181259 damage modifiers; earth 80%, energy 90%, fire 95% replaces TibiaWiki BR revision 412990, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.rukor_zad"
@@ -22982,136 +20682,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Security_Golem revision 1084587 damage modifiers (fire 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Security_Golem revision 1084587 damage modifiers; fire 85% replaces TibiaWiki BR revision 440024, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.security_golem"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "life_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 40
-     }
-    },
-    {
-     "damage_type": "life_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Shadow_Tentacle revision 1116431 damage modifiers (fire 50%, ice 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.shadow_tentacle"
    ]
   },
   {
@@ -23220,7 +20794,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Shard_of_Corruption revision 1181276 damage modifiers (energy 75%, fire 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Shard_of_Corruption revision 1181276 damage modifiers; energy 75%, fire 70% replaces TibiaWiki BR revision 445225, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.shard_of_corruption"
@@ -23304,7 +20878,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Sharpclaw revision 1179345 damage modifiers (energy 90%, fire 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Sharpclaw revision 1179345 damage modifiers; energy 90%, fire 105% replaces TibiaWiki BR revision 445227, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.sharpclaw"
@@ -23313,412 +20887,6 @@
   {
    "after": [
     {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": -30
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Shulgrax revision 1140923 damage modifiers (energy 110%, fire 110%, ice 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.shulgrax"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "life_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "mana_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "life_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "mana_drain",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Sin_Devourer revision 1179339 damage modifiers (death 0%, earth 0%, fire 0%, holy 0%, ice 0%, physical 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.sin_devourer"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 3
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Sir_Baeloc revision 1181368 damage modifiers (energy 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.sir_baeloc"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 80
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 5
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 80
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 3
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Sir_Nictros revision 1181369 damage modifiers (energy 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.sir_nictros"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "death",
      "percent": {
       "denominator": 1,
@@ -23808,7 +20976,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Sir_Valorcrest revision 1181321 damage modifiers (energy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Sir_Valorcrest revision 1181321 damage modifiers; energy 105% replaces TibiaWiki BR revision 422662, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.sir_valorcrest"
@@ -23878,7 +21046,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Sister_Hetai revision 1140926 damage modifiers (ice 125%, physical 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Sister_Hetai revision 1140926 damage modifiers; ice 125%, physical 95% replaces TibiaWiki BR revision 445232, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.sister_hetai"
@@ -23894,48 +21062,6 @@
    "target": [
     "Creature",
     "oteryn:creature.slick_water_elemental"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Snail_Slime revision 1046557 damage modifiers (fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.snail_slime"
    ]
   },
   {
@@ -24030,7 +21156,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Sopping_Carcass revision 1192253 damage modifiers (death 40%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Sopping_Carcass revision 1192253 damage modifiers; death 40% replaces TibiaWiki BR revision 443848, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.sopping_carcass"
@@ -24142,7 +21268,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Sopping_Corpus revision 1211441 damage modifiers (holy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Sopping_Corpus revision 1211441 damage modifiers; holy 105% replaces TibiaWiki BR revision 443835, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.sopping_corpus"
@@ -24151,76 +21277,6 @@
   {
    "after": [
     {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 80
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": -15
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": -15
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -15
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": -15
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Spark_of_Destruction revision 985993 damage modifiers (earth 100%, energy 20%, fire 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.spark_of_destruction"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "death",
      "percent": {
       "denominator": 1,
@@ -24338,80 +21394,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Spider_Queen revision 907425 damage modifiers (energy 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Spider_Queen revision 907425 damage modifiers; energy 90% replaces TibiaWiki BR revision 445234, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.spider_queen"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Stolen_Tome_of_Portals revision 1077701 damage modifiers (energy 90%, fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.stolen_tome_of_portals"
    ]
   },
   {
@@ -24514,7 +21500,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Svoren_the_Mad revision 1181459 damage modifiers (ice 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Svoren_the_Mad revision 1181459 damage modifiers; ice 0% replaces TibiaWiki BR revision 413113, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.svoren_the_mad"
@@ -24636,7 +21622,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Tazhadur revision 1088706 damage modifiers (death 100%, earth 50%, energy 80%, holy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Tazhadur revision 1088706 damage modifiers; death 100%, earth 50%, energy 80%, holy 105% replaces TibiaWiki BR revision 400352, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.tazhadur"
@@ -24645,76 +21631,6 @@
   {
    "after": [
     {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Tentacle_of_the_Deep_Terror revision 851462 damage modifiers (fire 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.tentacle_of_the_deep_terror"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "death",
      "percent": {
       "denominator": 1,
@@ -24804,7 +21720,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Terofar revision 1181443 damage modifiers (death 50%, earth 50%, energy 50%, fire 50%, holy 50%, ice 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Terofar revision 1181443 damage modifiers; death 50%, earth 50%, energy 50%, fire 50%, holy 50%, ice 50% replaces TibiaWiki BR revision 423189, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.terofar"
@@ -24902,7 +21818,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Astral_Source revision 1116444 damage modifiers (death 75%, energy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Astral_Source revision 1116444 damage modifiers; death 75%, energy 105% replaces TibiaWiki BR revision 400370, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_astral_source"
@@ -24911,314 +21827,6 @@
   {
    "after": [
     {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Blazing_Rose revision 1140932 damage modifiers (earth 80%, energy 80%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_blazing_rose"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Book_of_Death revision 1116528 damage modifiers (earth 50%, holy 50%, ice 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_book_of_death"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Corruptor_of_Souls revision 1116491 damage modifiers (death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_corruptor_of_souls"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Destruction revision 968395 damage modifiers (energy 110%, fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_destruction"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "death",
      "percent": {
       "denominator": 1,
@@ -25252,7 +21860,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Dread_Maiden revision 1140935 damage modifiers (fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Dread_Maiden revision 1140935 damage modifiers; fire 110% replaces TibiaWiki BR revision 445253, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_dread_maiden"
@@ -25271,88 +21879,6 @@
    ]
   },
   {
-   "after": 300000,
-   "before": 290000,
-   "path": [
-    "health"
-   ],
-   "source": "tibia.fandom.com/wiki/The_False_God revision 1140937 hp = 300000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_false_god"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_False_God revision 1140937 damage modifiers (energy 90%, fire 90%, physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_false_god"
-   ]
-  },
-  {
    "after": [
     {
      "damage_type": "death",
@@ -25430,7 +21956,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Fear_Feaster revision 1140938 damage modifiers (energy 110%, fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Fear_Feaster revision 1140938 damage modifiers; energy 110%, fire 110% replaces TibiaWiki BR revision 445256, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_fear_feaster"
@@ -25514,7 +22040,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Frog_Prince revision 1160734 damage modifiers (earth 20%, energy 10%, fire 10%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Frog_Prince revision 1160734 damage modifiers; earth 20%, energy 10%, fire 10% replaces TibiaWiki BR revision 428317, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_frog_prince"
@@ -25570,7 +22096,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Hag revision 1181317 damage modifiers (ice 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Hag revision 1181317 damage modifiers; ice 80% replaces TibiaWiki BR revision 400409, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_hag"
@@ -25694,80 +22220,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Handmaiden revision 1181315 damage modifiers (death 0%, physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Handmaiden revision 1181315 damage modifiers; death 0%, physical 90% replaces TibiaWiki BR revision 400412, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_handmaiden"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": -10
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Hunger revision 968396 damage modifiers (energy 90%, fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_hunger"
    ]
   },
   {
@@ -25792,118 +22248,6 @@
    "target": [
     "Creature",
     "oteryn:creature.the_imperor"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 60
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 20
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 35
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 25
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 70
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Last_Lore_Keeper revision 1135993 damage modifiers (death 40%, earth 80%, energy 85%, fire 85%, holy 100%, ice 65%, physical 75%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_last_lore_keeper"
    ]
   },
   {
@@ -25970,7 +22314,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Many revision 1181510 damage modifiers (ice 50%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Many revision 1181510 damage modifiers; ice 50% replaces TibiaWiki BR revision 445263, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_many"
@@ -26026,7 +22370,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Masked_Marauder revision 1179223 damage modifiers (energy 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Masked_Marauder revision 1179223 damage modifiers; energy 70% replaces TibiaWiki BR revision 413114, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_masked_marauder"
@@ -26108,7 +22452,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Noxious_Spawn revision 1181506 damage modifiers (energy 110%, fire 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Noxious_Spawn revision 1181506 damage modifiers; energy 110%, fire 110% replaces TibiaWiki BR revision 445267, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_noxious_spawn"
@@ -26218,7 +22562,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Pale_Count revision 1084173 damage modifiers (fire 85%, holy 110%, ice 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Pale_Count revision 1084173 damage modifiers; fire 85%, holy 110%, ice 70% replaces TibiaWiki BR revision 404890, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_pale_count"
@@ -26314,7 +22658,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Plasmother revision 1181611 damage modifiers (holy 115%, physical 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Plasmother revision 1181611 damage modifiers; holy 115%, physical 90% replaces TibiaWiki BR revision 431829, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_plasmother"
@@ -26323,118 +22667,6 @@
   {
    "after": [
     {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 15
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Rage revision 968248 damage modifiers (fire 85%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_rage"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 50
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Ravager revision 1186617 damage modifiers (energy 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_ravager"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "death",
      "percent": {
       "denominator": 1,
@@ -26538,150 +22770,10 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/The_Remorseless_Corruptor revision 1071790 damage modifiers (death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/The_Remorseless_Corruptor revision 1071790 damage modifiers; death 0%, earth 0%, energy 0%, fire 0%, holy 0%, ice 0% replaces TibiaWiki BR revision 445356, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.the_remorseless_corruptor"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "fire",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "holy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "ice",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "physical",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Shatterer revision 1071789 damage modifiers (earth 0%, fire 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_shatterer"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/The_Souldespoiler revision 1140950 damage modifiers (energy 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.the_souldespoiler"
    ]
   },
   {
@@ -26694,18 +22786,6 @@
    "target": [
     "Creature",
     "oteryn:creature.thieving_squirrel"
-   ]
-  },
-  {
-   "after": 0,
-   "before": 15000,
-   "path": [
-    "experience"
-   ],
-   "source": "tibia.fandom.com/wiki/Thorn_Steed revision 929262 exp = 0; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
-   "target": [
-    "Creature",
-    "oteryn:creature.thorn_steed"
    ]
   },
   {
@@ -26784,7 +22864,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Timira_the_Many-Headed revision 1206529 damage modifiers (death 90%, energy 90%, fire 90%, ice 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Timira_the_Many-Headed revision 1206529 damage modifiers; death 90%, energy 90%, fire 90%, ice 110% replaces TibiaWiki BR revision 445284, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.timira_the_many_headed"
@@ -26854,7 +22934,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Tormented_Ghost revision 1084074 damage modifiers (death 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Tormented_Ghost revision 1084074 damage modifiers; death 0% replaces TibiaWiki BR revision 412967, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.tormented_ghost"
@@ -26952,7 +23032,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Tormentor revision 969659 damage modifiers (earth 0%, energy 80%, fire 80%, ice 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Tormentor revision 969659 damage modifiers; earth 0%, energy 80%, fire 80%, ice 90% replaces TibiaWiki BR revision 445286, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.tormentor"
@@ -27064,7 +23144,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Travelling_Merchant revision 907274 damage modifiers (death 105%, earth 100%, energy 100%, fire 100%, holy 100%, ice 100%, physical 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Travelling_Merchant revision 907274 damage modifiers; death 105%, earth 100%, energy 100%, fire 100%, holy 100%, ice 100%, physical 110% replaces TibiaWiki BR revision 400494, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.travelling_merchant"
@@ -27218,7 +23298,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Tremor_Worm revision 1206527 damage modifiers (death 25%, earth 25%, energy 25%, fire 25%, holy 25%, ice 25%, physical 25%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Tremor_Worm revision 1206527 damage modifiers; death 25%, earth 25%, energy 25%, fire 25%, holy 25%, ice 25%, physical 25% replaces TibiaWiki BR revision 400496, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.tremor_worm"
@@ -27239,48 +23319,6 @@
   {
    "after": [
     {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 10
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Unpleasant_Dream revision 907298 damage modifiers (earth 0%, energy 90%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.unpleasant_dream"
-   ]
-  },
-  {
-   "after": [
-    {
      "damage_type": "death",
      "percent": {
       "denominator": 1,
@@ -27426,7 +23464,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Unstable_Spark revision 907300 damage modifiers (energy 110%, fire 110%, holy 110%, ice 110%, physical 110%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Unstable_Spark revision 907300 damage modifiers; energy 110%, fire 110%, holy 110%, ice 110%, physical 110% replaces TibiaWiki BR revision 400542, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.unstable_spark"
@@ -27524,7 +23562,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Vashresamun revision 1181451 damage modifiers (energy 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Vashresamun revision 1181451 damage modifiers; energy 80% replaces TibiaWiki BR revision 444954, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.vashresamun"
@@ -27648,7 +23686,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Voidshard revision 971873 damage modifiers (energy 95%, fire 95%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Voidshard revision 971873 damage modifiers; energy 95%, fire 95% replaces TibiaWiki BR revision 405093, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.voidshard"
@@ -27718,7 +23756,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Vok_the_Freakish revision 1140963 damage modifiers (energy 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Vok_the_Freakish revision 1140963 damage modifiers; energy 0% replaces TibiaWiki BR revision 445294, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.vok_the_freakish"
@@ -27758,62 +23796,6 @@
    "target": [
     "Creature",
     "oteryn:creature.wild_dog"
-   ]
-  },
-  {
-   "after": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 100
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "before": [
-    {
-     "damage_type": "death",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "earth",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    },
-    {
-     "damage_type": "energy",
-     "percent": {
-      "denominator": 1,
-      "numerator": 0
-     }
-    }
-   ],
-   "path": [
-    "resistances"
-   ],
-   "source": "tibia.fandom.com/wiki/Wild_Knowledge revision 1116512 damage modifiers (death 0%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
-   "target": [
-    "Creature",
-    "oteryn:creature.wild_knowledge"
    ]
   },
   {
@@ -27890,7 +23872,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Xogixath revision 1116555 damage modifiers (ice 115%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Xogixath revision 1116555 damage modifiers; ice 115% replaces TibiaWiki BR revision 445296, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.xogixath"
@@ -27946,7 +23928,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Yakchal revision 1181477 damage modifiers (earth 20%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Yakchal revision 1181477 damage modifiers; earth 20% replaces TibiaWiki BR revision 409772, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.yakchal"
@@ -28016,7 +23998,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Young_Troll revision 1070470 damage modifiers (energy 80%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Young_Troll revision 1070470 damage modifiers; energy 80% replaces TibiaWiki BR revision 429682, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.young_troll"
@@ -28140,7 +24122,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Zavarash revision 1181525 damage modifiers (death 65%, earth 60%, energy 60%, fire 70%, holy 120%, ice 60%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Zavarash revision 1181525 damage modifiers; death 65%, earth 60%, energy 60%, fire 70%, holy 120%, ice 60% replaces TibiaWiki BR revision 423187, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.zavarash"
@@ -28210,7 +24192,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Zevelon_Duskbringer revision 1185007 damage modifiers (holy 105%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Zevelon_Duskbringer revision 1185007 damage modifiers; holy 105% replaces TibiaWiki BR revision 424415, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.zevelon_duskbringer"
@@ -28280,7 +24262,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Zomba revision 1007150 damage modifiers (earth 60%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Zomba revision 1007150 damage modifiers; earth 60% replaces TibiaWiki BR revision 400678, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.zomba"
@@ -28392,7 +24374,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Zoralurk revision 927006 damage modifiers (death 10%, earth 20%, energy 40%, fire 0%, holy 60%, ice 50%, physical 40%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Zoralurk revision 927006 damage modifiers; death 10%, earth 20%, energy 40%, fire 0%, holy 60%, ice 50%, physical 40% replaces TibiaWiki BR revision 400680, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.zoralurk"
@@ -28518,7 +24500,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Zorvorax revision 1088633 damage modifiers (holy 135%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Zorvorax revision 1088633 damage modifiers; holy 135% replaces TibiaWiki BR revision 420168, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.zorvorax"
@@ -28642,7 +24624,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Zugurosh revision 1181669 damage modifiers (earth 70%, energy 70%, ice 70%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Zugurosh revision 1181669 damage modifiers; earth 70%, energy 70%, ice 70% replaces TibiaWiki BR revision 445325, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.zugurosh"
@@ -28754,7 +24736,7 @@
    "path": [
     "resistances"
    ],
-   "source": "tibia.fandom.com/wiki/Zushuka revision 1093167 damage modifiers (death 110%, earth 50%, energy 110%, fire 50%, holy 70%, physical 100%); replaces a donor or BR fill value, which ranks below a certain Fandom value",
+   "source": "tibia.fandom.com/wiki/Zushuka revision 1093167 damage modifiers; death 110%, earth 50%, energy 110%, fire 50%, holy 70%, physical 100% replaces TibiaWiki BR revision 431837, ranked below a certain Fandom value",
    "target": [
     "Creature",
     "oteryn:creature.zushuka"
