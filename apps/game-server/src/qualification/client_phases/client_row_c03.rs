@@ -667,7 +667,7 @@ pub(super) async fn stored_custody(clients: &SeamClients<'_>) -> TestResult<Vec<
          )
          SELECT id::text, slot, parent::text, definition_production_key, quantity
          FROM carried JOIN game_item_instances ON item_instance_id=id
-         ORDER BY id",
+         ORDER BY carried.id",
     )
     .bind(clients.characters[1].as_slice())
     .fetch_all(&mut database)

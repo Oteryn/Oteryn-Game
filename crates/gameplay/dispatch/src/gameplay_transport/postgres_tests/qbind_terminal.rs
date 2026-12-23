@@ -343,6 +343,11 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
     talk(&mut owner, &admitted, guide, report_command - 3, "hi").await?;
     if replay {
         let key = turn_in.required.first().ok_or("required blessing")?;
+        // Only a death or a staff receipt may remove a blessing; this is fixture seeding.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
         // Arrange the lost blessing as saved state: the guard allows a live removal only
         // with a death or an administrative correction.
         let mut tx = h.pool.begin().await?;

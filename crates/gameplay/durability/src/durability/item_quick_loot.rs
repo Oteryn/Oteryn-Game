@@ -244,6 +244,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_loop_command(&mut tx, command).await?;
                     let receipt = read_quick_loot_receipt(
                         &mut tx,
                         command,

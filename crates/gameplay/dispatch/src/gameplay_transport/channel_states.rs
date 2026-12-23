@@ -81,6 +81,8 @@ pub struct ChannelSessionStates {
     pub(super) newhaven_travel: newhaven_travel::NewhavenTravel,
     /// NPC-CMD-1a: the NPC conversation and talk limit of each session with capability 3.
     pub npc_conversations: npc_command::NpcConversations,
+    /// The stored values a step needs, proven once per second. A leaf lock.
+    pub(super) owner_copies: super::owner_copy::OwnerCopies,
     pub(super) party_icon_updates: std::sync::Arc<super::party_skull::PartyIconUpdates>,
     pub(super) player_trades: super::player_trade::TradeBook,
     pub(super) primal_menace: super::primal_menace::PrimalMenace,
@@ -114,6 +116,8 @@ pub struct ChannelSessionStates {
     pub(super) quest_callbacks: super::quest_callbacks::PendingCallbacks,
     pub(super) reconnect_preparing: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
     pub(super) resting_areas: super::resting_area::RestingAreaSessions,
+    /// Sessions with a committed rune whose kills settle once its result has left. A leaf lock.
+    pub(super) rune_casts: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
     /// P1-a: only reconnect requires the successful revocation-stream read floor.
     pub(super) security_revocation_stream_enabled: bool,
     /// RAIDS-GLOBAL: the Channel and its Activity scopes share current recipients.
@@ -175,6 +179,19 @@ pub struct ChannelSessionStates {
 }
 
 impl ChannelSessionStates {
+    pub(super) fn note_rune_cast(&self, session: GameSessionId) {
+        if let Ok(mut casts) = self.rune_casts.lock() {
+            casts.insert(session);
+        }
+    }
+
+    /// True once for each noted rune.
+    pub(super) fn take_rune_cast(&self, session: GameSessionId) -> bool {
+        self.rune_casts
+            .lock()
+            .is_ok_and(|mut casts| casts.remove(&session))
+    }
+
     pub(super) fn insert_lost(&self, session: AdmittedSession) -> Result<(), ()> {
         self.lost
             .lock()
@@ -256,6 +273,8 @@ impl ChannelSessionStates {
         self.player_trades.forget(session);
         self.inspection_permissions.forget(session);
         self.npc_conversations.forget(session);
+        self.owner_copies.forget(session);
+        self.take_rune_cast(session);
         self.grizzly_boss.forget(session);
         self.quest_callbacks.forget(session);
         if let Ok(mut sessions) = self.quest_sessions.lock() {

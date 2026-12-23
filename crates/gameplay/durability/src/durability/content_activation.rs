@@ -258,7 +258,7 @@ impl DurabilityRoot {
                          FROM game_content_activations \
                          WHERE world_id = encode($1::bytea, 'hex')::uuid \
                            AND channel_id = encode($2::bytea, 'hex')::uuid \
-                         ORDER BY activation_sequence DESC LIMIT 1",
+                         ORDER BY game_content_activations.activation_sequence DESC LIMIT 1",
                     )
                     .bind(world_id.as_bytes().as_slice())
                     .bind(channel_id.as_bytes().as_slice())

@@ -600,7 +600,7 @@ impl DurabilityRoot {
                            FROM game_character_quest_obligations \
                           WHERE character_id = encode($1,'hex')::uuid \
                             AND state IN ('PENDING', 'WAITING_MIGRATION') \
-                          ORDER BY created_at, claim_game_session_id, claim_command_id \
+                          ORDER BY created_at, game_character_quest_obligations.claim_game_session_id, game_character_quest_obligations.claim_command_id \
                           LIMIT $2",
                     )
                     .bind(id)
@@ -611,7 +611,7 @@ impl DurabilityRoot {
                         "SELECT reward_occurrence_id::text, amount \
                            FROM game_character_quest_xp_obligations \
                           WHERE character_id = encode($1,'hex')::uuid \
-                          ORDER BY created_at, reward_occurrence_id LIMIT $2",
+                          ORDER BY created_at, game_character_quest_xp_obligations.reward_occurrence_id LIMIT $2",
                     )
                     .bind(id)
                     .bind(bound(QUESTGATE0_RL_10))

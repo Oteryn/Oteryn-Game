@@ -266,7 +266,7 @@ pub async fn apply_rotten_blood_kill_in_transaction(
     }
     let binding = kill_binding(death_key, boss, participants);
     let occurrence = kill_occurrence(death_key);
-    let memberships=sqlx::query("SELECT character_id::text,party_id::text FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY character_id")
+    let memberships=sqlx::query("SELECT character_id::text,party_id::text FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY game_party_kill_xp_members.character_id")
         .bind(death_key).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
     if memberships.len() != participants.len() {
         return Err(CharacterProgressionError::AuthorityRejected);

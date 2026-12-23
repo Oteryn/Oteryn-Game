@@ -599,6 +599,20 @@ async fn locked_assign_under_holder_contention(
         Ok(frame)
     }
 
+    // The live session can still be doing durable work, so one checkout may be refused.
+    async fn held_pass(
+        root: &crate::durability::DurabilityRoot,
+    ) -> Result<crate::durability::IssuedSemanticPass, crate::durability::DurabilityError> {
+        crate::durability::DurabilityRoot::with_holder_owner(async {
+            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(root)?
+                .retry_durability("charm_fixture_checkout", async || {
+                    crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())
+                })
+                .await
+        })
+        .await
+    }
+
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let busy = Arc::new(DurabilityRetryAttempts {
         second_attempt_started: tokio::sync::Notify::new(),
@@ -640,7 +654,7 @@ async fn locked_assign_under_holder_contention(
             // Exhaust the existing budget on the middle command. The final query
             // proves a busy result leaves the same command stream usable.
             if offset == 1 {
-                holder = Some(crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?);
+                holder = Some(held_pass(owner.root).await.map_err(debug)?);
             }
             let command_id = admitted.continuity.next_command_id + offset;
             let payload = wire::encode_charm_progression_request(&action).map_err(debug)?;

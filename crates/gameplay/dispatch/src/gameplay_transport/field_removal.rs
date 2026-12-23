@@ -341,6 +341,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Box::pin(async move {
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
                 let (fence, command, tool, binding) = context;
+                storage::lock_session_writers(&mut tx, fence.game_session_id).await?;
                 let done: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM game_field_removals WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric AND character_id=encode($3,'hex')::uuid AND tool_item_instance_id=encode($4,'hex')::uuid AND intent_binding=$5)",
                 )

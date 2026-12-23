@@ -46,7 +46,7 @@ pub(in crate::durability) async fn capture(
     if unknown_house {
         return Ok(Capture::Unavailable);
     }
-    let generation:Option<String>=sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE")
+    let generation:Option<String>=sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY game_character_recovery_admissions.recovery_generation DESC LIMIT 1 FOR SHARE")
   .fetch_optional(&mut **tx).await?;
     let Some(generation) = generation else {
         return Ok(Capture::Unavailable);

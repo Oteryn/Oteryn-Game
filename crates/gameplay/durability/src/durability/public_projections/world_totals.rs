@@ -34,7 +34,7 @@ impl DurabilityRoot {
                     let query = format!(
                         "SELECT world_id::text FROM ({WORLDS}) w \
                 WHERE nullif($1,'') IS NULL OR world_id > nullif($1,'')::uuid \
-                ORDER BY world_id LIMIT $2"
+                ORDER BY w.world_id LIMIT $2"
                     );
                     let worlds: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                         .bind(after)

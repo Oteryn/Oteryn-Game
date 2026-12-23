@@ -48,6 +48,8 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    crate::durability::db::lock_session_writers(&mut tx, command.game_session_id())
+                    .await?;
                     let row = sqlx::query(
                         "SELECT p.wire_binding, u.shape, u.character_id::text AS character, \
                         u.world_id::text AS world, u.channel_id::text AS channel \

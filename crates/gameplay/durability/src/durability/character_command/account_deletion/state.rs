@@ -283,7 +283,7 @@ pub(super) async fn decide(
     .fetch_one(&mut **tx)
     .await?;
 
-    let member=sqlx::query("SELECT character_id::text FROM game_account_closure_members WHERE account_id=$1::uuid AND close_operation_id=$2::uuid AND step=0 ORDER BY character_id LIMIT 1 FOR UPDATE")
+    let member=sqlx::query("SELECT character_id::text FROM game_account_closure_members WHERE account_id=$1::uuid AND close_operation_id=$2::uuid AND step=0 ORDER BY game_account_closure_members.character_id LIMIT 1 FOR UPDATE")
         .bind(&intent.account_id).bind(&canonical_close).fetch_optional(&mut **tx).await?;
     if let Some(member) = member {
         let character: String = member.try_get("character_id")?;
@@ -304,7 +304,7 @@ pub(super) async fn decide(
             .bind(&canonical_close).bind(&character).bind(root.try_get::<String,_>("character_revision")?).bind(r.recovery_generation.to_string()).execute(&mut **tx).await?;
         return Ok(pending());
     }
-    if let Some(member)=sqlx::query("SELECT character_id::text,root_revision::text,custody_sha256 FROM game_account_closure_members WHERE close_operation_id=$1::uuid AND step=1 AND verified_recovery_generation IS DISTINCT FROM $2::numeric ORDER BY character_id LIMIT 1 FOR UPDATE")
+    if let Some(member)=sqlx::query("SELECT character_id::text,root_revision::text,custody_sha256 FROM game_account_closure_members WHERE close_operation_id=$1::uuid AND step=1 AND verified_recovery_generation IS DISTINCT FROM $2::numeric ORDER BY game_account_closure_members.character_id LIMIT 1 FOR UPDATE")
         .bind(&canonical_close).bind(r.recovery_generation.to_string()).fetch_optional(&mut **tx).await? {
         let character:String=member.try_get("character_id")?;
         let root=sqlx::query("SELECT character_revision::text,game_account_closure_custody_hash(character_id) AS custody FROM game_character_roots WHERE character_id=$1::uuid AND account_id=$2::uuid FOR UPDATE")
@@ -348,12 +348,12 @@ async fn begin_close(
     i: &Intent,
     now: u64,
 ) -> Result<(), DurabilityError> {
-    let roots:Vec<(String,String)>=sqlx::query_as("SELECT character_id::text,character_revision::text FROM game_character_roots WHERE account_id=$1::uuid AND lifecycle<>4 ORDER BY character_id LIMIT 65 FOR UPDATE")
+    let roots:Vec<(String,String)>=sqlx::query_as("SELECT character_id::text,character_revision::text FROM game_character_roots WHERE account_id=$1::uuid AND lifecycle<>4 ORDER BY game_character_roots.character_id LIMIT 65 FOR UPDATE")
         .bind(&i.account_id).fetch_all(&mut **tx).await?;
     if roots.len() > 64 {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let guilds:Vec<String>=sqlx::query_scalar("SELECT guild_id::text FROM (SELECT m.guild_id FROM game_guild_members m JOIN game_character_roots r USING(character_id) WHERE r.account_id=$1::uuid UNION SELECT v.guild_id FROM game_guild_invitations v JOIN game_character_roots r ON r.character_id IN(v.character_id,v.inviter) WHERE r.account_id=$1::uuid UNION SELECT guild_id FROM game_account_guild_leadership WHERE account_id=$1::uuid) g ORDER BY guild_id LIMIT 1025")
+    let guilds:Vec<String>=sqlx::query_scalar("SELECT guild_id::text FROM (SELECT m.guild_id FROM game_guild_members m JOIN game_character_roots r USING(character_id) WHERE r.account_id=$1::uuid UNION SELECT v.guild_id FROM game_guild_invitations v JOIN game_character_roots r ON r.character_id IN(v.character_id,v.inviter) WHERE r.account_id=$1::uuid UNION SELECT guild_id FROM game_account_guild_leadership WHERE account_id=$1::uuid) g ORDER BY g.guild_id LIMIT 1025")
         .bind(&i.account_id).fetch_all(&mut **tx).await?;
     if guilds.len() > 1024 {
         return Ok(());
@@ -487,7 +487,7 @@ async fn commit(
             return Ok(pending());
         }
 
-        let members:Vec<(String,String)>=sqlx::query_as("SELECT character_id::text,root_revision::text FROM game_account_closure_members WHERE close_operation_id=$1::uuid ORDER BY character_id LIMIT 65")
+        let members:Vec<(String,String)>=sqlx::query_as("SELECT character_id::text,root_revision::text FROM game_account_closure_members WHERE close_operation_id=$1::uuid ORDER BY game_account_closure_members.character_id LIMIT 65")
             .bind(c.try_get::<String,_>("close_key")?).fetch_all(&mut **tx).await?;
         if members.len() > 64 {
             return Err(DurabilityError::InvalidStoredState);

@@ -2,7 +2,7 @@ use super::*;
 use prepare::Plan;
 pub(super) async fn tick(tx: &mut PgConnection, world: &str) -> Result<()> {
     // One book step per worker tick. Pending operations retain exclusive use of their offers.
-    let expired=sqlx::query("SELECT offer_id::text,account_id::text,character_id::text,side,remaining,price,held_gold FROM game_coin_market_offers o WHERE world_id=$1::uuid AND state=1 AND expires_at<=clock_timestamp() AND NOT EXISTS(SELECT 1 FROM game_coin_operations p WHERE p.phase IN(0,2) AND (p.buy_offer=o.offer_id OR p.sell_offer=o.offer_id)) ORDER BY expires_at,offer_id LIMIT 1 FOR UPDATE").bind(world).fetch_optional(&mut *tx).await?;
+    let expired=sqlx::query("SELECT offer_id::text,account_id::text,character_id::text,side,remaining,price,held_gold FROM game_coin_market_offers o WHERE world_id=$1::uuid AND state=1 AND expires_at<=clock_timestamp() AND NOT EXISTS(SELECT 1 FROM game_coin_operations p WHERE p.phase IN(0,2) AND (p.buy_offer=o.offer_id OR p.sell_offer=o.offer_id)) ORDER BY expires_at,o.offer_id LIMIT 1 FOR UPDATE").bind(world).fetch_optional(&mut *tx).await?;
     if let Some(r) = expired {
         let offer: String = r.try_get("offer_id")?;
         let a: String = r.try_get("account_id")?;
