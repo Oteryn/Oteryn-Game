@@ -57,6 +57,81 @@ async fn exchange(
         .ok_or_else(|| format!("step=decode observed=payload:{:?}", response.payload).into())
 }
 
+/// A wooden chair, rotatable as placed House furniture.
+const CHAIR_KEY: &str = "oteryn:item.tibia.i2358";
+
+/// The authored House starts unfurnished and no client command places carried
+/// Items in a House, so one chair is seeded into its custody rows, as W18 does.
+async fn place_fixture_chair(clients: &SeamClients<'_>) -> TestResult {
+    use full_row_g01::HOUSE;
+    let house = full_row_g01::authored_house()?;
+    let part = |value: &serde_json::Value| value.as_u64().ok_or("G07 authored coordinate");
+    let entrance = [
+        part(&house["entrance"]["x"])?,
+        part(&house["entrance"]["y"])?,
+    ];
+    // The ground-floor House tile nearest the authored entrance.
+    let at = house_floor()?
+        .into_iter()
+        .min_by_key(|tile| {
+            u64::from(tile.x)
+                .abs_diff(entrance[0])
+                .max(u64::from(tile.y).abs_diff(entrance[1]))
+        })
+        .ok_or("G07 authored house has no ground-floor tile")?;
+    let position = [i32::from(at.x), i32::from(at.y), -i32::from(at.floor)]
+        .map(i32::to_be_bytes)
+        .concat();
+    character_prep::declare_seeded(
+        "G07.full",
+        "one wooden chair i2358 placed in the owned House",
+        "no client command places a carried Item in a House",
+    );
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(clients.world.as_slice())
+    .bind(HOUSE)
+    .bind(&position)
+    .execute(&mut *tx)
+    .await?;
+    let placed = sqlx::query(
+        "WITH item AS (
+            INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
+              definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+            VALUES (game_character_uuid_v7(),encode($1,'hex')::uuid,'Item',$2,'definition-r1',
+                    1,1,game_character_uuid_v7())
+            RETURNING item_instance_id,world_id
+         ), location AS (
+            INSERT INTO game_item_house_interior_locations
+            SELECT item_instance_id,world_id,$3,$4,1,game_character_uuid_v7() FROM item
+            RETURNING *
+         )
+         INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,
+              reclaim_subject_character_id,placement_transaction_id,provenance_revision)
+         SELECT item_instance_id,world_id,house_key,encode($5,'hex')::uuid,
+              placed_transaction_id,1 FROM location",
+    )
+    .bind(clients.world.as_slice())
+    .bind(CHAIR_KEY)
+    .bind(HOUSE)
+    .bind(&position)
+    .bind(clients.characters[0].as_slice())
+    .execute(&mut *tx)
+    .await?;
+    if placed.rows_affected() != 1 {
+        return Err("G07 fixture did not place one chair in the settled House".into());
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Stable identity of a target and its current revision.
 fn identity(target: &wire::Target) -> (Vec<u8>, u64) {
     match target {
@@ -218,6 +293,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ..*clients
     };
     full_row_g01::prepare_owned_house(clients).await?;
+    place_fixture_chair(clients).await?;
     assign_fixture_scope(clients).await?;
     let mut client = connect_character(clients, 0xc9, 0).await?;
     if !client
