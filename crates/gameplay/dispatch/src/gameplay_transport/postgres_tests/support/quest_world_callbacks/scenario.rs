@@ -1668,11 +1668,14 @@ fn scenario_case(
             .await
             .map_err(|e| format!("callback authority: {e:?}"))?;
         let mut deps = Dependencies::new()?;
-        let (controller, activated) =
+        let (controller, activated) = if mimar {
+            super::super::mimar_encounter_fixtures::generation(deps.admitted.world_id)?
+        } else {
             super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
-            )?;
+            )?
+        };
         let generation = controller.active().ok_or("generation")?;
         let world = if cartography {
             cartography_case::world(generation.native_gameplay().ok_or("native Cartography")?)?

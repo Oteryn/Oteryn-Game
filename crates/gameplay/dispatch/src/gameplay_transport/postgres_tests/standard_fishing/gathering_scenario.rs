@@ -83,7 +83,12 @@ fn gathering_scenario(
             );
         }
         if !deposit {
-            assert!(native.item_policy(water, "definition-r1").is_some());
+            // Desert water (13988, 13989) is World Terrain with no native Item profile.
+            assert_eq!(
+                native.item_policy(water, "definition-r1").is_some(),
+                !matches!(target_id, 13988 | 13989),
+                "native water profile {water}"
+            );
         }
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let sewer = in_sewers
