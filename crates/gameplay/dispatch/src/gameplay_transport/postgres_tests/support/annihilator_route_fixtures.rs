@@ -422,7 +422,7 @@ fn run_route(route: Route, relog: bool) -> TestResult {
             if route == Route::ClaimedStation && index == 3 {
                 // The armor chest puts its reward into a main backpack.
                 super::item_look_fixtures::seed_character_backpack_id(
-                    &h,
+                    &h.pool,
                     *fence.character_id.as_bytes(),
                     220,
                     &[],
