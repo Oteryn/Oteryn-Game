@@ -88,17 +88,17 @@ impl HouseCatalogue {
 
     /// `Err` when the committed records do not fit the map.
     pub(super) fn auctions(&self) -> Result<Vec<AuctionProperty>, ()> {
-        self.records
-            .as_ref()
-            .map(|records| records.auctions.clone())
-            .map_err(|()| ())
+        match &self.records {
+            Ok(records) => Ok(records.auctions.clone()),
+            Err(()) => Err(()),
+        }
     }
 
     fn metadata(&self) -> Result<Vec<PublicHouseMetadata>, ()> {
-        self.records
-            .as_ref()
-            .map(|records| records.metadata.clone())
-            .map_err(|()| ())
+        match &self.records {
+            Ok(records) => Ok(records.metadata.clone()),
+            Err(()) => Err(()),
+        }
     }
 }
 

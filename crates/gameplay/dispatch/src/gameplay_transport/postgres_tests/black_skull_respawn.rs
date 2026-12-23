@@ -113,7 +113,7 @@ fn scenario(admin: String, recover_pending: bool) -> TestResult {
             let pause = std::time::Duration::from_millis(5);
             let slot = restored_owner
                 .revision_sequencer
-                .acquire(oteryn_protocol_oteryn::CharacterId::decode(&id(41)).map_err(debug)?)
+                .acquire(crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?)
                 .await;
             let (consumed, released) = tokio::join!(
                 restored_owner.consume_admitted_respawn(&budget, session, actor, None),
