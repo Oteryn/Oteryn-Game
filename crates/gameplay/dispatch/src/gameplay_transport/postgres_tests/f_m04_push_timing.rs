@@ -1,5 +1,7 @@
 use super::autowalk_fixtures::{at, place};
-use super::creature_push_fixtures::{bundle, prepare, push, push_after_delay, reference, spawn};
+use super::creature_push_fixtures::{
+    TIMER_TICK, bundle, prepare, push, push_after_delay, reference, spawn,
+};
 use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
 use super::fixture::{Harness, debug, join_two, run};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -202,7 +204,10 @@ fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
                                     let before = tokio::time::Instant::now();
                                     let reply =
                                         push_after_delay(&mut client, 1, target, at(4, 2)).await?;
-                                    assert_eq!(tokio::time::Instant::now(), before + PUSH_DELAY);
+                                    assert_eq!(
+                                        tokio::time::Instant::now(),
+                                        before + PUSH_DELAY + TIMER_TICK
+                                    );
                                     let landed = position().await?;
                                     assert_eq!(landed.position(), at(4, 2));
                                     // Crystal 201189f8 data/scripts/movements/trap.lua:5,35-44.

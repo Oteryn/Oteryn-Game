@@ -3,7 +3,9 @@
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::*;
 use crate::domain::CharacterId;
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
+use crate::durability::quest_state::{
+    CommittedQuestTransition, QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
+};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::QuestRefusal;
 use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
@@ -1133,10 +1135,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_input) = self.states.input_gate.enter().await else {
             return false;
         };
-        let Ok(receipt) = recovered_reply(self, &pending).await else {
+        let Ok(recovered) = recovered_reply(self, &pending).await else {
             return false;
         };
-        let disposition = if receipt.is_some() {
+        let (reply, receipt) = recovered.unzip();
+        let disposition = if reply.is_some() {
             self.refresh_quest_session(session, false).await;
             self.refresh_level_up_vitals(pending.actor, session).await;
             NpcIntentDisposition::Ok
@@ -1151,19 +1154,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
+        if let Some(receipt) = receipt.flatten() {
+            self.recover_quest_progress_notice(session, &receipt);
+        }
         // Clearing the NPC request and retaining its command result have no
         // suspension point between them.
-        let completion = recovered_completion(receipt, pending.failure_topic);
+        let completion = recovered_completion(reply, pending.failure_topic);
         finish(self, session, completion);
         true
     }
 }
 
+/// The committed reply, with the quest receipt that a weighted exchange does not return.
 async fn recovered_reply(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     pending: &Pending,
-) -> Result<Option<Vec<String>>, crate::durability::character_progression::CharacterProgressionError>
-{
+) -> Result<
+    Option<(Vec<String>, Option<CommittedQuestTransition>)>,
+    crate::durability::character_progression::CharacterProgressionError,
+> {
     if pending.weighted {
         admission
             .root
@@ -1173,6 +1182,7 @@ async fn recovered_reply(
                 pending.request.clone(),
             )
             .await
+            .map(|lines| lines.map(|lines| (lines, None)))
     } else {
         admission
             .root
@@ -1182,7 +1192,7 @@ async fn recovered_reply(
                 pending.request.clone(),
             )
             .await
-            .map(|receipt| receipt.map(|_| pending.reply.clone()))
+            .map(|receipt| receipt.map(|receipt| (pending.reply.clone(), Some(receipt))))
     }
 }
 
@@ -1213,7 +1223,7 @@ pub(in crate::gameplay_transport) async fn resume(
     let result = recovered_reply(admission, &pending).await;
     match result {
         Ok(lines) => {
-            if let Some(lines) = lines {
+            if let Some((lines, _)) = lines {
                 admission
                     .refresh_quest_session(command.game_session_id, false)
                     .await;

@@ -1,4 +1,4 @@
-quest/admission_binding.rs 4
+quest/admission_binding.rs 2
 quest/admission_binding/resolved_world.rs 16
 quest/arena_completion.rs 9
 quest/authored_bindings.rs 4

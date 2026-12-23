@@ -1,3 +1,4 @@
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -531,6 +532,13 @@ async fn spider_cult(
     target: Position,
 ) -> TestResult {
     const WEAPON: u32 = 3271;
+    // A destroyed egg spawns its spider from the runtime's installed native policies.
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native spider policy")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
     carry(
         owner,
         admitted,
@@ -650,6 +658,10 @@ async fn jack(
         115,
     )
     .await?;
+    // The seed writes the store only; Spectulus selects his line from the session's copy.
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     let [spectulus, jack, mother, sister] = super::classic_quests_fixtures::install_with_offsets(
         owner,
         admitted,

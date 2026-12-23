@@ -2,14 +2,14 @@
   "schema": "OTERYN_QUEST_REWARD_USE_PROOF/v1",
   "runtime_path": "bundle_chest::use_bundle_chest -> reward_claim_mint",
   "test_file": "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready2_claims.rs",
-  "test_sha256": "d6457519370237b906b8728406082388898c3893942be582be21963e5b34a965",
+  "test_sha256": "98d7b210a99267f04d817268c7f5dc674d70f8cf134d53e853f0a18364f5f89d",
   "cases": [
     {
       "wiki_title": "Six Rubies Quest",
       "claim_key": "oteryn:reward-claim.kv.sixrubies",
       "test": "qready2_six_rubies_quest_1",
       "marker": "QREADY2_SIX_RUBIES_QUEST_1",
-      "duration_seconds": 8.407,
+      "duration_seconds": 42.575,
       "claim_sha256": "d5b57406f3d1701ae8a26734abd445e0ca7a1bf2d1878857db1c53d1843919ba"
     },
     {
@@ -17,7 +17,7 @@
       "claim_key": "oteryn:reward-claim.kv.spikesword",
       "test": "qready2_spike_sword_quest_1",
       "marker": "QREADY2_SPIKE_SWORD_QUEST_1",
-      "duration_seconds": 7.793,
+      "duration_seconds": 36.562,
       "claim_sha256": "d82718875a6ee381f5c62c83dd645b02b9bdb0d7061d2d6c1ea9560df89a0e0d"
     },
     {
@@ -25,7 +25,7 @@
       "claim_key": "oteryn:reward-claim.kv.honeyflower",
       "test": "qready2_studded_legs_quest_1",
       "marker": "QREADY2_STUDDED_LEGS_QUEST_1",
-      "duration_seconds": 8.144,
+      "duration_seconds": 42.126,
       "claim_sha256": "fe2f8405bcad27fc1852f77b865e79f66d23c7a4f0f52098805d30a450ae4319"
     },
     {
@@ -33,7 +33,7 @@
       "claim_key": "oteryn:reward-claim.kv.bananafree",
       "test": "qready2_studded_shield_quest_1",
       "marker": "QREADY2_STUDDED_SHIELD_QUEST_1",
-      "duration_seconds": 7.753,
+      "duration_seconds": 52.59,
       "claim_sha256": "21fd6fa5343bfea13441061f084f1f41a96b74fa93d34c55ba70d362aa1f32b9"
     },
     {
@@ -41,7 +41,7 @@
       "claim_key": "oteryn:reward-claim.kv.bananapremium",
       "test": "qready2_studded_shield_quest_2",
       "marker": "QREADY2_STUDDED_SHIELD_QUEST_2",
-      "duration_seconds": 7.942,
+      "duration_seconds": 31.17,
       "claim_sha256": "a0448d5ea2735800ac81a2d593cb2d305a505f4e020c9af1f17d375809e7d53a"
     },
     {
@@ -49,8 +49,9 @@
       "claim_key": "oteryn:reward-claim.kv.throwingstar",
       "test": "qready2_throwing_star_quest_1",
       "marker": "QREADY2_THROWING_STAR_QUEST_1",
-      "duration_seconds": 7.592,
+      "duration_seconds": 53.333,
       "claim_sha256": "84b35f258dbec59240054a9035fc2d6c6028b7dbb2703cda840ef994985d40b4"
     }
-  ]
+  ],
+  "run_sha": "fd49b0e36ab93fd8d39c11c3565b3856bbd36edd"
 }

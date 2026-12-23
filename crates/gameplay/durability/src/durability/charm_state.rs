@@ -527,21 +527,7 @@ impl DurabilityRoot {
         mut request: CharmProgressionReadRequest,
         facts: F,
     ) -> Result<CharacterCharmProgressionSnapshot> {
-        if !valid_revision(&request.catalogue_revision)
-            || request.races.len() > MAX_VIEW_RACES
-            || request
-                .catalogue
-                .definitions()
-                .take(MAX_VIEW_CHARMS + 1)
-                .count()
-                > MAX_VIEW_CHARMS
-        {
-            return Err(CharmStateError::InvalidInput);
-        }
-        request.races.sort_unstable();
-        if request.races.windows(2).any(|keys| keys[0] == keys[1]) {
-            return Err(CharmStateError::InvalidInput);
-        }
+        check_view_request(&mut request)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharmStateError::AuthorityRejected)?;
@@ -576,47 +562,84 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(CharmStateError::CharmContextMismatch));
                     }
-                    let state = load_charm_state(&mut tx, fence.character_id).await?;
-                    let keys: Vec<_> = request.races.iter().map(BestiaryRaceKey::as_str).collect();
-                    let rows = sqlx::query(
-                        "SELECT wanted.race_key, p.kill_count \
-                           FROM unnest($2::text[]) wanted(race_key) \
-                           JOIN LATERAL (SELECT kill_count FROM game_character_bestiary_progress \
-                             WHERE character_id = encode($1,'hex')::uuid \
-                               AND race_key = wanted.race_key LIMIT 1) p ON true \
-                          ORDER BY wanted.race_key",
+                    let result = load_progression_snapshot(
+                        &mut tx,
+                        fence.character_id,
+                        fence.expected_character_revision,
+                        &request,
+                        &facts,
                     )
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(&keys)
-                    .fetch_all(&mut *tx)
                     .await?;
-                    let mut bestiary_counts = BTreeMap::new();
-                    for row in rows {
-                        let key = BestiaryRaceKey::new(row.try_get::<String, _>("race_key")?)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                        let count = u32::try_from(row.try_get::<i64, _>("kill_count")?)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                        bestiary_counts.insert(key, count);
-                    }
-                    let mut points = facts
-                        .completed_entry_charm_points(&mut tx, fence.character_id)
-                        .await?;
-                    points.extend(echo_warden::earned_points(&mut tx, fence.character_id).await?);
-                    let promoted = facts.promoted(&mut tx, fence.character_id).await?;
-                    let slot_entitlement =
-                        facts.slot_entitlement(&mut tx, fence.character_id).await?;
-                    let balance =
-                        derive_balance(&request.catalogue, &state.unlocks, points, promoted)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let result = CharacterCharmProgressionSnapshot {
-                        character_revision: fence.expected_character_revision,
-                        state,
-                        bestiary_counts,
-                        balance,
-                        slot_entitlement,
-                    };
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(result))
+                })
+            })
+            .await?
+    }
+
+    /// Read the receipt of a command whose session lost control, and the Charm view after it.
+    /// The admission lock serializes this read with the original writer, so an absent receipt
+    /// proves that nothing was written. It never reacquires gameplay authority.
+    #[allow(
+        dead_code,
+        reason = "standalone durability suites path-load these production types without Charm cases"
+    )]
+    pub async fn recover_charm_command<F: CharmFacts>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+        occurrence: CharmCommandOccurrence,
+        mut request: CharmProgressionReadRequest,
+        facts: F,
+    ) -> Result<Option<(CommittedCharmCommand, CharacterCharmProgressionSnapshot)>> {
+        check_view_request(&mut request)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharmStateError::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let receipt = load_receipt(&mut tx, occurrence)
+                        .await?
+                        .as_ref()
+                        .map(decode_receipt)
+                        .transpose()?;
+                    let Some(receipt) = receipt else {
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(None));
+                    };
+                    if receipt.character_id != character_id {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    let row = sqlx::query(
+                        "SELECT character_revision::text, content_revision \
+                           FROM game_character_progression_state \
+                          WHERE character_id = encode($1,'hex')::uuid",
+                    )
+                    .bind(character_id.as_bytes().as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let Some(row) = row else {
+                        return Ok(Err(CharmStateError::MissingProgressionState));
+                    };
+                    if row.try_get::<String, _>("content_revision")? != request.catalogue_revision {
+                        return Ok(Err(CharmStateError::CharmContextMismatch));
+                    }
+                    let revision = CharacterRevision::new(numeric_u64(&row, "character_revision")?)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    let snapshot = load_progression_snapshot(
+                        &mut tx,
+                        character_id,
+                        revision,
+                        &request,
+                        &facts,
+                    )
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(Some((receipt, snapshot))))
                 })
             })
             .await?
@@ -1251,6 +1274,69 @@ fn race(row: &sqlx::postgres::PgRow) -> std::result::Result<BestiaryRaceKey, Dur
     row.try_get::<Option<String>, _>("race_key")?
         .and_then(|value| BestiaryRaceKey::new(value).ok())
         .ok_or(DurabilityError::InvalidStoredState)
+}
+
+fn check_view_request(request: &mut CharmProgressionReadRequest) -> Result<()> {
+    if !valid_revision(&request.catalogue_revision)
+        || request.races.len() > MAX_VIEW_RACES
+        || request
+            .catalogue
+            .definitions()
+            .take(MAX_VIEW_CHARMS + 1)
+            .count()
+            > MAX_VIEW_CHARMS
+    {
+        return Err(CharmStateError::InvalidInput);
+    }
+    request.races.sort_unstable();
+    if request.races.windows(2).any(|keys| keys[0] == keys[1]) {
+        return Err(CharmStateError::InvalidInput);
+    }
+    Ok(())
+}
+
+async fn load_progression_snapshot<F: CharmFacts>(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+    character_revision: CharacterRevision,
+    request: &CharmProgressionReadRequest,
+    facts: &F,
+) -> std::result::Result<CharacterCharmProgressionSnapshot, DurabilityError> {
+    let state = load_charm_state(tx, character_id).await?;
+    let keys: Vec<_> = request.races.iter().map(BestiaryRaceKey::as_str).collect();
+    let rows = sqlx::query(
+        "SELECT wanted.race_key, p.kill_count \
+           FROM unnest($2::text[]) wanted(race_key) \
+           JOIN LATERAL (SELECT kill_count FROM game_character_bestiary_progress \
+             WHERE character_id = encode($1,'hex')::uuid \
+               AND race_key = wanted.race_key LIMIT 1) p ON true \
+          ORDER BY wanted.race_key",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .bind(&keys)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut bestiary_counts = BTreeMap::new();
+    for row in rows {
+        let key = BestiaryRaceKey::new(row.try_get::<String, _>("race_key")?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let count = u32::try_from(row.try_get::<i64, _>("kill_count")?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        bestiary_counts.insert(key, count);
+    }
+    let mut points = facts.completed_entry_charm_points(tx, character_id).await?;
+    points.extend(echo_warden::earned_points(tx, character_id).await?);
+    let promoted = facts.promoted(tx, character_id).await?;
+    let slot_entitlement = facts.slot_entitlement(tx, character_id).await?;
+    let balance = derive_balance(&request.catalogue, &state.unlocks, points, promoted)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    Ok(CharacterCharmProgressionSnapshot {
+        character_revision,
+        state,
+        bestiary_counts,
+        balance,
+        slot_entitlement,
+    })
 }
 
 async fn load_charm_state(

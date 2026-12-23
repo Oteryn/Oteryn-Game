@@ -394,7 +394,16 @@ async fn set_podium(
     admitted: &mut AdmittedSession,
     set: &podium::SetRequest,
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    let payload = set.encode().ok_or("podium SET payload")?;
+    // The encoder refuses a display kind or direction out of range, so those two bytes are
+    // written behind it: the refusal under test is the server's.
+    let mut payload = podium::SetRequest {
+        display_kind: 1,
+        direction: 0,
+        ..set.clone()
+    }
+    .encode()
+    .ok_or("podium SET payload")?;
+    payload[24..26].copy_from_slice(&[set.display_kind, set.direction]);
     let id = admitted.continuity.next_command_id;
     super::guild_wire_fixtures::exchange(owner, admitted, id, podium::COMMAND_SET, &payload).await
 }

@@ -73,7 +73,8 @@ pub(super) struct PvpSwing {
     pub(super) components: (i64, i64, crate::content::ProjectV2RangedElement),
     pub(super) outgoing_percent: i32,
     modifiers: HitModifiers,
-    pub(super) committed_impact: Option<(i64, Option<PvpBlock>)>,
+    /// The committed magnitude, the HP it took from the target, and the block it met.
+    pub(super) committed_impact: Option<(i64, Option<std::num::NonZeroU64>, Option<PvpBlock>)>,
     /// The swing's critical or fatal hit effect, shown once its damage commits.
     pub(super) effect: Option<u16>,
     pub(super) revision: &'static str,
@@ -412,7 +413,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .entries
             .iter()
-            .filter(|entry| entry.state.target().is_some())
+            // No swing without a loaded weapon: such an attacker needs no talisman yet, and
+            // looking for one costs every pass a read attempt and two Channel locks.
+            .filter(|entry| entry.state.target().is_some() && entry.weapon.is_some())
             .map(|entry| (entry.session, entry.actor))
             .collect::<BTreeMap<_, _>>();
         // A busy optional bounty read must not delay the base swing. Read outside
@@ -2425,7 +2428,7 @@ impl ChannelAttackStates {
         command: CommandRef,
         ordinal: u16,
         target: ExactActorRef,
-        committed_impact: Option<(i64, Option<PvpBlock>)>,
+        committed_impact: Option<(i64, Option<std::num::NonZeroU64>, Option<PvpBlock>)>,
     ) {
         let Some(hit) = self.pending_pvp.front_mut() else {
             return;
@@ -2556,6 +2559,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // waits for its transaction behind a Channel guard, and dropping this turn
                     // parks the hit in the lane.
                     let copies = self.pvp_swing_copies(&staged);
+                    let health_loss = staged.target_health_loss();
                     let mut window = super::super::pvp_live::open_pvp_window(permit, staged);
                     drop(attack);
                     drop(objects);
@@ -2578,6 +2582,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 &mut runtime,
                                 &hit,
                                 magnitude,
+                                health_loss,
                                 perfect_shot,
                             );
                             let now = facts.3;
@@ -2647,9 +2652,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::DurabilityError,
         >,
     ) -> PvpLanding<'a> {
-        if let Some((magnitude, block)) = hit.committed_impact {
+        if let Some((magnitude, health_loss, block)) = hit.committed_impact {
             // The reconciled receipt no longer carries the landing's Perfect Shot bonus.
-            self.emit_pvp_swing_visuals(runtime, hit, magnitude, false);
+            self.emit_pvp_swing_visuals(runtime, hit, magnitude, health_loss, false);
             finish_pvp_block(
                 runtime,
                 states,
@@ -2982,25 +2987,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// A committed PvP swing shows its damage to the attacker and the struck player,
+    /// A committed PvP swing shows the HP it took to the attacker and the struck player,
     /// and its critical or fatal hit effect to every observer of the target tile.
     fn emit_pvp_swing_visuals(
         &self,
         runtime: &mut ChannelRuntimeV1,
         hit: &PvpSwing,
         magnitude: i64,
+        health_loss: Option<std::num::NonZeroU64>,
         perfect_shot: bool,
     ) {
-        let Some(applied) = u64::try_from(magnitude)
-            .ok()
-            .and_then(std::num::NonZeroU64::new)
-        else {
+        if magnitude <= 0 {
             return;
-        };
+        }
         let Some(map) = self.bundle_map() else {
             return;
         };
-        if let Ok(stamp) = runtime.issue_owner_work()
+        if let Some(applied) = health_loss
+            && let Ok(stamp) = runtime.issue_owner_work()
             && let Some(cue) = crate::map::facts::CreatureVisualCue::player_swing_damage(
                 runtime,
                 stamp,

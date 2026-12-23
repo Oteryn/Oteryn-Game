@@ -31,11 +31,11 @@
   The chest table is cited as geometry evidence, not as invented donor code
   for the chosen exploration or kill stage.
 
-- Native world inspection at (32546,31522,11) found ground5815 and the
-  top-level1983 object at ordinal1, with no unique attribute. Therefore the
-  Braindeath binding uses exact position/appearance/ordinal1 and no fabricated
-  UID6283; that UID remains source-table geometry evidence only. The PG fixture
-  now also omits the UID. `Selector.ordinal` is optional for existing source
+- The top-level 1983 object at (32546,31522,11), ordinal 1, carries unique id
+  6283 (Crystal `chest.lua`:2709-2716), so the Braindeath binding names it. The
+  same object is the Hidden City of Beregar chest, whose claim is the only owner
+  of the bag. The quest callback gives no item and answers only at its own step.
+  `Selector.ordinal` is optional for existing source
   callbacks, requires a position, and is restricted to floor0 for STEP triggers.
 
 Tinder Box chosen permanent route: pinned recipe deliberately removes the source

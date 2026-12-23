@@ -167,6 +167,9 @@ async fn hunt(admin: String, kind: ForgeCreature) -> TestResult {
             assert_eq!(admitted.game_session_id, session);
             // The connection installs the negotiated capabilities after admit().
             admitted.continuity.selected_capabilities = selected;
+            // The join then waits for the first Premium snapshot, before any command. Entry
+            // itself reads Premium only for a vocation's familiar, and this hunter has none.
+            owner.await_admitted_premium(admitted).await;
             Ok(admitted)
         };
         let mut admitted = admit(91).await?;

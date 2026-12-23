@@ -605,7 +605,10 @@
           ]
         }
       ],
-      "requires_world_admission": true
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/authored/outlaw-camp/power-burn": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/outlaw-camp-power-switch",

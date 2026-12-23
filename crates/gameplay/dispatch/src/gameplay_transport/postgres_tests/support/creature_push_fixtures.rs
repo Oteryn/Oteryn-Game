@@ -205,8 +205,13 @@ pub(super) async fn push(
     raw(client, id, &creature_push_payload(target, to)?).await
 }
 
+/// Tokio's timer wheel counts whole milliseconds and rounds a deadline up to the next one,
+/// so a sleep of [`PUSH_DELAY`] that starts between two ticks ends up to one tick later. An
+/// advance by the bare delay leaves such a push asleep.
+pub(super) const TIMER_TICK: Duration = Duration::from_millis(1);
+
 /// [`push`] under a paused clock, for a push that waits its delay. The virtual clock moves
-/// by exactly that delay.
+/// by that delay and one [`TIMER_TICK`].
 pub(super) async fn push_after_delay(
     client: &mut DuplexStream,
     id: u64,
@@ -222,7 +227,7 @@ pub(super) async fn push_after_delay(
 async fn end_push_delay() -> TestResult {
     let started = PUSH_DELAY_STARTED.try_with(std::sync::Arc::clone)?;
     tokio::time::timeout(Duration::from_secs(10), started.notified()).await?;
-    tokio::time::advance(PUSH_DELAY).await;
+    tokio::time::advance(PUSH_DELAY + TIMER_TICK).await;
     Ok(())
 }
 
@@ -865,7 +870,7 @@ async fn shared_push_cooldown(
         send(client, 3, COMMAND_TYPE_CREATURE_PUSH_INTENT, &modern_return).await?;
         // Every accepted push waits its delay first; the cooldown starts when it commits.
         end_push_delay().await?;
-        let moved_at = start + PUSH_DELAY;
+        let moved_at = start + PUSH_DELAY + TIMER_TICK;
         let legacy_move = read_push_result(client, 2).await?;
         assert_eq!(
             decode_push_result(&legacy_move.1).map_err(debug)?,

@@ -68,7 +68,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(intent, Intent::Cancel) {
             return self.trade_command_attempt(admitted, command, intent, item, deadline).await;
         }
-        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_command(self.root) else {
+        // An attempt ends on a busy holder only before it changes the book or issues SQL, and it
+        // gives the lane and the runtime back first. So the wait blocks this trader alone, and it
+        // may last as long as a STEP waits: a batch of other owners holds the one holder longer
+        // than the one second command window.
+        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_root(
+            &admitted.game_session_id,
+            self.root,
+        ) else {
             return Some(CommandOutcome::budget_exhausted());
         };
         loop {

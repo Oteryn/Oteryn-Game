@@ -112,11 +112,11 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
         set_drunk_immunity(&owner, player, session, true).await?;
     }
     let (start_health, _) = health(&owner, player, session).await?;
-    let seed = selecting_seed(monster, entry)?;
     let mut refused = None;
     for tick in 0..32 {
         let now = start + tick * 1_000_000;
         relocate_monster(&owner, monster, blocked_at).await?;
+        let seed = issuing_seed(&owner, monster, entry).await?;
         with_native_ai_seed(seed, drain_ready_monster_melee_at(&owner, now)).await?;
         let states = owner.states.spell_states.lock().await;
         let report = states
@@ -153,6 +153,7 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
         let now = start + tick * 1_000_000;
         relocate_monster(&owner, monster, open_at).await?;
         let (before, _) = health(&owner, player, session).await?;
+        let seed = issuing_seed(&owner, monster, entry).await?;
         with_native_ai_seed(seed, drain_ready_monster_melee_at(&owner, now)).await?;
         let changed = match case {
             SpellCase::BlockedArrow => {
@@ -174,9 +175,14 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
 }
 
 /// The default seed is the content digest, so each content change draws other thinks. Pick a
-/// seed whose real draws issue `entry` in both windows of the case, on odd and on even thinks
-/// (the spells roll every second think).
-fn selecting_seed(monster: ExactActorRef, entry: usize) -> TestResult<[u8; 32]> {
+/// seed whose real draws issue `entry` at the next think. A step or a relocation of the
+/// monster spends one more occurrence on its movement melee retry, so the next think takes
+/// one of the three occurrences after the last report.
+async fn issuing_seed(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    monster: ExactActorRef,
+    entry: usize,
+) -> TestResult<[u8; 32]> {
     use crate::ai_think::{
         ThinkOccurrence,
         profile_schedule::{ScheduleList, decision_occurrence},
@@ -184,29 +190,38 @@ fn selecting_seed(monster: ExactActorRef, entry: usize) -> TestResult<[u8; 32]> 
     use oteryn_simulation_determinism::{GameplayDecisionRoot, deterministic_decision_u64};
     // The drunkenness entry has the lowest chance of the tested spells.
     const CHANCE_PPM: u64 = 100_000;
-    for candidate in 0..=u8::MAX {
-        let seed = [candidate; 32];
+    let last = owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .monster_melee
+        .creature_ai
+        .last_report_for_test(monster)
+        .map_or(0, |report| report.sequence);
+    let next = [1, 2, 3].map(|step| {
+        decision_occurrence(ThinkOccurrence {
+            actor: monster,
+            sequence: last + step,
+        })
+    });
+    for candidate in 0..=u16::MAX {
+        let mut seed = [0; 32];
+        seed[..2].copy_from_slice(&candidate.to_be_bytes());
         let root = GameplayDecisionRoot::from_bytes(seed);
-        let issues = |mut thinks: std::ops::Range<u64>, parity: u64| {
-            thinks.any(|sequence| {
-                sequence % 2 == parity
-                    && deterministic_decision_u64(
-                        &root,
-                        decision_occurrence(ThinkOccurrence {
-                            actor: monster,
-                            sequence,
-                        }),
-                        ScheduleList::Attack.purpose(),
-                        entry as u64,
-                    )
-                    .is_ok_and(|draw| draw % 1_000_000 < CHANCE_PPM)
-            })
-        };
-        if (0..2).all(|parity| issues(3..16, parity) && issues(17..30, parity)) {
+        if next.iter().all(|&occurrence| {
+            deterministic_decision_u64(
+                &root,
+                occurrence,
+                ScheduleList::Attack.purpose(),
+                entry as u64,
+            )
+            .is_ok_and(|draw| draw % 1_000_000 < CHANCE_PPM)
+        }) {
             return Ok(seed);
         }
     }
-    Err("no seed issues the tested spell in both windows".into())
+    Err("no seed issues the tested spell at the next think".into())
 }
 
 async fn set_drunk_immunity(

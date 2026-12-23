@@ -1283,20 +1283,35 @@ async fn seed_war_turn_ins(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    // Command ordinals and Character revisions far above any the journey writes.
+    // The saved turn-ins extend the Character's revision chain, which must stay without a gap.
     let inserted = sqlx::query(
-        "INSERT INTO game_character_quest_receipts
+        "WITH turn_in AS (
+             SELECT * FROM game_character_quest_receipts
+              WHERE quest_key=$1 AND transition_key=$2 AND cause_kind='command'
+                AND cause_ordinal<1000000
+              LIMIT 1
+         ), root AS (
+             UPDATE game_character_roots c SET character_revision=c.character_revision+$4::bigint
+               FROM turn_in WHERE c.character_id=turn_in.character_id
+             RETURNING c.character_id, c.character_revision-$4::bigint AS revision
+         ), state AS (
+             UPDATE game_character_progression_state p
+                SET character_revision=p.character_revision+$4::bigint
+               FROM root WHERE p.character_id=root.character_id
+             RETURNING p.*
+         )
+         INSERT INTO game_character_quest_receipts
          SELECT (jsonb_populate_record(NULL::game_character_quest_receipts,
              to_jsonb(r) || jsonb_build_object(
-                 'cause_ordinal', 1000000 + n,
-                 'original_character_revision', 10000000 + 2 * n,
-                 'committed_character_revision', 10000001 + 2 * n,
+                 'cause_ordinal', 1000000 + $3::bigint + n,
+                 'original_character_revision', root.revision + n - 1,
+                 'committed_character_revision', root.revision + n,
+                 'level_before', s.level, 'level_after', s.level,
+                 'experience_before', s.total_experience,
+                 'experience_after', s.total_experience,
                  'created_xact_id', pg_current_xact_id()::text))).*
-           FROM (SELECT * FROM game_character_quest_receipts
-                  WHERE quest_key=$1 AND transition_key=$2 AND cause_kind='command'
-                    AND cause_ordinal<1000000
-                  LIMIT 1) r,
-                generate_series($3::bigint + 1, $3::bigint + $4::bigint) n",
+           FROM turn_in r JOIN root USING (character_id) JOIN state s USING (character_id),
+                generate_series(1, $4::bigint) n",
     )
     .bind(shared_world_progress::HIVE_QUEST)
     .bind(transition)

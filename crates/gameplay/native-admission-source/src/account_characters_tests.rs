@@ -217,6 +217,8 @@ struct Store {
     cleared: Vec<(String, u64, u64)>,
     /// An unreconciled or unreachable store: every read fails.
     failing: bool,
+    /// Clears that find the database busy before one succeeds.
+    busy_clears: usize,
     /// The watermark epoch when not 1 (a restored store reads a lower one).
     epoch: Option<u64>,
 }
@@ -231,6 +233,10 @@ impl ProjectionStore for Arc<Mutex<Store>> {
     }
     async fn clear(&mut self, account: &str, epoch: u64, revision: u64) -> Result<(), ()> {
         let mut store = self.lock().unwrap();
+        if store.busy_clears > 0 {
+            store.busy_clears -= 1;
+            return Err(());
+        }
         store.queued.retain(|s| {
             !(s.account_id == account
                 && s.projection_epoch <= epoch
@@ -537,6 +543,42 @@ fn accepted_superseded_conflict_and_unavailable_paths() {
         );
     }
     assert_eq!(class(&Ok(Delivery::Superseded)), "superseded");
+}
+
+#[test]
+fn an_acknowledged_snapshot_is_cleared_on_a_busy_store_without_a_second_send() {
+    let sent = |publisher: &Publisher<Clock, Arc<Mutex<Store>>, Sink, Fence>| {
+        publisher
+            .sink
+            .1
+            .iter()
+            .filter(|operation| **operation == Operation::PublishAccountCharactersV1)
+            .count()
+    };
+    // A short busy spell ends within the step that sent the snapshot.
+    let store = queued_store(1);
+    store.lock().unwrap().busy_clears = 5;
+    let mut publisher =
+        publisher_with(&store, vec![Ok(Delivery::Accepted), Ok(Delivery::Accepted)]);
+    assert!(block_on(publisher.step()));
+    assert_eq!(sent(&publisher), 1);
+    assert!(store.lock().unwrap().queued.is_empty());
+
+    // A long one outlasts the step: later steps only clear.
+    let store = queued_store(1);
+    store.lock().unwrap().busy_clears = 200;
+    let mut publisher = publisher_with(&store, vec![Ok(Delivery::Accepted); 40]);
+    assert!(!block_on(publisher.step()));
+    let mut steps = 1;
+    while !block_on(publisher.step()) {
+        steps += 1;
+        assert!(steps < 30, "the acknowledged snapshot is never cleared");
+        let clock = publisher.clock.clone();
+        block_on(clock.sleep(IDLE));
+    }
+    assert_eq!(sent(&publisher), 1);
+    assert_eq!(store.lock().unwrap().cleared, vec![(ACCOUNT.into(), 1, 42)]);
+    assert!(store.lock().unwrap().queued.is_empty());
 }
 
 #[test]

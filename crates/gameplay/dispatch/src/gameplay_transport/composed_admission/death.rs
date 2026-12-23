@@ -62,6 +62,69 @@ struct RespawnProgress {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// One cadence turn of a dead player: its lethal vitals, or its settlement and respawn.
+    ///
+    /// A turn needs the holder for about ten passes in a row, each a single checkout. A refused
+    /// one ended the turn, and the next cadence began at the first pass again, last in the
+    /// holder queue, so on a busy node the death never settled. The turn is now repeated here,
+    /// where the spell lane and the revision slot are free, and keeps one queue place for all
+    /// its passes. A repeat is what the next cadence would do: it replays the same occurrence,
+    /// whose receipt lets the loss commit only once.
+    pub(super) async fn tick_player_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+        death: actor_spell::PlayerDeath,
+        turn: (Option<(u64, actor_spell::ActorVitals)>, bool),
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        loop {
+            let (outcome, refused) = crate::durability::observe_checkout_refusal(Box::pin(
+                self.root.with_own_background_operation(
+                    self.player_death_turn(actor, session, death, turn),
+                ),
+            ))
+            .await;
+            if outcome.is_some()
+                || refused.is_none()
+                || !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return outcome;
+            }
+            // The wait held nothing: the actor can have left, or its connection been replaced.
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            if !super::super::resting_area::current_vitals_owner(
+                &runtime, &states, actor, session, generation,
+            ) || states.player_death(&runtime, actor, session) != Some(death)
+            {
+                return None;
+            }
+        }
+    }
+
+    async fn player_death_turn(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        death: actor_spell::PlayerDeath,
+        (lethal, occurrence_selected): (Option<(u64, actor_spell::ActorVitals)>, bool),
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        if let Some((revision, mut vitals)) = lethal {
+            if occurrence_selected {
+                vitals.death_occurrence_id = self
+                    .lethal_vitals_occurrence(actor, session, death)
+                    .await
+                    .ok()?;
+            }
+            return Some((revision, vitals));
+        }
+        self.end_death_summons(actor, session, death).await?;
+        self.respawn_after_death(actor, session, death).await
+    }
+
     /// Resolves the lethal delta's identity. An absent ID means a definitive
     /// non-durable death. An error leaves the revision pending for another tick.
     pub(super) async fn lethal_vitals_occurrence(
@@ -97,7 +160,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<()> {
         // FAMILIARS0 §7: end the owner's familiar through the fenced lifecycle
         // writer before settlement. A refused removal retries the same death.
-        self.end_familiars_at_owner_death(actor, session, death.occurrence)
+        self.root
+            .with_own_background_operation(self.end_familiars_at_owner_death(
+                actor,
+                session,
+                death.occurrence,
+            ))
             .await
             .ok()?;
         // CREATURE-AI-0 §8.4: remove the other owned summons without killing them.
@@ -172,14 +240,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(receipt) = receipt.get() else {
                     return false;
                 };
-                self.place_and_consume_settled_respawn_for(
-                    actor,
-                    session,
-                    death.occurrence,
-                    None,
-                    black_skull_vitals(receipt),
-                )
-                .await
+                self.root
+                    .with_own_background_operation(self.place_and_consume_settled_respawn_for(
+                        actor,
+                        session,
+                        death.occurrence,
+                        None,
+                        black_skull_vitals(receipt),
+                    ))
+                    .await
             },
             async {
                 let now = self.owner_now();
@@ -236,14 +305,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let receipt_slot = &mut receipt;
         let settled =
             settle_session_death(&self.states.progression_sessions, session, |progression| {
+                // One grant of the cadence is too short for a whole death on a slow store: its
+                // late steps would be refused at every tick and the player would stay dead.
+                // Each step commits (or replays) by itself, so each gets its own grant.
                 Box::pin(async move {
                     if !self
-                        .flush_training_before_death(actor, session, death, releasing)
+                        .root
+                        .with_own_background_operation(
+                            self.flush_training_before_death(actor, session, death, releasing),
+                        )
                         .await
                     {
                         return DeathCommit::Unavailable;
                     }
-                    let (commit, committed) = self.commit_death(session, &progression, death).await;
+                    let (commit, committed) = self
+                        .root
+                        .with_own_background_operation(self.commit_death(
+                            session,
+                            &progression,
+                            death,
+                        ))
+                        .await;
                     *receipt_slot = committed;
                     commit
                 })
@@ -272,7 +354,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return (SessionDeath::Retry, receipt);
                 };
-                let Ok(effects) = self.read_admission_effects(session).await else {
+                let Ok(effects) = self
+                    .root
+                    .with_own_background_operation(self.read_admission_effects(session))
+                    .await
+                else {
                     return (SessionDeath::Retry, receipt);
                 };
                 self.states

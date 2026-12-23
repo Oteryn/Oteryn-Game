@@ -389,6 +389,7 @@ fn cloak_case(mode: Mode) -> TestResult {
                 sqlx::raw_sql("CREATE FUNCTION boss2_blood_step_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.creature_occurrence LIKE 'cloak-blood-step:%' THEN RAISE EXCEPTION 'boss2 retained blood STEP fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER boss2_blood_step_fault BEFORE INSERT ON game_spell_item_receipts FOR EACH ROW EXECUTE FUNCTION boss2_blood_step_fault();")
                     .execute(&h.pool).await?;
             }
+            super::first_step_statics::load_first_step_statics(&owner)?;
             let (step, _) = owner
                 .ordinary_paced_step(player, admitted.game_session_id, direction, None, None)
                 .await;

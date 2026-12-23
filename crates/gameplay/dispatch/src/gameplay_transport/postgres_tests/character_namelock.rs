@@ -3,11 +3,15 @@ use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::RecoverySource;
 use super::preadmission_fixtures::{FrozenAdmissionClock, race_grant};
 use super::{Dependencies, TestResult, maintain_ready};
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::platform_streams::enforcement::{
     AdminDecision, AdminProfile, decide_admin_enforcement,
 };
 use crate::durability::platform_streams::enforcement_wire::{
     EnforcementResult, RuntimeEffect, State,
+};
+use crate::durability::store::{
+    StoreCharacterService, StoreServiceEffect, StoreServiceOffer, StoreServicePresence,
 };
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -23,6 +27,7 @@ use crate::gameplay_transport::connection::{
 };
 use crate::native_admission_source::character_commands::{Decision, Input};
 use crate::native_admission_source::character_services_v2::CharacterCommandIntentV2;
+use crate::native_admission_source::store::service::{ServiceCode, ServiceIntent};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 
@@ -125,7 +130,7 @@ fn scenario(tag: &'static str, case: Case) -> TestResult {
 
                 match case {
                     Case::Rename => {
-                        stage.set("offline Character Services rename");
+                        stage.set("unbound portal rename");
                         let (original, revision): (String, String) = sqlx::query_as(
                             "SELECT name, character_revision::text FROM game_character_roots WHERE character_id=$1::uuid",
                         ).bind(&character).fetch_one(&h.pool).await?;
@@ -138,7 +143,9 @@ fn scenario(tag: &'static str, case: Case) -> TestResult {
                         intent["expected_character_revision"] = json!(revision);
                         intent["issued_at_source"] = json!(now.to_string());
                         intent["expires_at_source"] = json!((now + 120).to_string());
-                        for (nonce, name, code) in [(72, original.as_str(), "CHAR_CMD_NAME_UNAVAILABLE"), (73, "Aldric Vale", "CHAR_CMD_OK")] {
+                        // The portal rename has no trusted purchase, so fresh execution is off
+                        // (`character_service_command_enabled`). It lifts nothing.
+                        for (nonce, name) in [(72, original.as_str()), (73, "Aldric Vale")] {
                             let operation = canonical_uuid(&id(nonce));
                             intent["operation_id"] = json!(operation);
                             intent["issuer_decision_id"] = json!(canonical_uuid(&id(nonce + 100)));
@@ -158,17 +165,31 @@ fn scenario(tag: &'static str, case: Case) -> TestResult {
                                 &authority, &h.node, "oteryn:character-authority:primary",
                                 ("RenameCharacter", &operation, u64::from(nonce)), Input::Intent(&raw),
                             ).await;
-                            assert!(matches!(result, Decision::Publish { ref result_code, .. } if result_code == code), "{result:?}");
-                            if nonce == 72 {
-                                assert_refused(login(&owner, &token, 91).await?)?;
+                            assert!(matches!(result, Decision::Publish { ref result_code, .. } if result_code == "CHAR_CMD_UNSUPPORTED"), "{result:?}");
+                            assert_refused(login(&owner, &token, 91).await?)?;
+                        }
+                        stage.set("paid Store rename");
+                        for (nonce, name, code) in [
+                            (80, original.as_str(), ServiceCode::NameUnavailable),
+                            (90, "Aldric Vale", ServiceCode::Ok),
+                        ] {
+                            let operation = paid_rename(&h, &authority, nonce, name, code).await?;
+                            let lifts: Vec<(i64, String)> = sqlx::query_as(
+                                "SELECT n.decision_revision, n.store_operation_id::text
+                                 FROM game_enforcement_namelock_rename_receipts n
+                                 JOIN store_delivery_receipts r ON r.operation_id=n.store_operation_id
+                                 WHERE n.sanction_stream_id=$1::uuid AND n.rename_operation_id IS NULL",
+                            ).bind(&stream).fetch_all(&h.pool).await?;
+                            let stored: String = sqlx::query_scalar(
+                                "SELECT name FROM game_character_roots WHERE character_id=$1::uuid",
+                            ).bind(&character).fetch_one(&h.pool).await?;
+                            if code == ServiceCode::Ok {
+                                assert_eq!(lifts, [(7, operation)]);
+                                assert_eq!(stored, name);
                             } else {
-                                let link: (i64, Vec<u8>) = sqlx::query_as(
-                                    "SELECT n.decision_revision, r.receipt
-                                     FROM game_enforcement_namelock_rename_receipts n
-                                     JOIN game_character_service_receipts r ON r.operation_id=n.rename_operation_id
-                                     WHERE n.sanction_stream_id=$1::uuid AND r.operation_id=$2::uuid",
-                                ).bind(&stream).bind(&operation).fetch_one(&h.pool).await?;
-                                assert!(matches!(result, Decision::Publish { receipt, .. } if link.0 == 7 && link.1 == receipt));
+                                assert!(lifts.is_empty(), "{lifts:?}");
+                                assert_eq!(stored, original);
+                                assert_refused(login(&owner, &token, 91).await?)?;
                             }
                         }
                     }
@@ -217,6 +238,114 @@ fn scenario(tag: &'static str, case: Case) -> TestResult {
             cleanup
         })
     })
+}
+
+/// One accepted Store purchase of a rename, decided offline as the Store worker does. The
+/// writers of the purchase journal are proven by the Store cases. Returns the operation.
+async fn paid_rename(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    seed: u8,
+    name: &str,
+    code: ServiceCode,
+) -> TestResult<String> {
+    const OFFER: &str = "store:character-name-change";
+    const QUOTE: &[u8] = b"quote-of-this-buyer";
+    let [purchase, operation, entitlement, order] =
+        [0, 1, 2, 3].map(|offset| canonical_uuid(&id(seed + offset)));
+    let (account, character) = (canonical_uuid(&id(40)), canonical_uuid(&id(41)));
+    let world = canonical_uuid(&id(42));
+    let catalogue = "1".repeat(64);
+    let binding = StoreCharacterService::Rename(name.into())
+        .purchase_binding(QUOTE)
+        .ok_or("rename binding")?;
+    let answer =
+        format!(r#"{{"result":"ACCEPTED","order_id":"{order}","operation_ids":["{operation}"]}}"#);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO store_purchase_requests
+             (purchase_request_id,account_id,character_id,binding_digest,state,answer)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,sha256($4),2,convert_to($5,'UTF8'))",
+    )
+    .bind(&purchase)
+    .bind(&account)
+    .bind(&character)
+    .bind(&binding)
+    .bind(&answer)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_store_purchase_history
+             (purchase_request_id,account_id,character_id,order_id,offer_key,catalog_revision,
+              price,currency,purchased_at_ms)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,250,'TIBIA_COIN',1)",
+    )
+    .bind(&purchase)
+    .bind(&account)
+    .bind(&character)
+    .bind(&order)
+    .bind(OFFER)
+    .bind(&catalogue)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_store_character_service_reservations
+             (purchase_request_id,character_id,world_id,requested_name)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,$4)",
+    )
+    .bind(&purchase)
+    .bind(&character)
+    .bind(&world)
+    .bind(name)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let raw = format!(
+        concat!(
+            r#"{{"contract_version":1,"operation_kind":"DELIVER","#,
+            r#""issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","source_revision":"{seed}","#,
+            r#""operation_id":"{operation}","order_id":"{order}","#,
+            r#""purchase_request_id":"{purchase}","entitlement_id":"{entitlement}","#,
+            r#""account_id":"{account}","character_id":"{character}","world_id":"{world}","#,
+            r#""product_id":"oteryn.store.character_service","product_version":"1","#,
+            r#""unit_kind":"SERVICE","catalog_revision":"{catalogue}","offer_key":"{offer}","#,
+            r#""grant_key":"{offer}","grant_revision":"1","quantity":1,"#,
+            r#""issued_at_source":"1792756810","audience":"OTERYN_GAME_STORE"}}"#,
+        ),
+        seed = seed,
+        operation = operation,
+        order = order,
+        purchase = purchase,
+        entitlement = entitlement,
+        account = account,
+        character = character,
+        world = world,
+        catalogue = catalogue,
+        offer = OFFER,
+    );
+    let intent = ServiceIntent::decode(raw.as_bytes()).map_err(debug)?;
+    maintain_ready(&h.root).await?;
+    let decision = h
+        .root
+        .decide_store_service(
+            authority,
+            "oteryn-game/store-consumer",
+            &intent,
+            Some(StoreServiceOffer {
+                effect: StoreServiceEffect::CharacterRename,
+                quote_binding: QUOTE.to_vec(),
+                price: 250,
+            }),
+            StoreServicePresence::Worker,
+        )
+        .await
+        .map_err(debug)?
+        .map_err(debug)?;
+    assert_eq!((decision.code, decision.fresh), (code, true));
+    Ok(operation)
 }
 
 async fn decide(

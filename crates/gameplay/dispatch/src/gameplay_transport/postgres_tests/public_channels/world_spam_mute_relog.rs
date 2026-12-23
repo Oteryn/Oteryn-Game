@@ -69,6 +69,11 @@ async fn verify_world_mute_relog(h: &Harness) -> TestResult {
         &[6, 7, 80, 259],
     )
     .ok_or("public channel selection")?;
+    // Freeze the clock first: moving it back later leaves more forced Serene time than a save takes.
+    owner
+        .states
+        .test_owner_time
+        .store(1, std::sync::atomic::Ordering::Relaxed);
     deps.initialize(&owner).await;
     let options = h.root.chat_relay_connect_options().ok_or("relay options")?;
     let ring = RelayKeyRing::new(vec![RelayKey::new(1, 0, [37; 32])]).map_err(debug)?;
@@ -80,10 +85,6 @@ async fn verify_world_mute_relog(h: &Harness) -> TestResult {
     };
     relay.force_ready(u64::try_from(clock().fetch_one(&h.pool).await?)?);
     owner.states.chat.install_relay(relay);
-    owner
-        .states
-        .test_owner_time
-        .store(1, std::sync::atomic::Ordering::Relaxed);
     let world = || ChatIntent::Room {
         room: ChatRoom::World,
         text: "World message".to_owned(),

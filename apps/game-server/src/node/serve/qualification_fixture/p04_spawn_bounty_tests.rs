@@ -74,7 +74,12 @@ impl<'a> SpawnBounty<'a> {
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,encode($2,'hex')::uuid,$3,GREATEST(character_revision,2),encode($4,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        // A board starts at revision 2 and only a later revision may write it, so the Character
+        // stands at the seeded revision before the first credit.
+        sqlx::query("UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision<2")
+            .bind(current.character_id.as_bytes().as_slice())
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,encode($2,'hex')::uuid,$3,character_revision,encode($4,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(current.character_id.as_bytes().as_slice())
             .bind(world.as_bytes().as_slice())
             .bind(serde_json::to_value(board)?)

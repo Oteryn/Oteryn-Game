@@ -126,7 +126,11 @@
           "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/globalevents/spawn/horse_station_world_change.lua",
           "line": 58
         }
-      }
+      },
+      "offered_callbacks": [
+        "oteryn:quest-reward/horse-station/appaloosa/rent",
+        "oteryn:quest-reward/horse-station/palomino/rent"
+      ]
     },
     {
       "quest": "oteryn:quest.authored.insectoid_invasion_world_change",

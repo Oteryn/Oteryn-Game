@@ -502,6 +502,15 @@ fn dragon(case: DragonCase) -> TestResult {
         owner.movement_cells = (&cells).into();
         owner.quest_catalogue = Some(catalog);
         prepare_items(&h, &owner, &mut admitted).await?;
+        // A World-admitted callback commits only against the channel's recorded activation
+        // (quest_world_callback.rs `context_facts_are_current`).
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame.as_slice()).execute(&h.pool).await?;
         deps.initialize(&owner).await;
         let relocate = async |at: &NativeSelector| -> TestResult {
             super::qengine_kill_stories_fixtures::move_actor(
@@ -643,6 +652,8 @@ async fn use_chest(
         .await
         .map_err(|()| "fence")?
         .ok_or("fence")?;
+    // Each USE here is its own player action, past the 200 ms World action cooldown.
+    *owner.states.world_gate.lock().map_err(debug)? = Default::default();
     let outcome = owner
         .use_object(
             admitted.runtime_actor.ok_or("actor")?,

@@ -43,6 +43,7 @@ const START: Position = pos(32861, 32240, 9);
 const NAME: &str = "dreamers_challenge_full_journey";
 
 // Crystal actions_walls.lua and actions_tic_tac_teleport.lua on the committed cells.
+const WALL_EXIT: (i32, i32) = (32762, 32290);
 const WALL_CONTROLS: [(u16, u16); 4] = [
     (32763, 32291),
     (32761, 32291),
@@ -622,7 +623,18 @@ impl Journey<'_, '_, '_> {
                 StepDirection::East,
                 StepDirection::South,
                 StepDirection::West,
+                StepDirection::NorthEast,
+                StepDirection::SouthEast,
+                StepDirection::SouthWest,
+                StepDirection::NorthWest,
             ] {
+                // The wall room's exit tile is its centre, so the levers are reached diagonally.
+                if direction.is_diagonal()
+                    && !(current.floor == 14
+                        && x.abs_diff(WALL_EXIT.0).max(y.abs_diff(WALL_EXIT.1)) <= 1)
+                {
+                    continue;
+                }
                 let (dx, dy) = direction.delta();
                 let next = (x + dx, y + dy);
                 if parents.contains_key(&next)
@@ -643,11 +655,13 @@ impl Journey<'_, '_, '_> {
                 let colour_switch = current.floor == 9
                     && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
+                // Crystal's movement_wall_teleport.lua sends an early step out of the wall room.
+                let wall_exit = current.floor == 14 && next == WALL_EXIT;
                 if !matches!(
                     cells.index().lookup(cells.scope(), cell),
                     Ok(CollisionClass::Walkable)
                 ) || (next != (destination.x, destination.y)
-                    && (colour_switch || crate::map::floor::is_teleport(cells, cell)))
+                    && (colour_switch || wall_exit || crate::map::floor::is_teleport(cells, cell)))
                 {
                     continue;
                 }
@@ -677,6 +691,10 @@ impl Journey<'_, '_, '_> {
                 StepDisposition::Moved,
                 "approaching {target:?}"
             );
+            if direction.is_diagonal() {
+                // A diagonal step costs three cardinal beats.
+                self.tick(Duration::from_millis(900))?;
+            }
         }
         Ok(())
     }

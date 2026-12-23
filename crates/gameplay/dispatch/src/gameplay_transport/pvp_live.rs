@@ -486,6 +486,17 @@ pub struct PendingPvpHit {
     binding: [u8; 32],
 }
 
+impl PendingPvpHit {
+    /// The HP the staged hit takes from its target. A mana shield absorbs its own part first.
+    pub(super) fn target_health_loss(&self) -> Option<std::num::NonZeroU64> {
+        use crate::foundation::runtime_actor_spell_types::PlayerBatchProof;
+        let effect = self.batch.effects.first()?;
+        self.player
+            .health_receipt(effect.target, effect.sub_ordinal)?
+            .committed_health_loss()
+    }
+}
+
 /// The other player that a target selection names, if it names one.
 pub(super) fn selected_player(
     runtime: &ChannelRuntimeV1,
@@ -1101,6 +1112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let block = hit.block;
+        let health_loss = hit.target_health_loss();
         let (target, ordinal, magnitude) = (effect.target, hit.ordinal, *magnitude);
         match result {
             Ok(true) => {
@@ -1114,7 +1126,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let hit = window.install();
                 if self.install_pvp_hit(&mut runtime, &mut states, hit, checked) {
-                    attack.reconcile_pvp_impact(command, ordinal, target, Some((magnitude, block)));
+                    attack.reconcile_pvp_impact(
+                        command,
+                        ordinal,
+                        target,
+                        Some((magnitude, health_loss, block)),
+                    );
                     states.owner_wake.notify_one();
                 }
             }

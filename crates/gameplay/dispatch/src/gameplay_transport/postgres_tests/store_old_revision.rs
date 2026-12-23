@@ -143,7 +143,14 @@ fn quote_digest(
 async fn exercise(h: &Harness) -> TestResult {
     prepare_current_session(h).await?;
     super::daily_reward_fixtures::epoch(h, 1).await?;
-    // The historical fixture root has no sex; the sex change order needs one.
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    // The historical fixture root has no sex; the sex change order needs one. The authority
+    // opens first: its creation check binds the stored sex to the creation receipt.
     let mut seed = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *seed)
@@ -153,12 +160,6 @@ async fn exercise(h: &Harness) -> TestResult {
         .execute(&mut *seed)
         .await?;
     seed.commit().await?;
-    let seal = h.recovery.seal_current().map_err(debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(debug)?;
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (generation, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         world_id,

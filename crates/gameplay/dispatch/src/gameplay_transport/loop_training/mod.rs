@@ -2,7 +2,8 @@
 mod exercise;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use exercise::{
-    EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, ExerciseCommitBarrier,
+    EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, EXERCISE_SESSION_READ_BARRIER,
+    ExerciseCommitBarrier,
 };
 mod multi_statue;
 pub(super) mod wire;

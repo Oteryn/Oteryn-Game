@@ -13,6 +13,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
     ConsumeTransform(Vec<u8>),
     Catalyst(crate::durability::character_proficiency::ProficiencyOccurrence),
+    Charm(CurrentCharacterItemFence),
     Craft,
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),

@@ -6,11 +6,23 @@ pub(super) fn house_bundle(
     world: crate::foundation::WorldId,
     channel: crate::foundation::ChannelId,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    house_bundle_on_ground(world, channel, None)
+}
+
+/// The spell tile facts of a tile need a source id for its ground; `terrain:grass` has none.
+pub(super) fn house_bundle_on_ground(
+    world: crate::foundation::WorldId,
+    channel: crate::foundation::ChannelId,
+    ground: Option<&str>,
+) -> TestResult<crate::map::boot::BundleWorld> {
     use crate::map::boot::{self, tests as fixture};
     use oteryn_world_bundle::bundle;
     let (bytes, mut pins) =
         fixture::bundle_with_items("oteryn:item.tibia.i1629", "oteryn:item.tibia.i1000");
     let mut data = bundle::read(&bytes).map_err(debug)?;
+    if let Some(ground) = ground {
+        data.manifest.palette[0].key = ground.into();
+    }
     let tile = data
         .sectors
         .iter_mut()

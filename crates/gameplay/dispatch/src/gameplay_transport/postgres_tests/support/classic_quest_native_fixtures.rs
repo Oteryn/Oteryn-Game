@@ -2011,10 +2011,19 @@ pub(super) async fn walk_to(
     ];
     let mut queue = VecDeque::from([origin]);
     let mut seen = BTreeMap::from([(origin, None)]);
+    // A player walks around the base map's energy fields (i2126, 100 damage each) and crosses
+    // one only when no other route exists.
+    let mut avoid_energy = true;
     let goal = loop {
-        let point = queue
-            .pop_front()
-            .ok_or_else(|| format!("no source route from {origin:?} to {target:?}"))?;
+        let Some(point) = queue.pop_front() else {
+            if !avoid_energy {
+                return Err(format!("no source route from {origin:?} to {target:?}").into());
+            }
+            avoid_energy = false;
+            queue.push_back(origin);
+            seen = BTreeMap::from([(origin, None)]);
+            continue;
+        };
         if point.floor == target.floor
             && point.x.abs_diff(target.x).max(point.y.abs_diff(target.y)) <= reach
         {
@@ -2053,7 +2062,9 @@ pub(super) async fn walk_to(
                 continue;
             };
             let next = p(x.try_into()?, y.try_into()?, z.try_into()?);
-            if let std::collections::btree_map::Entry::Vacant(entry) = seen.entry(next) {
+            if let std::collections::btree_map::Entry::Vacant(entry) = seen.entry(next)
+                && !(avoid_energy && has(owner, next, 2126).unwrap_or(false))
+            {
                 entry.insert(Some((point, direction)));
                 queue.push_back(next);
             }

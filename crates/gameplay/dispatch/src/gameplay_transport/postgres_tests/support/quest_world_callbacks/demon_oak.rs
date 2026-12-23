@@ -98,6 +98,13 @@ pub(super) async fn exercise(
         }
         seed(h, fence, &cut.quest, &state.track, state.minimum).await?;
     }
+    // The axe is a carried item used on a map object. A session without the item-use and
+    // world-interaction capabilities cannot decode that intent.
+    super::super::super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        admitted,
+        &[4, 6, 11, 15, 18],
+    )?;
     owner.admit_quest_session(admitted).await;
     input_item(
         owner,

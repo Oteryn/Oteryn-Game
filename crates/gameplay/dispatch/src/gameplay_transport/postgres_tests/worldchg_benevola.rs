@@ -235,7 +235,16 @@ fn scenario(stage: u8, reject_confirmation: bool, personal: bool) -> TestResult 
             assert_eq!(reply.disposition, NpcIntentDisposition::Ok, "native {text}");
         }
         if let Some(cells) = cells.as_ref() {
-            exercise_personal(&owner, cells, &h, deps.admitted, deps.actor, npc, command).await?;
+            exercise_personal(
+                &mut owner,
+                cells,
+                &h,
+                deps.admitted,
+                deps.actor,
+                npc,
+                command,
+            )
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -626,7 +635,7 @@ fn capture_bundle(
 }
 
 async fn exercise_personal(
-    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
     cells: &crate::content::NativeEntryMovementCells,
     h: &Harness,
     mut admitted: super::AdmittedSession,
@@ -784,7 +793,12 @@ async fn exercise_personal(
         },
     )
     .await?;
-    // Reopen the exact service conversation before reporting.
+    // Reopen the exact service conversation before reporting. The two sentences before the
+    // pickups still count against the four an actor may say in one second of the owner clock.
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
     for (id, text) in [(201, "hi"), (202, "mission"), (203, "yes")] {
         assert_eq!(
             owner

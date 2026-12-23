@@ -371,7 +371,9 @@ fn f_w22a_queued_waiter_cannot_part_the_loot_from_its_charge() -> TestResult {
                 backend = gated_backend(h) => { backend?; }
             }
             // Another owner queues while the charge transaction still has the holder.
-            let waiter = h.root.holder_waiter().ok_or("competing holder waiter")?;
+            let waiter = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                .await
+                .ok_or("competing holder waiter")?;
             gate.commit().await?;
             let committed = mint.await?;
             assert_eq!(committed.len(), 4);

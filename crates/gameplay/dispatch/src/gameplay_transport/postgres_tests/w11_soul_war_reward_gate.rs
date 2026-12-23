@@ -57,6 +57,7 @@ fn w11_soul_war_reward_portal_refuses_before_completion() -> TestResult {
             .await?;
         assert!(!state.completed());
         eprintln!("W11_SOUL_WAR_REWARD_GATE_POSTGRES_READY");
+        super::first_step_statics::load_first_step_statics(&owner)?;
 
         let (step, _) = owner
             .ordinary_paced_step(actor, session, StepDirection::North, Some(position), None)

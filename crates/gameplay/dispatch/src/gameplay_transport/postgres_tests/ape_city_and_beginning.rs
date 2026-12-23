@@ -191,6 +191,9 @@ async fn health_lesson(
 
     // Santiago's fish needs a main backpack to land in.
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    // The item writer admits a gift only against the durably active content.
+    let content_pin = owner.runtime.lock().await.content_pin().clone();
+    super::e2e_mkt_rows::record_activation(h, &content_pin).await?;
     let mut command = 1000;
     conversation(owner, admitted, npc, &mut command, &["hi", "yes", "yes"]).await?;
     let stage = format!("{ROOK_TRACK}santiago_npc_greet_storage");

@@ -44,6 +44,8 @@ pub const WATERMARK_PERIOD: Duration = Duration::from_secs(3);
 pub const MAX_WATERMARK_GAP: Duration = Duration::from_secs(10);
 /// Wait before retrying after an empty outbox or a failed delivery.
 pub const IDLE: Duration = Duration::from_secs(1);
+/// Wait before clearing an acknowledged snapshot again on a busy database.
+const CLEAR_RETRY: Duration = Duration::from_millis(100);
 /// Compiled namespace of the projection descriptor; never a configured
 /// source authority, so no other purpose's descriptor matches it.
 pub const PURPOSE: &str = "OTERYN_GAME_ACCOUNT_CHARACTERS_PROJECTION";
@@ -557,6 +559,10 @@ pub struct Publisher<C, S, K, F> {
     /// Maximum Character transaction duration (§5.1). It also bounds each
     /// store call, since every store call is one such transaction.
     pub max_transaction: Duration,
+    /// Account, epoch and revision of an acknowledged snapshot whose outbox
+    /// rows are not cleared yet. Until they are, the watermark of every
+    /// account stands still, so nothing else is read or sent before.
+    uncleared: Option<(String, u64, u64)>,
     watermark_started: Duration,
     watermark_due: Duration,
 }
@@ -623,6 +629,7 @@ impl<C: ReportClock, S: ProjectionStore, K: ProjectionSink, F: EpochFence> Publi
             fence,
             source_authority,
             max_transaction,
+            uncleared: None,
             watermark_started: Duration::ZERO,
             watermark_due: Duration::ZERO,
         }
@@ -652,6 +659,8 @@ impl<C: ReportClock, S: ProjectionStore, K: ProjectionSink, F: EpochFence> Publi
     /// both its store calls (each at most `max_transaction`) fit, and its
     /// exchange gets what remains. A cut exchange is not delivered; its retry
     /// carries the same body, so an acknowledgement it lost is harmless.
+    /// A snapshot that was acknowledged but not cleared is only cleared, in
+    /// this step or a later one; it is not sent again.
     pub async fn step(&mut self) -> bool {
         if self.clock.elapsed() >= self.watermark_due {
             let started = self.clock.elapsed();
@@ -691,6 +700,9 @@ impl<C: ReportClock, S: ProjectionStore, K: ProjectionSink, F: EpochFence> Publi
         if self.clock.elapsed() + self.max_transaction.saturating_mul(2) >= phase_end {
             return false;
         }
+        if self.uncleared.is_some() {
+            return self.clear_acknowledged(phase_end).await;
+        }
         let Ok(Some(snapshot)) = self.store.next_snapshot().await else {
             return false;
         };
@@ -718,16 +730,31 @@ impl<C: ReportClock, S: ProjectionStore, K: ProjectionSink, F: EpochFence> Publi
         };
         let elapsed = self.clock.elapsed().saturating_sub(started);
         log("PublishAccountCharactersV1", class(&result), elapsed);
-        result.is_ok()
-            && self
-                .store
-                .clear(
-                    &snapshot.account_id,
-                    snapshot.projection_epoch,
-                    snapshot.projection_revision,
-                )
-                .await
-                .is_ok()
+        if result.is_err() {
+            return false;
+        }
+        self.uncleared = Some((
+            snapshot.account_id,
+            snapshot.projection_epoch,
+            snapshot.projection_revision,
+        ));
+        self.clear_acknowledged(phase_end).await
+    }
+
+    /// Clear the acknowledged snapshot. A busy database is only "not now":
+    /// try again while a whole store call still fits before `phase_end`.
+    async fn clear_acknowledged(&mut self, phase_end: Duration) -> bool {
+        while let Some((account, epoch, revision)) = &self.uncleared {
+            if self.store.clear(account, *epoch, *revision).await.is_ok() {
+                self.uncleared = None;
+                return true;
+            }
+            if self.clock.elapsed() + CLEAR_RETRY + self.max_transaction >= phase_end {
+                return false;
+            }
+            self.clock.sleep(CLEAR_RETRY).await;
+        }
+        false
     }
 
     /// Publish until the task is dropped.
