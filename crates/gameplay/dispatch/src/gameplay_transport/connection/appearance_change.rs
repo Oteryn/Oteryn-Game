@@ -3,6 +3,7 @@
 mod hireling_tests;
 mod mapping_refresh;
 use super::*;
+use crate::gameplay_transport::appearance_change::observation::ObservationError;
 use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
 use std::collections::BTreeMap;
@@ -173,9 +174,8 @@ impl SessionAppearance {
         view: &mut SessionVisibility,
         channel: &ChannelEntities,
         item_view: Option<&mut SessionItemView>,
-    ) -> Result<(u32, Vec<u8>), super::super::appearance_change::observation::ObservationError>
-    {
-        use super::super::appearance_change::observation::{ObservationError, with_join_deadline};
+    ) -> Result<(u32, Vec<u8>), ObservationError> {
+        use super::super::appearance_change::observation::with_join_deadline;
         let mut item_view = item_view;
         let mut snapshot = note_none(
             view.snapshot(channel, &mut |entities| {
