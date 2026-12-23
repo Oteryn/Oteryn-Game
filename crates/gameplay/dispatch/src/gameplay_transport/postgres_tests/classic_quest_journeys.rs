@@ -271,6 +271,14 @@ fn hunt(
                     )
                     .await?;
                     assert_eq!(stage(h, &objective.counter).await?, Some(i64::from(count)));
+                    // No encounter owns this fixture actor, so the fixture retires the
+                    // dead one; its slot is otherwise held and the next kill has none.
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .remove_encounter_actor(target)
+                        .map_err(debug)?;
                 }
                 if knight_spawn.is_some() {
                     return Ok(());
