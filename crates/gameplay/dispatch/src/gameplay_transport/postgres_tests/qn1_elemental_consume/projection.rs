@@ -29,7 +29,7 @@ fn runtime(h: &f::Harness, generation: u64) -> f::TestResult<ChannelRuntimeV1> {
     .map_err(f::debug)?;
     // Fixture health and appearance are deliberate test data, not donor-stat qualification.
     let policy = CompiledCreaturePolicy {
-        definition_key: rules::RECIPES[0].creature.into(),
+        definition_key: rules::recipes()[0].creature.into(),
         definition_revision: "fixture-r1".into(),
         display_name: "fixture overlord".into(),
         maximum_health: 20,

@@ -4,9 +4,25 @@
 
 use crate::quest::log::{JournalPiece, JournalText, QuestJournal, QuestLogMission};
 use crate::quest::native_kills::Counter;
-use std::collections::BTreeMap;
+use crate::r4_entries::{R4_HUNTING_TASKS, parse_rows};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 const QUEST: &str = super::QUEST;
+
+/// One row of `content/quests/hunting-tasks`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    key: String,
+    source_track: String,
+    phase: String,
+    count: String,
+    quota: i64,
+    report_to: String,
+    creatures: Vec<String>,
+}
 
 struct Task {
     key: &'static str,
@@ -17,139 +33,85 @@ struct Task {
     report_to: &'static str,
 }
 
-macro_rules! tasks {
-    ($(($key:literal, $source:literal, $quota:literal, $npc:literal, [$($creature:literal),+]),)+) => {
-        const TASKS: &[Task] = &[
-            $(Task {
-                key: $key,
-                source_track: concat!("canary:quest-progress/quest/u8_5/killing_in_the_name_of/", $source),
-                phase: concat!("oteryn:quest-progress/hunting-tasks/", $key, "/phase"),
-                count: concat!("oteryn:quest-progress/hunting-tasks/", $key, "/count"),
-                quota: $quota,
-                report_to: $npc,
-            },)+
-        ];
+#[derive(Default)]
+struct Table {
+    tasks: Vec<Task>,
+    counters: Vec<Counter>,
+}
 
-        pub(crate) const COUNTERS: &[Counter] = &[
-            $($(Counter {
-                transition: concat!("oteryn:quest-transition/native-kills/hunting-tasks/", $key, "/", $creature),
-                creature: concat!("oteryn:creature.", $creature),
+// The rows live as long as the process: each text is kept once.
+fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
+    let mut table = Table::default();
+    let mut keys = BTreeSet::new();
+    for (name, row) in parse_rows::<Row>(documents)? {
+        if row.quota <= 0 || row.creatures.is_empty() || !keys.insert(row.key.clone()) {
+            return Err(format!("{name}: invalid hunting task {}", row.key));
+        }
+        let task = Task {
+            key: leak(row.key),
+            source_track: leak(row.source_track),
+            phase: leak(row.phase),
+            count: leak(row.count),
+            quota: row.quota,
+            report_to: leak(row.report_to),
+        };
+        for creature in row.creatures {
+            let short = creature
+                .strip_prefix("oteryn:creature.")
+                .ok_or_else(|| format!("{name}: invalid creature {creature}"))?;
+            let transition = leak(format!(
+                "oteryn:quest-transition/native-kills/hunting-tasks/{}/{short}",
+                task.key
+            ));
+            table.counters.push(Counter {
+                transition,
+                creature: leak(creature),
                 quest: QUEST,
-                track: concat!("oteryn:quest-progress/hunting-tasks/", $key, "/count"),
-                gate: concat!("oteryn:quest-progress/hunting-tasks/", $key, "/phase"),
-                maximum: $quota,
+                track: task.count,
+                gate: task.phase,
+                maximum: task.quota,
                 authored_stage: false,
                 world_change: None,
                 death_area: None,
-            },)+)+
-        ];
-    };
+            });
+        }
+        table.tasks.push(task);
+    }
+    Ok(table)
 }
 
-tasks!(
-    (
-        "blue-djinns",
-        "blue_djinn_task",
-        500,
-        "Malor",
-        ["blue_djinn", "marid"]
-    ),
-    (
-        "cyclops",
-        "cyclops_task",
-        500,
-        "Daniel Steelsoul",
-        ["cyclops", "cyclops_drone", "cyclops_smith"]
-    ),
-    (
-        "goblins",
-        "goblin_task",
-        150,
-        "Daniel Steelsoul",
-        ["goblin", "goblin_scavenger", "goblin_assassin"]
-    ),
-    (
-        "green-djinns",
-        "green_djinn_task",
-        500,
-        "Gabel",
-        ["green_djinn", "efreet"]
-    ),
-    (
-        "minotaurs",
-        "budrik_minos",
-        5000,
-        "Budrik",
-        [
-            "minotaur",
-            "minotaur_guard",
-            "minotaur_mage",
-            "minotaur_archer"
-        ]
-    ),
-    (
-        "necromancers",
-        "lugri_necromancers",
-        4000,
-        "Lugri",
-        [
-            "necromancer",
-            "priestess",
-            "blood_priest",
-            "blood_hand",
-            "shadow_pupil"
-        ]
-    ),
-    (
-        "necromancers-repeat",
-        "lugri_repeat",
-        1000,
-        "Lugri",
-        [
-            "necromancer",
-            "priestess",
-            "blood_priest",
-            "blood_hand",
-            "shadow_pupil"
-        ]
-    ),
-    (
-        "pirates",
-        "pirate_task",
-        3000,
-        "Raymond Striker",
-        [
-            "pirate_marauder",
-            "pirate_cutthroat",
-            "pirate_buccaneer",
-            "pirate_corsair"
-        ]
-    ),
-    (
-        "rotworms",
-        "rotworm_task",
-        300,
-        "Daniel Steelsoul",
-        ["rotworm", "carrion_worm"]
-    ),
-    (
-        "trolls",
-        "troll_task",
-        100,
-        "Daniel Steelsoul",
-        ["troll", "troll_champion"]
-    ),
-);
+static TABLE: LazyLock<Result<Table, String>> = LazyLock::new(|| parse(R4_HUNTING_TASKS));
+
+/// The lookups cannot report an invalid document, so the loader refuses it first.
+pub(in crate::quest) fn check() -> Result<(), String> {
+    TABLE.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+fn tasks() -> &'static [Task] {
+    TABLE.as_ref().map_or(&[], |table| table.tasks.as_slice())
+}
+
+pub(crate) fn counters() -> &'static [Counter] {
+    TABLE
+        .as_ref()
+        .map_or(&[], |table| table.counters.as_slice())
+}
 
 pub(super) fn journal(name: &str, source_track: &str) -> Option<QuestLogMission> {
-    let task = TASKS
+    let task = tasks()
         .iter()
         .find(|task| task.source_track == source_track)?;
     let mut stages = BTreeMap::from([(1, hunt_text(task))]);
     let text = |line: &str| JournalText::Text(line.into());
     let end_value = match task.key {
         "necromancers" => {
-            let repeat = TASKS.iter().find(|task| task.phase == LUGRI_REPEAT_PHASE)?;
+            let repeat = tasks()
+                .iter()
+                .find(|task| task.phase == LUGRI_REPEAT_PHASE)?;
             stages.insert(2, text("If you dare, you can try finding and fighting Necropharus in his Halls of Sacrifice, deep under Drefia. Note that this will be the only time you're allowed to enter his room, so be well prepared."));
             stages.insert(
                 3,
@@ -236,7 +198,7 @@ pub(crate) fn journal_value(
     facts: &(impl crate::quest::log::QuestLogFacts + ?Sized),
 ) -> i64 {
     if value == 0
-        && let Some(task) = TASKS.iter().find(|task| task.phase == phase)
+        && let Some(task) = tasks().iter().find(|task| task.phase == phase)
     {
         match task.key {
             "blue-djinns" | "green-djinns" if facts.track_value(task.count) == Some(task.quota) => {

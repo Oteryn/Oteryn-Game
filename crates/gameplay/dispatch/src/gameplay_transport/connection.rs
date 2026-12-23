@@ -1066,9 +1066,15 @@ struct Liveness {
 
 impl Liveness {
     const fn new(policy: LivenessPolicy) -> Self {
+        Self::after(policy, 0)
+    }
+
+    /// The probes of one socket keep counting across a scope handoff: the ack of a probe sent
+    /// just before it may arrive after it.
+    const fn after(policy: LivenessPolicy, last_sent: u64) -> Self {
         Self {
             missed_limit: policy.missed_limit,
-            last_sent: 0,
+            last_sent,
             awaiting: None,
             missed: 0,
         }

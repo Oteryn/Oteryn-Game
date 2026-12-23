@@ -237,7 +237,7 @@ impl BakPublicReset {
         }
         let slots = read.reset_slots()?;
         for (i, slot) in slots.iter().enumerate() {
-            let source = flames::FLAMES.get(i / 2)?;
+            let source = flames::flames().get(i / 2)?;
             let (position, before, after) = if i % 2 == 0 {
                 (source.flame, source.active, source.inactive)
             } else {
@@ -276,7 +276,7 @@ impl BakPublicReset {
         }
         let mut results = [0_u8; 168];
         for (i, slot) in self.slots.iter().enumerate() {
-            let source = flames::FLAMES.get(i / 2)?;
+            let source = flames::flames().get(i / 2)?;
             let (before, after) = if i % 2 == 0 {
                 (source.active, source.inactive)
             } else {

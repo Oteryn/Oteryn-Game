@@ -1090,7 +1090,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "5e1e6c82ce0f03d6f27726b8a121036596dd2efb3e0ad6a806f388fcb3ee2607"
+          "sha256": "4b4fda5a6dcf6e787f1791561db48660e47fe4eff3a3f371a6a4e0eb33058fc1"
         },
         {
           "creates_canonical_identities": false,
@@ -1103,7 +1103,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "83660accd22efdefa89f0bc7e84125a75d43d0e6b2cf96c42d2c10dabcc0f93c"
+          "sha256": "ca61fd85ba5082ccc4829d9f5451eeb95834e95181b0bde59384c4456f0e44ea"
         }
       ],
       "Presentation": [

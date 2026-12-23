@@ -15,6 +15,7 @@ pub(super) async fn wait<S, A>(
     admitted: &mut AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
+    last_probe: u64,
     join_deadline: Option<tokio::time::Instant>,
 ) -> Result<RepairedIo, ServeEnd>
 where
@@ -23,7 +24,7 @@ where
 {
     let generation = admitted.continuity.connection_generation;
     let mut frames = FrameReader::default();
-    let mut liveness = Liveness::new(policy);
+    let mut liveness = Liveness::after(policy, last_probe);
     let mut cadence = tokio::time::interval_at(
         tokio::time::Instant::now() + policy.interval,
         policy.interval,

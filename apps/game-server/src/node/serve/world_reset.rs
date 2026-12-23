@@ -104,6 +104,16 @@ pub(super) fn classify_exit(
     Ok(())
 }
 
+/// The reset and the Channel read these documents through lookups that admit nothing from an
+/// invalid one, so the boot refuses it before the first of them runs.
+pub(super) fn check_schedules() -> Result<(), boot_report::Refusal> {
+    use boot_report::Refusal;
+    oteryn_gameplay_foundation::scheduled_events::check()
+        .map_err(|error| Refusal::content("event schedule", format_args!("{error:?}")))?;
+    oteryn_gameplay_world_change::owner::timed_hatch::check()
+        .map_err(|error| Refusal::content("timed world changes", error))
+}
+
 pub(crate) async fn recover_retiring(
     root: &DurabilityRoot,
     config: &NodeConfig,

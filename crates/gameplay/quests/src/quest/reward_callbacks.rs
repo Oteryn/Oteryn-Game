@@ -5,6 +5,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -1500,15 +1501,22 @@ pub(super) fn compose_callbacks(
 /// NPC offer selection excludes donor-unavailable missions. Raw callbacks remain
 /// available to immutable receipt reconciliation and catalogue validation.
 pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback>, String> {
-    let mut callbacks = load_for(catalogue)?;
+    Ok(offered_rows(catalogue)?.into_iter().cloned().collect())
+}
+
+/// The borrowed rows of [`offered_for`], in the same order, for the play paths.
+pub fn offered_rows(catalogue: &QuestStateCatalogue) -> Result<Vec<&RewardCallback>, String> {
     // A replacement can retire a source offer only in a catalogue that admits it.
-    callbacks.retain(|callback| {
-        callback.blessing_purchase.is_none()
-            && catalogue.transition(&callback.key).is_some()
-            && !phantom_army_source_only(&callback.key)
-            && !superseded_arito_offer(&callback.key)
-            && super::authored_bindings::personal_event_offered(callback)
-    });
+    let mut callbacks: Vec<_> = resolved_callbacks(catalogue)?
+        .iter()
+        .filter(|callback| {
+            callback.blessing_purchase.is_none()
+                && catalogue.transition(&callback.key).is_some()
+                && !phantom_army_source_only(&callback.key)
+                && !superseded_arito_offer(&callback.key)
+                && super::authored_bindings::personal_event_offered(callback)
+        })
+        .collect();
     retain_offered_callbacks(&mut callbacks);
     // Civic confirmations must match the exact ballot prepared by Marvin.
     if let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton() {
@@ -1625,16 +1633,19 @@ fn hunter_sheets_admit_one_fresh_family_and_continue_an_existing_verse() -> Resu
     Ok(())
 }
 
-fn retain_offered_callbacks(callbacks: &mut Vec<RewardCallback>) {
+fn retain_offered_callbacks<T: Borrow<RewardCallback>>(callbacks: &mut Vec<T>) {
     // Elane's common sale handles free accounts and completed outfits. Keep the
     // earlier free-only transition available to replay its durable receipts.
     let elane_sale = callbacks.iter().any(|callback| {
+        let callback: &RewardCallback = callback.borrow();
         callback.key == "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves-sale"
     });
-    let elane_addon = callbacks
-        .iter()
-        .any(|callback| callback.key == "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves");
+    let elane_addon = callbacks.iter().any(|callback| {
+        let callback: &RewardCallback = callback.borrow();
+        callback.key == "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves"
+    });
     callbacks.retain(|callback| {
+        let callback: &RewardCallback = callback.borrow();
         // Historical Sinatuki exchanges still resolve for receipt recovery.
         !sinatuki::historical(callback)
             && super::authored_bindings::personal_event_offered(callback)
@@ -1750,7 +1761,8 @@ pub fn breaks_on_drop(item: &str, revision: &str) -> bool {
         })
 }
 
-fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
+/// The authored reward callbacks, borrowed: play paths do not copy the list.
+pub fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
     Ok(&load_document()?.callbacks)
 }
 
@@ -3023,12 +3035,14 @@ pub(crate) fn declare_tracks(
 }
 
 // Active Outfit definition on main at 871c1dec7, after NPC and reward activation.
+#[cfg(test)]
 const MAIN_OUTFIT_DEFINITION: [u8; 32] = [
     0xf0, 0x3f, 0xaa, 0x35, 0xab, 0xd9, 0xaf, 0x89, 0xc2, 0x81, 0xd3, 0xb4, 0xf7, 0xdb, 0x2d, 0xd5,
     0x69, 0xae, 0x32, 0xea, 0xdd, 0x91, 0x87, 0x72, 0x7e, 0x78, 0x82, 0xe4, 0xc9, 0x0e, 0x3c, 0xcf,
 ];
 
 // Active Outfit definition captured by quest_definition_hashes at 3e0991642.
+#[cfg(test)]
 const OUTFIT_BEFORE_SOURCE_ACTIONS: [u8; 32] = super::published_quest_pins::hash(
     b"ce65daca1c0a3c499c3f23fe60ae01aeb517e1aaea4689022c055971de786e6f",
 );
@@ -3047,15 +3061,8 @@ const OUTFIT_PKQ3_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins
 const OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins::hash(
     b"f1267841995a84edbc1ffc43fbbd9707214f32ec2a423e9e81dd6f0675908f9e",
 );
-const OUTFIT_SOURCE_ACTION_TRACKS: &[&str] = &[
-    "oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain",
-    "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow",
-    "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet01",
-    "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet02",
-    "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet03",
-    "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet04",
-];
 // Active Sam's Old Backpack definition captured by quest_definition_hashes at 3e0991642.
+#[cfg(test)]
 const SAMS_BACKPACK_BEFORE_KROOX_ALIAS: [u8; 32] = super::published_quest_pins::hash(
     b"e618fcebed1f65d871a0228c3f508c8fa74abae80f6c162585dda4dcff2e0364",
 );
@@ -3094,76 +3101,6 @@ const MAKESHIFT_NPC_PREDECESSOR: [u8; 32] = super::published_quest_pins::hash(
     b"67836840fef082524a7d0518889d28a0e482940995475f4094004da869c5b15a",
 );
 
-// The published Rookgaard definition before Norma's mission-zero restart.
-const ROOK_CITIZEN_BEFORE_NORMA_RESTART: [u8; 32] = [
-    0xb7, 0xfb, 0x18, 0x3d, 0x7d, 0xfa, 0x0a, 0xd8, 0x8b, 0x80, 0x6e, 0xcc, 0xb3, 0xcf, 0xc7, 0xdb,
-    0x3b, 0x94, 0x9b, 0x19, 0x08, 0x96, 0x3c, 0x93, 0x5a, 0x57, 0xfb, 0x99, 0x24, 0x4d, 0xef, 0x4a,
-];
-
-// Active definitions on main at 3e0991642318 before the source reward changes.
-const SOURCE_REWARD_PREDECESSORS: [(&str, [u8; 32]); 2] = [
-    (
-        "oteryn:quest.nightmare_outfits_quest",
-        [
-            0x34, 0xb3, 0x42, 0x08, 0xae, 0xb0, 0x32, 0x1b, 0xb2, 0xa6, 0x0b, 0xb2, 0x0d, 0xe7,
-            0x52, 0x1a, 0x34, 0x85, 0x15, 0x3d, 0x03, 0x38, 0xc1, 0xe8, 0xb7, 0x12, 0x69, 0xc2,
-            0x2e, 0x83, 0x6d, 0x9d,
-        ],
-    ),
-    (
-        "oteryn:quest.oramond_quest",
-        [
-            0x8f, 0xfb, 0x41, 0x42, 0x09, 0xf6, 0x42, 0xf1, 0xfe, 0x04, 0x6e, 0x24, 0x47, 0x68,
-            0x45, 0x7c, 0x3d, 0x68, 0x22, 0x5e, 0x28, 0x9e, 0xb2, 0x07, 0x20, 0xed, 0xb3, 0x8c,
-            0x25, 0xc1, 0x9e, 0xd6,
-        ],
-    ),
-];
-
-// Active definitions on 3e099164 before adding full-outfit reward branches.
-const BEFORE_FULL_OUTFIT_REWARDS: [(&str, [u8; 32]); 5] = [
-    (
-        "oteryn:quest.battle_mage_outfits_quest",
-        [
-            0x5a, 0xd0, 0xbf, 0xba, 0xd1, 0xd5, 0x80, 0x75, 0x0f, 0xf1, 0x70, 0xaf, 0x78, 0x86,
-            0x93, 0x57, 0x1d, 0xdf, 0x9d, 0xcd, 0x7c, 0xd5, 0x44, 0xa4, 0xa0, 0x01, 0xc3, 0x15,
-            0xe7, 0x4f, 0x38, 0xb9,
-        ],
-    ),
-    (
-        "oteryn:quest.elementalist_outfits_quest",
-        [
-            0x43, 0xd2, 0xf6, 0x18, 0x76, 0x5c, 0x66, 0xed, 0x20, 0x97, 0x93, 0x72, 0x60, 0x2b,
-            0xa4, 0x43, 0x03, 0xe3, 0xf7, 0x67, 0x0a, 0x55, 0x0f, 0x05, 0x4a, 0x4e, 0x13, 0xa9,
-            0x1d, 0xf7, 0x40, 0x4e,
-        ],
-    ),
-    (
-        "oteryn:quest.outfit_and_addon_quests",
-        [
-            0xce, 0x65, 0xda, 0xca, 0x1c, 0x0a, 0x3c, 0x49, 0x9c, 0x3f, 0x23, 0xfe, 0x60, 0xae,
-            0x01, 0xae, 0xb5, 0x17, 0xe1, 0xaa, 0xea, 0x46, 0x89, 0x02, 0x2c, 0x05, 0x59, 0x71,
-            0xde, 0x78, 0x6e, 0x6f,
-        ],
-    ),
-    (
-        "oteryn:quest.the_new_frontier_quest",
-        [
-            0xe9, 0x47, 0xf2, 0x48, 0x5c, 0xdf, 0x2c, 0x30, 0x94, 0xba, 0x30, 0x1e, 0x71, 0x36,
-            0x9a, 0x20, 0x8d, 0x98, 0xb0, 0x17, 0xd0, 0x8a, 0xef, 0x8e, 0x72, 0x77, 0x05, 0xa9,
-            0x92, 0xb6, 0xf0, 0xbe,
-        ],
-    ),
-    (
-        "oteryn:quest.wayfarer_outfits_quest",
-        [
-            0x68, 0xa6, 0x04, 0x5e, 0xa8, 0x8c, 0xf2, 0x41, 0xd8, 0xec, 0x6f, 0x88, 0x12, 0x45,
-            0x13, 0x1a, 0x90, 0x76, 0xd8, 0xd4, 0x23, 0x72, 0x25, 0x44, 0x57, 0x3e, 0x9c, 0x3b,
-            0x45, 0xda, 0xe4, 0x2c,
-        ],
-    ),
-];
-
 pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     // Item actions own the grants. Quest transitions record the apprenticeship.
     let mut catalogue = catalogue
@@ -3191,32 +3128,22 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
         });
     let document = load_document()?;
     // Keep published quest snapshots readable after the dialogue and selector changes.
-    for (quest, hash) in [
-        (colours_peer::QUEST, colours_peer::OPENING_PIN),
-        (
-            "oteryn:quest.citizen_outfits_quest_on_rook",
-            ROOK_CITIZEN_BEFORE_NORMA_RESTART,
-        ),
-        (
-            "oteryn:quest.outfit_and_addon_quests",
-            MAIN_OUTFIT_DEFINITION,
-        ),
-        (
-            "oteryn:quest.outfit_and_addon_quests",
-            OUTFIT_BEFORE_SOURCE_ACTIONS,
-        ),
-        (
-            "oteryn:quest.outfit_and_addon_quests",
-            OUTFIT_REWARDS_BEFORE_CITIZEN,
-        ),
-        (
-            "oteryn:quest.outfit_and_addon_quests",
-            OUTFIT_TRACKS_BEFORE_CITIZEN,
-        ),
-    ]
-    .into_iter()
-    .chain(BEFORE_FULL_OUTFIT_REWARDS)
-    .chain(SOURCE_REWARD_PREDECESSORS)
+    let pins = super::definition_pins::pins()?;
+    for (quest, hash) in [(colours_peer::QUEST, colours_peer::OPENING_PIN)]
+        .into_iter()
+        .chain(super::definition_pins::borrowed(&pins.reward_extensions))
+        .chain([
+            (
+                "oteryn:quest.outfit_and_addon_quests",
+                OUTFIT_REWARDS_BEFORE_CITIZEN,
+            ),
+            (
+                "oteryn:quest.outfit_and_addon_quests",
+                OUTFIT_TRACKS_BEFORE_CITIZEN,
+            ),
+        ])
+        .chain(super::definition_pins::borrowed(&pins.full_outfit_rewards))
+        .chain(super::definition_pins::borrowed(&pins.source_rewards))
     {
         let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
         if !predecessors.iter().any(|entry| entry.hash == hash) {
@@ -3517,8 +3444,8 @@ fn citizen_era_outfit_reward(mut callback: RewardCallback) -> RewardCallback {
     callback
 }
 
-type DefinitionPin = (&'static str, [u8; 32], &'static [(&'static str, i64)]);
 // Captured by quest_definition_hashes on main e2750951e, before the Guardian Ring and XP.
+#[cfg(any(test, feature = "test-support"))]
 const NEWHAVEN_GUSTAVO_BEFORE_REWARD_CORRECTION: [u8; 32] = super::published_quest_pins::hash(
     b"22c3bcf4eb4d7485e3e220484a4c2bae736dc40e76bf7e301493e972213b8ba0",
 );
@@ -3528,351 +3455,26 @@ pub fn fixture_newhaven_gustavo_predecessor() -> [u8; 32] {
     NEWHAVEN_GUSTAVO_BEFORE_REWARD_CORRECTION
 }
 
-fn published_reward_predecessors() -> &'static [DefinitionPin] {
-    const PREVIOUS: &[DefinitionPin] = &[
-        // Main at 3e0991642318, before these quest content extensions.
-        (
-            "oteryn:quest.life_ring_quest",
-            [
-                0x5b, 0x03, 0x44, 0xac, 0x44, 0x85, 0x04, 0x2b, 0x62, 0x9c, 0x57, 0xef, 0x07, 0xeb,
-                0xf5, 0x81, 0xea, 0xee, 0x00, 0x12, 0xc2, 0x9c, 0xbc, 0xfb, 0x17, 0xda, 0x26, 0xc2,
-                0x25, 0xd5, 0x31, 0x92,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.liquid_black_quest",
-            [
-                0xe4, 0x26, 0xff, 0x3b, 0x44, 0x76, 0x13, 0xba, 0x25, 0x4d, 0xdb, 0x64, 0x3b, 0xd0,
-                0x90, 0xce, 0x6d, 0x79, 0x5f, 0x4f, 0x78, 0x20, 0x4e, 0xbd, 0x4b, 0xe8, 0xac, 0xd6,
-                0x9d, 0x59, 0xb7, 0x90,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.machinery_of_war_quest",
-            [
-                0x4c, 0x71, 0x7c, 0x70, 0x18, 0x8e, 0x8b, 0x7f, 0xf5, 0x01, 0x9e, 0x32, 0x17, 0x49,
-                0xd6, 0x48, 0x1f, 0x60, 0x8c, 0x90, 0x8f, 0x96, 0xf1, 0x8d, 0x14, 0xb6, 0x3b, 0x64,
-                0xec, 0xf9, 0x76, 0xc0,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.newhaven_quest",
-            [
-                0xc4, 0x5b, 0x8e, 0xdf, 0x60, 0x67, 0x53, 0x36, 0xed, 0x78, 0x0b, 0x44, 0xaa, 0x1b,
-                0xe2, 0x27, 0x69, 0xf2, 0x43, 0xf6, 0x42, 0x95, 0xaa, 0xb0, 0xa8, 0x15, 0x08, 0x3a,
-                0x70, 0xa7, 0x9e, 0x0c,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.newhaven_quest",
-            NEWHAVEN_GUSTAVO_BEFORE_REWARD_CORRECTION,
-            &[],
-        ),
-        (
-            "oteryn:quest.tibia_tales",
-            [
-                0x8d, 0x75, 0x51, 0x7e, 0x41, 0x35, 0x9a, 0x25, 0xab, 0xea, 0x65, 0x3c, 0x8f, 0xd4,
-                0x4f, 0xa5, 0xb4, 0xd2, 0x76, 0x8c, 0x14, 0x70, 0xd9, 0xac, 0xaa, 0x94, 0x42, 0xb7,
-                0x3f, 0x54, 0x30, 0x65,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.authored.top_of_the_city_quest",
-            super::published_quest_pins::hash(
-                b"99c3aa00ad9d7de8643ef8f8097439e138da52df576afe3b46672ca0256a3daf",
-            ),
-            &[(super::top_of_the_city::ASSASSINS, 0)],
-        ),
-        (
-            "oteryn:quest.koshei_the_deathless_quest",
-            super::published_quest_pins::hash(
-                b"7f73c73a296ff0341476e2f970590fb0d2994bd2c86650beafda29309b605887",
-            ),
-            &[],
-        ),
-        (
-            "oteryn:quest.sinatuki_quest",
-            super::published_quest_pins::hash(
-                b"d1fabeca86e223f3804fb5809074f7105296aef22d58c79fd8b3b1e87a121423",
-            ),
-            &[(sinatuki::CONTRIBUTION, 0)],
-        ),
-        (
-            "oteryn:quest.twenty_miles_beneath_the_sea_quest",
-            super::published_quest_pins::hash(
-                b"5b12a2ef58a71accdc1b61967669d20138bef65e363fa65c337c89e93a262dee",
-            ),
-            &[],
-        ),
-        (
-            "oteryn:quest.travora_ticket",
-            super::published_quest_pins::hash(
-                b"4b02c16e3715b73fe2b18feeace0e01f5762de7440795d819f613002a5f8eaec",
-            ),
-            &[],
-        ),
-        (
-            "oteryn:quest.brotherhood_outfits_quest",
-            super::published_quest_pins::BROTHERHOOD_BEFORE_DREAD_LORD,
-            &[(
-                "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/door",
-                0,
-            )],
-        ),
-        (
-            "oteryn:quest.sam_s_old_backpack_quest",
-            SAMS_BACKPACK_BEFORE_KROOX_ALIAS,
-            &[],
-        ),
-        // Main at 3e09916423, before the Marid source dialogue and purchase.
-        (
-            "oteryn:quest.factions",
-            [
-                0x2b, 0xcb, 0x10, 0x95, 0x3a, 0xe9, 0x88, 0x92, 0x73, 0x76, 0x28, 0x89, 0xd2, 0x24,
-                0xe7, 0xf8, 0xf6, 0xd2, 0xd9, 0x1f, 0xcb, 0x10, 0x0c, 0x6a, 0x74, 0xa0, 0x33, 0x22,
-                0x71, 0x34, 0xc2, 0x10,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.the_djinn_war_marid_faction",
-            [
-                0x78, 0xef, 0x32, 0xdc, 0xb4, 0x25, 0xf4, 0x8e, 0x5d, 0x29, 0xa4, 0x57, 0x3d, 0x01,
-                0xc5, 0xc1, 0xb5, 0xae, 0x7a, 0x1b, 0x82, 0xec, 0x04, 0xf2, 0x9c, 0x0b, 0x7c, 0xf7,
-                0x35, 0x39, 0xdb, 0x3c,
-            ],
-            &[("oteryn:quest-progress/storage/30022", 0)],
-        ),
-        // Main at 492ca0e6ba, before Package C.
-        (
-            "oteryn:quest.treasure_hunt_quest",
-            [
-                0xf5, 0x96, 0x11, 0x56, 0xeb, 0xf0, 0x43, 0x9a, 0x52, 0x2a, 0x95, 0xe0, 0x77, 0x22,
-                0x87, 0x88, 0x67, 0xa3, 0x26, 0x3e, 0x14, 0x0c, 0x11, 0x35, 0x81, 0xdb, 0x8f, 0xa7,
-                0x31, 0x10, 0x9f, 0x22,
-            ],
-            &[
-                ("oteryn:quest-progress/m09/treasure/ingots", -1),
-                ("oteryn:quest-progress/m09/treasure/telescope", -1),
-            ],
-        ),
-        // Main at 3e0991642318, before the donor content update.
-        (
-            "oteryn:quest.fire_fighter_outfits_quest",
-            [
-                0x61, 0x6b, 0x48, 0xd5, 0xb4, 0xc3, 0x99, 0x2f, 0x3a, 0x3d, 0xda, 0x42, 0x71, 0x5b,
-                0xc2, 0x21, 0x98, 0x03, 0x74, 0x66, 0x41, 0x65, 0x0a, 0xcb, 0xbc, 0x88, 0x41, 0xa6,
-                0x3e, 0x4b, 0xe2, 0x97,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.giant_smithhammer_quest",
-            [
-                0x50, 0xbc, 0xf5, 0xc0, 0x2d, 0xbb, 0xbd, 0x3a, 0x4a, 0xc6, 0x32, 0x6d, 0xcd, 0x43,
-                0xea, 0x56, 0x3f, 0xa9, 0x6f, 0xc8, 0xb1, 0xca, 0x5d, 0x92, 0x74, 0xd3, 0xaa, 0x98,
-                0x9a, 0x04, 0xd2, 0x15,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.glooth_engineer_outfits_quest",
-            [
-                0xc2, 0xc9, 0x4f, 0x5e, 0x18, 0xa4, 0xea, 0x58, 0x7c, 0x64, 0xc1, 0xaa, 0x09, 0x8f,
-                0xfa, 0x45, 0x47, 0xcf, 0xe4, 0x62, 0x8e, 0x7b, 0xbe, 0x1f, 0xc4, 0x63, 0xb2, 0xc8,
-                0xc0, 0xb2, 0x54, 0xe9,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.goblin_merchant_quest",
-            [
-                0x6a, 0x7a, 0xbf, 0x58, 0x6d, 0x27, 0x9c, 0xd8, 0x07, 0xc0, 0xeb, 0xd0, 0x39, 0x67,
-                0xca, 0xb2, 0x11, 0x6f, 0xc3, 0xbb, 0x03, 0x6e, 0x72, 0x07, 0x2a, 0x9a, 0xc1, 0xfc,
-                0xcf, 0x81, 0x12, 0x9b,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.golden_outfits_quest",
-            [
-                0x87, 0xb8, 0xf1, 0x83, 0x13, 0x02, 0xeb, 0xe9, 0x8f, 0xf5, 0xa9, 0x92, 0xae, 0x8a,
-                0x55, 0x06, 0x53, 0x05, 0x4b, 0x15, 0xcf, 0x80, 0xa9, 0x39, 0x60, 0x46, 0x66, 0xbc,
-                0x3b, 0x9d, 0x95, 0x4b,
-            ],
-            &[],
-        ),
-        // Staging 9b1743d95, before the Drefia ingredient and amphora callbacks.
-        (
-            "oteryn:quest.the_gravedigger_of_drefia_quest",
-            [
-                0x08, 0xc3, 0xc1, 0x3a, 0x50, 0x37, 0x23, 0x9a, 0x0a, 0x9d, 0x19, 0xa9, 0xb4, 0x1f,
-                0x8b, 0x4a, 0xc6, 0x84, 0x6d, 0x45, 0x69, 0xfe, 0x74, 0x89, 0x7e, 0xdb, 0xd1, 0x0b,
-                0xc3, 0x6a, 0x50, 0xd2,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.hand_of_the_inquisition_outfits_quest",
-            [
-                0xee, 0x6c, 0x3e, 0x40, 0x6d, 0xa9, 0xbb, 0x80, 0x0d, 0x0f, 0x73, 0xcd, 0x6f, 0xe7,
-                0x1d, 0xa5, 0xfd, 0x80, 0x64, 0xf3, 0xf0, 0xe6, 0x6c, 0x3c, 0x61, 0x33, 0xde, 0x1e,
-                0x04, 0x5e, 0xd5, 0x29,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.friends_and_traders",
-            [
-                0x0a, 0x66, 0x58, 0x93, 0xaa, 0x6b, 0x60, 0x28, 0x83, 0xc7, 0x1b, 0xfe, 0xe7, 0x86,
-                0xa7, 0x1e, 0x86, 0xb2, 0xb9, 0xd3, 0xfd, 0xbf, 0xfe, 0xdf, 0x0c, 0xe6, 0x19, 0xf1,
-                0x71, 0x56, 0xd2, 0x23,
-            ],
-            &[
-                (
-                    "oteryn:quest-progress/quest/u7_8/friends_and_traders/default_start",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_blessed_stake",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_blessed_stake_wait_time",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_mermaid_marina",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_sweaty_cyclops",
-                    0,
-                ),
-                ("oteryn:quest-progress/questpc7/friends/program", -1),
-                ("oteryn:quest-progress/questpc7/friends/steel-uses", 0),
-                ("oteryn:quest-progress/questpc7/friends/yarn-uses", 0),
-            ],
-        ),
-        // Keep the published pre-journey pin with its existing absent-track defaults.
-        (
-            "oteryn:quest.koshei_the_deathless_quest",
-            [
-                0x1a, 0x1c, 0x54, 0x3d, 0xbe, 0x51, 0x1c, 0x3a, 0x56, 0x54, 0xd1, 0x38, 0x59, 0x56,
-                0x22, 0x4b, 0x73, 0x23, 0x24, 0x3a, 0xce, 0x53, 0xfa, 0x5e, 0xb1, 0x42, 0xe6, 0x76,
-                0x36, 0x1f, 0xc4, 0x20,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.koshei_the_deathless_quest",
-            [
-                0x51, 0xc4, 0x3b, 0x54, 0xb9, 0x68, 0x03, 0x6f, 0x6d, 0xef, 0x0b, 0xc1, 0xbb, 0xb5,
-                0x72, 0x0f, 0x3f, 0xcb, 0x0f, 0x72, 0xd5, 0xab, 0x1a, 0x1c, 0x6d, 0x50, 0x13, 0xd5,
-                0xec, 0x05, 0x8d, 0xa3,
-            ],
-            &[
-                (
-                    "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part1",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part2",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part3",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part4",
-                    0,
-                ),
-                ("oteryn:quest-progress/qnpcfx/koshei/amulet", 0),
-                ("oteryn:quest-progress/qnpcfx/koshei/amulet_started_at", 0),
-                (
-                    "oteryn:quest-progress/quest/u8_1/koshei_the_deathless/koshei_the_deathless_legs/claimed",
-                    0,
-                ),
-                (
-                    "oteryn:quest-progress/quest/u8_1/koshei_the_deathless/koshei_the_deathless_platinum/claimed",
-                    0,
-                ),
-            ],
-        ),
-        (
-            "oteryn:quest.twenty_miles_beneath_the_sea_quest",
-            [
-                0x95, 0x57, 0x24, 0xdf, 0xc1, 0xc9, 0xb0, 0x39, 0x2d, 0x23, 0xea, 0xa2, 0x2a, 0x2b,
-                0x77, 0x1f, 0x73, 0x9e, 0x36, 0x7e, 0x9b, 0x7a, 0x07, 0xf2, 0xa7, 0xd7, 0x5e, 0x52,
-                0x4b, 0xfe, 0x3f, 0x3c,
-            ],
-            &[
-                ("oteryn:quest-progress/qc/twenty_miles/access_birthing", -1),
-                (
-                    "oteryn:quest-progress/qc/twenty_miles/access_sunken_city",
-                    -1,
-                ),
-                ("oteryn:quest-progress/qc/twenty_miles/access_west", -1),
-                ("oteryn:quest-progress/qc/twenty_miles/pile1", -1),
-                ("oteryn:quest-progress/qc/twenty_miles/pile2", -1),
-                ("oteryn:quest-progress/qc/twenty_miles/pile3", -1),
-                ("oteryn:quest-progress/qc/twenty_miles/pile4", -1),
-                ("oteryn:quest-progress/qc/twenty_miles/pile5", -1),
-                ("oteryn:quest-progress/qc/twenty_miles/skulls", 0),
-                ("oteryn:quest-progress/qc/twenty_miles/slabs", 0),
-                ("oteryn:quest-progress/qc/twenty_miles/stage", -1),
-            ],
-        ),
-        (
-            "oteryn:quest.friends_and_traders",
-            [
-                0xce, 0x00, 0xb5, 0xa5, 0xfe, 0x72, 0x64, 0x29, 0xda, 0x79, 0xfa, 0xb7, 0x00, 0x63,
-                0x02, 0x9f, 0x88, 0xc7, 0x34, 0x25, 0xee, 0x3c, 0xff, 0xef, 0x00, 0x50, 0x6e, 0xfb,
-                0xbc, 0x2c, 0xd5, 0x70,
-            ],
-            &[],
-        ),
-        (
-            "oteryn:quest.twenty_miles_beneath_the_sea_quest",
-            [
-                0xe0, 0x2b, 0x51, 0xe2, 0x0a, 0x74, 0xc1, 0x8d, 0x4f, 0x7b, 0xb4, 0x70, 0x53, 0x31,
-                0xd1, 0x54, 0x5f, 0x01, 0x80, 0xf0, 0x70, 0x9b, 0x66, 0x9b, 0xcd, 0xc4, 0x74, 0xe2,
-                0x65, 0x60, 0xcb, 0x3c,
-            ],
-            &[],
-        ),
-    ];
-    PREVIOUS
-}
-
 /// Preserve published definition hashes and absent-track values for changed quests.
-pub(super) fn retain_qc_reward_predecessors(active: &mut QuestStateCatalogue) {
-    for &(quest, hash, defaults) in published_reward_predecessors() {
+pub(super) fn retain_qc_reward_predecessors(
+    active: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    for pin in &super::definition_pins::pins()?.published_rewards {
         if active
-            .definition_hash(quest)
-            .is_some_and(|current| current != hash)
+            .definition_hash(&pin.quest)
+            .is_some_and(|current| current != pin.hash)
         {
-            active.predecessors.entry(quest.into()).or_default().push(
-                super::NpcDefinitionPredecessor {
-                    hash,
-                    defaults: defaults
-                        .iter()
-                        .map(|&(track, value)| (track.into(), value))
-                        .collect(),
-                },
-            );
+            active
+                .predecessors
+                .entry(pin.quest.clone())
+                .or_default()
+                .push(super::NpcDefinitionPredecessor {
+                    hash: pin.hash,
+                    defaults: pin.defaults.clone(),
+                });
         }
     }
+    Ok(())
 }
 
 /// Recover the complete reward definition captured before Citizen NPC activation.
@@ -3971,10 +3573,11 @@ pub(super) fn retain_outfit_reward_predecessor(
     if complete.0 == OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN {
         // The earlier reward projections predate the six donor source actions.
         // The pkq3 completion branches use the same full set of absent values.
+        let source_actions = &super::definition_pins::pins()?.outfit_source_action_tracks;
         let historical_defaults = |defaults: &BTreeMap<String, i64>| {
             defaults
                 .iter()
-                .filter(|(key, _)| !OUTFIT_SOURCE_ACTION_TRACKS.contains(&key.as_str()))
+                .filter(|(key, _)| !source_actions.contains(key))
                 .map(|(key, &value)| (key.clone(), value))
                 .collect()
         };
@@ -4269,13 +3872,14 @@ mod tests {
         let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let catalogue = lowered.catalogue();
-        for &(quest, hash, defaults) in published_reward_predecessors() {
+        for pin in &crate::quest::definition_pins::pins()?.published_rewards {
+            let (quest, hash, defaults) = (pin.quest.as_str(), pin.hash, &pin.defaults);
             assert_ne!(catalogue.definition_hash(quest), Some(hash));
             let legacy = crate::quest::npc_rules::legacy_defaults(catalogue, quest, &hash)
                 .ok_or_else(|| format!("missing published predecessor for {quest}"))?;
             assert_eq!(legacy.len(), defaults.len());
-            for &(track, value) in defaults {
-                assert_eq!(legacy.get(track), Some(&value));
+            for (track, value) in defaults {
+                assert_eq!(legacy.get(track), Some(value));
             }
             assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &[0; 32]).is_none());
         }
@@ -5244,7 +4848,8 @@ mod tests {
             .map_err(|error| format!("{error:?}"))?;
         let catalogue = loaded.catalogue();
         let callbacks = offered_for(catalogue)?;
-        for (quest, hash) in BEFORE_FULL_OUTFIT_REWARDS {
+        let pins = crate::quest::definition_pins::pins()?;
+        for (quest, hash) in crate::quest::definition_pins::borrowed(&pins.full_outfit_rewards) {
             assert_ne!(catalogue.definition_hash(quest), Some(hash));
             assert_eq!(
                 super::super::npc_rules::legacy_defaults(catalogue, quest, &hash),
@@ -6224,7 +5829,8 @@ mod lane_tests {
         let state = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let catalogue = state.catalogue();
-        for (quest, predecessor) in SOURCE_REWARD_PREDECESSORS {
+        let pins = crate::quest::definition_pins::pins()?;
+        for (quest, predecessor) in crate::quest::definition_pins::borrowed(&pins.source_rewards) {
             assert_ne!(catalogue.definition_hash(quest), Some(predecessor));
             assert_eq!(
                 super::super::npc_rules::legacy_defaults(catalogue, quest, &predecessor),

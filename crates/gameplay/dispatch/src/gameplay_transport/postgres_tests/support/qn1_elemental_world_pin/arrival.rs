@@ -149,7 +149,7 @@ pub(super) async fn exercise(
         .ok_or("index")?
         .definition_ref("Item", "oteryn:item.tibia.i7745", "definition-r1")
         .ok_or("charged fire hole")?;
-    for at in oteryn_gameplay_quests::quest::elemental_arrival::RECIPES[1].positions {
+    for at in oteryn_gameplay_quests::quest::elemental_arrival::recipes()[1].positions {
         let pos = crate::map::overlay::TilePos {
             x: at.x,
             y: at.y,

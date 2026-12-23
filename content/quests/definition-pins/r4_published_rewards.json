@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.life_ring_quest",
+      "hash": "5b0344ac4485042b629c57ef07ebf581eaee0012c29cbcfb17da26c225d53192"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "hash": "e426ff3b447613ba254ddb643bd090ce6d795f4f78204ebd4be8acd69d59b790"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "hash": "4c717c70188e8b7ff5019e321749d6481f608c908f96f18d14b63b64ecf976c0"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.newhaven_quest",
+      "hash": "c45b8edf60675336ed780b44aa1be22769f243f64295aab0a815083a70a79e0c"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.newhaven_quest",
+      "hash": "22c3bcf4eb4d7485e3e220484a4c2bae736dc40e76bf7e301493e972213b8ba0"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.tibia_tales",
+      "hash": "8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.authored.top_of_the_city_quest",
+      "hash": "99c3aa00ad9d7de8643ef8f8097439e138da52df576afe3b46672ca0256a3daf",
+      "defaults": {
+        "oteryn:quest-progress/authored/top-of-the-city/assassins": 0
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.koshei_the_deathless_quest",
+      "hash": "7f73c73a296ff0341476e2f970590fb0d2994bd2c86650beafda29309b605887"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.sinatuki_quest",
+      "hash": "d1fabeca86e223f3804fb5809074f7105296aef22d58c79fd8b3b1e87a121423",
+      "defaults": {
+        "oteryn:quest-progress/qc/sinatuki/contribution": 0
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+      "hash": "5b12a2ef58a71accdc1b61967669d20138bef65e363fa65c337c89e93a262dee"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.travora_ticket",
+      "hash": "4b02c16e3715b73fe2b18feeace0e01f5762de7440795d819f613002a5f8eaec"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.brotherhood_outfits_quest",
+      "hash": "4269816e523e2daa58821cadf770d45b98da24e8d149800499f151904dee2905",
+      "defaults": {
+        "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/door": 0
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.sam_s_old_backpack_quest",
+      "hash": "e618fcebed1f65d871a0228c3f508c8fa74abae80f6c162585dda4dcff2e0364"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.factions",
+      "hash": "2bcb10953ae9889273762889d224e7f8f6d2d91fcb100c6a74a033227134c210"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.the_djinn_war_marid_faction",
+      "hash": "78ef32dcb425f48e5d29a4573d01c5c1b5ae7a1b82ec04f29c0b7cf73539db3c",
+      "defaults": {
+        "oteryn:quest-progress/storage/30022": 0
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.treasure_hunt_quest",
+      "hash": "f5961156ebf0439a522a95e07722878867a3263e140c113581db8fa731109f22",
+      "defaults": {
+        "oteryn:quest-progress/m09/treasure/ingots": -1,
+        "oteryn:quest-progress/m09/treasure/telescope": -1
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.fire_fighter_outfits_quest",
+      "hash": "616b48d5b4c3992f3a3dda42715bc2219803746641650acbbc8841a63e4be297"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.giant_smithhammer_quest",
+      "hash": "50bcf5c02dbbbd3a4ac6326dcd43ea563fa96fc8b1ca5d9274d3aa989a04d215"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.glooth_engineer_outfits_quest",
+      "hash": "c2c94f5e18a4ea587c64c1aa098ffa4547cfe4628e7bbe1fc463b2c8c0b254e9"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.goblin_merchant_quest",
+      "hash": "6a7abf586d279cd807c0ebd03967cab2116fc3bb036e72072a9ac1fccf81129b"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "hash": "87b8f1831302ebe98ff5a992ae8a550653054b15cf80a939604666bc3b9d954b"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "hash": "08c3c13a5037239a0a9d19a9b41f8b4ac6846d4569fe74897edbd10bc36a50d2"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.hand_of_the_inquisition_outfits_quest",
+      "hash": "ee6c3e406da9bb800d0f73cd6fe71da5fd8064f3f0e66c3c6133de1e045ed529"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.friends_and_traders",
+      "hash": "0a665893aa6b602883c71bfee786a71e86b2b9d3fdbffedf0ce619f17156d223",
+      "defaults": {
+        "oteryn:quest-progress/quest/u7_8/friends_and_traders/default_start": 0,
+        "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_blessed_stake": 0,
+        "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_blessed_stake_wait_time": 0,
+        "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_mermaid_marina": 0,
+        "oteryn:quest-progress/quest/u7_8/friends_and_traders/the_sweaty_cyclops": 0,
+        "oteryn:quest-progress/questpc7/friends/program": -1,
+        "oteryn:quest-progress/questpc7/friends/steel-uses": 0,
+        "oteryn:quest-progress/questpc7/friends/yarn-uses": 0
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.koshei_the_deathless_quest",
+      "hash": "1a1c543dbe511c3a5654d1385956224b7323243ace53fa5eb142e676361fc420"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.koshei_the_deathless_quest",
+      "hash": "51c43b54b968036f6def0bc1bbb5720f3fcb0f72d5ab1a1c6d5013d5ec058da3",
+      "defaults": {
+        "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1": 0,
+        "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part1": 0,
+        "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part2": 0,
+        "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part3": 0,
+        "oteryn:quest-progress/chosen-source/koshei_the_deathless_quest/s1/visited/koshei_amulet_part4": 0,
+        "oteryn:quest-progress/qnpcfx/koshei/amulet": 0,
+        "oteryn:quest-progress/qnpcfx/koshei/amulet_started_at": 0,
+        "oteryn:quest-progress/quest/u8_1/koshei_the_deathless/koshei_the_deathless_legs/claimed": 0,
+        "oteryn:quest-progress/quest/u8_1/koshei_the_deathless/koshei_the_deathless_platinum/claimed": 0
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+      "hash": "955724dfc1c9b0392d23eaa22a2b771f739e367e9b7a07f2a7d75e524bfe3f3c",
+      "defaults": {
+        "oteryn:quest-progress/qc/twenty_miles/access_birthing": -1,
+        "oteryn:quest-progress/qc/twenty_miles/access_sunken_city": -1,
+        "oteryn:quest-progress/qc/twenty_miles/access_west": -1,
+        "oteryn:quest-progress/qc/twenty_miles/pile1": -1,
+        "oteryn:quest-progress/qc/twenty_miles/pile2": -1,
+        "oteryn:quest-progress/qc/twenty_miles/pile3": -1,
+        "oteryn:quest-progress/qc/twenty_miles/pile4": -1,
+        "oteryn:quest-progress/qc/twenty_miles/pile5": -1,
+        "oteryn:quest-progress/qc/twenty_miles/skulls": 0,
+        "oteryn:quest-progress/qc/twenty_miles/slabs": 0,
+        "oteryn:quest-progress/qc/twenty_miles/stage": -1
+      }
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.friends_and_traders",
+      "hash": "ce00b5a5fe726429da79fab70063029f88c73425ee3cffef00506efbbc2cd570"
+    },
+    {
+      "kind": "published_reward",
+      "quest": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+      "hash": "e02b51e20a74c18d4f7bb4705331d1545f0180f0709b669bcdc474e26560cb3c"
+    }
+  ]
+}

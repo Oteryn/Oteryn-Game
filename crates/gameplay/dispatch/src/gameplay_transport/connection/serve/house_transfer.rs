@@ -138,6 +138,8 @@ pub(super) struct Join<'a> {
     pub(super) require_session_binding: bool,
     pub(super) deadline: Option<tokio::time::Instant>,
     pub(super) repaired_io: Option<spell_repair::RepairedIo>,
+    /// Last probe sent on this socket, kept current for the scope that follows.
+    pub(super) last_probe: &'a mut u64,
 }
 
 async fn emit_party_notices<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
@@ -217,6 +219,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         require_session_binding,
         deadline: join_deadline,
         repaired_io,
+        last_probe,
     } = join;
     let generation = admitted.continuity.connection_generation;
     let selected = admitted.continuity.selected_capabilities;
@@ -359,7 +362,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             policy.interval,
         );
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        (FrameReader::default(), Liveness::new(policy), cadence)
+        (
+            FrameReader::default(),
+            Liveness::after(policy, *last_probe),
+            cadence,
+        )
     });
     let mut queue = house_hireling::step::Queue::with_frames(frames)
         .bound_to(admitted, require_session_binding);
@@ -520,6 +527,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     let probe = liveness
                         .tick()
                         .map_err(|_| ServeEnd::ControlLost("house_transfer"))?;
+                    *last_probe = probe;
                     let frame = encode_liveness_probe(generation, probe)
                         .map_err(|_| ServeEnd::Disconnected)?;
                     write_frame(stream, &frame)

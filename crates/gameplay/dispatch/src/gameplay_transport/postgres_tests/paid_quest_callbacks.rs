@@ -10,7 +10,7 @@ fn desert_dungeon_shutdown_drains_paid_rite_before_position_save() -> TestResult
 #[test]
 fn l6_tomb_carried_debit_settles_before_control_loss() -> TestResult {
     run(|| {
-        let recipe = carried_step::RECIPES
+        let recipe = carried_step::recipes()
             .iter()
             .find(|recipe| recipe.unique == 3950)
             .ok_or("source Tomb forcefield recipe")?;

@@ -56,9 +56,7 @@ impl NativeRule {
         match self {
             Self::BarbarianMead => barbarian_mead::NATIVE_TRACKS.to_vec(),
             Self::SeaSerpentTelescope => sea_serpent::TRACKS.to_vec(),
-            Self::LionTrial { trial: 0 } => super::lions_rock::TRACKS[0].to_vec(),
-            Self::LionTrial { trial: 1 } => super::lions_rock::TRACKS[1].to_vec(),
-            Self::LionTrial { .. } => super::lions_rock::TRACKS[2].to_vec(),
+            Self::LionTrial { trial } => super::lions_rock::tracks(trial),
             Self::CultsSymbol { .. } => vec![
                 cults_of_tibia::MISSION,
                 cults_of_tibia::TEMP,

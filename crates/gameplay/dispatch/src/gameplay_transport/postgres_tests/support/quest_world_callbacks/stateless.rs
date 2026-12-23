@@ -124,7 +124,7 @@ pub(super) async fn exercise(
             },
         ),
     );
-    let reply = if oteryn_gameplay_quests::quest::carried_step::RECIPES.iter()
+    let reply = if oteryn_gameplay_quests::quest::carried_step::recipes().iter()
         .any(|recipe| recipe.unique == callback.selector.unique.unwrap_or_default()) {
         super::while_blocked(owner, h, "LOCK game_carried_step_receipts IN SHARE MODE", command).await?
     } else { command.await? };

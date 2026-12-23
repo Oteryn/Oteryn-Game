@@ -22,6 +22,9 @@ struct Row {
     /// The published Quest had no death objective.
     #[serde(default, deserialize_with = "present")]
     before_death_objective: Option<BeforeDeathObjective>,
+    /// What the staging definition of the Quest did not have before its binding.
+    #[serde(default, deserialize_with = "present")]
+    before_quest_binding: Option<BeforeQuestBinding>,
 }
 
 /// Without a route, a binding drops every earlier definition of its Quest.
@@ -52,6 +55,19 @@ pub(super) struct BeforeDeathObjective {
     pub(super) had_claim_set: bool,
 }
 
+/// The added track and writers. The rest of the current definition is the earlier one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BeforeQuestBinding {
+    #[serde(default, deserialize_with = "present")]
+    pub(super) track: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub(super) world_callback: Option<String>,
+    /// Reward callbacks; their value markers are left out with them.
+    #[serde(default)]
+    pub(super) rewards: Vec<String>,
+}
+
 /// Rows by Quest, each with the name of its file.
 type Rows<'a> = BTreeMap<String, (&'a str, Row)>;
 
@@ -65,6 +81,7 @@ fn parse<'a>(documents: &[(&'a str, &str)]) -> Result<Rows<'a>, String> {
         if row.binding.is_none()
             && !row.rules_without_completion
             && row.before_death_objective.is_none()
+            && row.before_quest_binding.is_none()
         {
             return refuse("predecessor row without a form:");
         }
@@ -79,6 +96,20 @@ fn parse<'a>(documents: &[(&'a str, &str)]) -> Result<Rows<'a>, String> {
                 || !keys.into_iter().all(|key| valid_quest_key(key))
             {
                 return refuse("invalid or repeated addition of");
+            }
+        }
+        if let Some(before) = &row.before_quest_binding {
+            let keys: Vec<_> = before
+                .track
+                .iter()
+                .chain(&before.world_callback)
+                .chain(&before.rewards)
+                .collect();
+            if keys.is_empty()
+                || keys.iter().collect::<BTreeSet<_>>().len() != keys.len()
+                || !keys.into_iter().all(|key| valid_quest_key(key))
+            {
+                return refuse("empty, invalid or repeated binding addition of");
             }
         }
         if rows.contains_key(&row.quest) {
@@ -126,6 +157,14 @@ pub(super) fn before_death_objectives()
     }))
 }
 
+/// Quest and binding additions.
+pub(super) fn before_quest_bindings()
+-> Result<impl Iterator<Item = (&'static str, &'static BeforeQuestBinding)>, String> {
+    Ok(rows()?
+        .iter()
+        .filter_map(|(quest, (_, row))| Some((quest.as_str(), row.before_quest_binding.as_ref()?))))
+}
+
 /// Every row names a known Quest, and a binding, stage, track or transition that it has.
 pub(super) fn verify(catalogue: &QuestStateCatalogue) -> Result<(), String> {
     verify_rows(rows()?, catalogue)
@@ -161,6 +200,23 @@ fn verify_rows(rows: &Rows<'_>, catalogue: &QuestStateCatalogue) -> Result<(), S
                 }
             }
             for key in &before.transitions {
+                if catalogue
+                    .transition(key)
+                    .is_none_or(|transition| transition.quest != *quest)
+                {
+                    return Err(format!("{name}: unknown transition {key} of {quest}"));
+                }
+            }
+        }
+        if let Some(before) = &row.before_quest_binding {
+            if let Some(key) = &before.track
+                && catalogue
+                    .track(key)
+                    .is_none_or(|track| track.quest != *quest)
+            {
+                return Err(format!("{name}: unknown track {key} of {quest}"));
+            }
+            for key in before.world_callback.iter().chain(&before.rewards) {
                 if catalogue
                     .transition(key)
                     .is_none_or(|transition| transition.quest != *quest)

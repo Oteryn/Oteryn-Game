@@ -190,6 +190,8 @@ authorised.
 
 ## Validation
 
+- Remaining tables to JSON, fail-closed loaders, boot checks and the shields' off-hand
+  group: read and script-compared only, not compiled before CI.
 - Step 3 on `6fca718783`: format, check and Clippy (`-D warnings`, every PostgreSQL shard
   mounted) pass. Both pilot documents play through on PostgreSQL, the second login included.
   Four wrong copies (item, end track, missing `at`, track after a refused talk) each fail with
@@ -208,7 +210,7 @@ authorised.
   and `dispatch`: each takes its rows from the entry files or compares only named rows.
   `quest-journey-coverage.md` must be generated again for a new Quest.
 - `banner_survey_room.py`, its test and `quest-journey-coverage.md` follow the renamed
-  files. The coverage test was already red on the base.
+  files.
 - `test_reward_greeting_ownership.py` and `s06_population.py` read the Rust lists and now
   also read the entry files, and refuse a name that the packer refuses. The output of
   `s06_population.py` is the same either way, but its committed manifest is stale on the

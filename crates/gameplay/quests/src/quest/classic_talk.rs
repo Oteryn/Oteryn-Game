@@ -2,7 +2,9 @@
 //! Sources: data-global/npc/{mr_morris,woblin,jerom,rottin_wood,the_queen_of_the_banshees}.lua;
 //! every reply key is its npcHandler:say line in the pinned source.
 //! Shared item exchanges and the final Queen teleport are explicitly deferred by ANSWER6589521017.
-use std::collections::BTreeMap;
+use crate::r4_entries::{R4_CLASSIC_TALK, parse_rows};
+use serde::Deserialize;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 pub const MORRIS: &str = "oteryn:npc.mr_morris";
 pub const WOBLIN: &str = "oteryn:npc.woblin";
@@ -221,6 +223,88 @@ pub fn choose(
     }
 }
 
+/// A `yes` topic of Morris and, when it also has one, its kill task.
+#[derive(Clone, Copy)]
+struct MorrisRow {
+    topic: u8,
+    line: &'static str,
+    transition: &'static str,
+    hunt: Option<Hunt>,
+}
+
+#[derive(Clone, Copy)]
+struct Hunt {
+    word: &'static str,
+    active: &'static str,
+    count: &'static str,
+    offer: &'static str,
+    unfinished: &'static str,
+}
+
+/// One row of `content/quests/classic-talk`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    topic: u8,
+    line: String,
+    transition: String,
+    #[serde(default)]
+    hunt: Option<HuntRow>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HuntRow {
+    word: String,
+    active: String,
+    count: String,
+    offer: String,
+    unfinished: String,
+}
+
+// The rows live as long as the process: each text is kept once.
+fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+fn parse(documents: &[(&str, &str)]) -> Result<Vec<MorrisRow>, String> {
+    let mut rows: Vec<MorrisRow> = Vec::new();
+    for (name, row) in parse_rows::<Row>(documents)? {
+        if rows.iter().any(|known| known.topic == row.topic) {
+            return Err(format!("{name}: duplicate Morris topic {}", row.topic));
+        }
+        rows.push(MorrisRow {
+            topic: row.topic,
+            line: leak(row.line),
+            transition: leak(row.transition),
+            hunt: row.hunt.map(|hunt| Hunt {
+                word: leak(hunt.word),
+                active: leak(hunt.active),
+                count: leak(hunt.count),
+                offer: leak(hunt.offer),
+                unfinished: leak(hunt.unfinished),
+            }),
+        });
+    }
+    Ok(rows)
+}
+
+static MORRIS_ROWS: LazyLock<Result<Vec<MorrisRow>, String>> =
+    LazyLock::new(|| parse(R4_CLASSIC_TALK));
+
+/// The dialogue cannot report an invalid document, so the loader refuses it first.
+pub(super) fn check() -> Result<(), String> {
+    MORRIS_ROWS.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+fn morris_table() -> &'static [MorrisRow] {
+    MORRIS_ROWS.as_ref().map_or(&[], Vec::as_slice)
+}
+
+fn morris_row(topic: u8) -> Option<&'static MorrisRow> {
+    morris_table().iter().find(|row| row.topic == topic)
+}
+
 fn morris(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> Option<Choice> {
     // mr_morris.lua:77-151: branch precedence is amulet, log book, herbs, key, yes.
     for (word, track, number, line) in [
@@ -255,66 +339,21 @@ fn morris(text: &str, topic: Option<Topic>, tracks: &BTreeMap<String, i64>) -> O
         if number == 5 {
             return Some(deferred(topic));
         }
-        let (line, transition) = match number {
-            1 => (
-                "line-154",
-                "oteryn:quest-transition/classic/dawnport/start-the-lost-amulet",
-            ),
-            2 => (
-                "line-164",
-                "oteryn:quest-transition/classic/dawnport/start-logbook",
-            ),
-            3 => (
-                "line-173",
-                "oteryn:quest-transition/classic/dawnport/start-the-rare-herb",
-            ),
-            4 => (
-                "line-184",
-                "oteryn:quest-transition/classic/dawnport/start-the-dorm-key",
-            ),
-            6 => (
-                "line-194",
-                "oteryn:quest-transition/classic/dawnport/start-morrisk-troll",
-            ),
-            7 => (
-                "line-204",
-                "oteryn:quest-transition/classic/dawnport/start-morris-goblin",
-            ),
-            8 => (
-                "line-214",
-                "oteryn:quest-transition/classic/dawnport/start-morris-minos",
-            ),
-            _ => return None,
-        };
-        return Some(choice(None, line, Some(transition)));
+        let row = morris_row(number)?;
+        return Some(choice(None, row.line, Some(row.transition)));
     }
     // mr_morris.lua:226-281: qualification and cap are independent of reward delivery.
-    for (word, active, count, number, offer, unfinished) in [
-        (
-            "trolls",
-            "morrisk_troll",
-            "morris_troll_count",
-            6,
-            "line-228",
-            "line-241",
-        ),
-        (
-            "goblins",
-            "morris_goblin",
-            "morris_goblin_count",
-            7,
-            "line-246",
-            "line-259",
-        ),
-        (
-            "minotaur",
-            "morris_minos",
-            "morris_minos_count",
-            8,
-            "line-264",
-            "line-277",
-        ),
-    ] {
+    for (number, hunt) in morris_table()
+        .iter()
+        .filter_map(|row| Some((row.topic, row.hunt?)))
+    {
+        let Hunt {
+            word,
+            active,
+            count,
+            offer,
+            unfinished,
+        } = hunt;
         if !contains(text, word) {
             continue;
         }

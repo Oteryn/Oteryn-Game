@@ -172,6 +172,7 @@ impl JoinPath {
                         require_session_binding: false,
                         deadline: Some(deadline),
                         repaired_io: None,
+                        last_probe: &mut 0,
                     },
                 ))
                 .await

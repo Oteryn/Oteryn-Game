@@ -1,0 +1,225 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "overlord_altar",
+      "key": "oteryn:item-arrival/elemental_spheres/energy_overlord",
+      "altar": 7738,
+      "corpse": 8139,
+      "charged": 2126,
+      "creature": "oteryn:creature.energy_overlord",
+      "spawn": {
+        "x": 33095,
+        "y": 32194,
+        "floor": -13
+      },
+      "positions": [
+        {
+          "x": 33094,
+          "y": 32189,
+          "floor": -13
+        },
+        {
+          "x": 33097,
+          "y": 32189,
+          "floor": -13
+        },
+        {
+          "x": 33099,
+          "y": 32191,
+          "floor": -13
+        },
+        {
+          "x": 33099,
+          "y": 32194,
+          "floor": -13
+        },
+        {
+          "x": 33097,
+          "y": 32196,
+          "floor": -13
+        },
+        {
+          "x": 33094,
+          "y": 32196,
+          "floor": -13
+        },
+        {
+          "x": 33092,
+          "y": 32194,
+          "floor": -13
+        },
+        {
+          "x": 33092,
+          "y": 32191,
+          "floor": -13
+        }
+      ]
+    },
+    {
+      "kind": "overlord_altar",
+      "key": "oteryn:item-arrival/elemental_spheres/fire_overlord",
+      "altar": 7739,
+      "corpse": 8141,
+      "charged": 7745,
+      "creature": "oteryn:creature.fire_overlord",
+      "spawn": {
+        "x": 33199,
+        "y": 32103,
+        "floor": -13
+      },
+      "positions": [
+        {
+          "x": 33198,
+          "y": 32102,
+          "floor": -13
+        },
+        {
+          "x": 33201,
+          "y": 32102,
+          "floor": -13
+        },
+        {
+          "x": 33203,
+          "y": 32104,
+          "floor": -13
+        },
+        {
+          "x": 33203,
+          "y": 32107,
+          "floor": -13
+        },
+        {
+          "x": 33201,
+          "y": 32109,
+          "floor": -13
+        },
+        {
+          "x": 33198,
+          "y": 32109,
+          "floor": -13
+        },
+        {
+          "x": 33196,
+          "y": 32107,
+          "floor": -13
+        },
+        {
+          "x": 33196,
+          "y": 32104,
+          "floor": -13
+        }
+      ]
+    },
+    {
+      "kind": "overlord_altar",
+      "key": "oteryn:item-arrival/elemental_spheres/ice_overlord",
+      "altar": 7740,
+      "corpse": 8140,
+      "charged": 7744,
+      "creature": "oteryn:creature.ice_overlord",
+      "spawn": {
+        "x": 33286,
+        "y": 32102,
+        "floor": -13
+      },
+      "positions": [
+        {
+          "x": 33285,
+          "y": 32097,
+          "floor": -13
+        },
+        {
+          "x": 33288,
+          "y": 32097,
+          "floor": -13
+        },
+        {
+          "x": 33290,
+          "y": 32099,
+          "floor": -13
+        },
+        {
+          "x": 33290,
+          "y": 32102,
+          "floor": -13
+        },
+        {
+          "x": 33288,
+          "y": 32104,
+          "floor": -13
+        },
+        {
+          "x": 33285,
+          "y": 32104,
+          "floor": -13
+        },
+        {
+          "x": 33283,
+          "y": 32102,
+          "floor": -13
+        },
+        {
+          "x": 33283,
+          "y": 32099,
+          "floor": -13
+        }
+      ]
+    },
+    {
+      "kind": "overlord_altar",
+      "key": "oteryn:item-arrival/elemental_spheres/earth_overlord",
+      "altar": 7748,
+      "corpse": 8106,
+      "charged": 7746,
+      "creature": "oteryn:creature.earth_overlord",
+      "spawn": {
+        "x": 33347,
+        "y": 32208,
+        "floor": -13
+      },
+      "positions": [
+        {
+          "x": 33346,
+          "y": 32203,
+          "floor": -13
+        },
+        {
+          "x": 33349,
+          "y": 32203,
+          "floor": -13
+        },
+        {
+          "x": 33351,
+          "y": 32205,
+          "floor": -13
+        },
+        {
+          "x": 33351,
+          "y": 32208,
+          "floor": -13
+        },
+        {
+          "x": 33349,
+          "y": 32210,
+          "floor": -13
+        },
+        {
+          "x": 33346,
+          "y": 32210,
+          "floor": -13
+        },
+        {
+          "x": 33344,
+          "y": 32208,
+          "floor": -13
+        },
+        {
+          "x": 33344,
+          "y": 32205,
+          "floor": -13
+        }
+      ]
+    }
+  ]
+}

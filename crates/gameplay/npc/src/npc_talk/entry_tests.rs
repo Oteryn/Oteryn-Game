@@ -235,6 +235,13 @@ fn an_invalid_document_fails_the_boot_binding_with_its_file_name() -> Result<(),
     Ok(())
 }
 
+#[test]
+fn embedded_talk_documents_pass_the_boot_check() {
+    assert_eq!(check_documents(), Ok(()));
+    assert!(event_offers("{").is_none());
+    assert!(world_change_journals::npc_keys("{").is_none());
+}
+
 /// The Quest crate checks that the boot admits a contact for each entry greeting
 /// (`every_entry_greeting_has_a_contact`), because only it can see all of them.
 #[test]
