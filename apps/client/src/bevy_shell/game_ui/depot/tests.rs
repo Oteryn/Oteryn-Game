@@ -507,12 +507,14 @@ fn a_rebuild_keeps_the_typed_town_and_the_scroll_offsets() -> TestResult {
     app.world_mut()
         .entity_mut(field)
         .insert(EditableText::new("4"));
+    let mut areas = 0;
     for mut scroll in app
         .world_mut()
         .query_filtered::<&mut ScrollPosition, With<bevy::ui_widgets::ScrollArea>>()
         .iter_mut(app.world_mut())
     {
         scroll.0.y = 12.;
+        areas += 1;
     }
     // Not box 17: "Previous" on its first page is a disabled button with the same request.
     click(
@@ -536,6 +538,7 @@ fn a_rebuild_keeps_the_typed_town_and_the_scroll_offsets() -> TestResult {
         .iter(app.world())
         .map(|scroll| scroll.0.y)
         .collect();
-    assert_eq!(offsets, [12.; 3]);
+    assert!(areas >= 3, "the dialog has its lists");
+    assert_eq!(offsets, vec![12.; areas]);
     Ok(())
 }

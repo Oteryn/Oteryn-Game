@@ -658,9 +658,11 @@ fn bound_spell(
 }
 #[test]
 fn a_release_over_a_panel_does_not_leave_the_mouse_in_the_next_chord() -> TestResult {
-    let mut f = fixture_with(1., false, false, bound_spell)?;
+    // The right click loots: a context menu would block the key.
+    let mut f = fixture_with(1., false, true, bound_spell)?;
     mouse(&mut f.app, Vec2::splat(64.));
     f.app.update();
+    assert!(!f.app.world().non_send::<HostOwner>().modal_active());
     mouse_over_panel(&mut f)?;
     f.app.world_mut().write_message(RawWinitWindowEvent {
         window_id: WindowId::dummy(),
