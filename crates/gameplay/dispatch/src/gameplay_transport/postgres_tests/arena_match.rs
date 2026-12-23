@@ -1056,6 +1056,17 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
             .disposition,
             D::AlreadyClaimed
         );
+        // Crystal bd77467: one chest prize per difficulty, so the present is closed too.
+        let present = command(
+            &owner,
+            &mut admitted,
+            A::ClaimReward { rank: 1, category: 1, choice: 1 },
+        )
+        .await?;
+        assert_eq!(present.disposition, D::AlreadyClaimed, "{present:?}");
+        assert_eq!(present.state.claimed_masks[0], 4);
+        let chest_prizes:i64=sqlx::query_scalar("SELECT count(*) FROM game_reward_claims WHERE claim_production_key LIKE 'oteryn:reward.svargrond-arena.1.%'").fetch_one(&harness.pool).await?;
+        assert_eq!(chest_prizes, 1);
         let rewards:i64=sqlx::query_scalar("SELECT count(*) FROM game_reward_claims WHERE claim_production_key='oteryn:reward.svargrond-arena.1.3'").fetch_one(&harness.pool).await?;
         assert_eq!(rewards, 1);
         let items:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i7392' AND lifecycle=1").fetch_one(&harness.pool).await?;

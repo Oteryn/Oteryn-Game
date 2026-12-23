@@ -108,6 +108,46 @@ pub fn reward(rank: u8, category: u8, choice: u8) -> Option<Reward> {
     })
 }
 
+/// Claim-mask bits of the three reward-room chest prizes (categories 1..=3): a difficulty gives
+/// one of them (Crystal bd77467 `data-global/scripts/actions/system/quest_reward_common.lua:
+/// 268-298`). The trophy (category 4) is separate.
+const CHEST_PRIZES: u8 = 0b0111;
+
+/// Whether `category` (1..=4) of a difficulty with claim mask `claimed` can no longer be claimed.
+/// A mask written before the one-prize rule can hold several chest bits and stays closed.
+pub fn claim_closed(claimed: u8, category: u8) -> bool {
+    let bit = 1 << (category - 1);
+    let closes = if bit & CHEST_PRIZES != 0 {
+        CHEST_PRIZES
+    } else {
+        bit
+    };
+    claimed & closes != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::claim_closed;
+
+    #[test]
+    fn one_chest_prize_per_difficulty_and_a_separate_trophy() {
+        for claimed in 0..16_u8 {
+            for category in 1..=3 {
+                assert_eq!(
+                    claim_closed(claimed, category),
+                    claimed & 0b0111 != 0,
+                    "mask {claimed} category {category}"
+                );
+            }
+            assert_eq!(
+                claim_closed(claimed, 4),
+                claimed & 0b1000 != 0,
+                "mask {claimed} trophy"
+            );
+        }
+    }
+}
+
 pub fn claim_key(rank: u8, category: u8) -> String {
     format!("oteryn:reward.svargrond-arena.{rank}.{category}")
 }

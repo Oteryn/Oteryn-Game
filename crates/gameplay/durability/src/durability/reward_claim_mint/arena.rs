@@ -67,7 +67,7 @@ impl DurabilityRoot {
             let state=arena::load_state(&mut tx,gameplay).await?;
             let masks=arena::claimed_masks(&mut tx,gameplay).await?;
             let refusal=if state.completed<rank || state.phase!=3 {Some(D::WrongState)}
-                else if masks[usize::from(rank-1)]&(1<<(category-1))!=0 {Some(D::AlreadyClaimed)} else {None};
+                else if arena::donor::claim_closed(masks[usize::from(rank-1)],category) {Some(D::AlreadyClaimed)} else {None};
             if let Some(disposition)=refusal {
                 let bytes=finish(&mut tx,gameplay,&request,&payload,&state,disposition).await?;
                 tx.commit(deadline).await?;return Ok(Ok(bytes));
