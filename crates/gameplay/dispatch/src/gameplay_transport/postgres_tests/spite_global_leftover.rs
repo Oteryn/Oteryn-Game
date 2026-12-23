@@ -197,10 +197,10 @@ async fn drive(
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     now_us: u64,
 ) -> TestResult<bool> {
-    Ok(owner
+    owner
         .drive_spite_global_due(permit, now_us)
         .await
-        .map_err(debug)?)
+        .map_err(debug)
 }
 
 fn next_due(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<u64> {
