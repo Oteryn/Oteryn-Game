@@ -3086,13 +3086,19 @@ impl IssuedSemanticPass {
             } else {
                 read.await
             };
-            (result, HOLDER_USE.with(std::cell::Cell::get))
+            Ok((result, HOLDER_USE.with(std::cell::Cell::get)))
         });
+        #[cfg(any(test, feature = "test-support"))]
+        let (read, stall) = carry_commit_faults(read);
         let read = match holder_trace() {
             Some(trace) => runtime.spawn(HOLDER_TRACE.scope(trace, read)),
             None => runtime.spawn(read),
         };
-        let (result, used) = read.await.map_err(|_| DurabilityError::Unavailable)?;
+        let (result, used) = await_root_task(read).await?;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(Some(stall)) = stall.lock().map(|mut stall| stall.take()) {
+            let _ = STALL_COMMIT_RESPONSE.try_with(|caller| caller.set(stall));
+        }
         // The caller counted the checkout; its attempt also needs how the pass ended.
         update_holder_use(|attempt| {
             attempt.commits = attempt.commits.saturating_add(used.commits);
@@ -3741,6 +3747,42 @@ pub async fn with_commit_transport_loss<F: Future>(
     operation: F,
 ) -> F::Output {
     LOSE_COMMIT_TRANSPORT.scope(armed, operation).await
+}
+
+/// Takes the caller's armed COMMIT faults into a read that runs as its own task. The slot holds
+/// the state of the stall when the read ended, for the caller's own report.
+#[cfg(any(test, feature = "test-support"))]
+fn carry_commit_faults<F: Future>(
+    read: F,
+) -> (
+    impl Future<Output = F::Output>,
+    Arc<std::sync::Mutex<Option<CommitStall>>>,
+) {
+    let lose = LOSE_COMMIT_TRANSPORT.try_with(Arc::clone).ok();
+    let stall = STALL_COMMIT_RESPONSE.try_with(std::cell::Cell::get).ok();
+    let ended = Arc::new(std::sync::Mutex::new(None));
+    let slot = Arc::clone(&ended);
+    let carried = async move {
+        let read = async move {
+            let Some(stall) = stall else {
+                return read.await;
+            };
+            STALL_COMMIT_RESPONSE
+                .scope(std::cell::Cell::new(stall), async move {
+                    let output = read.await;
+                    if let Ok(mut ended) = slot.lock() {
+                        *ended = Some(STALL_COMMIT_RESPONSE.with(std::cell::Cell::get));
+                    }
+                    output
+                })
+                .await
+        };
+        match lose {
+            Some(armed) => LOSE_COMMIT_TRANSPORT.scope(armed, read).await,
+            None => read.await,
+        }
+    };
+    (carried, ended)
 }
 
 async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {

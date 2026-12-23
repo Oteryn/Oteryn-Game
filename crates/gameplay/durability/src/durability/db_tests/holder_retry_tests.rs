@@ -1406,6 +1406,38 @@ fn a_read_returns_the_holder_while_its_caller_is_busy() -> TestResult {
     })
 }
 
+/// The House entry cases lose the connection inside a read. Its own task must still see that.
+#[test]
+fn a_read_as_its_own_task_meets_the_callers_commit_faults() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("read_as_task_faults").await?;
+        let root = ready_root(&url).await?;
+        let read = async || {
+            root.try_issue_semantic_pass()?
+                .run_read_as_task(|holder, deadline| {
+                    Box::pin(async move {
+                        let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                        super::commit_semantic_read(tx, deadline).await
+                    })
+                })
+                .await
+        };
+        let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let lost =
+            super::with_commit_transport_loss(std::sync::Arc::clone(&armed), read()).await;
+        assert!(lost.is_err(), "the read ended although its connection was lost");
+        assert!(!armed.load(std::sync::atomic::Ordering::Acquire));
+        root.maintain_ready_once().await?;
+        let (stalled, reached) = super::with_stalled_commit_response(read()).await;
+        assert!(stalled.is_err());
+        assert!(reached, "the caller does not learn that its read stalled");
+        root.maintain_ready_once().await?;
+        read().await?;
+        eprintln!("HOLDER_PG read_as_task_faults");
+        database.cleanup(&root.pool).await
+    })
+}
+
 // Design 4.3: a write whose answer was lost may have committed. A read on another connection
 // must not show the state before it, so reads stop until the holder is replaced.
 #[test]
