@@ -64,6 +64,21 @@ class SweepEquipmentRequirements(unittest.TestCase):
         ]}
         self.assertEqual(weapons.complete(selected, facts), selected)
 
+    def test_off_hand_group_covers_shields_and_spellbooks_but_no_quiver(self):
+        records = []
+        for key in ('content/items/definitions/spell-native-profiles.json',
+                    'content/items/definitions/starting-loadout-profiles.json'):
+            records += json.loads((weapons.ROOT / key).read_bytes())['records']
+        before = copy.deepcopy(records)
+        weapons.apply_off_hand_group(records)
+        self.assertEqual(records, before)
+        by_id = {int(r['production_definition']['production_key'].rsplit('.i', 1)[1]): r for r in records}
+        for item, expected in [(i, [weapons.OFF_HAND_GROUP]) for i in (3412, 8077, 34099, 21400, 39152)] + [
+                (i, []) for i in (35524, 39150, 45644)]:
+            patterns = by_id[item]['semantics']['equipment']['value']['patterns']['value']
+            shield = [p for p in patterns if p['primary_slot']['value'] == 'SHIELD']
+            self.assertEqual(shield[0]['mutually_exclusive_groups']['value'], expected, item)
+
 
 if __name__ == '__main__':
     unittest.main()
