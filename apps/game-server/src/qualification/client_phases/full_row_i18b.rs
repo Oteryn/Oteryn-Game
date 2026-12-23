@@ -568,21 +568,35 @@ async fn refuse_field_move(
         target: look::ItemLookTarget::Item(entry.handle),
     })
     .map_err(|error| format!("refusal Look request: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            look::ITEM_LOOK_CAPABILITY_ID.ok_or("Look capability absent")?,
-            look::ITEM_LOOK_COMMAND_ID.ok_or("Look command absent")?,
-            &payload,
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted
-        || !matches!(
-            look::decode_item_look_result(&reply.payload),
-            Ok(look::ItemLookResult::Text(_))
-        )
-    {
-        return Err(format!("refusal Look barrier failed: {:?}", reply.status).into());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                look::ITEM_LOOK_CAPABILITY_ID.ok_or("Look capability absent")?,
+                look::ITEM_LOOK_COMMAND_ID.ok_or("Look command absent")?,
+                &payload,
+            )
+            .await?;
+        let result = look::decode_item_look_result(&reply.payload);
+        if reply.status == CommandStatus::Accepted
+            && matches!(result, Ok(look::ItemLookResult::Text(_)))
+        {
+            break;
+        }
+        // LOOK answers NotAvailable while the durability holder is busy (item_look.rs).
+        let busy = matches!(
+            result,
+            Ok(look::ItemLookResult::Refused(
+                look::ItemLookRefusal::NotAvailable
+            ))
+        );
+        if !busy || tokio::time::Instant::now() >= deadline {
+            return Err(
+                format!("refusal Look barrier failed: {:?} {result:?}", reply.status).into(),
+            );
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
     }
     before.verify(&RefusalState::read(client)?, client.take_events())
 }

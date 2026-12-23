@@ -134,26 +134,36 @@ async fn look_at_output(client: &mut DevClientSession, handle: ItemHandle) -> Te
         selection,
     )
     .map_err(|error| format!("recipe output LOOK encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wire::ITEM_LOOK_CAPABILITY_ID.ok_or("LOOK capability absent")?,
-            wire::ITEM_LOOK_COMMAND_ID.ok_or("LOOK command absent")?,
-            &payload,
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "recipe output LOOK refused;command_type={};status={:?};payload_len={};payload={}",
-            wire::ITEM_LOOK_COMMAND_ID.ok_or("LOOK command absent")?,
-            reply.status,
-            reply.payload.len(),
-            super::client_row_i17::hex(&reply.payload)
-        )
-        .into());
-    }
-    let result = wire::decode_item_look_result_for(&reply.payload, selection)
-        .map_err(|error| format!("recipe output LOOK decode: {error:?}"))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let result = loop {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                wire::ITEM_LOOK_CAPABILITY_ID.ok_or("LOOK capability absent")?,
+                wire::ITEM_LOOK_COMMAND_ID.ok_or("LOOK command absent")?,
+                &payload,
+            )
+            .await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(format!(
+                "recipe output LOOK refused;command_type={};status={:?};payload_len={};payload={}",
+                wire::ITEM_LOOK_COMMAND_ID.ok_or("LOOK command absent")?,
+                reply.status,
+                reply.payload.len(),
+                super::client_row_i17::hex(&reply.payload)
+            )
+            .into());
+        }
+        let result = wire::decode_item_look_result_for(&reply.payload, selection)
+            .map_err(|error| format!("recipe output LOOK decode: {error:?}"))?;
+        // LOOK answers NotAvailable while the durability holder is busy (item_look.rs).
+        if result != wire::ItemLookResult::Refused(wire::ItemLookRefusal::NotAvailable)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break result;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if !matches!(result, wire::ItemLookResult::Text(_)) {
         return Err(format!("recipe output LOOK observed={result:?}").into());
     }
