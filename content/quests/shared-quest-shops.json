@@ -2929,7 +2929,7 @@
         {
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i10212",
+            "key": "oteryn:item.tibia.i10216",
             "revision": "definition-r1"
           },
           "direction": "SellToPlayer",
@@ -2947,7 +2947,7 @@
         {
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i10286",
+            "key": "oteryn:item.tibia.i10288",
             "revision": "definition-r1"
           },
           "direction": "SellToPlayer",

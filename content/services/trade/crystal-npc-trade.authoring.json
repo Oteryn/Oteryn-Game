@@ -315,6 +315,14 @@
       ]
     },
     {
+      "npc": "cael",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd; the donor names the kits but gives the ids of the built furniture; the client capture item-cyclopedia-capture-1 has the kits as 10216 and 10288",
+      "offers": [
+        {"item": 10216, "direction": "SellToPlayer", "unit_price": 2500, "line": 34, "replaces_item": 10212},
+        {"item": 10288, "direction": "SellToPlayer", "unit_price": 5000, "line": 35, "replaces_item": 10286}
+      ]
+    },
+    {
       "npc": "blind_orc",
       "source": "tibiawiki:Studded Helmet:npcprice 63, buyfrom Blind Orc",
       "offers": [
