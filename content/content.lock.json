@@ -47,7 +47,7 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "283e31b40e90d011c3b69928d7c136a5a39f0bdd",
+    "declarations": "e3dd988660b379883aef98b7a3f80ef4333d2d8f",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
     "imports": "f2d8e4abad49c261e6bee1c554bdc39b2ece5d64",
     "reference": "d3081898608da1da1b2bd33f869164dadd64aaf3",
@@ -124,7 +124,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/abilities/items"
           },
-          "sha256": "28e18573157f48097c2f92dab6ea30cea79ef128d88c6921c8db3432300604fa"
+          "sha256": "7ba8b708baeaf7365f7c134383f6a6d76d9a13bc18291f42b168afc1a66a031a"
         },
         {
           "creates_canonical_identities": false,
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "fcea1de7dfb5632a590fdf8e54aee929c8e745e5e0fb70ce0747e770af41d7af"
+          "sha256": "fd10534847f20ee0c90bad34b19fbeba0780dbecc1f72f6c3688584be44382d9"
         },
         {
           "creates_canonical_identities": false,
@@ -214,7 +214,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/effects/items"
           },
-          "sha256": "347dc5646099471a748eb7ab56f1edd092ae4882a798ec842900c24bf41c616d"
+          "sha256": "061cc1d7fe1b1d0e186719f68ec84185d070ff31ffb77c64330c79aea12594d0"
         }
       ],
       "Formula": [
@@ -301,7 +301,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/bindings/client-ids.json",
-          "record_count": 427,
+          "record_count": 426,
           "representation": "client_id_bindings",
           "runtime_activation": false,
           "schema": "OTERYN_PRESENTATION_CLIENT_IDS/v1",
@@ -309,7 +309,7 @@
             "kind": "source_validator",
             "path": "tools/content-schema/native-gameplay/test_presentation_bindings.py"
           },
-          "sha256": "195534f957971140bd14e46a353a1b86220d72dc537147122ad088ee2b2c1d7d"
+          "sha256": "166086a37fc6d1baab4c032ef711734c10e401427e93143d2405315edff31a17"
         },
         {
           "creates_canonical_identities": false,
