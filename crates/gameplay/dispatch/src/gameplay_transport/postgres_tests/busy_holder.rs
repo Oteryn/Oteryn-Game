@@ -594,7 +594,7 @@ async fn priority_handoff(
     Ok(result)
 }
 
-fn hold_holder(
+pub(super) fn hold_holder(
     root: &crate::durability::DurabilityRoot,
     hold: Duration,
 ) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {

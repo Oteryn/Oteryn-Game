@@ -25,10 +25,16 @@ fn superseded_house_bootstrap_preserves_npc_bank_chat_and_trade() -> TestResult 
     scenario(Case::Superseded)
 }
 
+#[test]
+fn house_entry_asks_platform_once_while_the_holder_is_busy_postgres() -> TestResult {
+    scenario(Case::BusyEvidence)
+}
+
 enum Case {
     Step,
     Hireling,
     Superseded,
+    BusyEvidence,
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -61,6 +67,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
     let mut body = vec![8, 1, 18, HOUSE.len() as u8];
     body.extend_from_slice(HOUSE.as_bytes());
+    if matches!(case, Case::BusyEvidence) {
+        return enter_with_a_busy_holder(h, &owner, source, &body).await;
+    }
     let inside = owner
         .house_transfer(source, 1, &body)
         .await
@@ -179,6 +188,38 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     assert_eq!(reply.disposition, StepDisposition::Moved);
     blocker.rollback().await?;
     assert_eq!(step.await.0.disposition, StepDisposition::Moved);
+    Ok(())
+}
+
+/// The entry is the first to ask Platform here, and the fixture gives revision 2 to the first
+/// question. The holder comes back within the command window, so the entry succeeds.
+async fn enter_with_a_busy_holder(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    source: AdmittedSession,
+    body: &[u8],
+) -> TestResult {
+    let held = super::busy_holder::hold_holder(&h.root, Duration::from_millis(600))?;
+    let started = tokio::time::Instant::now();
+    let inside = owner
+        .house_transfer(source, 1, body)
+        .await
+        .into_result()
+        .map_err(|_| "House handoff outcome")?
+        .0;
+    assert!(inside.is_some(), "the entry waits for the returned holder");
+    assert!(
+        started.elapsed() >= Duration::from_millis(500),
+        "the acceptance must have met the busy holder"
+    );
+    held.await??;
+    let revisions: Vec<String> = sqlx::query_scalar(
+        "SELECT source_revision::text FROM game_durability_native_source_floors \
+         WHERE operation='ReadAccountSecurityV1'",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(revisions, ["2"], "one question to Platform");
     Ok(())
 }
 
