@@ -315,7 +315,20 @@ pub(super) async fn exercise_galthen_tree(
 
     let timestamp = now().await?;
     assert!(timestamp > 0);
-    assert_eq!(nested().await?, 1);
+    let found = nested().await?;
+    if found != 1 {
+        let rows: (i64, i64) = sqlx::query_as(
+            "SELECT
+             (SELECT count(*) FROM game_item_container_entries e
+              JOIN game_item_instances i USING (item_instance_id)
+              WHERE i.definition_production_key=$1 AND i.lifecycle=1),
+             (SELECT count(*) FROM game_item_nested_entries e
+              JOIN game_item_instances i USING (item_instance_id)
+              WHERE i.definition_production_key=$1 AND i.lifecycle=1)",
+        ).bind(&child.item).fetch_one(&h.pool).await?;
+        eprintln!("diag galthen child rows container_entries={} nested_entries={}", rows.0, rows.1);
+    }
+    assert_eq!(found, 1);
     assert_eq!(wire(owner, admitted, 1, COMMAND_TYPE_USE_INTENT, payload.clone()).await?, reply);
     super::l6_native_signs_fixtures::relocate(owner, actor, admitted.game_session_id,
         Position { x: source.position.x - 1, ..source.position }).await?;
