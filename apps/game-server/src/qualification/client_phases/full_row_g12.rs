@@ -12,6 +12,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_protocol_oteryn::weapon_proficiency_receipt as receipt;
 use oteryn_protocol_oteryn::{weapon_proficiency as catalogue, weapon_proficiency_state as wire};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -93,7 +94,16 @@ async fn state(client: &mut DevClientSession, definition: u32) -> TestResult<wir
         &request,
     )
     .await?;
-    let state = wire::State::decode(&payload).ok_or("step=state observed=decode-failed")?;
+    // With the receipt capability the reply also carries the 16-byte actor placement.
+    let state = if client
+        .selected_capabilities()
+        .contains(&receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1)
+    {
+        receipt::decode_state_with_actor(&payload).map(|(state, _)| state)
+    } else {
+        wire::State::decode(&payload)
+    }
+    .ok_or("step=state observed=decode-failed")?;
     if state.definition != definition {
         return Err(format!("step=state observed=echo-{}", state.definition).into());
     }
