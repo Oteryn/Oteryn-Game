@@ -8,7 +8,7 @@ exec 9>all.lock; flock -n 9 || { echo busy; exit 1; }
 S=all.status; : > $S; say() { echo "$(date -u +%T) $*" >> $S; }
 [ -n "$HEAD_SHA" ] || { say "HEAD_SHA missing"; exit 1; }
 [ -d src/.git ] || git clone -q --reference-if-able ~/code/Oteryn-Game --dissociate --single-branch -b staging https://github.com/Oteryn/Oteryn-Game.git src || { say "CLONE FAILED"; exit 1; }
-(cd src && git fetch -q origin "+refs/heads/$B-capload:refs/remotes/origin/$B-capload" "+refs/heads/$B-captest:refs/remotes/origin/$B-captest" && git checkout -qf "$HEAD_SHA") || { say "CHECKOUT FAILED"; exit 1; }
+(cd src && git fetch -q origin "+refs/heads/$B-${BR:-capload}:refs/remotes/origin/$B-${BR:-capload}" "+refs/heads/$B-captest:refs/remotes/origin/$B-captest" && git checkout -qf "$HEAD_SHA") || { say "CHECKOUT FAILED"; exit 1; }
 for f in cases.list filter_build.py; do git -C src show origin/$B-captest:captest/$f > $f; done
 printf 'FROM rust:1.100.1-bookworm\nRUN apt-get update && apt-get install -y --no-install-recommends cmake pkg-config clang && rustup component add clippy rustfmt\n' | docker build -q -t capbuild-pc:1 - >/dev/null || { say "IMAGE FAILED"; exit 1; }
 trap 'docker logs cappc-pg > out/pg.txt 2>&1; docker rm -f capbuild-pc cappc-pg >/dev/null 2>&1; say END' EXIT
@@ -32,6 +32,12 @@ say "HEAD $HEAD_SHA"
 run fmt cargo fmt --all --check || exit 1
 run entities cargo test --locked -p oteryn-gameplay-entities --lib || exit 1
 run durability cargo test --locked -p oteryn-gameplay-durability --lib -- --test-threads=4 holder publisher projection journal audit || grep -aq '^test result' out/durability.txt || exit 1
+if [ -n "$RED" ]; then # the new test must fail when the read runs inside its caller again
+  R=src/crates/gameplay/durability/src/durability/db_tests/holder_retry_tests.rs
+  sed -i 's/\.run_read_as_task(|holder/.run(|holder/' $R; git -C src diff --quiet && { say "RED EDIT MISSING"; exit 1; }
+  run red cargo test --locked -p oteryn-gameplay-durability --lib -- a_read_returns_the_holder
+  say "  $(grep -aA1 'panicked at' out/red.txt | tr '\n' ' ' | cut -c1-250)"; git -C src checkout -q -- .
+fi
 export CAP_KEEP=$(sed 's/::.*//' cases.list | sort -u | paste -sd,)
 (cd src && python3 ../filter_build.py)
 P=gameplay_transport::monk_save::postgres_tests::; T="cargo test --locked -p oteryn-gameplay-dispatch --features test-support --lib"
