@@ -124,6 +124,57 @@ async fn shelter_from_rope_combat(
     walk_with_landings(client, &back, step).await
 }
 
+async fn fight_beside_landing(
+    client: &mut DevClientSession,
+    landing: ActorPosition,
+    wait: Duration,
+) -> TestResult {
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+
+    let until = tokio::time::Instant::now() + wait;
+    let at = tile(landing)?;
+    let mut attacked = None;
+    while tokio::time::Instant::now() < until {
+        if client
+            .actor_vitals()
+            .is_some_and(|vitals| vitals.health == 0)
+        {
+            break;
+        }
+        let beside = client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .filter(|entity| entity.kind == EntityKind::Creature)
+                .find(|entity| {
+                    tile(entity.position).is_ok_and(|enemy| {
+                        enemy.floor == at.floor
+                            && enemy.x.abs_diff(at.x).max(enemy.y.abs_diff(at.y)) <= 1
+                    })
+                })
+                .map(|entity| entity.entity)
+        });
+        if let Some(target) = beside
+            && attacked != Some(target)
+        {
+            let outcome = client.session_mut().attack_target(Some(&target)).await?;
+            evidence(&format!(
+                "E2EF1_LOGOUT_DEFEND row=M07 target={target:?} outcome={outcome:?}"
+            ));
+            if outcome.disposition == AttackIntentDisposition::Ok {
+                attacked = Some(target);
+            }
+        }
+        client
+            .session_mut()
+            .service_liveness_discarding_events(Duration::from_millis(250))
+            .await?;
+    }
+    if attacked.is_some() {
+        client.session_mut().attack_target(None).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn logout_on_rope_landing(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -143,8 +194,10 @@ pub(super) async fn logout_on_rope_landing(
                 shelter_from_rope_combat(client, world, bundle, landing, wait).await?;
                 used_shelter = true;
             }
+            // Back on the landing and hit again: standing still there is death. The player
+            // fights whatever is beside them while the lock runs.
             LandingLogoutWait::Combat(wait) => {
-                client.session_mut().service_liveness_discarding_events(wait).await?;
+                fight_beside_landing(client, landing, wait).await?;
             }
         }
         let position = client.world_spatial().actor_position;
