@@ -78,7 +78,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<bool, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         self.owner_fence()?;
-        Ok(self.carrier.slots.iter().any(|slot| {
+        Ok(self.carrier.slots.reservation_slots().any(|slot| {
             let combat = match slot {
                 Slot::Occupied { spell_combat, .. }
                 | Slot::CreatureOccupied { spell_combat, .. } => Some(spell_combat),

@@ -55,6 +55,28 @@ fn a_player_census_does_not_visit_the_world_creatures() {
     assert!(players * 10 < world, "{players:?} against {world:?}");
 }
 
+/// Every step of every actor asks whether a tile is free.
+#[test]
+fn a_tile_check_does_not_visit_the_world_creatures() {
+    let runtime = world_runtime();
+    let context = runtime.pinned_position_context();
+    let free = LocalPosition {
+        x: 500,
+        y: 500,
+        floor: 7,
+    };
+    let world = fastest(|| runtime.positioned_melee_census());
+    let tile = fastest(|| {
+        assert!(
+            !runtime
+                .carrier
+                .cell_occupied_unless(context, free, |_| false)
+        )
+    });
+    eprintln!("world census {world:?}, tile check {tile:?}");
+    assert!(tile * 5 < world, "{tile:?} against {world:?}");
+}
+
 /// The player and health-event questions answer as the full census does, after every kind of
 /// slot change, and a written copy never changes the original.
 #[test]
@@ -66,6 +88,7 @@ fn slot_questions_follow_every_change_and_copies_stay_apart() {
                 .filter_map(|(actor, at, session)| Some((actor, at, session?)))
                 .collect::<Vec<_>>()
         };
+        assert_cells_agree(runtime);
         assert_eq!(
             runtime.positioned_player_census(),
             runtime.positioned_actor_census().map(players)
@@ -93,6 +116,37 @@ fn slot_questions_follow_every_change_and_copies_stay_apart() {
                 .collect::<Vec<_>>(),
             watched
         );
+    }
+    fn assert_cells_agree(runtime: &ChannelRuntimeV1) {
+        let context = runtime.pinned_position_context();
+        let other = PreProductionPositionContext {
+            map_revision_marker: context.map_revision_marker + 1,
+            ..context
+        };
+        let slots = &runtime.carrier.slots;
+        for (index, slot) in slots.iter().enumerate() {
+            let held = match slot {
+                Slot::Occupied {
+                    position: Some(held),
+                    ..
+                }
+                | Slot::CreatureOccupied {
+                    position: Some(held),
+                    ..
+                } => held,
+                _ => continue,
+            };
+            assert!(
+                slots
+                    .indexes_at(held.context, held.position)
+                    .any(|at| at == index)
+            );
+            // An actor of another map revision is named wherever the question is.
+            assert!(slots.indexes_at(other, held.position).any(|at| at == index));
+            let mut away = held.position;
+            away.floor += 1;
+            assert!(slots.indexes_at(held.context, away).all(|at| at != index));
+        }
     }
     let at = |x: i32| MovementLocalPosition { x, y: 5, floor: 7 };
     let mut runtime = runtime(40);

@@ -1649,7 +1649,8 @@ impl ChannelActorCarrier {
             return true;
         }
         self.slots
-            .iter()
+            .slots_at(position_context, cell)
+            .map(|(_, slot)| slot)
             .filter(|slot| match slot {
                 Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost => false,
                 Slot::Occupied {
