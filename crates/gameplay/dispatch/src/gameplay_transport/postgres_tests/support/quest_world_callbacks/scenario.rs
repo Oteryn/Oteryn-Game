@@ -2841,6 +2841,8 @@ fn scenario_case(
             || (m01b_explore && callback.admission.as_ref().is_some_and(|a| a.premium))
             // The Stampede binding carries its Premium admission on the quest.
             || name == super::super::m01c_stampede_entry_fixtures::NAME
+            // Dreamer's Challenge carries its Premium admission on the quest too.
+            || name == "dreamers-challenge-fire-bug-ignite"
             || matches!(
                 name,
                 "npc-item-exchanges" | "m42-hot-typed" | "m42-hot-final"
@@ -3274,6 +3276,8 @@ fn scenario_case(
             || (m01b_explore && callback.admission.as_ref().is_some_and(|a| a.premium))
             // The Stampede binding carries its Premium admission on the quest.
             || name == super::super::m01c_stampede_entry_fixtures::NAME
+            // Dreamer's Challenge carries its Premium admission on the quest too.
+            || name == "dreamers-challenge-fire-bug-ignite"
             || m07_lion
             || lion_trial
             || m44_lions
