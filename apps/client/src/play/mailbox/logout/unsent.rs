@@ -94,6 +94,8 @@ impl Mailbox {
         match &command {
             PlayCommand::HudStamina(_) => {}
             PlayCommand::Feature(feature) if is_cyclopedia_command(feature) => {}
+            // `pending` is already the gate of the destination, not this request.
+            PlayCommand::WorldContext(_) if self.scope_pending => {}
             _ => self.settle_unsent(command, Fate::NotSent),
         }
     }
@@ -165,6 +167,10 @@ impl Mailbox {
             PlayCommand::Battle(_) => {
                 self.battle.pending = false;
                 self.battle.pending_command = None;
+                let expert = &mut self.properties.pvp_expert;
+                if !expert.pending && expert.feedback == tr!("Waiting for the server") {
+                    expert.feedback.clear();
+                }
             }
             PlayCommand::TaskBoard(_) => features::settle_task_board(self, text),
             #[cfg(any(test, bevy_shell))]

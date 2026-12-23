@@ -1,5 +1,6 @@
 [
  "Name: {}; owned hireling: {}",
+ "Could not record device sign-out: {}",
  "Name: {}; sex: {}; owned hireling: {}",
  "Remove the boss from slot {} for {} gold?\n",
  "Page {}",

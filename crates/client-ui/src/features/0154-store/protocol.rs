@@ -192,6 +192,7 @@ pub fn request(
     }
     panel.pending = true;
     panel.pending_action = command.command_type;
+    panel.background = false;
     if matches!(
         command.command_type,
         COMMAND_TYPE_STORE_PURCHASE
@@ -218,6 +219,7 @@ pub fn background(
 ) -> Option<ServerMechanicCommand> {
     let feedback = panel.feedback.clone();
     let command = request(panel, command)?;
+    panel.background = true;
     panel.feedback.clone_from(&feedback);
     panel.retained_feedback = feedback;
     Some(command)

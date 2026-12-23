@@ -128,8 +128,14 @@ pub(in crate::play) async fn send_vip<T: crate::play::Stepper>(
             refreshed?;
         }
     } else {
-        let membership = sync_membership(session, outbox, command, &response).await?;
+        // The answered page is shown even when the names of the other pages do not arrive.
+        let (membership, synced) = match sync_membership(session, outbox, command, &response).await
+        {
+            Ok(membership) => (membership, Ok(())),
+            Err(error) => (None, Err(error)),
+        };
         outbox.publish_vip(&response, membership, false);
+        synced?;
     }
     Ok(())
 }
