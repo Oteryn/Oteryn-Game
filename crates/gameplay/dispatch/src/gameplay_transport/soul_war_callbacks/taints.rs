@@ -179,17 +179,13 @@ pub(in crate::gameplay_transport) fn source_player_census(
     states: &ChannelSpellStates,
 ) -> Result<Vec<(ExactActorRef, GameSessionId)>, ()> {
     Ok(runtime
-        .positioned_melee_census()
+        .positioned_melee_player_census()
         .map_err(|_| ())?
         .into_iter()
-        .filter_map(|(actor, _, session)| {
-            if states.is_dead(actor) {
-                return None;
-            }
-            session
-                .filter(|session| runtime.player_control_facts(actor, *session).is_ok())
-                .map(|session| (actor, session))
+        .filter(|(actor, _, session)| {
+            !states.is_dead(*actor) && runtime.player_control_facts(*actor, *session).is_ok()
         })
+        .map(|(actor, _, session)| (actor, session))
         .collect())
 }
 

@@ -474,6 +474,96 @@ impl ChannelRuntimeV1 {
     /// committed present players, live creatures and placed NPCs. Corpses wait on their item binding (D3-7).
     /// Read-only: a value snapshot of the existing `slots`, never an authority token.
     pub fn visible_entities(&self) -> VisibleRuntimeEntities {
+        // Only the occupied slots (Codex 4178196302): never a scan of the whole capacity.
+        self.visible_entities_of(
+            self.carrier
+                .occupied
+                .iter()
+                .filter_map(|index| usize::try_from(*index).ok()),
+        )
+    }
+
+    /// The part of [`Self::visible_entities`] at most `reach` columns and rows from `centre`, on
+    /// every floor: a question about one screen does not visit the World's creatures.
+    pub fn visible_entities_near(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u16,
+    ) -> VisibleRuntimeEntities {
+        let centre = LocalPosition {
+            x: centre.x,
+            y: centre.y,
+            floor: centre.floor,
+        };
+        self.visible_entities_of(self.carrier.slots.indexes_near(
+            self.pinned_position_context(),
+            centre,
+            reach,
+        ))
+    }
+
+    /// The players and NPCs of [`Self::visible_entities`]; its creature lists stay empty.
+    pub fn visible_players_and_npcs(&self) -> VisibleRuntimeEntities {
+        let slots = &self.carrier.slots;
+        self.visible_entities_of(slots.player_indexes().chain(slots.npc_indexes()))
+    }
+
+    /// Whether a live creature stands on `cell`.
+    pub fn live_creature_on(&self, cell: MovementLocalPosition) -> Result<bool, CarrierError> {
+        let context = self.pinned_position_context();
+        let place = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        for (_, slot) in self.carrier.slots.slots_at(context, place) {
+            if let Slot::CreatureOccupied {
+                health,
+                position: Some(position),
+                ..
+            } = slot
+                && *health > 0
+            {
+                if position.context != context {
+                    return Err(CarrierError::PositionContextMismatch);
+                }
+                if position.position == place {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// The live placed creatures whose definition key `wanted` accepts, in slot order.
+    pub fn live_creatures_with_key(&self, wanted: impl Fn(&str) -> bool) -> Vec<ExactActorRef> {
+        let context = self.pinned_position_context();
+        self.carrier
+            .slots
+            .iter()
+            .filter_map(|slot| match slot {
+                Slot::CreatureOccupied {
+                    health,
+                    position: Some(version),
+                    companion: Some(state),
+                    ..
+                } if *health > 0
+                    && version.context == context
+                    && wanted(&state.policy.definition_key) =>
+                {
+                    Some(ExactActorRef(ActorRef::from_scoped_owner_parts(
+                        self.carrier.runtime_scope,
+                        self.carrier.scope_generation,
+                        version.actor_local_id,
+                        version.actor_local_generation,
+                    )))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn visible_entities_of(&self, indexes: impl Iterator<Item = usize>) -> VisibleRuntimeEntities {
         let context = self.pinned_position_context();
         let carrier = &self.carrier;
         let actor = |version: &VersionedPosition| VisibleRuntimeActor {
@@ -492,12 +582,7 @@ impl ChannelRuntimeV1 {
             revision: version.revision,
         };
         let mut visible = VisibleRuntimeEntities::default();
-        // Only the occupied slots (Codex 4178196302): never a scan of the whole capacity.
-        let occupied = carrier
-            .occupied
-            .iter()
-            .filter_map(|index| carrier.slots.get(usize::try_from(*index).ok()?));
-        for slot in occupied {
+        for slot in indexes.filter_map(|index| carrier.slots.get(index)) {
             match slot {
                 Slot::Occupied {
                     game_session_id: Some(_),
@@ -601,39 +686,15 @@ impl ChannelRuntimeV1 {
         self.current_live_creature_candidates(self.carrier.slots.len())
     }
 
-    /// The members of `cells` a live creature stands on. It refuses the same foreign position
-    /// context as [`Self::current_live_creature_census`], but reads each occupied slot once and
-    /// materialises no actor, so a caller that asks about a few fixed cells on every owner turn
-    /// does not pay for a World census.
+    /// The members of `cells` a live creature stands on. Only the asked cells are read, so a
+    /// caller that asks about a few fixed cells on every owner turn does not pay for a World census.
     pub fn live_creature_cells_among(
         &self,
         cells: &[MovementLocalPosition],
     ) -> Result<Vec<MovementLocalPosition>, CarrierError> {
-        let context = self.pinned_position_context();
         let mut found = Vec::new();
-        for index in &self.carrier.occupied {
-            let index =
-                usize::try_from(*index).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;
-            let Some(Slot::CreatureOccupied {
-                health,
-                position: Some(position),
-                ..
-            }) = self.carrier.slots.get(index)
-            else {
-                continue;
-            };
-            if *health <= 0 {
-                continue;
-            }
-            if position.context != context {
-                return Err(CarrierError::PositionContextMismatch);
-            }
-            let at = position.position;
-            if let Some(cell) = cells
-                .iter()
-                .find(|cell| cell.x == at.x && cell.y == at.y && cell.floor == at.floor)
-                && !found.contains(cell)
-            {
+        for cell in cells {
+            if !found.contains(cell) && self.live_creature_on(*cell)? {
                 found.push(*cell);
             }
         }
@@ -694,7 +755,13 @@ impl ChannelRuntimeV1 {
         if self.position_occupied_by_other(actor, cell)? {
             return Ok(false);
         }
-        for (i, slot) in self.carrier.slots.iter().enumerate() {
+        let place = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let context = self.pinned_position_context();
+        for (i, slot) in self.carrier.slots.slots_at(context, place) {
             if i == index {
                 continue;
             }

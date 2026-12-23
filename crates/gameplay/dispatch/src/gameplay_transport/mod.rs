@@ -1676,6 +1676,22 @@ fn periodic_read_contention(
     }
 }
 
+/// Whether a read that wrote nothing can be repeated: the holder was busy, or a
+/// statement gave way to another writer. Neither says that the data is missing.
+pub(super) fn repeatable_read_refusal(
+    error: &crate::durability::DurabilityError,
+) -> Option<HolderBusy> {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    if matches!(
+        error,
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    ) {
+        operator_event("event=holder_wait stage=ground_projection kind=periodic_lock");
+        return Some(HolderBusy::deadline());
+    }
+    checkout_outcome(error)
+}
+
 /// The retry budget of one fresh admission or resume (DEFLAKE-2). Every durable pass shares
 /// the single, non-blocking durability holder, which background passes also take, so a busy
 /// holder fails a step at once with nothing written. Such an `Unavailable` step is retried
@@ -1999,6 +2015,40 @@ fn fixture_checkout<T>(
         CheckoutOutcome::Acquired(value) => Ok(value),
         CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
         CheckoutOutcome::Failed(error) => Err(error),
+    }
+}
+
+/// Runs `work` while another owner, queued from `start` on, takes the next returned holder and
+/// keeps it until `work` ends: any later checkout of `work` is refused.
+#[cfg(test)]
+async fn with_next_checkout_taken<T>(
+    root: &DurabilityRoot,
+    start: impl std::future::Future<Output = ()>,
+    work: impl std::future::Future<Output = T>,
+) -> T {
+    let competitor = DurabilityRoot::with_holder_owner(async {
+        start.await;
+        let _ticket = root.holder_waiter();
+        loop {
+            let now = tokio::time::Instant::now();
+            root.wait_holder_turn(now, now + crate::durability::ROOT_RECOVERY_WINDOW)
+                .await;
+            if let Ok(holder) = fixture_checkout(root.checkout_ready()) {
+                return holder;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    let mut competitor = std::pin::pin!(competitor);
+    let mut work = std::pin::pin!(work);
+    tokio::select! {
+        biased;
+        holder = &mut competitor => {
+            let value = work.await;
+            drop(holder);
+            value
+        }
+        value = &mut work => value,
     }
 }
 
