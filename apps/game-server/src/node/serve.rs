@@ -3314,7 +3314,7 @@ async fn bootstrap_one(
         security_deadline,
         bootstrap_account_security(Some(root), security_deadline, async || {
             evidence
-                .refresh_account(root, proof, &account)
+                .refresh_account_until(root, proof, &account, security_deadline)
                 .await
                 .inspect_err(|error| last_error = Some(*error))
         }),

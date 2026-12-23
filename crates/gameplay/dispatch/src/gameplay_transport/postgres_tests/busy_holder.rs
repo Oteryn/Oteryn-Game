@@ -606,6 +606,46 @@ fn hold_holder(
         })
     })))
 }
+
+/// Platform numbers its answers, so the accepted revision tells how often it was asked. The
+/// fixture gives revision 2 to the first question.
+#[test]
+fn a_busy_holder_does_not_ask_platform_for_the_account_again_postgres() -> TestResult {
+    const ACCOUNT: &str = "01934f10-7c01-7001-805b-3b1122334401";
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        eprintln!("BUSY_ACCEPT POSTGRES_CASE_SKIPPED: no admin URL");
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("busy-evidence-accept", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "busy_evidence_accept", true, false)
+                .await?;
+            let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            let held = hold_holder(&h.root, Duration::from_millis(600))?;
+            let started = tokio::time::Instant::now();
+            source
+                .evidence
+                .refresh_account_until(&h.root, &h.node, ACCOUNT, started + Duration::from_secs(5))
+                .await
+                .map_err(debug)?;
+            assert!(
+                started.elapsed() >= Duration::from_millis(500),
+                "the acceptance must have met the busy holder"
+            );
+            held.await??;
+            let revisions: Vec<String> = sqlx::query_scalar(
+                "SELECT source_revision::text FROM game_durability_native_source_floors \
+                 WHERE operation='ReadAccountSecurityV1'",
+            )
+            .fetch_all(&h.pool)
+            .await?;
+            assert_eq!(revisions, ["2"], "one question to Platform");
+            drop(source);
+            h.cleanup().await
+        })
+    })
+}
+
 #[test]
 fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestResult {
     use super::fixture::id;
