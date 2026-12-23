@@ -16,6 +16,11 @@ pub(super) enum ScriptedArrow {
     Poison,
     Burst,
     Diamond,
+    Shatterstorm,
+    Firestorm,
+    Terrastorm,
+    Froststorm,
+    Thunderstorm,
 }
 
 #[derive(Debug, Clone)]
@@ -47,7 +52,29 @@ impl ScriptedArrow {
         match self {
             Self::Poison => 0,
             Self::Burst => 1,
-            Self::Diamond => 2,
+            Self::Diamond
+            | Self::Shatterstorm
+            | Self::Firestorm
+            | Self::Terrastorm
+            | Self::Froststorm
+            | Self::Thunderstorm => 2,
+        }
+    }
+
+    fn is_area(self) -> bool {
+        self.radius() > 0
+    }
+
+    // Crystal *storm_arrow.lua: the script's combat type is the element of the whole hit,
+    // whatever the ammunition item authors.
+    fn element(self) -> Option<Element> {
+        match self {
+            Self::Poison | Self::Burst | Self::Diamond => None,
+            Self::Shatterstorm => Some(Element::Physical),
+            Self::Firestorm => Some(Element::Fire),
+            Self::Terrastorm => Some(Element::Earth),
+            Self::Froststorm => Some(Element::Ice),
+            Self::Thunderstorm => Some(Element::Energy),
         }
     }
 
@@ -57,10 +84,12 @@ impl ScriptedArrow {
             && dx.max(dy) <= self.radius()
             // Crystal diamond_arrow.lua:1–7 excludes the four outer corners.
             && (self != Self::Diamond || dx + dy < 4)
+            // Crystal *storm_arrow.lua:2-8 masks the 13 squares within two steps.
+            && (self.element().is_none() || dx + dy <= 2)
     }
 
     // Crystal combat.cpp:229–237 and weapons.cpp:984–1018 implement the
-    // skill formula for Poison and Burst. Diamond supplies its own skill callback.
+    // skill formula for Poison, Burst and the storm arrows. Diamond supplies its own skill callback.
     fn bounds(self, inputs: &FormulaInputs) -> (u32, u32) {
         match self {
             Self::Diamond => {
@@ -71,7 +100,13 @@ impl ScriptedArrow {
                     * f64::from(inputs.attack_value);
                 (level as u32, (distance + level) as u32)
             }
-            Self::Poison | Self::Burst => {
+            Self::Poison
+            | Self::Burst
+            | Self::Shatterstorm
+            | Self::Firestorm
+            | Self::Terrastorm
+            | Self::Froststorm
+            | Self::Thunderstorm => {
                 let distance = (0.09_f32 * inputs.attack_factor as f32)
                     * inputs.attack_skill as f32
                     * inputs.attack_value as f32;
@@ -101,6 +136,11 @@ impl ScriptedArrow {
             Self::Poison => "formula:poison-arrow",
             Self::Burst => "formula:burst-arrow",
             Self::Diamond => "formula:diamond-arrow",
+            Self::Shatterstorm => "formula:shatterstorm-arrow",
+            Self::Firestorm => "formula:firestorm-arrow",
+            Self::Terrastorm => "formula:terrastorm-arrow",
+            Self::Froststorm => "formula:froststorm-arrow",
+            Self::Thunderstorm => "formula:thunderstorm-arrow",
         };
         Some((i64::from(damage), revision))
     }
@@ -150,11 +190,12 @@ pub(super) fn possible_area_targets(
     room: &QualifiedNativeEntryRoom,
     now: SemanticTimeMicros,
 ) -> Vec<ExactActorRef> {
-    let Some(arrow @ (ScriptedArrow::Burst | ScriptedArrow::Diamond)) = selected
+    let Some(arrow) = selected
         .weapon
         .ranged
         .as_ref()
         .and_then(|ranged| ranged.scripted_arrow())
+        .filter(|arrow| arrow.is_area())
     else {
         return Vec::new();
     };
@@ -502,6 +543,11 @@ impl RangedLoadout {
             "oteryn:item.tibia.i3448" => Some(ScriptedArrow::Poison),
             "oteryn:item.tibia.i3449" => Some(ScriptedArrow::Burst),
             "oteryn:item.tibia.i35901" => Some(ScriptedArrow::Diamond),
+            "oteryn:item.tibia.i53168" => Some(ScriptedArrow::Shatterstorm),
+            "oteryn:item.tibia.i53169" => Some(ScriptedArrow::Firestorm),
+            "oteryn:item.tibia.i53170" => Some(ScriptedArrow::Terrastorm),
+            "oteryn:item.tibia.i53171" => Some(ScriptedArrow::Froststorm),
+            "oteryn:item.tibia.i53172" => Some(ScriptedArrow::Thunderstorm),
             _ => None,
         }
     }
@@ -629,8 +675,27 @@ impl RangedLoadout {
             RangedDamage::Magic { .. } => Some(true),
         }
     }
+    /// The `(physical, elemental, element)` parts of a roll. A storm arrow puts the whole
+    /// roll in its own element.
     pub(super) fn split(&self, damage: i64) -> Option<(i64, i64, Element)> {
-        self.damage.split(damage)
+        match self.scripted_arrow().and_then(ScriptedArrow::element) {
+            Some(Element::Physical) => Some((damage, 0, Element::Physical)),
+            Some(element) => Some((0, damage, element)),
+            None => self.damage.split(damage),
+        }
+    }
+
+    /// The elemental storm arrow this shot fires, if any.
+    fn storm_element(&self) -> Option<Element> {
+        self.scripted_arrow()
+            .and_then(ScriptedArrow::element)
+            .filter(|element| *element != Element::Physical)
+    }
+
+    /// Whether the elemental slot holds the shot's only primary damage (wands, rods and
+    /// elemental storm arrows).
+    pub(super) fn elemental_primary(&self) -> bool {
+        matches!(self.damage, RangedDamage::Magic { .. }) || self.storm_element().is_some()
     }
 }
 

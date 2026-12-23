@@ -77,6 +77,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if runtime.owner_fence().is_err() {
                     return;
                 }
+                if let Some(map) = self.bundle_map() {
+                    super::quest_callbacks::puzzle::close_orphaned(map, &runtime, &states);
+                }
                 let now = self.owner_now().get();
                 states
                     .spell_timers

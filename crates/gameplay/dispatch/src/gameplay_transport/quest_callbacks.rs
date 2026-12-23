@@ -49,6 +49,7 @@ mod personal_trial;
 mod phase;
 pub(super) mod phosphorus;
 mod phosphorus_selection;
+pub(super) mod puzzle;
 mod pythius_portal;
 mod rafzane_elevator;
 mod reward_door;
@@ -790,8 +791,40 @@ fn native_source_matches(
     }
 }
 
+/// The appearance a placement shows now, through transforms and open swaps.
+fn current_form(map: &BundleMap, key: u64) -> Option<u16> {
+    let (pos, ordinal) = crate::map::view::placement_of(key)?;
+    let id = map
+        .overlay
+        .base()
+        .tile(pos.x, pos.y, pos.floor)
+        .and_then(|base| {
+            base.ids()
+                .iter()
+                .zip(base.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(usize::from(ordinal))
+                .map(|(id, _)| *id)
+        })?;
+    map.facts
+        .base_entry(pos, ordinal, id)
+        .map(|facts| facts.appearance_id)
+}
+
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if callback.effects.survey.is_some() {
+        return false;
+    }
+    if callback
+        .effects
+        .requires_swap
+        .as_deref()
+        .is_some_and(|name| !map.facts.timed_swap_open(name))
+        || callback
+            .effects
+            .requires_form
+            .is_some_and(|form| current_form(map, key) != Some(form))
+    {
         return false;
     }
     if let Some(matches) = super::world_respawns::timira_water::matches_shore(map, callback, key) {
@@ -2159,6 +2192,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?
         };
+        // A relic of a running boss fight, used by one of its players.
+        if selected_tool.is_none()
+            && super::encounter_phases::use_relic(
+                self,
+                actor,
+                command.game_session_id,
+                map,
+                resolved.pos,
+                resolved.placement_key,
+            )
+            .await
+            .is_some()
+        {
+            return Some(UseOutcome {
+                disposition: UseDisposition::Committed,
+                ..UseOutcome::rejected()
+            });
+        }
         if let Some(step) = map
             .facts
             .mummy_jar_step(map.overlay.base(), resolved.placement_key)

@@ -176,6 +176,8 @@ pub use forced_player_step::ForcedPlayerStepGuard;
 
 mod positions;
 mod presentation;
+mod slot_table;
+use slot_table::SlotTable;
 mod source_tile_occupancy;
 mod tile_stack;
 
@@ -1010,7 +1012,7 @@ pub struct PlayerControlFacts {
 pub struct ChannelActorCarrier {
     runtime_scope: RuntimeScopeRefV1,
     scope_generation: ScopeOwnershipGeneration,
-    pub slots: Box<[Slot]>,
+    pub slots: SlotTable,
     free_head: Option<u32>,
     encounter_reservation: Option<encounter_access::ReservedEncounterSlots>,
     encounter_spawn_claims: Vec<encounter_access::EncounterSpawnClaim>,
@@ -1899,7 +1901,7 @@ impl ChannelActorCarrier {
         Ok(Self {
             runtime_scope: continuity.runtime_scope,
             scope_generation: continuity.current_generation,
-            slots: slots.into_boxed_slice(),
+            slots: SlotTable::new(slots.into_boxed_slice()),
             free_head: Some(0),
             encounter_spawn_claims: Vec::new(),
             operator_spawn: None,

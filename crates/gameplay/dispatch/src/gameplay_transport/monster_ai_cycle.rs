@@ -432,6 +432,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
             super::primal_menace::tick(self, &mut runtime, room, content, now.get() / 1_000);
+        } else if !retained_work {
+            // Deaths in the Primal room itself draw the same Hazard drops.
+            super::primal_menace::hazard_drops(self, &mut runtime, now.get() / 1_000);
+            super::primal_pods::tick(self, &mut runtime, now.get() / 1_000);
         }
         if !retained_work && let Ok(Some(actor)) = runtime.tick_activity_boss_form(now.get()) {
             let ai = &mut states.monster_melee.creature_ai;
@@ -523,15 +527,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter(|(_, _, session)| session.is_some())
                 .map(|(_, position, _)| position.position())
                 .collect::<Vec<_>>();
+            let seeing = crate::ai_think::targeting::creatures_seeing(&runtime, &players);
             let pending = census
                 .iter()
-                .filter(|(actor, position, session)| {
+                .filter(|(actor, _, session)| {
                     session.is_none()
+                        && seeing
+                            .contains(&(actor.actor_local_id(), actor.actor_local_generation()))
                         && !states.encounter_phases.has_passive_actor(*actor)
                         && states.monster_melee.creature_ai.state(*actor).is_none()
-                        && players.iter().any(|player| {
-                            crate::ai_think::targeting::sees_native(position.position(), *player)
-                        })
                 })
                 .map(|(actor, ..)| *actor)
                 .collect::<Vec<_>>();

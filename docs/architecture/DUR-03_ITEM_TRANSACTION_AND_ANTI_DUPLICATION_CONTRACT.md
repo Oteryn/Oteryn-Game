@@ -1935,6 +1935,38 @@ these shapes only:
   `DUR03-RL-06-NPC-TRADE-EXCHANGE-EFFECT-WORK-UNITS` (15); the audit event stays under
   `DUR03-RL-07-NPC-TRADE-*`.
 
+**Amendment (nested sale and imbuement sources, migration 5227, 2026-12-23).** An NPC SELL or
+SELL_ALL and an imbuement take their source stacks from the main backpack and from every bag inside
+it (Crystal 201189f8 `Npc::onPlayerSellItem`, `Player::removeItemOfType`). For these two shapes only
+it supersedes the direct-entry rule for item sources; coins are still paid from and placed into
+direct entries.
+
+- **Source.** A stack inside a bag names that bag: `OneItemNpcTradeLineV1` field 6 and
+  `OneItemImbuementMaterialV1` field 4, both `source_parent_item_instance_id`. The
+  `placement_ordinal` is then the real entry of that bag. A direct source has no such field and
+  keeps its exact bytes, so every older event stays valid. A bag counts only when it lies at most
+  seven bags deep in the acting Character's main backpack: an equipped quiver, the inboxes and the
+  bags of another Character are refused. The walk refuses a tree of 510 items or more.
+- **Order and count.** Stacks go in display order, a bag's contents at the bag's own place. A SELL
+  takes the first stack that holds all units, or as many stacks as they span, at most 20. A SELL_ALL
+  takes the first 20 stacks; only a trade of exactly 20 may leave sellable stock. One exception: the
+  database accepts a SELL_ALL that names no bag while a bag still holds stock, because an older
+  server cannot name one; the server of this change never plans such a trade. An imbuement takes
+  at most 18 stacks of at most 3 source kinds; with its coin stacks it stays inside `DUR03-RL-01`,
+  `-02` and `-06` of the fee burn. Too few units in total refuse the command and consume nothing.
+- **Eligible stacks.** An item with a tier, an imbuement, contents, changed charges or duration, or
+  a binding is neither sold nor used as a material. The database proves this for every stack of a
+  bag; a tier or binding of a direct entry keeps its older checks there.
+- **Proof.** The deferred guards of the trade, the imbuement and both custody tables prove each
+  nested BURN by its bag, its ordinal, its counts and the same transaction, from the item side and
+  from the record side.
+- **Deployment order.** Migration first, then the server. The statements of a running older server
+  work on the new schema: they write no source parent, and a line or material without one keeps its
+  older checks. The migration ledger check stays as it is for every migration: a database session
+  opened after the migration needs the newer server. That check also refuses the newer server on
+  the older schema, before any trade. An audit reader without these fields refuses the events that
+  carry them and reads all others.
+
 Every other §39 obligation (fences, idempotency, current authority, conservation) is unchanged.
 
 ## 40. Durable acknowledgement

@@ -1478,7 +1478,7 @@ impl ChannelRuntimeV1 {
 
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, PartialEq, Eq)]
-pub struct EncounterFixtureSnapshot(Box<[Slot]>);
+pub struct EncounterFixtureSnapshot(SlotTable);
 
 #[cfg(any(test, feature = "test-support"))]
 impl ChannelRuntimeV1 {

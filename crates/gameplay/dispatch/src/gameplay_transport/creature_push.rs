@@ -338,18 +338,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     eprintln!("M25 physical PUSH refusal at {}", line!());
                     return NotPossible;
                 };
-                let direction = match (destination.x - from.x, destination.y - from.y) {
-                    (0, -1) => StepDirection::North,
-                    (1, 0) => StepDirection::East,
-                    (0, 1) => StepDirection::South,
-                    (-1, 0) => StepDirection::West,
-                    // A diagonal push of a player is outside this slice.
-                    _ => return NotPossible,
+                let delta = (destination.x - from.x, destination.y - from.y);
+                let Some(direction) = [
+                    StepDirection::North,
+                    StepDirection::East,
+                    StepDirection::South,
+                    StepDirection::West,
+                    StepDirection::NorthEast,
+                    StepDirection::SouthEast,
+                    StepDirection::SouthWest,
+                    StepDirection::NorthWest,
+                ]
+                .into_iter()
+                .find(|direction| direction.delta() == delta) else {
+                    return NotPossible;
                 };
                 drop(states);
                 drop(runtime);
                 drop(permit);
-                // Canary creature.cpp:520: the pushed creature's step clock restarts.
+                // Canary creature.cpp:520: the pushed creature's step clock restarts. A player
+                // still walking is not pushable (Crystal 201189f8 creature.hpp:190-192).
                 let holder = Arc::new(());
                 if self.begin_actor_step_now(target, &holder).await.is_some() {
                     return NotMovable;

@@ -12,6 +12,7 @@ pub mod activity_handoff;
 pub mod admission_authority_guards;
 pub mod admission_journal;
 pub mod animus_mastery;
+mod backpack_tree;
 pub mod bank;
 pub mod bank_audit;
 mod bank_credit_headroom;

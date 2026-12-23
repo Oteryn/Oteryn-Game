@@ -13,6 +13,7 @@ use crate::ai::ResourceLimit;
 use crate::content::{ProjectV2StrategyWeights, ProjectV2Targeting};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
+use std::collections::BTreeSet;
 
 /// One player the owner offers to a think. `eligible` folds the owner's facts of §2.1 item 3
 /// (alive, attackable, not in a protection zone, no re-entry or login protection); `health` and
@@ -65,6 +66,28 @@ pub fn sees_native(creature: MovementLocalPosition, player: MovementLocalPositio
         (Ok(observer), Ok(target), Ok(view)) => view.can_see(observer, target),
         _ => false,
     }
+}
+
+/// The live creatures, as (actor-local id, generation), that see at least one of `players`
+/// ([`sees_native`]). It looks around each player, never at a creature far from all of them.
+#[must_use]
+pub fn creatures_seeing(
+    runtime: &ChannelRuntimeV1,
+    players: &[MovementLocalPosition],
+) -> BTreeSet<(u32, u64)> {
+    let reach = VisibilitySettings::new(23, 23).map_or(0, VisibilitySettings::reach);
+    let mut seeing = BTreeSet::new();
+    for player in players {
+        seeing.extend(
+            runtime
+                .visible_entities_around(*player, reach)
+                .creatures
+                .iter()
+                .filter(|creature| sees_native(creature.position, *player))
+                .map(|creature| (creature.actor.actor_local_id(), creature.generation)),
+        );
+    }
+    seeing
 }
 pub(super) fn perceives(
     native: bool,

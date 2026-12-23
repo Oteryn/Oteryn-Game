@@ -1,4 +1,5 @@
 //! Extra custody for negotiated physical NPC shop options.
+use super::super::backpack_tree::TreeEntry;
 use super::*;
 use crate::domain::currency::BACKPACK_ENTRIES_MAX;
 use std::collections::BTreeMap;
@@ -54,6 +55,8 @@ pub(super) struct Materialized {
     pub(super) bag_ids: Vec<[u8; 16]>,
     pub(super) equipment: BTreeMap<[u8; 16], i16>,
     pub(super) equipment_revision: Option<String>,
+    /// The bag that holds each sale stack taken from inside the backpack.
+    pub(super) nested: BTreeMap<[u8; 16], [u8; 16]>,
 }
 
 impl Materialized {
@@ -151,6 +154,80 @@ impl Materialized {
         equipped.append(entries);
         *entries = equipped;
         Ok(shop)
+    }
+
+    /// The stacks a sale may take, in the donor's order: the worn ones, then those of the
+    /// backpack with every bag inside it. Crystal 201189f8 sells no tier, imbued, store or owned
+    /// item, no filled container and no changed charges or duration (`hasMarketAttributes`).
+    pub(super) async fn stock(
+        &mut self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        world: WorldId,
+        request: &NpcTradeRequest,
+        carried: &[TreeEntry],
+        entries: &[Entry],
+    ) -> std::result::Result<Vec<Entry>, DurabilityError> {
+        let mut stock: Vec<Entry> = entries
+            .iter()
+            .filter(|entry| self.equipment.contains_key(&entry.item_instance_id))
+            .cloned()
+            .collect();
+        if carried.is_empty() {
+            return Ok(stock);
+        }
+        let definition = &request.item.definition;
+        let ids: Vec<String> = carried
+            .iter()
+            .map(|entry| sqlx::types::Uuid::from_bytes(entry.item).to_string())
+            .collect();
+        let rows = sqlx::query(
+            "SELECT i.item_instance_id::text, i.quantity
+               FROM game_item_instances i
+              WHERE i.item_instance_id=ANY($1::text[]::uuid[])
+                AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1
+                AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=($3,$4,$5)
+                AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_container_entries e WHERE e.parent_item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id)
+                AND NOT EXISTS (SELECT 1 FROM game_item_bindings o WHERE o.item_instance_id=i.item_instance_id)
+                AND COALESCE((SELECT f.fluid_subtype FROM game_item_fluid_states f
+                               WHERE f.item_instance_id=i.item_instance_id),0)=$6",
+        )
+        .bind(ids)
+        .bind(world.as_bytes().as_slice())
+        .bind(&definition.family)
+        .bind(&definition.production_key)
+        .bind(&definition.revision_ref)
+        .bind(i16::from(request.fluid_subtype.unwrap_or(0)))
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut quantities = BTreeMap::new();
+        for row in &rows {
+            quantities.insert(
+                uuid_text(&row.try_get::<String, _>("item_instance_id")?)?,
+                u32::try_from(row.try_get::<i64, _>("quantity")?)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+            );
+        }
+        for entry in carried {
+            let Some(quantity) = quantities.get(&entry.item) else {
+                continue;
+            };
+            if let Some(bag) = entry.bag {
+                self.nested.insert(entry.item, bag);
+            }
+            stock.push(Entry {
+                item_instance_id: entry.item,
+                placement_ordinal: entry.ordinal,
+                definition: definition.clone(),
+                quantity: *quantity,
+                live: true,
+                not_default: false,
+            });
+        }
+        Ok(stock)
     }
 
     pub(super) async fn insert_bag(

@@ -16,9 +16,14 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
+mod crackler_vortex;
+use crackler_vortex::CracklerRoom;
 mod cradle;
+mod grave_danger;
+use grave_danger::Grave;
 mod rebirth;
 mod shared_deaths;
+mod stage;
 
 mod waves;
 use waves::WaveFight;
@@ -31,6 +36,7 @@ use opposed_forces::OpposedForces;
 mod ward_waves;
 pub(super) use ward_waves::is_curse;
 pub(super) mod sequence;
+pub(super) use grave_danger::use_relic;
 
 #[path = "encounter_phases_room_deaths.rs"]
 mod room_deaths;
@@ -59,6 +65,8 @@ pub(super) struct ActivePhase {
 enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
+    CracklerVortex(Box<CracklerRoom>),
+    GraveDanger(Box<Grave>),
     Cradle(Box<cradle::MonsterFight>),
     Cults(Box<CultsEncounter>),
     Rebirth(Box<rebirth::Rebirth>),
@@ -85,6 +93,8 @@ impl Fight {
             Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
             Self::Rebirth(fight) => fight.is_current(runtime),
+            Self::CracklerVortex(fight) => fight.is_current(runtime),
+            Self::GraveDanger(fight) => fight.is_current(runtime),
             Self::KingZelos(fight) => fight.is_current(runtime),
             Self::SecretLibrary(fight) => fight.is_current(runtime),
             Self::Waves(fight) => fight.is_current(runtime),
@@ -105,6 +115,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cradle(fight) => fight.contains(actor),
+            Self::CracklerVortex(fight) => fight.contains(actor),
+            Self::GraveDanger(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
             Self::Rebirth(fight) => fight.contains(actor),
             Self::KingZelos(fight) => fight.contains(actor),
@@ -127,6 +139,8 @@ impl Fight {
             Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
             Self::Rebirth(fight) => fight.is_boss(actor),
+            Self::CracklerVortex(fight) => fight.contains(actor),
+            Self::GraveDanger(fight) => fight.is_boss(actor),
             Self::KingZelos(fight) => fight.contains_terminal(actor),
             Self::SecretLibrary(fight) => fight.contains_terminal(actor),
             Self::Waves(fight) => fight.contains_terminal(actor),
@@ -152,6 +166,9 @@ impl Fight {
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
             Self::Rebirth(fight) => Ok(fight.projected_death(actor)),
+            // Cracklers are counted by the credit capture of the same lethal turn.
+            Self::CracklerVortex(_) => Ok(false),
+            Self::GraveDanger(fight) => Ok(fight.projected_death(actor, now_us)),
             Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_us / 1_000),
             Self::SecretLibrary(fight) => fight.projected_death(runtime, actor),
             Self::Waves(fight) => Ok(fight.projected_death(actor)),
@@ -182,6 +199,8 @@ impl Fight {
             Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
             Self::Rebirth(fight) => fight.victors(runtime),
+            Self::CracklerVortex(_) => Ok(None),
+            Self::GraveDanger(fight) => fight.victors(runtime),
             Self::KingZelos(fight) => fight.victors(runtime),
             Self::SecretLibrary(fight) => fight.victors(runtime),
             Self::Waves(fight) => Ok(fight.victors()),
@@ -310,6 +329,8 @@ impl Registry {
                     | Fight::Cradle(_)
                     | Fight::KingZelos(_)
                     | Fight::Rebirth(_)
+                    | Fight::CracklerVortex(_)
+                    | Fight::GraveDanger(_)
                     | Fight::RoomDeaths(_)
                     | Fight::SecretLibrary(_)
                     | Fight::WardWaves(_)
@@ -675,12 +696,24 @@ impl Registry {
                 }
                 return;
             }
+            if let Fight::CracklerVortex(fight) = &mut phase.fight {
+                // The source death rule credits the room; only one death keeps it.
+                if let Some(transition) = fight.withheld_transition(target, &entry.creature)
+                    && let Some(frozen) = &mut entry.grizzly
+                {
+                    std::sync::Arc::make_mut(frozen)
+                        .native
+                        .retain(|recipient| recipient.death.transition != transition);
+                }
+                return;
+            }
             // Court Warlock uses the source room-player recipient rule already
             // captured by quest_batch3_c, including non-damaging participants.
             if matches!(
                 phase.fight,
                 Fight::CourtWarlock(_)
                     | Fight::KingZelos(_)
+                    | Fight::GraveDanger(_)
                     | Fight::RoomDeaths(_)
                     | Fight::SecretLibrary(_)
             ) {
@@ -761,6 +794,38 @@ pub(super) fn bind(
             key,
             fight: Fight::Cradle(Box::new(cradle::MonsterFight::bind(
                 runtime, players, actors, &cells, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if let Some(EncounterPhase::GraveDanger(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::GraveDanger(Box::new(Grave::bind(
+                runtime, actors, players, plan, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if let Some(EncounterPhase::CracklerVortex(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::CracklerVortex(Box::new(CracklerRoom::bind(
+                runtime, actors, players, plan, now_us,
             )?)),
             room: encounter.clone(),
             participants: players.to_vec(),
@@ -1469,6 +1534,7 @@ pub(super) fn dispatch_shard_explosions(
         })
         .collect();
     drop(registry);
+    grave_danger::dispatch_hits(runtime, states, now);
     for (explosions, participants) in explosions {
         for (shard, center) in explosions {
             let occurrence = format!(
@@ -1605,6 +1671,28 @@ fn tick_phases(
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::GraveDanger(fight) => {
+                let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
+                    fight.advance(runtime, stage, now_us, &mut feedback)
+                });
+                let cues = std::mem::take(&mut fight.cues);
+                stage::publish(&phase.cells, runtime, phase.key, cues);
+                match result {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
+            Fight::CracklerVortex(fight) => {
+                let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
+                    fight.advance(runtime, stage, now_us, &mut feedback)
+                });
+                let cues = std::mem::take(&mut fight.cues);
+                stage::publish(&phase.cells, runtime, phase.key, cues);
+                match result {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
             Fight::Rebirth(fight) => {
                 match fight.advance(runtime, &phase.room, &phase.cells, now_us) {
                     Ok(keep) => return keep,

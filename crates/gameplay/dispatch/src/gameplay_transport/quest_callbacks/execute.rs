@@ -690,6 +690,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.key == super::amphoras::GATE {
             map.facts.expire_movement_items(self.owner_now().get());
         }
+        if !close && super::puzzle::swap_refused(map, callback) {
+            return UseDisposition::NotPossible;
+        }
         if !close
             && (!world_requirements_match(map, callback)
                 || !self.ground_requirements_match(runtime, map, callback)
@@ -909,6 +912,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .facts
                     .quest_callback_replacement(key, outcome.base_appearance)
                 else {
+                    return UseDisposition::Rejected;
+                };
+                restore
+            } else if let Some(appearance) = callback.effects.reset_to {
+                let Some(restore) = map.facts.quest_callback_replacement(key, appearance) else {
                     return UseDisposition::Rejected;
                 };
                 restore
@@ -3755,6 +3763,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && let Some(removal) = &callback.effects.creature_removal
             {
                 creature_removal::publish(runtime, removal);
+            }
+            if super::puzzle::publish(
+                map,
+                runtime,
+                self.movement_cells(),
+                (actor, session),
+                callback,
+                self.owner_now().get(),
+            ) {
+                states.owner_wake.notify_one();
             }
         }
         if let Some(effect) = callback

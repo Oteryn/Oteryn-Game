@@ -2101,6 +2101,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // The lever answers a short party itself; the fight would refuse it in silence.
+        if let Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::CracklerVortex(
+            room,
+        )) = &encounter.phase
+            && participants.len() < usize::from(room.minimum_players)
+        {
+            self.states
+                .chat
+                .push_quest_feedback(session, "You need at least 4 players to this mission.");
+            return UseDisposition::Rejected;
+        }
         if preflight {
             let result = if encounter.phase.is_some() || native_koshei.is_some() {
                 runtime.preflight_quest_encounter_with_phase(proofs, &monsters)
@@ -2191,9 +2202,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if native_koshei.is_some() && prepared.is_none() {
             return UseDisposition::Rejected;
         }
-        let credits = if encounter.phase
-            == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos)
-        {
+        let credits = if matches!(
+            encounter.phase,
+            Some(
+                oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos
+                    | oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::GraveDanger(_)
+                    | oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::CracklerVortex(_)
+            )
+        ) {
             // Grave Danger uses its own native damage-contributor quest objectives.
             Some(Vec::new())
         } else if encounter.phase.is_some() {

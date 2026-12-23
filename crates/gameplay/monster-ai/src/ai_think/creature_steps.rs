@@ -34,6 +34,8 @@ pub(super) struct CreatureMotion {
     pub(super) near: NearCounter,
     pub(super) seen_think: u64,
     pub(super) step_sequence: u64,
+    /// Crystal201189f `lastStepCost`: 3 after a diagonal step, else 1.
+    pub(super) last_step_cost: u32,
     pub(super) content: [u8; 32],
     pub(super) navigation: [u8; 32],
     pub(super) pending: Option<u64>,
@@ -51,6 +53,7 @@ impl Default for CreatureMotion {
             near: NearCounter::default(),
             seen_think: 0,
             step_sequence: 0,
+            last_step_cost: 1,
             content: [0; 32],
             navigation: [0; 32],
             pending: None,

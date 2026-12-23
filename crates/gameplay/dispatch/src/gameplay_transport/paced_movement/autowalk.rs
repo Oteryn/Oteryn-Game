@@ -278,7 +278,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states: &self.states,
             session,
         };
-        let occupancy = PathOccupancy::current(&runtime);
+        let occupancy = PathOccupancy::around(&runtime, expected.position(), CHASE_SEARCH_DISTANCE);
         if explicit
             && (expected.position().floor != position.floor
                 || chebyshev(expected.position(), position) > i64::from(CHASE_SEARCH_DISTANCE))

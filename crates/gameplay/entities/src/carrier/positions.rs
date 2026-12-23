@@ -398,7 +398,8 @@ impl ChannelRuntimeV1 {
         reserved_by: Option<ExactActorRef>,
     ) -> Result<bool, CarrierError> {
         let context = self.pinned_position_context();
-        if self.carrier.slots.iter().any(|slot| {
+        let mut slots = self.carrier.slots.deciding_cell(position, context);
+        if slots.any(|(_, slot)| {
             matches!(slot, Slot::Occupied { committed: false, position: Some(held), .. }
                 if held.context == context && held.position == position)
         }) {
@@ -458,7 +459,12 @@ impl ChannelRuntimeV1 {
         {
             return Ok(false);
         }
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        let cell = LocalPosition {
+            x: destination.x,
+            y: destination.y,
+            floor: destination.floor,
+        };
+        for (index, slot) in self.carrier.slots.deciding_cell(cell, context) {
             if Some(index) == source_index
                 || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
             {
@@ -661,6 +667,56 @@ impl ChannelRuntimeV1 {
     > {
         self.census(true)
     }
+    /// The rows of [`Self::positioned_melee_census`], or of [`Self::positioned_actor_census`]
+    /// without `include_control_lost`, within `reach` tiles of `centre` on every floor, in the
+    /// same order. It refuses exactly when the full census does.
+    pub fn positioned_census_around(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u32,
+        include_control_lost: bool,
+    ) -> Result<
+        Vec<(
+            ExactActorRef,
+            MovementPositionSnapshot,
+            Option<GameSessionId>,
+        )>,
+        CarrierError,
+    > {
+        // A pending spawn or transfer refuses the census through an actor that can stand
+        // anywhere. A House resident has no position, so the census never reaches it.
+        let mut rows = if self.carrier.operator_spawn.is_some()
+            || !self.carrier.activity_transfers.is_empty()
+        {
+            self.census(include_control_lost)?
+        } else {
+            self.carrier.validate_current_continuity(&self.continuity)?;
+            self.owner_fence()?;
+            let context = self.pinned_position_context();
+            let indexes = self.carrier.slots.deciding(centre, reach, context);
+            self.census_rows(include_control_lost, indexes)?
+        };
+        rows.retain(|(_, position, _)| {
+            let at = position.position();
+            slot_table::within(centre, reach, at.x, at.y)
+        });
+        Ok(rows)
+    }
+    /// The session of `actor`'s row in the full census; `None` without one, or when the census
+    /// refuses.
+    pub fn positioned_session(
+        &self,
+        actor: ExactActorRef,
+        include_control_lost: bool,
+    ) -> Option<GameSessionId> {
+        let at = self.read_actor_position(actor).ok()?.position();
+        let (_, _, session) = self
+            .positioned_census_around(at, 0, include_control_lost)
+            .ok()?
+            .into_iter()
+            .find(|(candidate, _, _)| *candidate == actor)?;
+        session
+    }
     fn census(
         &self,
         include_control_lost: bool,
@@ -682,6 +738,21 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::AllocationFailed)?;
         indexes.extend_from_slice(&self.carrier.occupied);
         indexes.sort_unstable();
+        self.census_rows(include_control_lost, indexes)
+    }
+    /// The census rows of the slots `indexes`, in that order.
+    fn census_rows(
+        &self,
+        include_control_lost: bool,
+        indexes: Vec<u32>,
+    ) -> Result<
+        Vec<(
+            ExactActorRef,
+            MovementPositionSnapshot,
+            Option<GameSessionId>,
+        )>,
+        CarrierError,
+    > {
         let mut result = Vec::new();
         result
             .try_reserve(indexes.len())
@@ -1424,7 +1495,14 @@ impl ChannelRuntimeV1 {
         {
             return true;
         }
-        self.carrier.slots.iter().enumerate().any(|(i, slot)| {
+        let context = self.pinned_position_context();
+        let position = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let mut slots = self.carrier.slots.deciding_cell(position, context);
+        slots.any(|(i, slot)| {
             if i == excluded
                 || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
             {

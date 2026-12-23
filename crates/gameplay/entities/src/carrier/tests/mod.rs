@@ -7,6 +7,7 @@ include!("continuity_visibility.rs");
 include!("corpse_projection.rs");
 include!("respawn.rs");
 include!("runtime_assignment.rs");
+include!("slot_index.rs");
 include!("spawn_activation.rs");
 include!("spawn_backlog.rs");
 include!("spawn_event_rate.rs");

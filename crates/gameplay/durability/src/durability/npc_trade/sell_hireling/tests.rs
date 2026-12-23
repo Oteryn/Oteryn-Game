@@ -142,8 +142,9 @@ fn highest_offer_uses_native_burn_and_refuses_insufficient_room_before_materiali
         super::super::validate(&request, false).is_err(),
         "ordinary NPC ceiling remains"
     );
+    let held = entries(&request, 15);
     let (plan, total, units) =
-        plan(&request, priced, 20, &entries(&request, 15)).expect("one burn releases six slots");
+        plan(&request, priced, 20, &held, &held).expect("one burn releases six slots");
     assert_eq!((total, units), (MAX_GOLD, 1));
     assert_eq!(plan.lines.len(), 7);
     assert_eq!(plan.lines[0].kind, NpcTradeLineKind::ItemBurn);
@@ -151,7 +152,17 @@ fn highest_offer_uses_native_burn_and_refuses_insufficient_room_before_materiali
     assert_eq!(plan.minted_gold_units, MAX_GOLD);
     assert_eq!(plan.bank_debit_gold_units, 0);
     assert!(matches!(
-        super::plan(&request, priced, 20, &entries(&request, 16)),
+        super::plan(&request, priced, 20, &entries(&request, 16), &held),
+        Err(NpcTradeError::DoesNotFit)
+    ));
+    // The same item inside a bag frees no entry of the backpack.
+    let bagged = [Entry {
+        item_instance_id: id(40),
+        ..held[14].clone()
+    }];
+    assert!(super::plan(&request, priced, 20, &entries(&request, 14), &bagged).is_ok());
+    assert!(matches!(
+        super::plan(&request, priced, 20, &held, &bagged),
         Err(NpcTradeError::DoesNotFit)
     ));
     assert_eq!(

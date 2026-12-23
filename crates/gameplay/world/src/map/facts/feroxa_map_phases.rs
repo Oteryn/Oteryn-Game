@@ -272,11 +272,17 @@ impl CallbackStates {
 
     pub(super) fn phase_revision(&self, key: u64) -> Option<u64> {
         let (pos, _) = view::placement_of(key)?;
+        if let Some(swapped) = self.swaps.get(&pos) {
+            return Some(swapped.revision);
+        }
         let phase = self.feroxa_phase.as_ref()?;
         phase.tiles.contains_key(&pos).then_some(phase.revision)
     }
 
     pub(super) fn phase_entry(&self, pos: TilePos, ordinal: u8) -> Option<Option<EntryFacts>> {
+        if let Some(swapped) = self.swaps.get(&pos) {
+            return Some(swapped.entries.get(usize::from(ordinal)).copied());
+        }
         let phase = self.feroxa_phase.as_ref()?;
         Some(
             phase
@@ -288,14 +294,9 @@ impl CallbackStates {
         )
     }
 
-    pub(super) fn phase_composition(
-        &self,
-        pos: TilePos,
-        facts: &BundleFacts,
-    ) -> Option<view::ComposedTile> {
-        let tile = self.feroxa_phase.as_ref()?.tiles.get(&pos)?;
-        let entries = tile
-            .entries
+    /// The composed entries of a tile whose authored stack is replaced.
+    fn replaced_stack(&self, pos: TilePos, source: &[EntryFacts]) -> Vec<view::ComposedEntry> {
+        source
             .iter()
             .enumerate()
             .filter_map(|(ordinal, original)| {
@@ -318,7 +319,23 @@ impl CallbackStates {
                     facts,
                 })
             })
-            .collect();
+            .collect()
+    }
+
+    pub(super) fn phase_composition(
+        &self,
+        pos: TilePos,
+        facts: &BundleFacts,
+    ) -> Option<view::ComposedTile> {
+        if let Some(swapped) = self.swaps.get(&pos) {
+            return Some(view::ComposedTile {
+                pos,
+                entries: self.replaced_stack(pos, &swapped.entries),
+                ground_speed: swapped.ground_speed,
+            });
+        }
+        let tile = self.feroxa_phase.as_ref()?.tiles.get(&pos)?;
+        let entries = self.replaced_stack(pos, &tile.entries);
         let ground_speed = tile
             .entries
             .iter()
