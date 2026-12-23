@@ -2,14 +2,14 @@
 use super::owner::HostOwner;
 use bevy::{
     DefaultPlugins,
-    app::{PluginGroup, PluginGroupBuilder},
+    app::{PluginGroup, PluginGroupBuilder, ScheduleRunnerPlugin},
     render::{
         RenderPlugin,
         settings::{Backends, WgpuSettings},
     },
 };
 use bevy::{prelude::*, window::PrimaryWindow};
-use std::ffi::OsString;
+use std::{ffi::OsString, time::Duration};
 
 pub(super) fn plugins(smoke: bool, engine: oteryn_renderer::GraphicsEngine) -> PluginGroupBuilder {
     let settings = startup_settings(
@@ -26,6 +26,31 @@ pub(super) fn plugins(smoke: bool, engine: oteryn_renderer::GraphicsEngine) -> P
         render_creation: settings.into(),
         ..Default::default()
     })
+}
+
+/// Time between updates without a window, where no display paces the client.
+const NO_GUI_FRAME: Duration = Duration::from_millis(50);
+
+/// `--no-gui`: every host system still runs against the primary window entity, but nothing opens
+/// a native window or a graphics device.
+pub(super) fn no_gui_plugins() -> PluginGroupBuilder {
+    DefaultPlugins
+        .build()
+        .disable::<bevy::winit::WinitPlugin>()
+        .set(RenderPlugin {
+            render_creation: WgpuSettings {
+                backends: None,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        })
+}
+
+/// Supplies what the host otherwise gets from winit: the main loop and its raw window messages.
+pub(super) fn install_no_gui(app: &mut App) {
+    app.add_message::<bevy::winit::RawWinitWindowEvent>()
+        .add_plugins(ScheduleRunnerPlugin::run_loop(NO_GUI_FRAME));
 }
 
 fn startup_settings(

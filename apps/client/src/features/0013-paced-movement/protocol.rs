@@ -24,7 +24,7 @@ pub(crate) struct StepReceipt {
     pub(in crate::play) moved: bool,
 }
 
-#[cfg(all(bevy_shell, feature = "e2e-automation"))]
+#[cfg(bevy_shell)]
 impl StepReceipt {
     /// The reply count and whether the latest reply was an accepted command that moved.
     pub(crate) const fn accepted_move(&self) -> (u64, bool) {

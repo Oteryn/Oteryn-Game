@@ -596,6 +596,11 @@ fn run_with(
     reentry.shutdown();
     stop.send(())?;
     server.join().map_err(|_| "server panicked")??;
+    // Shutdown does not wait for a cancelled worker, which still holds its callbacks for a moment.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Arc::strong_count(&script) > 1 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(2));
+    }
     let script = Arc::try_unwrap(script)
         .map_err(|_| "script still owned")?
         .into_inner()
