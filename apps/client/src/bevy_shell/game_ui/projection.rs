@@ -260,8 +260,17 @@ pub(super) fn project_regions(
         && let Ok(parent) = positions.get(bar.0)
         && let Ok(siblings) = children.get(parent.parent())
     {
-        let index = usize::from(owner.settings.preferences.status_bar_bottom);
-        if siblings.get(index).is_some_and(|entity| *entity != bar.0) {
+        // The bottom slot is directly below the action bars, the top one above the map.
+        let index = if owner.settings.preferences.status_bar_bottom {
+            let mut others = siblings.iter().filter(|entity| *entity != bar.0);
+            let count = siblings.len() - 1;
+            others
+                .position(|entity| entity == regions.bars)
+                .map_or(count, |position| position + 1)
+        } else {
+            0
+        };
+        if siblings.iter().position(|entity| entity == bar.0) != Some(index) {
             commands
                 .entity(parent.parent())
                 .insert_children(index, &[bar.0]);
