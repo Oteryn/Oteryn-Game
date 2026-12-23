@@ -47,6 +47,12 @@ for t in $(sed -n '/^failures:$/,$p' out/cases.txt | grep -aoE "^    [A-Za-z0-9_
   say "  $t"; n=alone-${t##*::}; run $n $T -- --exact --nocapture $t
   say "    $(grep -aA3 'panicked at' out/$n.txt | tr '\n' ' ' | cut -c1-300) $(grep -a '^Error' out/$n.txt | head -1 | cut -c1-200)"
 done
+if [ -n "$RED" ]; then # without the kept lane the step never ends; without the period every round reads
+  D=src/crates/gameplay/dispatch/src/gameplay_transport
+  sed -i 's/keep_lane: expected_generation.is_some(),/keep_lane: false,/' $D/paced_movement.rs; sed -i 's/now() + FIRING_DISCOVERY_PERIOD;/now();/' $D/raid_live.rs
+  run red-dispatch $T -- --nocapture field_step_ends_while_other_owners an_idle_world_reads_its_raid_firings
+  grep -aE -A2 'panicked at|^Error' out/red-dispatch.txt | head -8 | cut -c1-250 >> $S; git -C src checkout -q -- crates/gameplay/dispatch/src
+fi
 run lib $T -- --test-threads=4 gameplay_transport:: --skip $P
 git -C src checkout -qf HEAD -- crates/gameplay/dispatch/build.rs; unset CAP_KEEP
 run authority4 cargo test --locked -p oteryn-game-server --test character_authority_postgres -- --test-threads=1 --nocapture bootstrap_is_atomic_and_audit gpo_9_confiscation:: oramond_survey:: w05d_halloween_hare:: worldchg_ordered_use::
