@@ -19,59 +19,73 @@ pub struct Cue {
     pub target: Target,
 }
 
+fn parse(text: &str) -> Option<BTreeMap<String, u16>> {
+    #[derive(Deserialize)]
+    struct Bindings {
+        schema: String,
+        records: Vec<Binding>,
+    }
+    #[derive(Deserialize)]
+    struct Binding {
+        kind: String,
+        source_member: Option<String>,
+        client_id: Option<u16>,
+    }
+    let document: Bindings = serde_json::from_str(text).ok()?;
+    if document.schema != "OTERYN_PRESENTATION_CLIENT_IDS/v1" {
+        return None;
+    }
+    let mut effects = BTreeMap::new();
+    for row in document.records {
+        if row.kind != "effect" {
+            continue;
+        }
+        let (Some(name), Some(id @ 1..)) = (row.source_member, row.client_id) else {
+            continue;
+        };
+        if effects
+            .insert(name, id)
+            .is_some_and(|previous| previous != id)
+        {
+            return None;
+        }
+    }
+    Some(effects)
+}
+
+/// The source effect constants with a qualified client identity.
+pub(super) fn effects() -> Option<&'static BTreeMap<String, u16>> {
+    static EFFECTS: OnceLock<Option<BTreeMap<String, u16>>> = OnceLock::new();
+    EFFECTS
+        .get_or_init(|| {
+            parse(include_str!(
+                "../../../../../content/presentations/bindings/client-ids.json"
+            ))
+        })
+        .as_ref()
+}
+
 impl Cue {
     /// Resolve a source constant, never a client-supplied numeric asset identity.
     pub fn effect_id(&self) -> Option<u16> {
         if !self.effect.starts_with("CONST_ME_") {
             return None;
         }
-        static EFFECTS: OnceLock<Option<BTreeMap<String, u16>>> = OnceLock::new();
-        EFFECTS
-            .get_or_init(|| {
-                #[derive(Deserialize)]
-                struct Bindings {
-                    schema: String,
-                    records: Vec<Binding>,
-                }
-                #[derive(Deserialize)]
-                struct Binding {
-                    kind: String,
-                    source_member: Option<String>,
-                    client_id: Option<u16>,
-                }
-                let document: Bindings = serde_json::from_str(include_str!(
-                    "../../../../../content/presentations/bindings/client-ids.json"
-                ))
-                .ok()?;
-                if document.schema != "OTERYN_PRESENTATION_CLIENT_IDS/v1" {
-                    return None;
-                }
-                let mut effects = BTreeMap::new();
-                for row in document.records {
-                    if row.kind != "effect" {
-                        continue;
-                    }
-                    let (Some(name), Some(id @ 1..)) = (row.source_member, row.client_id) else {
-                        continue;
-                    };
-                    if effects
-                        .insert(name, id)
-                        .is_some_and(|previous| previous != id)
-                    {
-                        return None;
-                    }
-                }
-                Some(effects)
-            })
-            .as_ref()?
-            .get(&self.effect)
-            .copied()
+        effects()?.get(&self.effect).copied()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_malformed_document_is_refused() {
+        assert!(effects().is_some());
+        assert!(parse("{").is_none());
+        assert!(parse(r#"{"schema": "", "records": []}"#).is_none());
+    }
+
     #[test]
     fn source_magic_cues_resolve_only_qualified_effect_bindings() {
         for (effect, id) in [

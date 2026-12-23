@@ -1750,7 +1750,8 @@ pub fn breaks_on_drop(item: &str, revision: &str) -> bool {
         })
 }
 
-fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
+/// The authored reward callbacks, borrowed: play paths do not copy the list.
+pub fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
     Ok(&load_document()?.callbacks)
 }
 
