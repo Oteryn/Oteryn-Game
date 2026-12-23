@@ -40,6 +40,14 @@ async fn look(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes.clone(),
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
     let mut client = connect_world(clients, 0xb3).await?;
     let entities = client
         .world_entities()
@@ -85,14 +93,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
 
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes.clone(),
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
     // Buy before the reading walk, which can take the character underground.
     let spellbook = provisioning::item_reference(&provisioning::item_index()?, 3059)?;
     super::full_row_i14::acquire(&mut client, world, 3059, 1)
@@ -152,8 +152,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
         }
     }
-    let path = route(world, start, |pos| approaches.contains_key(&pos))
-        .ok_or("step=map-reading missing=reachable-authored-text-placement")?;
+    let (approaches, path) = off_session_task(&mut client, move || {
+        let path = route(world, start, |pos| approaches.contains_key(&pos));
+        (approaches, path)
+    })
+    .await?;
+    let path = path.ok_or("step=map-reading missing=reachable-authored-text-placement")?;
     evidence(&format!("I03_CHECK near-map-reading walk_steps={}", path.len()));
     walk(&mut client, world, &path).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
@@ -177,8 +181,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=near-map-reading position={at:?} observed={near:?}").into());
     }
     let close = tile(client.world_spatial().actor_position)?;
-    let far_path = route(world, close, |pos| distance(pos, at) == Some(5))
-        .ok_or("step=far-map-reading missing=route-to-five-tile-reading-distance")?;
+    let far_path = off_session_task(&mut client, move || {
+        route(world, close, |pos| distance(pos, at) == Some(5))
+    })
+    .await?
+    .ok_or("step=far-map-reading missing=route-to-five-tile-reading-distance")?;
     walk(&mut client, world, &far_path).await?;
     let far = look(&mut client, target.clone()).await?;
     if far.0 != CommandStatus::Accepted
@@ -195,7 +202,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=spellbook-look observed={book:?}").into());
     }
     let from = tile(client.world_spatial().actor_position)?;
-    let back = route(world, from, |pos| pos == close)
+    let back = off_session_task(&mut client, move || route(world, from, |pos| pos == close))
+        .await?
         .ok_or("step=relog-map-reading missing=return-route")?;
     walk(&mut client, world, &back).await?;
     let session = client.join_snapshot().game_session_id;

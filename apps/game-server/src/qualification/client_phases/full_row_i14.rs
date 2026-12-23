@@ -105,7 +105,7 @@ async fn wait_quantities(client: &mut DevClientSession, expected: &[(std::num::N
     }
 }
 
-pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, id: u32, amount: u32) -> TestResult<u64> {
+pub(super) async fn acquire(client: &mut DevClientSession, world: &'static BundleWorld, id: u32, amount: u32) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
@@ -120,11 +120,17 @@ pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata.npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key)).filter_map(|npc| {
-        route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|path| (npc, path))
-    }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
+    let npcs = metadata.npcs.npcs;
+    // One search per seller would starve server liveness on the session task.
+    let (npc, path) = off_session_task(client, move || {
+        npcs.into_iter().filter(|npc| sellers.contains(&npc.key)).filter_map(|npc| {
+            let path = route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))?;
+            Some((npc, path))
+        }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))
+    })
+    .await??;
     walk(client, world, &path).await?;
-    let actor = npc_lookup::live_npc(client, world, npc).await?;
+    let actor = npc_lookup::live_npc(client, world, &npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("NPC {text} reply={reply:?}").into()); }
@@ -222,7 +228,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
 async fn refill_keg(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     flask: std::num::NonZeroU32,
     potion: std::num::NonZeroU32,
 ) -> TestResult {

@@ -110,21 +110,26 @@ fn distance(a: TilePos, b: TilePos) -> u16 {
 
 async fn approach(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     objects: &[Object],
     appearance: u16,
 ) -> TestResult<Object> {
     let from = tile(client.world_spatial().actor_position)?;
-    for &object in objects
+    let targets: Vec<Object> = objects
         .iter()
         .filter(|object| object.appearance == appearance)
-    {
-        if let Some(path) = route(world, from, |at| distance(at, object.at) == 1) {
-            walk(client, world, &path).await?;
-            return Ok(object);
-        }
-    }
-    Err(format!("step=approach-{appearance} observed=no-reachable-authored-target need=compiled-world-target").into())
+        .copied()
+        .collect();
+    let found = off_session_task(client, move || {
+        targets.into_iter().find_map(|object| {
+            let path = route(world, from, |at| distance(at, object.at) == 1)?;
+            Some((object, path))
+        })
+    })
+    .await?;
+    let (object, path) = found.ok_or_else(|| format!("step=approach-{appearance} observed=no-reachable-authored-target need=compiled-world-target"))?;
+    walk(client, world, &path).await?;
+    Ok(object)
 }
 
 fn inventory_item(
@@ -141,7 +146,7 @@ fn inventory_item(
 
 async fn buy(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     id: u32,
 ) -> TestResult<oteryn_dev_client::ItemEntry> {
@@ -177,12 +182,17 @@ async fn buy(
         else {
             continue;
         };
-        let Some(path) = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            vendor
-                .placements
-                .iter()
-                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
-        }) else {
+        let from = tile(client.world_spatial().actor_position)?;
+        let placements = vendor.placements.clone();
+        let search = off_session_task(client, move || {
+            route(world, from, |at| {
+                placements
+                    .iter()
+                    .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
+            })
+        })
+        .await?;
+        let Some(path) = search else {
             continue;
         };
         walk(client, world, &path).await?;
@@ -412,7 +422,7 @@ async fn use_tool(
 async fn verify_after_relog(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     name: &str,
     object: Object,
     after: u16,

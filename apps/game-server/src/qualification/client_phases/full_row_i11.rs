@@ -72,7 +72,7 @@ fn nearby_station(
 
 async fn reach_station(
     client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     bytes: &[u8],
     here: TilePos,
     keys: &'static [&'static str],
@@ -103,8 +103,12 @@ async fn reach_station(
         Ok(stations)
     })
     .await?;
-    let path = route(world, here, |at| nearby_station(at, &stations).is_some())
-        .ok_or_else(|| format!("step={name}-route missing=reachable-compiled-world-station"))?;
+    let (stations, path) = off_session_task(client, move || {
+        let path = route(world, here, |at| nearby_station(at, &stations).is_some());
+        (stations, path)
+    })
+    .await?;
+    let path = path.ok_or_else(|| format!("step={name}-route missing=reachable-compiled-world-station"))?;
     walk(client, world, &path).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
     nearby_station(arrived, &stations).ok_or_else(|| format!("step={name}-route observed=no-station-within-use-distance-after-STEP").into())
@@ -112,7 +116,7 @@ async fn reach_station(
 
 async fn mill_wheat(
     client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     bytes: &[u8],
 ) -> TestResult {
     super::full_row_i14::acquire(client, world, WHEAT, 1).await.map_err(|error|
@@ -156,7 +160,7 @@ fn oven_refusal_source(definition: u32, rope: u32) -> bool {
 
 async fn mix_dough(
     client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     bytes: &[u8],
     index: &crate::content::item_ref::ItemDefinitionIndex,
     dough: std::num::NonZeroU32,
