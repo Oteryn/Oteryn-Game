@@ -378,8 +378,8 @@ impl Journey<'_, '_, '_> {
         self.mission = 2;
         self.check("matching-colour exit and wall room approach")
             .await?;
-        self.walk(pos(32762, 32280, 14), 0).await?;
-        self.arrived(pos(32749, 32289, 14)).await?;
+        // The cave ring leads to this teleport. The teleport at 32762,32280 stands inside the
+        // walled room and only leads back out to the ring.
         self.walk(pos(32764, 32305, 14), 0).await?;
         self.arrived(pos(32762, 32289, 14)).await?;
         for (x, y) in WALL_CONTROLS {

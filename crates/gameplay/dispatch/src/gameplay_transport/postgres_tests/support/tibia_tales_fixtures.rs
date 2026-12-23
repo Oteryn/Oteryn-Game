@@ -497,6 +497,33 @@ pub(super) fn physical_world(
     )
 }
 
+/// Put single items into the starter backpack that the scenario already granted.
+async fn carry(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    position: Position,
+    items: &[&str],
+) -> TestResult {
+    for (n, item) in (500..).zip(items) {
+        let fence =
+            super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
+                .await?;
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence.item_fence(),
+            &oteryn_gameplay_quests::quest::world_callbacks::Offering {
+                position,
+                item: (*item).to_owned(),
+                count: 1,
+            },
+            n,
+            true,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn spider_cult(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -504,8 +531,13 @@ async fn spider_cult(
     target: Position,
 ) -> TestResult {
     const WEAPON: u32 = 3271;
-    super::item_look_fixtures::seed_main_backpack(harness, &[("oteryn:item.tibia.i3271", 1)])
-        .await?;
+    carry(
+        owner,
+        admitted,
+        physical_start(target),
+        &["oteryn:item.tibia.i3271"],
+    )
+    .await?;
     let [daniel] = install(owner, admitted, ["oteryn:npc.daniel_steelsoul"]).await?;
     for (id, phrase) in [
         (1001, "hi"),
@@ -602,15 +634,11 @@ async fn jack(
     let kits = physical_callbacks("jack-kit-")?;
     let mut items = kits
         .iter()
-        .map(|callback| {
-            Ok((
-                callback.item_on_target.as_ref().ok_or("kit")?.item.as_str(),
-                1,
-            ))
-        })
+        .map(|callback| Ok(callback.item_on_target.as_ref().ok_or("kit")?.item.as_str()))
         .collect::<TestResult<Vec<_>>>()?;
-    items.extend([("oteryn:item.tibia.i3456", 1), (items[0].0, 1)]);
-    super::item_look_fixtures::seed_main_backpack(harness, &items).await?;
+    let first_kit = *items.first().ok_or("kit")?;
+    items.extend(["oteryn:item.tibia.i3456", first_kit]);
+    carry(owner, admitted, physical_start(statue), &items).await?;
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         harness,
         owner,

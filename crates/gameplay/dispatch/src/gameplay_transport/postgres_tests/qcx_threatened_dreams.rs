@@ -422,10 +422,15 @@ fn scenario(journey: Journey) -> TestResult {
                 .await?;
         }
 
-        talk(&mut owner, &admitted, tree, 2210, "hi").await?;
-        let map = talk(&mut owner, &admitted, tree, 2211, "map").await?;
-        talk(&mut owner, &admitted, tree, 2212, "yes").await?;
-        let tree_stage = progress(&owner, &admitted, &authority, tree_track).await?;
+        // The fragment journey earns the Tired Tree part itself, from its first
+        // offer: `earn_map_fragments` returns that offer and accepted stage.
+        let (mut map, mut tree_stage) = (Vec::new(), 0);
+        if !earn_fragments {
+            talk(&mut owner, &admitted, tree, 2210, "hi").await?;
+            map = talk(&mut owner, &admitted, tree, 2211, "map").await?;
+            talk(&mut owner, &admitted, tree, 2212, "yes").await?;
+            tree_stage = progress(&owner, &admitted, &authority, tree_track).await?;
+        }
 
         assert_ne!(use_site(&mut owner, &admitted, MOSAIC, 2213).await?, UseDisposition::Committed);
         if journey == Journey::Assemble {
@@ -469,7 +474,9 @@ fn scenario(journey: Journey) -> TestResult {
                 true,
             )
             .await?;
-            earn_map_fragments(&mut owner, &mut admitted, &h, &authority, [tree, stone]).await?;
+            (map, tree_stage) =
+                earn_map_fragments(&mut owner, &mut admitted, &h, &authority, [tree, stone])
+                    .await?;
         }
         for (index, item) in MAP_PARTS.into_iter().enumerate().filter(|_| !earn_fragments) {
             input_item(

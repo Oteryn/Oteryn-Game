@@ -152,6 +152,8 @@ fn scenario(refuse: bool) -> TestResult {
         owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
         let mut seed = harness.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
+        sqlx::query(include_str!("../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"))
+            .bind(id(41).as_slice()).execute(&mut *seed).await?;
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,'oteryn:quest.tibia_tales',3,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice())
             .bind("oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line")

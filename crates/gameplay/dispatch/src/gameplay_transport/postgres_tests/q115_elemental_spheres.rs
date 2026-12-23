@@ -152,7 +152,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             },
         )
     };
-    let world = super::source_world_crop::compiled_region(lo, hi, start, native)?;
+    let world = super::source_world_crop::compiled_regions(lo, hi, start, native)?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -207,6 +207,15 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
+    // The USE receipt read needs the fence that live admission stamps on the session.
+    admitted.item_fence = Some(
+        owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "fence")?
+            .ok_or("fence")?
+            .item_fence(),
+    );
     println!("Q115 POSTGRES_CASE_OBSERVED");
 
     if !latch_case {

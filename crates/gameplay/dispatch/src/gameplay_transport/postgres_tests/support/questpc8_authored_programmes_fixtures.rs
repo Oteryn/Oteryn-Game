@@ -331,6 +331,8 @@ pub(super) async fn exercise_tinder_ice(
     };
 
     h.root.set_test_quest_clock(1_775_001_600)?;
+    // The horn is played from its inventory handle on a map object.
+    super::qd_world_fixtures::select_talk_capabilities(owner, admitted, &[4, 6, 11, 15, 18])?;
     let key = callback.item_on_target.as_ref().ok_or("melting horn")?.item.as_str();
     let pos = callback.selector.position.ok_or("ice position")?;
     let ordinal = u8::try_from(callback.selector.ordinal.ok_or("ice ordinal")?)?;

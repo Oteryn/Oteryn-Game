@@ -2,19 +2,12 @@ use super::classic_quests_fixtures::{install, talk};
 use super::fixture::{Harness, debug};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
-use oteryn_gameplay_quests::quest::QuestStateCatalogue;
-use oteryn_gameplay_quests::quest::authored_bindings::Bindings;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
-use std::sync::Arc;
 
 const NPC: &str = "oteryn:npc.the_orc_king";
-const QUEST: &str = "oteryn:quest.orc_fortress_quest";
 const TRACK: &str = "oteryn:quest-progress/orc-fortress/king-greeted";
-const CLAIM: &str = "oteryn:quest-reward/orc-fortress/king-greeted";
 const AMBUSH: &str = "Arrrrgh! A dirty paleskin! To me my children! Kill them my guards!";
-const SOURCE: &str =
-    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:48-63";
 
 #[test]
 fn orc_king_first_greeting_claims_personal_flag_and_ambushes_only_once() -> TestResult {
@@ -39,32 +32,7 @@ async fn exercise(
     admitted: &AdmittedSession,
     harness: &Harness,
 ) -> TestResult {
-    let recipe_sha256: String = <sha2::Sha256 as sha2::Digest>::digest(SOURCE)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let bindings = Bindings::parse(&serde_json::to_vec(&serde_json::json!({
-        "schema": 1, "quests": [{
-            "quest": QUEST,
-            "recipe_sha256": recipe_sha256,
-            "sources": [SOURCE],
-            "tracks": [{"key": TRACK, "initial": 0, "minimum": 0, "maximum": 1}],
-            "stages": [{"key": "first-greeting", "completes": false, "trigger": {
-                "kind": "npc_dialogue", "callback": {
-                    "key": CLAIM, "quest": QUEST, "npc": NPC, "keywords": ["hi"], "topic": 0, "next_topic": 0,
-                    "storage": [{"track": TRACK, "minimum": 0, "maximum": 0, "set": 1}],
-                    "take": [], "reply": [AMBUSH], "sources": [SOURCE],
-                    "greeting_encounter": [
-                        "oteryn:creature.slime", "oteryn:creature.slime", "oteryn:creature.slime",
-                        "oteryn:creature.orc_warlord", "oteryn:creature.orc_warlord",
-                        "oteryn:creature.orc_leader", "oteryn:creature.orc_leader", "oteryn:creature.orc_leader"
-                    ]
-                }
-            }}]
-        }]
-    }))?)?;
-    let base = QuestStateCatalogue::empty("content-1").ok_or("base catalogue")?;
-    owner.quest_catalogue = Some(Arc::new(bindings.attach(&base)?));
+    owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

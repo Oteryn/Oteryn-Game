@@ -42,26 +42,27 @@ pub(super) async fn exercise(
                     Some("oteryn:quest-npc-program.citizen-source-sagas" | "oteryn:quest-npc-program.dangerous-depths-subterranean-life"))
         })
         .collect::<Vec<_>>();
-    assert_eq!(source.programs().len(), 28);
-    assert_eq!(inherited.len(), 23);
+    assert_eq!(source.programs().len(), 29);
+    assert_eq!(inherited.len(), 24);
     // Quest package 3 (#3290) added seven rules for Gelidrazah's Thirst.
     // Under oteryn:quest-npc/the_first_dragon_quest/gelidrazahs_thirst/:
     // greet, quiz-57-1-1-1, quiz-63-2-1-1, quiz-66-3-1-1,
     // quiz-69-4-1-1, quiz-72-5-1-1, and quiz-77-6-1-1.
     // Gnomus now has 15 daily rules in place of the two retained Jar rules.
+    // #4070 added the Sea Serpent program (25 rules, one NPC) and one Oramond rule.
     // Tower Defence moved its offer and accept out of this source program.
     assert_eq!(
         inherited
             .iter()
             .map(|p| p.document.rules.len())
             .sum::<usize>(),
-        1230
+        1256
     );
     let unique = inherited
         .iter()
         .flat_map(|p| p.document.rules.iter().map(|r| r.npc.as_str()))
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(unique.len(), 98);
+    assert_eq!(unique.len(), 99);
     for (quest, program_key, count, npcs) in [
         ("oteryn:quest.spike_task", None, 137, vec!["oteryn:npc.a_behemoth", "oteryn:npc.a_dragon_lord", "oteryn:npc.a_drillworm", "oteryn:npc.a_lost_basher", "oteryn:npc.a_lost_husher", "oteryn:npc.a_lost_thrower", "oteryn:npc.a_nightmare_scion", "oteryn:npc.a_vulcongra", "oteryn:npc.a_wyrm", "oteryn:npc.gnomargery", "oteryn:npc.gnombold", "oteryn:npc.gnomilly"]),
         ("oteryn:quest.dangerous_depths_quest", Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"), 7, vec!["oteryn:npc.klom_stonecutter"]),

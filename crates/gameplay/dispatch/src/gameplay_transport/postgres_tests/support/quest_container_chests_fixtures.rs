@@ -1293,19 +1293,35 @@ fn scenario_case(
                     child_weight += u64::from(child.weight.ok_or("native child weight")?)
                         * u64::try_from(*count)?;
                 }
-                // This admitted chain helmet is already in the native chest
-                // closure; the giant sword has no native profile in this pin.
-                let helmet = generation_item_facts(native, &definition("oteryn:item.tibia.i3352"))
-                    .map_err(debug)?;
-                let helmet_weight = u64::from(helmet.weight.ok_or("native burden weight")?);
+                // The level-50 carrier has room for more chain helmets than backpack
+                // slots, so plate armors (a native quest reward) take the bulk.
+                let burden = |key: &str| -> TestResult<_> {
+                    let item = generation_item_facts(native, &definition(key)).map_err(debug)?;
+                    let weight = u64::from(item.weight.ok_or("native burden weight")?);
+                    Ok((item, weight))
+                };
+                let (plate, plate_weight) = burden("oteryn:item.tibia.i3357")?;
+                let (helmet, helmet_weight) = burden("oteryn:item.tibia.i3352")?;
+                let (platinum, platinum_weight) = burden("oteryn:item.tibia.i3035")?;
                 let coin_weight = u64::from(coin.weight.ok_or("native coin weight")?);
-                assert!(helmet_weight > 0 && coin_weight > 0 && child_weight > 0);
+                assert!(plate_weight > 0 && helmet_weight > 0 && platinum_weight > 0);
+                assert!(coin_weight > 0 && child_weight > 0);
                 let budget = capacity
                     .checked_sub(backpack_weight + root_weight)
                     .ok_or("capacity for root")?;
+                let plates = budget / plate_weight;
+                let budget = budget % plate_weight;
                 let helmets = budget / helmet_weight;
-                let mut coins = (budget % helmet_weight) / coin_weight;
-                let carried = backpack_weight + helmets * helmet_weight + coins * coin_weight;
+                let budget = budget % helmet_weight;
+                // One stack of platinum at most; gold tops up what remains.
+                let platinums = (budget / platinum_weight).min(100);
+                let budget = budget - platinums * platinum_weight;
+                let mut coins = budget / coin_weight;
+                let carried = backpack_weight
+                    + plates * plate_weight
+                    + helmets * helmet_weight
+                    + platinums * platinum_weight
+                    + coins * coin_weight;
                 assert!(carried <= capacity, "the before-state itself must fit");
                 assert!(carried + root_weight <= capacity, "the empty root must fit");
                 assert!(
@@ -1318,7 +1334,11 @@ fn scenario_case(
                     } if (1..=100).contains(&maximum) => u64::from(maximum),
                     _ => return Err("native coin stack maximum".into()),
                 };
-                let mut burdens = vec![(helmet, 1); usize::try_from(helmets)?];
+                let mut burdens = vec![(plate, 1); usize::try_from(plates)?];
+                burdens.extend(vec![(helmet, 1); usize::try_from(helmets)?]);
+                if platinums > 0 {
+                    burdens.push((platinum, u32::try_from(platinums)?));
+                }
                 while coins > 0 {
                     let count = coins.min(maximum);
                     burdens.push((coin.clone(), u32::try_from(count)?));

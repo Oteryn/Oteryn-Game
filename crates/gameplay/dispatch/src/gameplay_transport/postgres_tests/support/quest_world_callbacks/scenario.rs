@@ -1577,7 +1577,9 @@ fn scenario_case(
             || liquid_black
             || matches!(
                 name,
+                // Henricus grants an outfit, so his talk reads the durable appearance.
                 "catalogue-npc" | "catalogue-npc-inventory" | "catalogue-npc-scoped"
+                    | "questpc2-henricus-start"
             )
             || name.starts_with("bewitched/offer-")
             || name == "srv7-reliable-ram"
@@ -1673,11 +1675,14 @@ fn scenario_case(
             .await
             .map_err(|e| format!("callback authority: {e:?}"))?;
         let mut deps = Dependencies::new()?;
-        let (controller, activated) =
+        let (controller, activated) = if mimar {
+            super::super::mimar_encounter_fixtures::generation(deps.admitted.world_id)?
+        } else {
             super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(
                 deps.admitted.world_id,
                 "content-1",
-            )?;
+            )?
+        };
         let generation = controller.active().ok_or("generation")?;
         let world = if cartography {
             cartography_case::world(generation.native_gameplay().ok_or("native Cartography")?)?
@@ -2469,7 +2474,7 @@ fn scenario_case(
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
-            "catalogue-npc-calendar" | "catalogue-npc-scoped" => Some(35),
+            "catalogue-npc-calendar" | "catalogue-npc-scoped" | "questpc2-henricus-start" => Some(35),
             "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high"
             | super::super::questpc7_eligibility_fixtures::OUTFIT_JOURNAL_CASE => Some(1000),
             MAKE_BELIEVE_CASE => Some(300),
@@ -2730,6 +2735,16 @@ fn scenario_case(
             } else if name == "qengine-rewards-grimvale-story" {
                 // Player, two retained afflicted guardians, two contacts, one active hunt.
                 6
+            } else if name == "qengine-rewards-forgotten-story" {
+                // Player, two contacts, ten slain Replicas, Lloyd and three forms of each of
+                // his four prisms, and the five other retained guardians.
+                31
+            } else if variant == "revision_push" {
+                3 // Player, Vascalir and the pushing peer.
+            } else if name == "questpc7-ferumbras" {
+                // Player, the retained previous guardian, one unowned Shell, and the final
+                // fight's eight Splinters, eight Essences, Destabilized form and Shell.
+                21
             } else if name == "questpc7-friends" {
                 // Thirteen selected vendors/priests and one player; charge every actor slot.
                 14
@@ -2838,6 +2853,8 @@ fn scenario_case(
             || (m01b_explore && callback.admission.as_ref().is_some_and(|a| a.premium))
             // The Stampede binding carries its Premium admission on the quest.
             || name == super::super::m01c_stampede_entry_fixtures::NAME
+            // Dreamer's Challenge carries its Premium admission on the quest too.
+            || name == "dreamers-challenge-fire-bug-ignite"
             || matches!(
                 name,
                 "npc-item-exchanges" | "m42-hot-typed" | "m42-hot-final"
@@ -3271,6 +3288,8 @@ fn scenario_case(
             || (m01b_explore && callback.admission.as_ref().is_some_and(|a| a.premium))
             // The Stampede binding carries its Premium admission on the quest.
             || name == super::super::m01c_stampede_entry_fixtures::NAME
+            // Dreamer's Challenge carries its Premium admission on the quest too.
+            || name == "dreamers-challenge-fire-bug-ignite"
             || m07_lion
             || lion_trial
             || m44_lions
@@ -3341,6 +3360,11 @@ fn scenario_case(
                 COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
                 encode_quest_log_query,
             };
+            super::super::qd_world_fixtures::select_talk_capabilities(
+                &owner,
+                &mut admitted,
+                &[oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1],
+            )?;
             let command = admitted.continuity.next_command_id;
             let response = wire(
                 &owner,

@@ -189,7 +189,9 @@ pub(super) async fn exercise(
             if part == Part::Journey && repetition == 0 {
                 journal_at(owner, admitted, journal, hunt_phase).await?;
             }
-            if repetition == 0 || part == Part::Journey {
+            // A repeat turn-in re-arms a reported boss, so the completion journal needs
+            // the boss hunted and reported after every round.
+            if repetition == 0 || matches!(part, Part::HydraCompletion | Part::Journey) {
                 defeat_boss(owner, admitted, h, authority, boss, &mut command, verify).await?;
                 if part == Part::Journey && repetition == 0 {
                     journal_at(owner, admitted, journal, hunt_phase + 1).await?;

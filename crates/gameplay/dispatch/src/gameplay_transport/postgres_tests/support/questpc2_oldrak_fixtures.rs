@@ -1,14 +1,10 @@
 use super::classic_quests_fixtures::{install, progress, talk};
 
-use super::fixture::{Harness, debug};
+use super::fixture::Harness;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
-
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-
-use crate::foundation::{CommandId, CommandRef};
 
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 
@@ -94,35 +90,17 @@ pub(super) async fn exercise(
         "temporary Lua Progress1 then2 is one final-value receipt"
     );
 
-    // Explicit finish-branch precondition through the canonical writer. This does
-    // not simulate or qualify the missing defender-wave encounter.
-    let catalogue = std::sync::Arc::clone(owner.quest_catalogue.as_ref().ok_or("catalogue")?);
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?;
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let seeded = slot
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: "oteryn:quest-transition/quest/u8_2/the_demon_oak/done/action_1"
-                    .into(),
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(29020).map_err(debug)?,
-                )),
-            },
-            catalogue,
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(seeded, QuestTransitionOutcome::Committed(_)));
-    drop(slot);
+    // Explicit finish-branch precondition as saved state: the Demon Oak callbacks
+    // own this track. This does not simulate or qualify the missing defender-wave
+    // encounter.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(format!("{PREFIX}done"), 1)],
+        221,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

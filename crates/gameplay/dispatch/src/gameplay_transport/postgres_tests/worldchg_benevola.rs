@@ -705,7 +705,20 @@ async fn exercise_personal(
     );
     admitted.runtime_actor = Some(actor);
     for count in 1..=OVERHUNTING.target {
-        let wolf = super::creature_push_fixtures::spawn(owner, OVERHUNTING_CREATURE, trap).await?;
+        // Each captured wolf is a separate spawn source.
+        let wolf = {
+            let mut runtime = owner.runtime.lock().await;
+            let pin = runtime.content_pin().clone();
+            runtime
+                .realize_native_qualification_spawn_for_source(
+                    u16::try_from(count)?,
+                    pin,
+                    OVERHUNTING_CREATURE,
+                    trap,
+                )
+                .map_err(debug)?
+                .actor
+        };
         {
             use oteryn_gameplay_world::movement::monster_map::apply_committed_step_in;
             let mut runtime = owner.runtime.lock().await;

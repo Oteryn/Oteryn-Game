@@ -813,9 +813,11 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                     "SELECT g.spatial_position FROM game_map_item_mint_receipts m JOIN game_item_ground_locations g USING (item_instance_id) WHERE m.definition_production_key='oteryn:item.tibia.i3031'",
                 ).fetch_all(&harness.pool).await?;
                 if matches!(case, DoorCase::DisplaceBlocked) {
-                    assert_eq!(map.facts().doors().revision(placement_key), 1);
-                    assert_eq!(appearance()?, 5114);
-                    assert!(map.enterable(station_pos));
+                    // With both exits blocked the door still closes and the item stays
+                    // on the doorway (`door_step_out`).
+                    assert_eq!(map.facts().doors().revision(placement_key), 2);
+                    assert_eq!(appearance()?, 5113);
+                    assert!(!map.enterable(station_pos));
                     assert!(!map.facts().base_hidden(coin_key));
                     assert!(moved.is_empty());
                 } else {

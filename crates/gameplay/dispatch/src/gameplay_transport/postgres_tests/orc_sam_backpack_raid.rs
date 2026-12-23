@@ -178,6 +178,23 @@ async fn scenario(h: &Harness) -> TestResult {
     sqlx::query("INSERT INTO game_world_raid_targets VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
         .bind(firing.as_slice()).bind(channel).execute(&h.pool).await?;
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+    // The Channel claims its run when the raid fires. A first claim at the deadline,
+    // which is the wave's own delay here, is a missed one and loses the run.
+    let claimed = h
+        .root
+        .advance_raid_run(
+            &h.node,
+            firing,
+            owner.channel_id,
+            generation,
+            selected.definition.clone(),
+            0,
+        )
+        .await?;
+    assert!(
+        claimed.is_none(),
+        "the source wave is not due when the raid fires"
+    );
     let step = h
         .root
         .advance_raid_run(

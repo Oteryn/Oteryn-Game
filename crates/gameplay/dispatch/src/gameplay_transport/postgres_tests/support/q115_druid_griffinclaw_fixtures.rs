@@ -36,7 +36,7 @@ pub(super) fn world(
                 "/../../../content/world/placements/region-z04-x125-y128.b3"
             )),
             region: (4, AT.x / 256, AT.y / 256),
-            bounds: (AT.x, AT.y, START.x, START.y),
+            bounds: (AT.x, AT.y, START.x + 1, START.y + 1),
             start: (START.x, START.y),
             expected: vec![],
         }],
