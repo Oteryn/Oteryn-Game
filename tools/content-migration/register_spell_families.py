@@ -2338,6 +2338,7 @@ def _outputs(
     forge_item_profiles.apply_corrections(root, items, starter_items)
     imbuement_item_profiles.apply_crystal_audit(root, items, starter_items)
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
+    weapon_equip_requirements.apply_off_hand_group(starter_items["records"])
     starting_loadout_profiles.write_fragment(
         generated, native_manifest, starter_items["records"]
     )
@@ -2386,6 +2387,9 @@ def _outputs(
     weapon_equip_requirements.apply_native(
         root, generated, spell_import.canonical_bytes, weapon_equip_requirements.SLOT_FACTS
     )
+    items = json.loads(generated[item_path])
+    weapon_equip_requirements.apply_off_hand_group(items["records"])
+    generated[item_path] = spell_import.canonical_bytes(items)
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates
