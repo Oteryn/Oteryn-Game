@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[3]
 PIN='47dfd51f45280a59a1d3e50ba7edd573d7234446'
 OUTPUT=ROOT/'crates/gameplay/content/src/content/native_soul_war_callbacks/w01_prepare_death_witness.json'
-ROWS=[('hirintror','HirintrorHeal',1000,'1434508564b041fa18599f3fd3ee23b216812d5aab872dba455b0e92a85698f2'),
+ROWS=[('hirintror','HirintrorHeal',1000,'4e98fe4cf46e782f6b005e656868d7f94200a7c78920ecbf38001c6ce8f95ce2'),
       ('white_pale','WhitePaleHeal',400,'7010c437424343031ed9029f1e4a0605c4cecb5181551afccc32e89171e44a63')]
 SOURCES={
  'data-otservbr-global/monster/raids/hirintror.lua':'9aa9aa3b82f03a0318d068e664ade1993a9e83940dd0cea25459d0179be5b1ea',
