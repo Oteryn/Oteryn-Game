@@ -15,22 +15,29 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W22A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W22A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
 fn rat_ranges() -> TestResult<BTreeMap<u32, (u32, u32)>> {
     let index = provisioning::item_index()?;
-    [("oteryn:item.tibia.i3607", 1, 1), ("oteryn:item.tibia.i3031", 1, 4)]
-        .into_iter()
-        .map(|(key, min, max)| {
-            let revision = index.revision(key).ok_or("step=table rat item revision missing")?;
-            let reference = index
-                .definition_ref("Item", key, revision)
-                .ok_or("step=table rat item reference missing")?;
-            Ok((reference.get(), (min, max)))
-        })
-        .collect()
+    [
+        ("oteryn:item.tibia.i3607", 1, 1),
+        ("oteryn:item.tibia.i3031", 1, 4),
+    ]
+    .into_iter()
+    .map(|(key, min, max)| {
+        let revision = index
+            .revision(key)
+            .ok_or("step=table rat item revision missing")?;
+        let reference = index
+            .definition_ref("Item", key, revision)
+            .ok_or("step=table rat item reference missing")?;
+        Ok((reference.get(), (min, max)))
+    })
+    .collect()
 }
 
 fn listed(entries: &[ItemEntry]) -> String {
@@ -50,12 +57,20 @@ async fn kill_and_open(client: &mut DevClientSession) -> TestResult<OpenContaine
             entities.iter().find(|entry| {
                 creature_sweep::creature_named(entry, rat)
                     && entry.position.floor == position.floor
-                    && entry.position.x.abs_diff(position.x).max(entry.position.y.abs_diff(position.y)) <= 1
+                    && entry
+                        .position
+                        .x
+                        .abs_diff(position.x)
+                        .max(entry.position.y.abs_diff(position.y))
+                        <= 1
             })
         })
         .copied()
         .ok_or("step=attack no adjacent rat after the walk")?;
-    let reply = client.session_mut().attack_target(Some(&target.entity)).await?;
+    let reply = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
     if reply.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step=attack refused {reply:?}").into());
     }
@@ -66,7 +81,11 @@ async fn kill_and_open(client: &mut DevClientSession) -> TestResult<OpenContaine
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
             if let SessionEvent::WorldSpatialEntities(delta) = event
-                && let Some(update) = delta.value.update.iter().find(|entry| entry.entity == target.entity)
+                && let Some(update) = delta
+                    .value
+                    .update
+                    .iter()
+                    .find(|entry| entry.entity == target.entity)
             {
                 last_position = update.position;
             }
@@ -82,7 +101,11 @@ async fn kill_and_open(client: &mut DevClientSession) -> TestResult<OpenContaine
             return Err("step=death no corpse frame".into());
         }
     };
-    let EntityDetail::Object { item_handle: Some(handle), .. } = corpse.detail else {
+    let EntityDetail::Object {
+        item_handle: Some(handle),
+        ..
+    } = corpse.detail
+    else {
         return Err("step=corpse the corpse has no item handle".into());
     };
     let used = client.use_item(handle).await?;
@@ -93,7 +116,10 @@ async fn kill_and_open(client: &mut DevClientSession) -> TestResult<OpenContaine
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if let Some(view) = client.open_container().filter(|view| view.container_handle == Some(handle)) {
+        if let Some(view) = client
+            .open_container()
+            .filter(|view| view.container_handle == Some(handle))
+        {
             return Ok(view.clone());
         }
         if tokio::time::Instant::now() >= deadline {
@@ -108,6 +134,16 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let ranges = rat_ranges()?;
+    // Earlier rows leave the shared character anywhere; the hunt route budget starts in town.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_character(clients, 0x98, 1).await?;
     let mut before = OpenContainer::default();
     for _attempt in 0..4 {
@@ -117,13 +153,25 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             break;
         }
     }
-    let first = *before.entries.first().ok_or("step=roll every rat corpse was empty after four kills")?;
+    let first = *before
+        .entries
+        .first()
+        .ok_or("step=roll every rat corpse was empty after four kills")?;
     for entry in &before.entries {
         let (min, max) = ranges
             .get(&entry.item_definition_ref.get())
-            .ok_or_else(|| format!("step=table unexpected definition {}", entry.item_definition_ref))?;
+            .ok_or_else(|| {
+                format!(
+                    "step=table unexpected definition {}",
+                    entry.item_definition_ref
+                )
+            })?;
         if !(*min..=*max).contains(&entry.count.get()) {
-            return Err(format!("step=table count {}:{} outside {min}..={max}", entry.item_definition_ref, entry.count).into());
+            return Err(format!(
+                "step=table count {}:{} outside {min}..={max}",
+                entry.item_definition_ref, entry.count
+            )
+            .into());
         }
     }
     let moved = client
@@ -138,7 +186,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let after = loop {
         if let Some(view) = client.open_container()
-            && view.entries.iter().all(|entry| entry.handle != first.handle)
+            && view
+                .entries
+                .iter()
+                .all(|entry| entry.handle != first.handle)
         {
             break view.clone();
         }
@@ -148,8 +199,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
     };
-    let before_payload = item_view::encode_open_container(&before).map_err(|error| format!("encode {error:?}"))?;
-    let after_payload = item_view::encode_open_container(&after).map_err(|error| format!("encode {error:?}"))?;
+    let before_payload =
+        item_view::encode_open_container(&before).map_err(|error| format!("encode {error:?}"))?;
+    let after_payload =
+        item_view::encode_open_container(&after).map_err(|error| format!("encode {error:?}"))?;
     let table = ranges
         .iter()
         .map(|(reference, (min, max))| format!("{reference}:{min}:{max}"))
@@ -159,15 +212,31 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     capture("w22a-after.bin", &after_payload);
     capture(
         "w22a-expected.txt",
-        format!("before={}\nafter={}\ntable={table}\n", listed(&before.entries), listed(&after.entries)).as_bytes(),
+        format!(
+            "before={}\nafter={}\ntable={table}\n",
+            listed(&before.entries),
+            listed(&after.entries)
+        )
+        .as_bytes(),
     );
     super::full_row_p05::logout_after_combat(&mut client).await?;
-    Ok(format!("before={} after={}", listed(&before.entries), listed(&after.entries)))
+    Ok(format!(
+        "before={} after={}",
+        listed(&before.entries),
+        listed(&after.entries)
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    match verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients, world))).await {
-        Ok(Ok(observed)) => evidence(&format!("e2e_all scenario=W22a.client status=CAPTURED evidence={observed}")),
+    match verdict::indexed_timeout(
+        Duration::from_secs(300),
+        verdict::observe(journey(clients, world)),
+    )
+    .await
+    {
+        Ok(Ok(observed)) => evidence(&format!(
+            "e2e_all scenario=W22a.client status=CAPTURED evidence={observed}"
+        )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=W22a.client status=FAIL evidence={}",
             error.to_string().replace(' ', "_")
