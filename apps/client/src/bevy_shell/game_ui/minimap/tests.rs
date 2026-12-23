@@ -194,6 +194,36 @@ fn the_minimap_is_a_tibia_viewport_with_a_rose_and_icon_buttons() -> TestResult 
     Ok(())
 }
 #[test]
+fn zoom_and_map_fill_the_left_column_and_floor_controls_the_right() -> TestResult {
+    let mut app = fixture()?;
+    let mut names = app.world_mut().query::<(Entity, &Name)>();
+    let zoom_out = names
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "minimap-zoom-out").then_some(entity))
+        .ok_or("zoom out")?;
+    let grid = app.world().get::<ChildOf>(zoom_out).ok_or("grid")?.parent();
+    let order: Vec<String> = app
+        .world()
+        .get::<Children>(grid)
+        .ok_or("buttons")?
+        .iter()
+        .filter_map(|button| app.world().get::<Name>(button))
+        .map(|name| name.as_str().to_owned())
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "minimap-zoom-out",
+            "minimap-floor-up",
+            "minimap-zoom-in",
+            "minimap-floor-down",
+            "minimap-full-map",
+            "minimap-centre",
+        ]
+    );
+    Ok(())
+}
+#[test]
 fn sidebar_exposes_all_navigation_controls() -> TestResult {
     let mut app = fixture()?;
     for label in [
