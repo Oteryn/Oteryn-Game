@@ -1,6 +1,6 @@
 //! Every registered death event of the embedded profiles through the real queue step.
 use super::{
-    SoulWarAction, SourceDeathHold, finish_without_corpse, next_owned_death_event,
+    DeathScripts, SoulWarAction, SourceDeathHold, finish_without_corpse, next_owned_death_event,
     source_death_held,
 };
 use crate::combat::CapturedRewardPrincipal;
@@ -21,8 +21,12 @@ use std::error::Error;
 /// Events with a ported handler, by creature.
 const OWNED: &[(&str, &[&str])] = &[
     ("BakragoreMechanicsDeath", &["bakragore"]),
+    ("BoneCapsule", &["bone_capsule"]),
     ("ChagorzMechanicsDeath", &["chagorz"]),
+    ("ChargedAnomalyDeath", &["charged_anomaly"]),
+    ("ChargingOutDeath", &["charging_outburst"]),
     ("CorruptedSoul", &["corrupted_soul"]),
+    ("DisgustingOozeDeath", &["disgusting_ooze"]),
     (
         "GreedMonsterDeath",
         &[
@@ -40,6 +44,7 @@ const OWNED: &[(&str, &[&str])] = &[
     ),
     ("MinionGazDeath", &["minion_of_gaz_haragoth"]),
     ("NecromanticFocusDeath", &["necromantic_focus"]),
+    ("PossessedTree", &["possessed_tree"]),
     ("SoulCageDeath", &["soul_cage"]),
     ("SoulSphereDeath", &["soul_sphere"]),
     ("SoulWarAspectOfPowerDeath", &["aspect_of_power"]),
@@ -52,6 +57,10 @@ const OWNED: &[(&str, &[&str])] = &[
             "goshnar_s_malice",
             "goshnar_s_spite",
         ],
+    ),
+    (
+        "ThornKnightDeath",
+        &["mounted_thorn_knight", "the_shielded_thorn_knight"],
     ),
     ("VemiathMechanicsDeath", &["vemiath"]),
     ("paleWormDeath", &["the_pale_worm"]),
@@ -71,10 +80,6 @@ const UNPORTED: &[(&str, &[&str])] = &[
             "zamulosh",
         ],
     ),
-    ("BoneCapsule", &["bone_capsule"]),
-    ("ChargedAnomalyDeath", &["charged_anomaly"]),
-    ("ChargingOutDeath", &["charging_outburst"]),
-    ("DisgustingOozeDeath", &["disgusting_ooze"]),
     (
         "ForgottenKnowledgeBossDeath",
         &[
@@ -121,12 +126,7 @@ const UNPORTED: &[(&str, &[&str])] = &[
             "sorcerer_s_apparition",
         ],
     ),
-    ("PossessedTree", &["possessed_tree"]),
     ("RathletonBossDeath", &["professor_maxxen"]),
-    (
-        "ThornKnightDeath",
-        &["mounted_thorn_knight", "the_shielded_thorn_knight"],
-    ),
 ];
 
 fn id(value: u8) -> [u8; 16] {
@@ -705,5 +705,286 @@ fn walk_registered_death_events() -> Result<(), String> {
     unported.sort();
     assert_eq!(owned, expected(OWNED));
     assert_eq!(unported, expected(UNPORTED));
+    Ok(())
+}
+
+#[test]
+fn a_thorn_knight_kill_brings_the_next_form() -> Result<(), Box<dyn Error>> {
+    run(walk_thorn_knight_forms)
+}
+
+#[test]
+fn a_charging_outburst_kill_returns_the_outburst_with_its_stored_health()
+-> Result<(), Box<dyn Error>> {
+    run(return_the_outburst)
+}
+
+#[test]
+fn each_charged_anomaly_kill_returns_a_weaker_anomaly() -> Result<(), Box<dyn Error>> {
+    run(return_weaker_anomalies)
+}
+
+#[test]
+fn a_disgusting_ooze_kill_splits_it_in_some_cases() -> Result<(), Box<dyn Error>> {
+    run(split_some_oozes)
+}
+
+#[test]
+fn a_bone_capsule_kill_moves_and_heals_ragiaz() -> Result<(), Box<dyn Error>> {
+    run(move_ragiaz_to_the_broken_capsule)
+}
+
+#[test]
+fn a_possessed_tree_kill_grows_the_tree_again_after_a_minute() -> Result<(), Box<dyn Error>> {
+    run(grow_the_possessed_tree_again)
+}
+
+/// Run the owned script of the recorded death of `actor` and settle its task.
+fn run_script(
+    runtime: &mut ChannelRuntimeV1,
+    scripts: &mut DeathScripts,
+    actor: ExactActorRef,
+    fixed: &[MovementLocalPosition],
+    outburst_health: Option<u64>,
+) -> Result<Vec<ExactActorRef>, String> {
+    let begin = begin_death(runtime, actor)?;
+    let index = next_owned_death_event(runtime, &begin, |_| false)
+        .map_err(|()| "the queue step was refused")?
+        .ok_or("the death script has an owner")?;
+    let born = scripts.run(
+        runtime,
+        begin.definition_key(),
+        begin.actor(),
+        fixed,
+        outburst_health,
+        1_000,
+    );
+    runtime
+        .acknowledge_source_creature_death_event(&begin, &begin.events()[index])
+        .map_err(debug)?;
+    while let Some(index) = next_owned_death_event(runtime, &begin, |_| false)
+        .map_err(|()| "the queue step was refused")?
+    {
+        runtime
+            .acknowledge_source_creature_death_event(&begin, &begin.events()[index])
+            .map_err(debug)?;
+    }
+    runtime
+        .finish_source_creature_death_task(&begin)
+        .map_err(debug)?;
+    Ok(born)
+}
+
+fn maximum(runtime: &ChannelRuntimeV1, key: &str) -> Result<i64, String> {
+    Ok(runtime.companion_policy(key).map_err(debug)?.maximum_health)
+}
+
+/// The health of a born actor, which must be `key`.
+fn born_health(runtime: &ChannelRuntimeV1, actor: ExactActorRef, key: &str) -> Result<i64, String> {
+    assert!(
+        runtime.matches_live_creature_identity(actor, key.as_bytes()),
+        "a live {key} is born"
+    );
+    let health = runtime
+        .live_creature_health(actor)
+        .ok_or("the born creature has no health")?;
+    i64::try_from(health).map_err(debug)
+}
+
+fn walk_thorn_knight_forms() -> Result<(), String> {
+    const MOUNTED: &str = "oteryn:creature.mounted_thorn_knight";
+    const SHIELDED: &str = "oteryn:creature.the_shielded_thorn_knight";
+    const STEED: &str = "oteryn:creature.thorn_steed";
+    const ENRAGED: &str = "oteryn:creature.the_enraged_thorn_knight";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 6)?;
+    let mut scripts = DeathScripts::default();
+    let health = maximum(&runtime, MOUNTED)?;
+    let mounted = admit(&mut runtime, 33_000, MOUNTED, health)?;
+    kill(&mut runtime, mounted, MOUNTED, health)?;
+
+    let born = run_script(&mut runtime, &mut scripts, mounted, &[], None)?;
+    assert_eq!(born.len(), 2);
+    for (actor, key) in born.iter().copied().zip([SHIELDED, STEED]) {
+        assert_eq!(
+            born_health(&runtime, actor, key)?,
+            maximum(&runtime, key)?,
+            "{key} is born whole"
+        );
+        let at = runtime.read_movement_actor_position(actor).map_err(debug)?;
+        assert_eq!(at.position(), cell(33_000));
+    }
+
+    let shielded = born[0];
+    let health = maximum(&runtime, SHIELDED)?;
+    kill(&mut runtime, shielded, SHIELDED, health)?;
+    let born = run_script(&mut runtime, &mut scripts, shielded, &[], None)?;
+    assert_eq!(born.len(), 1);
+    born_health(&runtime, born[0], ENRAGED)?;
+    Ok(())
+}
+
+fn return_the_outburst() -> Result<(), String> {
+    const CHARGING: &str = "oteryn:creature.charging_outburst";
+    const OUTBURST: &str = "oteryn:creature.outburst";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 4)?;
+    let mut scripts = DeathScripts::default();
+    let health = maximum(&runtime, CHARGING)?;
+    for (x, stored) in [(33_000, Some(123_456)), (33_001, None)] {
+        let charging = admit(&mut runtime, x, CHARGING, health)?;
+        kill(&mut runtime, charging, CHARGING, health)?;
+        let born = run_script(
+            &mut runtime,
+            &mut scripts,
+            charging,
+            &[cell(33_100)],
+            stored,
+        )?;
+        // After the explosion the donor stores the kill, so no second Outburst returns.
+        assert_eq!(born.len(), usize::from(stored.is_some()));
+        if let Some(&actor) = born.first() {
+            assert_eq!(born_health(&runtime, actor, OUTBURST)?, 123_456);
+        }
+    }
+    Ok(())
+}
+
+fn return_weaker_anomalies() -> Result<(), String> {
+    const ANOMALY: &str = "oteryn:creature.anomaly";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 32)?;
+    let mut scripts = DeathScripts::default();
+    let whole = maximum(&runtime, ANOMALY)?;
+    let first = admit(&mut runtime, 33_000, ANOMALY, whole)?;
+    let tiles = [1, 2, 3, 4, 5].map(|step| cell(33_100 + step));
+
+    scripts.transform_anomaly(&mut runtime, first, tiles);
+    assert!(
+        runtime.contains_live_creature(first),
+        "above 75 percent it stays"
+    );
+
+    let mut anomaly = first;
+    for (percent, removed) in [(75, 72_500), (50, 145_000)] {
+        runtime
+            .set_test_creature_health(anomaly, whole * percent / 100)
+            .map_err(debug)?;
+        anomaly = transform_and_kill(&mut runtime, &mut scripts, anomaly, tiles)?;
+        assert_eq!(born_health(&runtime, anomaly, ANOMALY)?, whole - removed);
+    }
+
+    // The fight is left here; the next Anomaly starts again at stage zero.
+    let next = admit(&mut runtime, 33_001, ANOMALY, whole * 3 / 4)?;
+    let next = transform_and_kill(&mut runtime, &mut scripts, next, tiles)?;
+    assert_eq!(born_health(&runtime, next, ANOMALY)?, whole - 72_500);
+    Ok(())
+}
+
+fn living(runtime: &ChannelRuntimeV1, key: &str) -> Result<Vec<ExactActorRef>, String> {
+    Ok(runtime
+        .source_registered_creature_census()
+        .map_err(debug)?
+        .into_iter()
+        .map(|(actor, _)| actor)
+        .filter(|&actor| runtime.matches_live_creature_identity(actor, key.as_bytes()))
+        .collect())
+}
+
+/// Transform `anomaly`, kill its charged form and return the Anomaly which comes back.
+fn transform_and_kill(
+    runtime: &mut ChannelRuntimeV1,
+    scripts: &mut DeathScripts,
+    anomaly: ExactActorRef,
+    tiles: [MovementLocalPosition; 5],
+) -> Result<ExactActorRef, String> {
+    const CHARGED: &str = "oteryn:creature.charged_anomaly";
+    let sparks = living(runtime, "oteryn:creature.spark_of_destruction")?.len();
+    scripts.transform_anomaly(runtime, anomaly, tiles);
+    assert!(!runtime.contains_live_creature(anomaly), "it transforms");
+    assert_eq!(
+        living(runtime, "oteryn:creature.spark_of_destruction")?.len(),
+        sparks + 4
+    );
+    let charged = *living(runtime, CHARGED)?
+        .first()
+        .ok_or("the charged form is born")?;
+    let health = maximum(runtime, CHARGED)?;
+    kill(runtime, charged, CHARGED, health)?;
+    let born = run_script(runtime, scripts, charged, &[cell(33_200)], None)?;
+    born.first().copied().ok_or("the Anomaly returns".into())
+}
+
+fn split_some_oozes() -> Result<(), String> {
+    const OOZE: &str = "oteryn:creature.disgusting_ooze";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 192)?;
+    let mut scripts = DeathScripts::default();
+    let health = maximum(&runtime, OOZE)?;
+    let mut split = 0;
+    for x in 33_000..33_060 {
+        let ooze = admit(&mut runtime, x, OOZE, health)?;
+        kill(&mut runtime, ooze, OOZE, health)?;
+        let born = run_script(&mut runtime, &mut scripts, ooze, &[], None)?;
+        assert!(born.is_empty() || born.len() == 2, "none or two");
+        for &actor in &born {
+            born_health(&runtime, actor, OOZE)?;
+            split += 1;
+        }
+    }
+    // Ten in a hundred split.
+    assert!(split > 0 && split < 60, "{split}");
+    Ok(())
+}
+
+fn move_ragiaz_to_the_broken_capsule() -> Result<(), String> {
+    const CAPSULE: &str = "oteryn:creature.bone_capsule";
+    const RAGIAZ: &str = "oteryn:creature.ragiaz";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 8)?;
+    let mut scripts = DeathScripts::default();
+    let health = maximum(&runtime, CAPSULE)?;
+    let whole = maximum(&runtime, RAGIAZ)?;
+    let ragiaz = admit(&mut runtime, 33_002, RAGIAZ, whole - 50_000)?;
+    let capsule = admit(&mut runtime, 33_000, CAPSULE, health)?;
+    kill(&mut runtime, capsule, CAPSULE, health)?;
+    let born = run_script(
+        &mut runtime,
+        &mut scripts,
+        capsule,
+        &[cell(33_100), cell(33_002)],
+        None,
+    )?;
+    assert_eq!(born.len(), 1);
+    born_health(&runtime, born[0], CAPSULE)?;
+    let at = runtime
+        .read_movement_actor_position(ragiaz)
+        .map_err(debug)?;
+    assert_eq!(at.position(), cell(33_000));
+    let healed = runtime.companion_snapshot(ragiaz).map_err(debug)?.health;
+    assert!(
+        (whole - 25_000..=whole - 15_000).contains(&healed),
+        "{healed}"
+    );
+    Ok(())
+}
+
+fn grow_the_possessed_tree_again() -> Result<(), String> {
+    const TREE: &str = "oteryn:creature.possessed_tree";
+    let native = native_policies()?;
+    let mut runtime = channel(&native, 8)?;
+    let mut scripts = DeathScripts::default();
+    let health = maximum(&runtime, TREE)?;
+    let tree = admit(&mut runtime, 33_000, TREE, health)?;
+    kill(&mut runtime, tree, TREE, health)?;
+    let born = run_script(&mut runtime, &mut scripts, tree, &[], None)?;
+    assert_eq!(born.len(), 1, "one unbound creature");
+    assert!(living(&runtime, TREE)?.is_empty());
+    assert_eq!(scripts.next_due(), Some(60_001_000));
+    scripts.grow_due_trees(&mut runtime, 60_000_999);
+    assert!(living(&runtime, TREE)?.is_empty());
+    scripts.grow_due_trees(&mut runtime, 60_001_000);
+    assert_eq!(living(&runtime, TREE)?.len(), 1);
+    assert_eq!(scripts.next_due(), None);
     Ok(())
 }
