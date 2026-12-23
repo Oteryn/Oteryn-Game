@@ -147,7 +147,7 @@ pub(super) fn load_hunt_world(
 
 pub(super) async fn hunt_for_carried_gold(
     client: &mut DevClientSession,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     gold: NonZeroU32,
     minimum: u64,
@@ -398,7 +398,7 @@ pub(super) const WOLF_BLOCKED_LANDING: TilePos = TilePos {
 
 async fn hunt_for(
     client: &mut DevClientSession,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     item: u32,
     ready: impl Fn(&DevClientSession) -> bool,
@@ -473,7 +473,7 @@ async fn refine(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     check: &mut Check,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     metadata: &oteryn_world_bundle::bundle::Visited,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<()> {
@@ -694,7 +694,7 @@ async fn energy_ring(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     check: &mut Check,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     metadata: &oteryn_world_bundle::bundle::Visited,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<()> {

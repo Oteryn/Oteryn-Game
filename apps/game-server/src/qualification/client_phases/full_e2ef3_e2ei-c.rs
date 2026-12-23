@@ -24,7 +24,7 @@ const WOLF_TILE: TilePos = TilePos {
 const RAT: &str = "oteryn:creature.rat";
 
 pub(super) struct Hunt<'a> {
-    pub(super) world: &'a BundleWorld,
+    pub(super) world: &'static BundleWorld,
     pub(super) spawns: &'a oteryn_world_bundle::spawn::Table,
 }
 
@@ -42,20 +42,71 @@ fn hunt_landing_available(at: TilePos, occupied: &BTreeSet<TilePos>) -> bool {
     route_available(at) && at != WOLF_TILE && !occupied.contains(&at)
 }
 
-fn spawn_route(
-    client: &DevClientSession,
-    world: &BundleWorld,
+async fn spawn_route(
+    client: &mut DevClientSession,
+    world: &'static BundleWorld,
     from: TilePos,
     approaches: &BTreeSet<TilePos>,
-) -> Result<Vec<StepDirection>, usize> {
+) -> TestResult<Result<Vec<StepDirection>, usize>> {
     let occupied = occupied_tiles(client);
-    find_route(
-        from,
-        |at| approaches.contains(&at) && hunt_landing_available(at, &occupied),
-        |at, step| {
-            destination(world, at, step).filter(|next| hunt_landing_available(*next, &occupied))
-        },
-    )
+    let approaches = approaches.clone();
+    off_session_task(client, move || {
+        find_route(
+            from,
+            |at| approaches.contains(&at) && hunt_landing_available(at, &occupied),
+            |at, step| {
+                destination(world, at, step).filter(|next| hunt_landing_available(*next, &occupied))
+            },
+        )
+    })
+    .await
+}
+
+/// Walk to one of the approaches, detouring around bodies on the way. No detour exists to a
+/// body standing on the chosen approach itself, so another approach is then planned.
+/// `Err` carries the searched cell count when no route exists.
+async fn walk_to_approach(
+    client: &mut DevClientSession,
+    world: &'static BundleWorld,
+    approaches: &BTreeSet<TilePos>,
+    sources: &BTreeSet<&str>,
+    deadline: Instant,
+) -> TestResult<Result<(), usize>> {
+    loop {
+        let from = tile(client.world_spatial().actor_position)?;
+        let path = match spawn_route(client, world, from, approaches).await? {
+            Ok(path) => path,
+            Err(visited) => return Ok(Err(visited)),
+        };
+        let goal = path
+            .iter()
+            .try_fold(from, |at, &step| destination(world, at, step));
+        let walked = walk_with_landing_budget(
+            client,
+            &path,
+            |at, step| {
+                destination(world, at, step)
+                    .filter(|next| route_available(*next) && *next != WOLF_TILE)
+            },
+            None,
+            None,
+            Some(deadline),
+            |_| {},
+        )
+        .await;
+        let Err(error) = walked else {
+            return Ok(Ok(()));
+        };
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "hunt budget expired en route to {sources:?} from {from:?}: {error}"
+            )
+            .into());
+        }
+        if !goal.is_some_and(|goal| occupied_tiles(client).contains(&goal)) {
+            return Err(error);
+        }
+    }
 }
 
 fn travel_path(
@@ -228,17 +279,11 @@ impl Hunt<'_> {
             return Err(format!("no compiled non-protection approach to {sources:?}").into());
         }
         let from = tile(client.world_spatial().actor_position)?;
-        let path = spawn_route(client, self.world, from, &approaches).map_err(|visited| {
-            format!("no served route to {sources:?} from {from:?} after {visited} cells")
-        })?;
-        for step in path {
-            if Instant::now() >= deadline {
-                return Err(
-                    format!("hunt budget expired en route to {sources:?} from {from:?}").into(),
-                );
-            }
-            walk(client, self.world, &[step]).await?;
-        }
+        walk_to_approach(client, self.world, &approaches, sources, deadline)
+            .await?
+            .map_err(|visited| {
+                format!("no served route to {sources:?} from {from:?} after {visited} cells")
+            })?;
         // A previous row may have depleted this spawn. Give its live
         // projection time to appear, then try a distinct approach.
         let mut search_again = Instant::now() + Duration::from_secs(5);
@@ -278,18 +323,10 @@ impl Hunt<'_> {
                     cell.floor != here.floor
                         || cell.x.abs_diff(here.x).max(cell.y.abs_diff(here.y)) > 8
                 });
-                if !approaches.is_empty()
-                    && let Ok(path) = spawn_route(client, self.world, here, &approaches)
-                {
-                    for step in path {
-                        if Instant::now() >= deadline {
-                            return Err(format!(
-                                "hunt budget expired routing to another {sources:?} spawn"
-                            )
-                            .into());
-                        }
-                        walk(client, self.world, &[step]).await?;
-                    }
+                if !approaches.is_empty() {
+                    // With no route the current cell is watched for another interval.
+                    let _ = walk_to_approach(client, self.world, &approaches, sources, deadline)
+                        .await?;
                 }
                 search_again = Instant::now() + Duration::from_secs(5);
             }
