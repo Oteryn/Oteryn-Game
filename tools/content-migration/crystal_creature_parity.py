@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections import Counter
 from copy import deepcopy
+from pathlib import Path
 
 from import_spell_families import canonical_bytes
 from nrwicked_profiles import ROLES as ARBAZILOTH_ENCOUNTER_ROLES
@@ -327,9 +328,17 @@ def reviewed_schedule_preimage(record, additions):
     ]
     if not additions:
         return record
+    from creature_reference_corrections import corrected_schedule, load_facts
+
+    facts = load_facts(Path(__file__).resolve().parents[2])
     earlier = deepcopy(record)
     for addition in additions:
-        schedule = addition["schedule"]
+        schedule = corrected_schedule(
+            addition["schedule"],
+            record["profile"]["target"]["key"],
+            addition["group"],
+            facts,
+        )
         earlier["behavior"]["data"]["profile"][addition["group"]].remove(schedule)
         earlier["profile"]["data"]["profile"]["abilities"].remove(schedule["ability"])
         if addition.get("owner") == "source_item":

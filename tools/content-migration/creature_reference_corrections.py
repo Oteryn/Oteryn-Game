@@ -57,6 +57,16 @@ def _set(profile: dict, path: list, before, after, where: str) -> None:
     parent[path[-1]] = after
 
 
+def _append(profile: dict, change: dict) -> None:
+    rows = profile.setdefault(change["path"][0], [])
+    if change["value"] not in rows:
+        rows.append(change["value"])
+        if change["path"][0] == "abilities":
+            # The project validator wants the references sorted; attack slots keep
+            # their order because source callback owners use them by index.
+            rows.sort(key=lambda ref: (ref["family"], ref["key"], ref["revision"]))
+
+
 def _link_loot(creature: dict, added: list) -> None:
     """Point a creature without a loot table at the Loot record added for it."""
     loot, = (r["identity"] for r in added if r["identity"]["family"] == "Loot")
@@ -141,13 +151,7 @@ def apply(reference: dict, declarations: dict, facts: dict) -> None:
             key[1],
         )
     for change in facts["append"]:
-        rows = profiles[tuple(change["target"])].setdefault(change["path"][0], [])
-        if change["value"] not in rows:
-            rows.append(change["value"])
-            if change["path"][0] == "abilities":
-                # The project validator wants the references sorted; attack slots keep
-                # their order because source callback owners use them by index.
-                rows.sort(key=lambda ref: (ref["family"], ref["key"], ref["revision"]))
+        _append(profiles[tuple(change["target"])], change)
     for change in facts["loot"]:
         record = _loot_record(records, profiles, change["creature"])
         item = change["item"]
@@ -198,6 +202,44 @@ def corrected(records: list, profiles: list, facts: dict | None) -> tuple:
     }
     apply({"records": records}, {"authoring_profiles": profiles}, own)
     return records, profiles
+
+
+def _same_resistances(left: list | None, right: list | None) -> bool:
+    """Compare resistances; the native provider may omit the zero rows."""
+    rows = lambda value: [r for r in value or [] if r["percent"]["numerator"]]
+    return rows(left) == rows(right)
+
+
+def install_native(repo_root: Path, creatures: dict) -> None:
+    """Apply the Creature and Behavior corrections to the native provider rows.
+
+    The provider keeps its own Creature and Behavior bodies. Its Ability, Effect and
+    Formula bodies are copied from the corrected world afterwards.
+    """
+    facts = load_facts(repo_root)
+    if facts is None:
+        return
+    profiles = {
+        (body["target"]["family"], body["target"]["key"]): body["data"]["profile"]
+        for row in creatures["records"]
+        for body in (row["profile"], row.get("behavior"))
+        if body
+    }
+    for change in facts["set"]:
+        key = tuple(change["target"])
+        profile = profiles.get(key)
+        if profile is None:
+            continue
+        before = change["before"]
+        if change["path"] == ["resistances"]:
+            current = profile.get("resistances")
+            if _same_resistances(current, before):
+                before = current
+        _set(profile, change["path"], before, change["after"], key[1])
+    for change in facts["append"]:
+        profile = profiles.get(tuple(change["target"]))
+        if profile is not None:
+            _append(profile, change)
 
 
 def corrected_schedule(schedule: dict, creature: str, group: str, facts: dict | None) -> dict:
