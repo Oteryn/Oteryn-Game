@@ -30,6 +30,9 @@ pub struct Observation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObservationError {
     HolderBusy,
+    /// A periodic pass ran out of its window although its earlier reads ended. The observer's
+    /// session bounds how many of these in a row it defers.
+    SlowReads,
     /// A coherent projection requires another observation of the current inputs.
     Changed {
         current_revision: Option<u64>,
@@ -133,7 +136,7 @@ async fn observe_with_policy(
                 .ok()
                 .and_then(|reason| *reason)
                 .unwrap_or(if progressing {
-                    ObservationError::HolderBusy
+                    ObservationError::SlowReads
                 } else {
                     ObservationError::Unavailable
                 }))

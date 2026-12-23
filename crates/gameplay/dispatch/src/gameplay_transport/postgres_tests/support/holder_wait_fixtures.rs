@@ -1,30 +1,18 @@
-//! Runs an operation behind a holder that another owner keeps until the operation waits for it.
+//! Runs a command's owner while another owner keeps the durable holder.
 use super::{TestResult, debug};
-use crate::gameplay_transport::{
-    ComposedFreshAdmission, ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, fixture_checkout,
-};
-use std::time::Duration;
+use crate::gameplay_transport::{ComposedFreshAdmission, detect_parked_command, fixture_checkout};
 
-/// Fails when `work` ends without having waited: it answered while the holder was away.
-pub(super) async fn behind_a_busy_holder<T: std::fmt::Debug>(
+/// Fails when `work` answers although the holder is away, instead of parking its command.
+pub(super) async fn parks_behind_a_busy_holder<T: std::fmt::Debug>(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     work: impl Future<Output = T>,
-) -> TestResult<T> {
+) -> TestResult {
     super::maintain_authority_ready(owner).await;
     let pass = fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
-    let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
-    let mut work = std::pin::pin!(ROPE_HOLDER_REGISTRATIONS.scope(registered, work));
-    let registration = tokio::select! {
-        result = &mut work => {
-            return Err(format!("the operation ended behind a busy holder: {result:?}").into());
-        }
-        registration = tokio::time::timeout(Duration::from_secs(10), registrations.recv()) => {
-            registration?
-        }
-    };
-    assert_eq!(registration, Some(RopeHolderRegistration::Inner));
+    let attempt = detect_parked_command(work).await;
     let _ = pass.run(|_, _| Box::pin(async { Ok(()) })).await;
-    tokio::time::timeout(Duration::from_secs(30), work)
-        .await
-        .map_err(Into::into)
+    match attempt {
+        Ok(answer) => Err(format!("the command ended behind a busy holder: {answer:?}").into()),
+        Err(_) => Ok(()),
+    }
 }

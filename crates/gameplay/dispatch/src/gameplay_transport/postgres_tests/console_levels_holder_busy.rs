@@ -1,6 +1,6 @@
-//! The chat console's level lookup waits for a busy holder instead of refusing the command.
+//! The chat console's level lookup parks behind a busy holder instead of refusing the command.
 use super::fixture::{Harness, debug, run};
-use super::holder_wait_fixtures::behind_a_busy_holder;
+use super::holder_wait_fixtures::parks_behind_a_busy_holder;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::gameplay_transport::capabilities::{
     PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -8,7 +8,7 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 #[test]
-fn console_levels_wait_for_a_busy_holder() -> TestResult {
+fn console_levels_park_behind_a_busy_holder() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -42,8 +42,9 @@ async fn scenario(admin: String) -> TestResult {
         .await?;
     let free = owner.console_levels(admitted, vec![name.clone()]).await;
     assert!(matches!(free.as_deref(), Some([Some(_)])), "{free:?}");
-    let waited = behind_a_busy_holder(&owner, owner.console_levels(admitted, vec![name])).await?;
-    assert_eq!(waited, free);
+    parks_behind_a_busy_holder(&owner, owner.console_levels(admitted, vec![name.clone()])).await?;
+    let repeated = owner.console_levels(admitted, vec![name]).await;
+    assert_eq!(repeated, free);
     drop(owner);
     drop(authority);
     drop(seal);

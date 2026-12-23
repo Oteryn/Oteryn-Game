@@ -33,8 +33,25 @@ pub(super) struct SessionAppearance {
     /// Actual Hirelings selected by the scoped House view; static NPCs stay unchanged.
     hirelings: std::collections::BTreeSet<WireEntityRef>,
     snapshot: Option<std::sync::Arc<[u8]>>,
+    /// Refreshes in a row whose reads did not all end in time.
+    slow_refreshes: u8,
 }
+/// The view may stay unchanged for this many slow refreshes before the session ends.
+const SLOW_REFRESH_LIMIT: u8 = 5;
 impl SessionAppearance {
+    /// Defers one slow refresh. Storage that stays slow fails the observer like any lost read.
+    fn defer_slow_refresh(&mut self) -> ObservationError {
+        self.slow_refreshes = self.slow_refreshes.saturating_add(1);
+        crate::gameplay_transport::operator_event(&format!(
+            "event=appearance_refresh_slow count={} limit={SLOW_REFRESH_LIMIT}",
+            self.slow_refreshes,
+        ));
+        if self.slow_refreshes < SLOW_REFRESH_LIMIT {
+            ObservationError::HolderBusy
+        } else {
+            ObservationError::Unavailable
+        }
+    }
     fn select_hirelings(&mut self, channel: &ChannelEntities) {
         self.hirelings = channel
             .entities

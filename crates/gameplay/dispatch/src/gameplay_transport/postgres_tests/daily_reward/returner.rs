@@ -93,20 +93,23 @@ pub(super) async fn case(
         Some(offer),
         "query must reload the same persistent entitlement"
     );
-    // A busy holder delays the answer and does not refuse the player's command.
+    // A busy holder parks the player's command and does not refuse it.
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let command = crate::gameplay_transport::connection::UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: 900,
         item_fence: admitted.item_fence,
     };
-    let waited = super::super::holder_wait_fixtures::behind_a_busy_holder(
+    super::super::holder_wait_fixtures::parks_behind_a_busy_holder(
         owner,
         owner.daily_reward_returner(actor, command, QUERY, &[]),
     )
-    .await?
-    .ok_or("query behind a busy holder")?;
-    assert_eq!(wire::returner::Reply::decode(&waited)?.id, Some(offer));
+    .await?;
+    let repeated = owner
+        .daily_reward_returner(actor, command, QUERY, &[])
+        .await
+        .ok_or("query after a busy holder")?;
+    assert_eq!(wire::returner::Reply::decode(&repeated)?.id, Some(offer));
     let (_, bytes) = serve(owner, admitted, &[(CLAIM, &id(99))]).await?;
     assert_eq!(
         results(&bytes)?[0].1,
@@ -147,19 +150,22 @@ pub(super) async fn case(
     );
     assert_eq!(values[1].2, [8, 2]);
     assert_eq!(wire::returner::Reply::decode(&values[2].2)?.state, 2);
-    // The claim takes the same wait and still grants nothing a second time.
+    // The claim parks the same way and still grants nothing a second time.
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let command = crate::gameplay_transport::connection::UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: 901,
         item_fence: admitted.item_fence,
     };
-    let waited = super::super::holder_wait_fixtures::behind_a_busy_holder(
+    super::super::holder_wait_fixtures::parks_behind_a_busy_holder(
         owner,
         owner.daily_reward_returner(actor, command, CLAIM, &offer),
     )
     .await?;
-    assert_eq!(waited.as_deref(), Some(&[8, 2][..]));
+    let repeated = owner
+        .daily_reward_returner(actor, command, CLAIM, &offer)
+        .await;
+    assert_eq!(repeated.as_deref(), Some(&[8, 2][..]));
     let delivered:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_returner_reward_entitlements),(SELECT count(*) FROM game_returner_reward_claims),(SELECT sum(i.quantity)::bigint FROM game_returner_reward_claims c JOIN game_item_instances i USING(item_instance_id))").fetch_one(&h.pool).await?;
     assert_eq!(delivered, (1, 1, 1));
     let ordinary: i64 =

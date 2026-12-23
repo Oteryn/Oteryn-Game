@@ -1,4 +1,4 @@
-use super::super::{AdmissionRefusal, AdmissionRetryBudget, operator_event};
+use super::super::{checkout_outcome, operator_event, park_command};
 use super::*;
 use crate::durability::daily_reward_delivery::ReturnerOutcome;
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -17,68 +17,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             }
         };
+        let _permit = self.optional_spell_lane_permit().await?;
+        {
+            let runtime = self.runtime.lock().await;
+            if runtime
+                .player_control_facts(actor, command.game_session_id)
+                .is_err()
+            {
+                return fail(7);
+            }
+        }
         let claim = if kind == wire::returner::CLAIM {
             Some(wire::returner::decode_claim(payload).ok()?)
         } else {
             None
         };
+        if claim.is_some()
+            && !self
+                .states
+                .player_trades
+                .physical(command.game_session_id, None)
+        {
+            return fail(7);
+        }
         let fence = command.item_fence?;
-        let budget = AdmissionRetryBudget::for_command(self.root);
-        loop {
-            let permit = self.optional_spell_lane_permit().await?;
-            {
-                let runtime = self.runtime.lock().await;
-                if runtime
-                    .player_control_facts(actor, command.game_session_id)
-                    .is_err()
+        match self
+            .root
+            .daily_returner_reward(
+                self.character,
+                self.holder,
+                fence,
+                CommandRef::new(
+                    command.game_session_id,
+                    CommandId::new(command.command_id).ok()?,
+                ),
+                claim,
+            )
+            .await
+        {
+            Ok(ReturnerOutcome::Announcement(reply)) => reply.encode().ok(),
+            Ok(ReturnerOutcome::Claim(reply)) => reply.encode().ok(),
+            Err(DailyRewardClaimError::AuthorityRejected) => fail(7),
+            Err(error) => {
+                if let DailyRewardClaimError::Durability(error) = &error
+                    && let Some(busy) = checkout_outcome(error)
                 {
-                    return fail(7);
-                }
-            }
-            if claim.is_some()
-                && !self
-                    .states
-                    .player_trades
-                    .physical(command.game_session_id, None)
-            {
-                return fail(7);
-            }
-            return match self
-                .root
-                .daily_returner_reward(
-                    self.character,
-                    self.holder,
-                    fence,
-                    CommandRef::new(
-                        command.game_session_id,
-                        CommandId::new(command.command_id).ok()?,
-                    ),
-                    claim,
-                )
-                .await
-            {
-                Ok(ReturnerOutcome::Announcement(reply)) => reply.encode().ok(),
-                Ok(ReturnerOutcome::Claim(reply)) => reply.encode().ok(),
-                Err(DailyRewardClaimError::AuthorityRejected) => fail(7),
-                Err(error) => {
+                    // The pass never ran, so nothing was granted: the command repeats later.
+                    park_command(busy);
+                } else {
                     operator_event(&format!(
                         "event=daily_reward_refused phase=returner error={error:?} command_id={}",
                         command.command_id,
                     ));
-                    // The pass never ran, so nothing was granted. Wait for the holder without the
-                    // lane, then check the session and the trade again.
-                    drop(permit);
-                    if matches!(&error, DailyRewardClaimError::Durability(error)
-                        if error.is_holder_unavailable())
-                        && budget
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
-                    {
-                        continue;
-                    }
-                    fail(5)
                 }
-            };
+                fail(5)
+            }
         }
     }
 }
