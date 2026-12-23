@@ -40,14 +40,16 @@ fn world_requirements_reject_unbounded_and_read_only_authority() -> Result<(), S
         "../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
     ))?;
     // Merge base 118 questpc7 callbacks: q115 train 1 adds 64 and q115 train 3 adds 55.
-    assert_eq!((callbacks.len(), phase_callbacks.len()), (237, 2));
+    // The four Grave Danger boss levers and the crackler room lever add five, the
+    // Scarlett alcove wall one.
+    assert_eq!((callbacks.len(), phase_callbacks.len()), (243, 2));
     let keys: BTreeSet<_> = callbacks.iter().map(|callback| &callback.key).collect();
     let phase_keys: BTreeSet<_> = phase_callbacks
         .iter()
         .map(|callback| &callback.key)
         .collect();
     assert!(keys.is_disjoint(&phase_keys));
-    assert_eq!(keys.len() + phase_keys.len(), 239);
+    assert_eq!(keys.len() + phase_keys.len(), 245);
     for case in 0..4 {
         let mut row = document["callbacks"][0].clone();
         match case {

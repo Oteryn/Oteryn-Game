@@ -24741,6 +24741,118 @@
     "Creature",
     "oteryn:creature.zushuka"
    ]
+  },
+  {
+   "after": [
+    {
+     "damage_type": "death",
+     "percent": {
+      "denominator": 1,
+      "numerator": 0
+     }
+    },
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": 0
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 0
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": 0
+     }
+    },
+    {
+     "damage_type": "holy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 0
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 0
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": 0
+     }
+    }
+   ],
+   "before": [
+    {
+     "damage_type": "death",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "holy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    }
+   ],
+   "path": [
+    "resistances"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/grave_danger/bosses/scarlett_etzel.lua monster.elements are all percent 0 (opentibiabr/canary agrees); tibia.fandom.com/wiki/Scarlett_Etzel lists normal damage modifiers. The imported 100% resistance made her undamageable",
+   "target": [
+    "Creature",
+    "oteryn:creature.scarlett_etzel"
+   ]
   }
  ]
 }

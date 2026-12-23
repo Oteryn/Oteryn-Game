@@ -9726,8 +9726,8 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33456,
-        "y": 31476,
+        "x": 33455,
+        "y": 31493,
         "floor": -13
       },
       "storage": [
@@ -9802,7 +9802,7 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33488,
+        "x": 33516,
         "y": 31444,
         "floor": -13
       },
@@ -9878,8 +9878,8 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33424,
-        "y": 31476,
+        "x": 33422,
+        "y": 31493,
         "floor": -13
       },
       "storage": [
@@ -10106,6 +10106,661 @@
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-krule-lever",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33454,
+          "y": 31493,
+          "floor": -13
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_duke_krule_lever.lua:1-23:sha256:88f0501371c85b690db03686c7e2da8efcded8b5cbbfc4851f4b882a052c24d4"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33455,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33455,
+                "y": 31464,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33456,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33455,
+                "y": 31464,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33457,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33455,
+                "y": 31464,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33458,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33455,
+                "y": 31464,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33459,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33455,
+                "y": 31464,
+                "floor": -13
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.duke_krule",
+              "position": {
+                "x": 33456,
+                "y": 31473,
+                "floor": -13
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33447,
+            "y": 31464,
+            "floor": -13
+          },
+          "room_max": {
+            "x": 33464,
+            "y": 31481,
+            "floor": -13
+          },
+          "phase": {
+            "grave_danger": {
+              "exit": {
+                "x": 32347,
+                "y": 32167,
+                "floor": -12
+              },
+              "limit_ms": 1200000,
+              "after_kill_ms": 60000,
+              "fight": {
+                "duke_krule": {
+                  "first_cycle_ms": 3000,
+                  "cycle_ms": 16000,
+                  "active_ms": 6000,
+                  "pulse_ms": 2000,
+                  "pulses": 3,
+                  "radius_squared": 10,
+                  "min_damage": 1100,
+                  "max_damage": 2000,
+                  "fire_look": 49,
+                  "water_look": 286
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-osam-lever",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33515,
+          "y": 31444,
+          "floor": -13
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_earl_osam_lever.lua:1-23:sha256:70e52dcada604e3444abd4ed46ec11043a4c270f41e5799abcb56a2b4d731f03"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33516,
+                "y": 31444,
+                "floor": -13
+              },
+              "to": {
+                "x": 33488,
+                "y": 31430,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33517,
+                "y": 31444,
+                "floor": -13
+              },
+              "to": {
+                "x": 33488,
+                "y": 31430,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33518,
+                "y": 31444,
+                "floor": -13
+              },
+              "to": {
+                "x": 33488,
+                "y": 31430,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33519,
+                "y": 31444,
+                "floor": -13
+              },
+              "to": {
+                "x": 33488,
+                "y": 31430,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33520,
+                "y": 31444,
+                "floor": -13
+              },
+              "to": {
+                "x": 33488,
+                "y": 31430,
+                "floor": -13
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.earl_osam",
+              "position": {
+                "x": 33488,
+                "y": 31441,
+                "floor": -13
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33479,
+            "y": 31429,
+            "floor": -13
+          },
+          "room_max": {
+            "x": 33497,
+            "y": 31446,
+            "floor": -13
+          },
+          "phase": {
+            "grave_danger": {
+              "exit": {
+                "x": 33261,
+                "y": 31986,
+                "floor": -8
+              },
+              "limit_ms": 1200000,
+              "after_kill_ms": 60000,
+              "fight": {
+                "earl_osam": {
+                  "center": {
+                    "x": 33488,
+                    "y": 31438,
+                    "floor": -13
+                  },
+                  "channel_creature": "oteryn:creature.channeling_earl_osam",
+                  "sphere_creature": "oteryn:creature.magical_sphere",
+                  "spheres": [
+                    {
+                      "x": 33480,
+                      "y": 31438,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33488,
+                      "y": 31430,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33496,
+                      "y": 31438,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33488,
+                      "y": 31446,
+                      "floor": -13
+                    }
+                  ],
+                  "threshold_percent": 15,
+                  "step_ms": 4000,
+                  "sphere_heal": 80000,
+                  "return_after_ms": 3000,
+                  "scatter_radius": 4
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-azaram-lever",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33421,
+          "y": 31493,
+          "floor": -13
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_lord_azaram_lever.lua:1-23:sha256:61767895e2331b8c03f0e031846af8f4dc761f8554c120ba13787440f2b56649"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33422,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33423,
+                "y": 31465,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33423,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33423,
+                "y": 31465,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33424,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33423,
+                "y": 31465,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33425,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33423,
+                "y": 31465,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33426,
+                "y": 31493,
+                "floor": -13
+              },
+              "to": {
+                "x": 33423,
+                "y": 31465,
+                "floor": -13
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.lord_azaram",
+              "position": {
+                "x": 33424,
+                "y": 31473,
+                "floor": -13
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33416,
+            "y": 31463,
+            "floor": -13
+          },
+          "room_max": {
+            "x": 33432,
+            "y": 31481,
+            "floor": -13
+          },
+          "phase": {
+            "grave_danger": {
+              "exit": {
+                "x": 32192,
+                "y": 31819,
+                "floor": -8
+              },
+              "limit_ms": 1200000,
+              "after_kill_ms": 60000,
+              "fight": {
+                "lord_azaram": {
+                  "soul_creature": "oteryn:creature.azaram_s_soul",
+                  "splinter_creature": "oteryn:creature.tainted_soul_splinter",
+                  "splinters": [
+                    {
+                      "x": 33422,
+                      "y": 31470,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33427,
+                      "y": 31470,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33422,
+                      "y": 31476,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33427,
+                      "y": 31476,
+                      "floor": -13
+                    }
+                  ],
+                  "threshold_percent": 20,
+                  "soul_health_percent": 30,
+                  "absorbs": 3,
+                  "return_after_ms": 500
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-scarlett-lever",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33395,
+          "y": 32660,
+          "floor": -6
+        },
+        "appearance": 31484,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [
+            {
+              "from": {
+                "x": 33395,
+                "y": 32661,
+                "floor": -6
+              },
+              "to": {
+                "x": 33396,
+                "y": 32651,
+                "floor": -6
+              }
+            },
+            {
+              "from": {
+                "x": 33394,
+                "y": 32662,
+                "floor": -6
+              },
+              "to": {
+                "x": 33396,
+                "y": 32651,
+                "floor": -6
+              }
+            },
+            {
+              "from": {
+                "x": 33396,
+                "y": 32662,
+                "floor": -6
+              },
+              "to": {
+                "x": 33396,
+                "y": 32651,
+                "floor": -6
+              }
+            },
+            {
+              "from": {
+                "x": 33395,
+                "y": 32662,
+                "floor": -6
+              },
+              "to": {
+                "x": 33396,
+                "y": 32651,
+                "floor": -6
+              }
+            },
+            {
+              "from": {
+                "x": 33395,
+                "y": 32663,
+                "floor": -6
+              },
+              "to": {
+                "x": 33396,
+                "y": 32651,
+                "floor": -6
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.scarlett_etzel",
+              "position": {
+                "x": 33396,
+                "y": 32643,
+                "floor": -6
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33385,
+            "y": 32638,
+            "floor": -6
+          },
+          "room_max": {
+            "x": 33406,
+            "y": 32660,
+            "floor": -6
+          },
+          "phase": {
+            "grave_danger": {
+              "exit": {
+                "x": 33395,
+                "y": 32665,
+                "floor": -6
+              },
+              "limit_ms": 1200000,
+              "after_kill_ms": 60000,
+              "fight": {
+                "scarlett_etzel": {
+                  "armor": {
+                    "x": 33398,
+                    "y": 32640,
+                    "floor": -6
+                  },
+                  "armor_item": 31482,
+                  "armor_cooldown_ms": 20000,
+                  "window_ms": 2000,
+                  "shuffle_after_ms": 10000,
+                  "squares_min": {
+                    "x": 33390,
+                    "y": 32642,
+                    "floor": -6
+                  },
+                  "square_size": 4,
+                  "squares": 3,
+                  "mirrors": [
+                    31474,
+                    31475,
+                    31476,
+                    31477
+                  ],
+                  "reduction_percent": 99,
+                  "lock_ms": 4000,
+                  "burst_health_percent": 25,
+                  "blast_damage": 7500
+                }
+              }
+            }
+          }
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/questpc7-grave-zelos-lever",
@@ -11286,15 +11941,15 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33396,
-        "y": 32646,
+        "x": 33395,
+        "y": 32661,
         "floor": -6
       },
       "storage": [
         {
           "track": "oteryn:quest-progress/questpc7/grave/programme",
           "minimum": 2,
-          "maximum": 2,
+          "maximum": 3,
           "set": 3
         },
         {
@@ -11307,8 +11962,9 @@
         {
           "track": "oteryn:quest-progress/questpc7/grave/boss_7",
           "minimum": -1,
-          "maximum": -1,
-          "set": 0
+          "maximum": 1,
+          "set": 0,
+          "at_least": true
         }
       ],
       "minimum_level": null,
@@ -11332,8 +11988,47 @@
       "activation": {
         "track": "oteryn:quest-progress/questpc7/grave/programme",
         "minimum": 2,
-        "maximum": 2
+        "maximum": 3
       }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-scarlett-wall",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33395,
+          "y": 32667,
+          "floor": -6
+        },
+        "appearance": 31449,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33395,
+        "y": 32668,
+        "floor": -6
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c"
+      ]
     },
     {
       "key": "oteryn:quest-callback/questpc7-grave-scarlett-passage",
@@ -14201,6 +14896,309 @@
         "content/world/placements/region-z14-x126-y122.b3:1:sha256:3df7f463fc58299f2b4cd53aba79344414f4d72e6e2d0c56a0f5d4631718e494",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
       ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-heart-crackler-lever",
+      "quest": "oteryn:quest.heart_of_destruction_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32079,
+          "y": 31312,
+          "floor": -13
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "content/world/placements/region-z13-x125-y122.b3:1:sha256:0bfaa8a2d89be50cddbab9697d0830bcc6b597b06076e7c70ef8c0098e2ec641",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/actions_cracklers_lever.lua:1-207:sha256:ed49ca564b42f746f73a2de879af8138e266de2ba7e9216b2d28a3be48a4dd3c"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [
+            {
+              "from": {
+                "x": 32079,
+                "y": 31313,
+                "floor": -13
+              },
+              "to": {
+                "x": 32219,
+                "y": 31325,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32079,
+                "y": 31314,
+                "floor": -13
+              },
+              "to": {
+                "x": 32219,
+                "y": 31325,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32079,
+                "y": 31315,
+                "floor": -13
+              },
+              "to": {
+                "x": 32219,
+                "y": 31325,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32079,
+                "y": 31316,
+                "floor": -13
+              },
+              "to": {
+                "x": 32219,
+                "y": 31325,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32079,
+                "y": 31317,
+                "floor": -13
+              },
+              "to": {
+                "x": 32219,
+                "y": 31325,
+                "floor": -14
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32200,
+                "y": 31322,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32202,
+                "y": 31327,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32199,
+                "y": 31330,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32201,
+                "y": 31334,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32207,
+                "y": 31335,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32211,
+                "y": 31334,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32215,
+                "y": 31332,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32208,
+                "y": 31327,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32207,
+                "y": 31323,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.crackler",
+              "position": {
+                "x": 32213,
+                "y": 31323,
+                "floor": -14
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32192,
+            "y": 31311,
+            "floor": -14
+          },
+          "room_max": {
+            "x": 32225,
+            "y": 31343,
+            "floor": -14
+          },
+          "phase": {
+            "crackler_vortex": {
+              "exit": {
+                "x": 32078,
+                "y": 31320,
+                "floor": -13
+              },
+              "limit_ms": 900000,
+              "minimum_players": 4,
+              "rotation_ms": 10000,
+              "pad_sets": [
+                [
+                  {
+                    "x": 32197,
+                    "y": 31322,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32202,
+                    "y": 31328,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32208,
+                    "y": 31324,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32210,
+                    "y": 31334,
+                    "floor": -14
+                  }
+                ],
+                [
+                  {
+                    "x": 32202,
+                    "y": 31325,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32201,
+                    "y": 31334,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32215,
+                    "y": 31332,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32208,
+                    "y": 31320,
+                    "floor": -14
+                  }
+                ],
+                [
+                  {
+                    "x": 32199,
+                    "y": 31329,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32207,
+                    "y": 31335,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32208,
+                    "y": 31327,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32213,
+                    "y": 31322,
+                    "floor": -14
+                  }
+                ],
+                [
+                  {
+                    "x": 32203,
+                    "y": 31319,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32205,
+                    "y": 31325,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32212,
+                    "y": 31330,
+                    "floor": -14
+                  },
+                  {
+                    "x": 32219,
+                    "y": 31328,
+                    "floor": -14
+                  }
+                ]
+              ],
+              "pad_active_item": 23471,
+              "pad_idle_item": 23051,
+              "polarized_creature": "oteryn:creature.depolarized_crackler",
+              "kills": 10,
+              "transition": "oteryn:quest-transition/heart-destruction/crackler-charges"
+            }
+          }
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/questpc7-forgotten-tome",
