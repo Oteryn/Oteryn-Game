@@ -151,7 +151,10 @@ async fn read_retries_busy_fence_unchanged(
     let AtelierWireReply::Payload(bytes) = reply else {
         return Err("resource fence did not recover to a snapshot".into());
     };
-    assert_eq!(resource_wire::decode_reply(&bytes).map_err(debug)?, expected);
+    assert_eq!(
+        resource_wire::decode_reply(&bytes).map_err(debug)?,
+        expected
+    );
     assert_eq!(scope_footprint(h).await?, before);
     Ok(())
 }

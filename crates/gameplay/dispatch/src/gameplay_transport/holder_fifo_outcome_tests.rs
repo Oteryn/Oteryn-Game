@@ -74,8 +74,10 @@ async fn a_recovered_step_refusal_does_not_park_the_command() {
 
 #[test]
 fn only_a_step_the_holder_ended_refuses_a_cast() {
-    use crate::durability::{DurabilityError, HolderBusy, character_authority::CharacterAuthorityError};
     use super::actor_spell::native_combat_cast::is_cast_contention;
+    use crate::durability::{
+        DurabilityError, HolderBusy, character_authority::CharacterAuthorityError,
+    };
     for (error, contended) in [
         (DurabilityError::RootNotReady, true),
         (DurabilityError::HolderBusy(HolderBusy::for_test()), true),

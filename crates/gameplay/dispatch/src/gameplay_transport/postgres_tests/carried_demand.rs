@@ -1,10 +1,10 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session};
-use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::consume_transform::{
     ConsumeTransformRequest,
     carried_demand::{DEMONS_LULLABY, DemandAction},
 };
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::reward_claim_mint::QuestRewardAdmission;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId, WorldId};
 use crate::gameplay_transport::connection::UseCommand;
