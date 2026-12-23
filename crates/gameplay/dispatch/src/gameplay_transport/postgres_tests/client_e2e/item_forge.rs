@@ -1,3 +1,5 @@
+// Wire tests: these cases send raw frames, not Session or a panel. The client main path (dust
+// to slivers) is covered by p18; the fault and refusal cases here have no client test.
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::support::{self, Case, count, exchange};
@@ -10,57 +12,57 @@ use oteryn_protocol_oteryn::{
 };
 
 #[test]
-fn client_e2e_item_forge() -> TestResult {
+fn wire_item_forge() -> TestResult {
     support::scenario(Case::ItemForge)
 }
 
 #[test]
-fn client_e2e_item_forge_replays_after_unknown_commit() -> TestResult {
+fn wire_item_forge_replays_after_unknown_commit() -> TestResult {
     support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Effects, false))
 }
 
 #[test]
-fn client_e2e_item_forge_recovers_original_ordinal_after_failed_receipt_read() -> TestResult {
+fn wire_item_forge_recovers_original_ordinal_after_failed_receipt_read() -> TestResult {
     support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Effects, true))
 }
 
 #[test]
-fn client_e2e_item_forge_reconciles_a_committed_reservation_without_charging_it_twice() -> TestResult {
+fn wire_item_forge_reconciles_a_committed_reservation_without_charging_it_twice() -> TestResult {
     support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Reservation, false))
 }
 
 #[test]
-fn client_e2e_item_forge_recovers_a_reservation_after_failed_receipt_read() -> TestResult {
+fn wire_item_forge_recovers_a_reservation_after_failed_receipt_read() -> TestResult {
     support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Reservation, true))
 }
 
 #[test]
-fn client_e2e_item_forge_history_survives_ack_loss_without_charging_cooldown() -> TestResult {
+fn wire_item_forge_history_survives_ack_loss_without_charging_cooldown() -> TestResult {
     support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::History, false))
 }
 
 #[test]
-fn client_e2e_item_forge_live_refusal_is_typed() -> TestResult {
+fn wire_item_forge_live_refusal_is_typed() -> TestResult {
     support::scenario(Case::ItemForgeTypedRefusal)
 }
 
 #[test]
-fn client_e2e_item_forge_receipt_read_error_is_typed() -> TestResult {
+fn wire_item_forge_receipt_read_error_is_typed() -> TestResult {
     support::scenario(Case::ItemForgeReceiptReadFailed)
 }
 
 #[test]
-fn client_e2e_item_forge_mutation_requires_reach() -> TestResult {
+fn wire_item_forge_mutation_requires_reach() -> TestResult {
     support::scenario(Case::ItemForgeOutOfReach)
 }
 
 #[test]
-fn client_e2e_item_forge_legacy_mutation_requires_reach() -> TestResult {
+fn wire_item_forge_legacy_mutation_requires_reach() -> TestResult {
     support::scenario(Case::ItemForgeLegacyOutOfReach)
 }
 
 #[test]
-fn client_e2e_item_forge_missing_native_capability_is_typed() -> TestResult {
+fn wire_item_forge_missing_native_capability_is_typed() -> TestResult {
     support::scenario(Case::ItemForgeCapabilityUnavailable)
 }
 

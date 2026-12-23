@@ -83,7 +83,7 @@ fn run_rest_cases(name: &'static str, cases: &'static [RestCase]) -> TestResult 
 }
 
 async fn exercise(h: &Harness, cases: &[RestCase]) -> TestResult {
-    use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -125,13 +125,20 @@ async fn exercise(h: &Harness, cases: &[RestCase]) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            &[OfferedCapability {
-                id: CAPABILITY_REST_STATUS_V1,
-                requires: &[],
-            }],
+            crate::gameplay_transport::world_required_capabilities::offered_for_scope(
+                true,
+                owner.active_generation,
+            ),
             &[CAPABILITY_REST_STATUS_V1],
         )
         .ok_or("rest status capability")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_REST_STATUS_V1),
+            "the bundle scope offers rest status"
+        );
         {
             let mut runtime = deps.runtime.lock().await;
             runtime

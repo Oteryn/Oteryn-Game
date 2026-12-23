@@ -54,6 +54,13 @@ pub(super) async fn exercise(
             .and_then(|vitals| vitals.death_occurrence_id);
         if unbound {
             assert_eq!(occurrence, None);
+            // Keep serving the connection over several 250 ms visibility refreshes: without a
+            // committed death the actor must stay dead where it fell.
+            client
+                .service_liveness(std::time::Duration::from_secs(2))
+                .await?;
+            assert_eq!(client.actor_vitals().map(|vitals| vitals.health), Some(0));
+            assert_eq!(client.world_spatial().actor_position, start);
         } else {
             assert!(occurrence.is_some());
             super::wait_for_client_state(&mut client, deadline, "temple respawn", |client| {

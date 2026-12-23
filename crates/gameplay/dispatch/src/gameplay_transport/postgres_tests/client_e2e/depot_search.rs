@@ -1,3 +1,5 @@
+// Wire tests: these cases send raw frames, not Session or a panel. The client path of this
+// feature is covered by e08 (client path).
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::support::{self, Case, count, exchange};
@@ -5,12 +7,12 @@ use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSess
 use oteryn_protocol_oteryn::depot_search as wire;
 
 #[test]
-fn client_e2e_depot_search() -> TestResult {
+fn wire_depot_search() -> TestResult {
     support::scenario(Case::DepotSearch)
 }
 
 #[test]
-fn client_e2e_depot_custody_retrieve_rollback_can_resume_and_retry() -> TestResult {
+fn wire_depot_custody_retrieve_rollback_can_resume_and_retry() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -69,7 +71,12 @@ pub(super) async fn exercise(
         let reply = exchange(
             owner, &mut successor, 3, wire::COMMAND_TYPE_DEPOT_SEARCH, &payload,
         ).await?;
-        assert_eq!(wire::decode_reply(&reply).map_err(debug)?.retrieved, 3);
+        let retried = wire::decode_reply(&reply).map_err(debug)?;
+        assert_eq!((retried.outcome, retried.retrieved), (wire::Outcome::Retrieved, 3));
+        assert_eq!(count(h, "SELECT count(*) FROM game_item_character_depot_locations").await?, 0);
+        assert_eq!(count(h, "SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=(SELECT item_instance_id FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i37109')").await?, 1);
+        assert!(count(h, "SELECT count(*) FROM game_item_loop_move_receipts").await? > 0);
+        assert_eq!(count(h, "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i37109' AND lifecycle=1").await?, 3);
         return Ok(());
     }
     let first = exchange(

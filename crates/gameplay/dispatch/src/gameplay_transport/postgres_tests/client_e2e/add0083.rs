@@ -19,7 +19,8 @@ fn client_e2e_add0083_shows_durable_channel_and_refuses_missing_channel_snapshot
     support::scenario(support::Case::Add0083)
 }
 
-struct WithoutChannel<'a, 'b, 'c, 'd>(&'a ComposedFreshAdmission<'b, 'c, 'd>);
+/// The composed owner reduced to admit and observe; the flag adds its Channel list.
+struct WithoutChannel<'a, 'b, 'c, 'd>(&'a ComposedFreshAdmission<'b, 'c, 'd>, bool);
 
 impl FreshAdmissionAuthority for WithoutChannel<'_, '_, '_, '_> {
     async fn admit(
@@ -31,6 +32,10 @@ impl FreshAdmissionAuthority for WithoutChannel<'_, '_, '_, '_> {
 
     async fn observe(&self, actor: ExactActorRef) -> Option<WorldSpatialObservation> {
         self.0.observe(actor).await
+    }
+
+    fn channel_list(&self) -> Option<Vec<u8>> {
+        if self.1 { self.0.channel_list() } else { None }
     }
 }
 
@@ -75,7 +80,13 @@ pub(super) async fn exercise(
     })
     .await?;
 
-    support::join_selected(&WithoutChannel(owner), admitted, async |result| {
+    // Control: the same wrapper with the Channel list joins, so only its absence refuses.
+    support::join_selected(&WithoutChannel(owner, true), admitted, async |result| {
+        assert!(result.is_ok(), "the wrapper with a Channel list joins");
+        Ok(())
+    })
+    .await?;
+    support::join_selected(&WithoutChannel(owner, false), admitted, async |result| {
         assert!(matches!(result, Err(SessionError::ServerProtocolError { code, .. }) if code == FoundationProtocolError::SessionJoinUnavailable.code()));
         Ok(())
     }).await?;

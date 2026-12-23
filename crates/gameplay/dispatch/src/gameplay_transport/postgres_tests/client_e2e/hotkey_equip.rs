@@ -1,11 +1,13 @@
+// Wire tests: these cases send raw frames, not Session or a panel. The client path of this
+// feature is covered by i17a (client path).
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
-use super::support::{self, Case, count};
+use super::support::{self, Case, count, count_for_item};
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_protocol_oteryn::{self as protocol, hotkey_equip as wire};
 
 #[test]
-fn client_e2e_hotkey_equip() -> TestResult {
+fn wire_hotkey_equip() -> TestResult {
     support::scenario(Case::HotkeyEquip)
 }
 
@@ -164,6 +166,17 @@ pub(super) async fn exercise_leather_helmet(
         equipped_on_head,
         "inventory delta equips the leather helmet on HEAD"
     );
+    assert_eq!(
+        count(h, "SELECT count(*) FROM game_character_equipment_slots").await?,
+        1
+    );
+    assert_eq!(
+        count(h, "SELECT count(*) FROM game_character_equipment_receipts").await?,
+        1
+    );
+    // Storage slot 1 is head; operation 1 is a movement.
+    assert_eq!(count_for_item(h, "SELECT count(*) FROM game_character_equipment_slots s JOIN game_character_equipment_receipts r ON r.transaction_id=s.placed_transaction_id AND r.item_instance_id=s.item_instance_id AND r.to_slot=s.slot AND r.operation=1 AND r.command_id=1 WHERE s.item_instance_id=encode($1,'hex')::uuid AND s.slot=1", 90).await?, 1);
+    assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid", 90).await?, 0);
     eprintln!("POSTGRES_CASE_COMPLETED hotkey_equips_leather_helmet_to_head");
     Ok(())
 }
@@ -308,5 +321,18 @@ pub(super) async fn exercise_open_pvp(
         published,
         "the inventory delta transferred the axe to equipment"
     );
+    assert_eq!(
+        count(h, "SELECT count(*) FROM game_character_equipment_slots").await?,
+        2
+    );
+    // Only the axe moved through the server; the seeded shield has no receipt.
+    assert_eq!(
+        count(h, "SELECT count(*) FROM game_character_equipment_receipts").await?,
+        1
+    );
+    // Storage slot 5 is the weapon hand and slot 6 the shield hand.
+    assert_eq!(count_for_item(h, "SELECT count(*) FROM game_character_equipment_slots s JOIN game_character_equipment_receipts r ON r.transaction_id=s.placed_transaction_id AND r.item_instance_id=s.item_instance_id AND r.to_slot=s.slot AND r.operation=1 AND r.command_id=1 WHERE s.item_instance_id=encode($1,'hex')::uuid AND s.slot=5", 90).await?, 1);
+    assert_eq!(count_for_item(h, "SELECT count(*) FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid AND slot=6", 91).await?, 1);
+    assert_eq!(count_for_item(h, "SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid", 90).await?, 0);
     Ok(())
 }
