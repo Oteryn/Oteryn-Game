@@ -106,7 +106,7 @@ fn narrow_views_agree_with_the_full_view() {
         .place_dynamic_npc(
             "oteryn:npc.scale",
             npc_actor::NpcPlacement {
-                floor: 7,
+                floor: -7,
                 y: 500,
                 x: 500,
                 direction: MovementFacing::South,
