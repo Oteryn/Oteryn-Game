@@ -207,6 +207,21 @@ fn bevy_explicit_selection(unknown: bool) -> TestResult {
 const EXPLICIT_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8060";
 
 #[test]
+fn authorize_enters_with_the_typed_character_name() -> TestResult {
+    test_thread(|| {
+        let stack = Stack::start_training()?;
+        let mut owner = sign_in_with_character(&stack, " bo ")?;
+        owner.finish_play(PlayEnd::LoggedOut);
+        poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
+        let picker = owner.selection.pending().ok_or("post-logout picker")?;
+        assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
 fn authorize_post_logout_rejects_different_pick_before_ticket() -> TestResult {
     authorize_post_logout(false)
 }
@@ -511,8 +526,15 @@ fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestR
 }
 
 fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
+    sign_in_with_character(stack, EXPLICIT_CHARACTER)
+}
+
+fn sign_in_with_character(
+    stack: &Stack,
+    character: &str,
+) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut config = stack.config();
-    config.character_id = EXPLICIT_CHARACTER.into();
+    config.character_id = character.into();
     let mut owner = HostOwner::new(None)?;
     owner.request_login();
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
