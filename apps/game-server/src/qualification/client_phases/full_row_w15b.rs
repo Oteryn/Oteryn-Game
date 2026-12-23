@@ -25,18 +25,25 @@ struct Custody(BTreeMap<(u8, u32, u32), u64>);
 
 fn reward_increased(before: &Custody, after: &Custody, definition: u32, count: u32) -> bool {
     let quantity = |custody: &Custody| {
-        custody.0.iter()
+        custody
+            .0
+            .iter()
             .filter(|((_, key, _), _)| *key == definition)
             .map(|(_, quantity)| quantity)
             .sum::<u64>()
     };
     quantity(after).checked_sub(quantity(before)) == Some(u64::from(count))
-        && before.0.iter().filter(|((_, key, _), _)| *key != definition)
+        && before
+            .0
+            .iter()
+            .filter(|((_, key, _), _)| *key != definition)
             .eq(after.0.iter().filter(|((_, key, _), _)| *key != definition))
 }
 
 fn custody(client: &DevClientSession) -> TestResult<Custody> {
-    let inventory = client.inventory().ok_or("step-1: inventory snapshot missing")?;
+    let inventory = client
+        .inventory()
+        .ok_or("step-1: inventory snapshot missing")?;
     let mut held = BTreeMap::new();
     let mut record = |slot, item: &oteryn_protocol_oteryn::item_view::ItemEntry| {
         *held
@@ -80,15 +87,22 @@ fn quest_chests(world: &BundleWorld) -> TestResult<Vec<Chest>> {
     let mut chests = Vec::new();
     for claim in report.served {
         for placement in claim.placements {
-            let Some(transition) = placement.placement.quest_transition else { continue };
+            let Some(transition) = placement.placement.quest_transition else {
+                continue;
+            };
             if placement.reward_callback.is_some() {
                 continue;
             }
             let [reward] = placement.placement.items.as_slice() else {
                 continue;
             };
-            let reward_id = reward.item.key().as_str().strip_prefix("oteryn:item.tibia.i")
-                .ok_or("step-2: bound chest reward has no Tibia item key")?.parse()?;
+            let reward_id = reward
+                .item
+                .key()
+                .as_str()
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("step-2: bound chest reward has no Tibia item key")?
+                .parse()?;
             let reward_definition = provisioning::item_reference(&items, reward_id)?.get();
             let mut key = world.base().digest().to_vec();
             key.extend_from_slice(&placement.bundle_placement_key.to_be_bytes());
@@ -126,6 +140,13 @@ fn select_route(world: &BundleWorld, from: TilePos) -> TestResult<(Chest, Vec<St
     Err("step-2: production bundle has no reachable served quest-transition chest with a fixed item reward".into())
 }
 
+fn chest_start(world: &BundleWorld) -> TestResult<TilePos> {
+    quest_chests(world)?
+        .iter()
+        .find_map(|chest| super::character_prep::interaction_start(world, chest.at, 1))
+        .ok_or_else(|| "step-2: no served quest-transition chest has a walkable approach".into())
+}
+
 async fn use_chest(client: &mut DevClientSession, chest: &Chest) -> TestResult<UseDisposition> {
     let reply = client
         .session_mut()
@@ -150,7 +171,11 @@ async fn fresh_admission(
     Ok(fresh)
 }
 
-async fn quest_receipts(database: &mut sqlx::PgConnection, clients: &SeamClients<'_>, transition: &str) -> TestResult<(i64, i64)> {
+async fn quest_receipts(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    transition: &str,
+) -> TestResult<(i64, i64)> {
     Ok(sqlx::query_as("SELECT count(*), count(*) FILTER (WHERE transition_key=$2) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid")
         .bind(clients.characters[1].as_slice()).bind(transition).fetch_one(database).await?)
 }
@@ -175,6 +200,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     let mut client = connect_character(clients, 0xb5, 1).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    // When no chest is walkable from town, the Character starts beside one instead.
+    let beside = off_session_task(&mut client, move || {
+        if select_route(world, from).is_ok() {
+            return Ok(None);
+        }
+        chest_start(world)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    })
+    .await??;
+    if let Some(beside) = beside {
+        full_e2ef5::player_logout(&mut client).await?;
+        drop(client);
+        super::character_prep::place_released_character(clients, 1, "W15b.full", beside, "chest")
+            .await?;
+        client = connect_character(clients, 0xb5, 1).await?;
+    }
     let mut quests = None;
     let before_quests = query_quest_journal(&mut client, &mut quests, false).await?;
     let before_items = custody(&client)?;
@@ -185,9 +228,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         select_route(world, from).map_err(|error| error.to_string())
     })
     .await??;
-    walk(&mut client, world, &path)
-        .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-2: walking to {} failed: {error}", chest.claim), error) })?;
+    walk(&mut client, world, &path).await.map_err(|error| {
+        verdict::record_error(verdict::IndexedError::as_error(&error));
+        verdict::context(
+            format!("step-2: walking to {} failed: {error}", chest.claim),
+            error,
+        )
+    })?;
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let receipts_before = quest_receipts(&mut database, clients, &chest.transition).await?;
@@ -198,7 +245,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let awarded = loop {
         let observed = custody(&client)?;
-        if reward_increased(&before_items, &observed, chest.reward_definition, chest.reward_count) {
+        if reward_increased(
+            &before_items,
+            &observed,
+            chest.reward_definition,
+            chest.reward_count,
+        ) {
             break observed;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -216,21 +268,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step-3: exact quest receipt missing or unrelated transition committed: expected={} before={receipts_before:?} after={receipts_after:?}", chest.transition).into());
     }
     if advanced == before_quests {
-        return Err(format!("step-3: USE committed but quest-list delta missing claim={}", chest.claim).into());
+        return Err(format!(
+            "step-3: USE committed but quest-list delta missing claim={}",
+            chest.claim
+        )
+        .into());
     }
 
     let second = use_chest(&mut client, &chest).await?;
     if second != UseDisposition::NothingToUse {
-        return Err(format!("step-4: duplicate USE reply={second:?} claim={}", chest.claim).into());
+        return Err(format!(
+            "step-4: duplicate USE reply={second:?} claim={}",
+            chest.claim
+        )
+        .into());
     }
-    if custody(&client)? != awarded || query_quest_journal(&mut client, &mut quests, false).await? != advanced {
+    if custody(&client)? != awarded
+        || query_quest_journal(&mut client, &mut quests, false).await? != advanced
+    {
         return Err("step-4: refused duplicate changed inventory or quest state".into());
     }
 
     let mut fresh = fresh_admission(&mut client, clients).await?;
     let mut quests = None;
-    if custody(&fresh)? != awarded || query_quest_journal(&mut fresh, &mut quests, false).await? != advanced {
-        return Err("step-5: reward custody or quest advance did not survive fresh admission".into());
+    if custody(&fresh)? != awarded
+        || query_quest_journal(&mut fresh, &mut quests, false).await? != advanced
+    {
+        return Err(
+            "step-5: reward custody or quest advance did not survive fresh admission".into(),
+        );
     }
     let back = route(world, tile(fresh.world_spatial().actor_position)?, |at| {
         adjacent(at, chest.at)
@@ -241,11 +307,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if after_relog != UseDisposition::NothingToUse {
         return Err(format!("step-5: post-relog duplicate USE reply={after_relog:?}").into());
     }
-    if custody(&fresh)? != awarded || query_quest_journal(&mut fresh, &mut quests, false).await? != advanced {
+    if custody(&fresh)? != awarded
+        || query_quest_journal(&mut fresh, &mut quests, false).await? != advanced
+    {
         return Err("step-5: post-relog refusal changed durable inventory or quest state".into());
     }
     if quest_receipts(&mut database, clients, &chest.transition).await? != receipts_after {
-        return Err("step-5: duplicate USE or fresh admission changed durable quest receipts".into());
+        return Err(
+            "step-5: duplicate USE or fresh admission changed durable quest receipts".into(),
+        );
     }
     let logout = fresh.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -256,7 +326,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
+    let restored = reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await;
+    if let Err(error) = restored {
+        evidence(&format!(
+            "ROW_FIXTURE_RESTORE_ERROR row=W15b.full error={error}"
+        ));
+    }
     match result {
         Ok(Ok(detail)) => evidence(&format!(
             "e2e_all scenario=W15b.full status=PASS seconds={:.3} evidence={detail}",
@@ -295,9 +381,34 @@ mod tests {
 
     #[test]
     fn adjacency_is_same_floor_and_chebyshev_one() {
-        let chest = TilePos { x: 10, y: 10, floor: -7 };
-        assert!(adjacent(chest, TilePos { x: 9, y: 11, floor: -7 }));
-        assert!(!adjacent(chest, TilePos { x: 8, y: 10, floor: -7 }));
-        assert!(!adjacent(chest, TilePos { x: 10, y: 10, floor: -6 }));
+        let chest = TilePos {
+            x: 10,
+            y: 10,
+            floor: -7,
+        };
+        assert!(adjacent(
+            chest,
+            TilePos {
+                x: 9,
+                y: 11,
+                floor: -7
+            }
+        ));
+        assert!(!adjacent(
+            chest,
+            TilePos {
+                x: 8,
+                y: 10,
+                floor: -7
+            }
+        ));
+        assert!(!adjacent(
+            chest,
+            TilePos {
+                x: 10,
+                y: 10,
+                floor: -6
+            }
+        ));
     }
 }
