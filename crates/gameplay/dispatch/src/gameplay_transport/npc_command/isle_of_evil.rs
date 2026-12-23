@@ -21,10 +21,8 @@ pub(super) fn prepare(
         intent,
         runtime,
         |context, topic, _fresh, tracks| {
-            if matches!(
-                context.2.as_str(),
-                "oteryn:npc.rapanaio_boat" | "oteryn:npc.rapanaio_isle_of_evil"
-            ) {
+            // The boat stays here: the catalogue reads its topic from this dialogue.
+            if context.2 == "oteryn:npc.rapanaio_isle_of_evil" {
                 return None;
             }
             let decision = book.respond(&context.2, &intent.text, topic.number, tracks)?;
