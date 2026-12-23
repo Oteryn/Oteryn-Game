@@ -708,6 +708,74 @@ fn a_busy_holder_retry_wins_against_background_passes() -> TestResult {
     })
 }
 
+/// One login of many passes against owners that ask again at once. Its queue place brings it
+/// through within the admission window; the same login on a plain backoff does not get there.
+#[test]
+fn a_login_of_many_passes_finishes_against_fast_retriers() -> TestResult {
+    use crate::durability::DurabilityError;
+    const LOGIN_PASSES: usize = 59;
+    const LOGIN_WINDOW: Duration = Duration::from_secs(5);
+    const PASS: Duration = Duration::from_millis(2);
+
+    async fn login(root: &super::DurabilityRoot, queued: bool) -> Result<(), DurabilityError> {
+        let backoff = Duration::from_millis(50);
+        let deadline = tokio::time::Instant::now() + LOGIN_WINDOW;
+        let mut place = None;
+        for _ in 0..LOGIN_PASSES {
+            loop {
+                match hold_holder(root, PASS).await {
+                    Ok(()) => break,
+                    Err(DurabilityError::RootNotReady) if queued => {
+                        if place.is_none() {
+                            place = root.holder_waiter_by(deadline);
+                        }
+                        let now = tokio::time::Instant::now();
+                        root.wait_holder_turn(now, now + backoff).await;
+                    }
+                    Err(DurabilityError::RootNotReady) => tokio::time::sleep(backoff).await,
+                    Err(error) => return Err(error),
+                }
+            }
+            // Work between two passes.
+            tokio::task::yield_now().await;
+        }
+        Ok(())
+    }
+
+    run_postgres_test(async {
+        let (database, database_url) = migrated_database("holder_login_retriers").await?;
+        let root = ready_root(&database_url).await?;
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let retriers: Vec<_> = (0..8)
+            .map(|_| {
+                let root = root.clone();
+                let stop = std::sync::Arc::clone(&stop);
+                tokio::spawn(async move {
+                    while !stop.load(Ordering::Acquire) {
+                        match hold_holder(&root, PASS).await {
+                            Ok(()) => {}
+                            Err(DurabilityError::RootNotReady) => tokio::task::yield_now().await,
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    Ok::<(), DurabilityError>(())
+                })
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let queued = tokio::time::timeout(LOGIN_WINDOW, login(&root, true)).await;
+        eprintln!("LOGIN_AGAINST_RETRIERS queued_ms={}", started.elapsed().as_millis());
+        let plain = tokio::time::timeout(LOGIN_WINDOW, login(&root, false)).await;
+        stop.store(true, Ordering::Release);
+        for retrier in retriers {
+            retrier.await??;
+        }
+        queued.map_err(|_| "the queued login did not finish in the admission window")??;
+        assert!(plain.is_err(), "a plain backoff is expected to starve");
+        database.cleanup(&root.pool).await
+    })
+}
+
 #[test]
 fn foreground_demand_survives_holder_return_without_background_gap() -> TestResult {
     run_postgres_test(async {
@@ -764,10 +832,13 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         });
         let ticket = ticket.await?.ok_or("waiting owner's ticket")?;
         assert!(root.pool.num_idle() > 0);
-        assert!(matches!(
-            root.try_issue_semantic_pass(),
-            Err(crate::durability::DurabilityError::RootNotReady)
-        ));
+        let ordinary_turn = || -> Result<super::Turn, Box<dyn Error>> {
+            let now = tokio::time::Instant::now();
+            let mut queue = root.holder_queue.lock().map_err(|_| "holder queue")?;
+            queue.returned(now);
+            Ok(queue.turn(super::holder_queue::current_owner(), now))
+        };
+        assert_eq!(ordinary_turn()?, super::Turn::Kept, "a returned holder goes to the ticket");
         assert!(
             matches!(
                 root.try_issue_background_semantic_pass(),
@@ -782,10 +853,11 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
         })
         .await
         .map_err(|_| "background never became eligible while the FIFO ticket was live")?;
-        assert!(matches!(
-            root.try_issue_semantic_pass(),
-            Err(crate::durability::DurabilityError::RootNotReady)
-        ));
+        // The ticket's owner never came for the idle holder. It orders the queue, but it does
+        // not keep the connection idle against an owner that asks now.
+        root.try_issue_semantic_pass()?
+            .run(|_, _| Box::pin(async { Ok(()) }))
+            .await?;
         let pass = root.try_issue_background_semantic_pass();
         assert!(
             pass.is_ok(),
@@ -808,11 +880,9 @@ fn background_fairness_window_serves_idle_holder_despite_a_waiting_ticket() -> T
             ),
             "one background pass renews foreground preference"
         );
-        assert!(
-            matches!(
-                root.try_issue_semantic_pass(),
-                Err(crate::durability::DurabilityError::RootNotReady)
-            ),
+        assert_eq!(
+            ordinary_turn()?,
+            super::Turn::Kept,
             "background service must preserve the waiting ticket"
         );
         drop(ticket);

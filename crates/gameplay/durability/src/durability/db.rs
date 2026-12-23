@@ -99,8 +99,8 @@ impl Drop for HolderCheckout {
         {
             *current = None;
         }
-        if let Ok(queue) = self.queue.lock() {
-            queue.wake_oldest(TokioInstant::now());
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.returned(TokioInstant::now());
         }
         if self.disposition == PoolConnectionReturnDisposition::ReturnedToIdle {
             self.recovery.settle_writes(self.owner.id);
@@ -2187,6 +2187,7 @@ impl DurabilityRoot {
                 holder
             })
         {
+            queue.taken();
             queue.served(owner);
             drop(queue);
             record_checkout(site, tracked.since, tracked.trace);
@@ -2352,8 +2353,8 @@ impl DurabilityRoot {
 
     /// Waits for the retry of a step that found the holder busy, for an owner holding a
     /// [`HolderWaiter`]. When the holder is idle and this owner is the oldest refused owner
-    /// still waiting, the retry starts at once; later owners are refused meanwhile, so it takes
-    /// the holder ahead of them however slow its path back to the checkout is. A holder checked
+    /// still waiting, the retry starts at once; later owners are refused for a short while, so it
+    /// takes the holder ahead of them on its way back to the checkout. A holder checked
     /// out, or kept idle for an older owner, is waited for; once it is free without being this
     /// owner's turn, the retry starts no earlier than `earliest`. An idle holder
     /// that this owner does not wait for, before any wait, means the step failed for another
@@ -2687,6 +2688,9 @@ impl DurabilityRoot {
                 holder
             })
             .map(|(holder, owner)| {
+                if let Ok(mut queue) = self.holder_queue.lock() {
+                    queue.taken();
+                }
                 record_checkout(caller, owner.since, owner.trace);
                 CheckoutOutcome::Acquired(holder)
             })
