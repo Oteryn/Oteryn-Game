@@ -89,6 +89,9 @@ async fn inspect_with_retry<'r>(
             Box::pin(retry_inspection(&budget, attempt)),
         )
         .await
+        .inspect_err(|_| {
+            super::operator_event("event=inspection_unavailable cause=deadline");
+        })
         .ok()
         .flatten()
     } else {
@@ -112,7 +115,12 @@ async fn retry_inspection<T>(
         let mut retry = InspectionRetry::None;
         let reply = attempt(&mut retry).await;
         let repeat = match retry {
-            InspectionRetry::None => return reply,
+            InspectionRetry::None => {
+                if reply.is_none() {
+                    super::operator_event("event=inspection_unavailable cause=not_observed");
+                }
+                return reply;
+            }
             InspectionRetry::Holder => budget
                 .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
                 .await,
@@ -120,6 +128,7 @@ async fn retry_inspection<T>(
             InspectionRetry::LaneBusy => budget.retries_observation().await,
         };
         if !repeat {
+            super::operator_event(&format!("event=inspection_unavailable cause={retry:?}"));
             return None;
         }
     }

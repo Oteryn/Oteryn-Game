@@ -67,8 +67,8 @@ use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
-    lock_admission_relations,
+    FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
+    commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_loop_move::first_move_decay;
 use super::item_mint::{
@@ -432,11 +432,13 @@ impl DurabilityRoot {
 
     /// Durably charge one DUR03-RL-08 work unit to the reservation in its own
     /// committed transaction before the pass does any work.
+    /// The holder stays checked out for the one pass the unit pays for, so a queued
+    /// waiter cannot take it in between and leave the unit spent on nothing.
     async fn charge_item_transfer_work_unit(
         &self,
         recovery: CharacterRecoveryFenceV1,
         candidate: &mut ItemTransferCandidate,
-    ) -> Result<()> {
+    ) -> Result<FinalSemanticPass> {
         if candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX {
             return Err(ItemTransferError::CapacityExceeded);
         }
@@ -444,7 +446,7 @@ impl DurabilityRoot {
         let transaction_id = candidate.transaction_id;
         let charged = self
             .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -488,9 +490,9 @@ impl DurabilityRoot {
             })
             .await?;
         match charged {
-            Ok(used) => {
+            Ok((used, pass)) => {
                 candidate.work_units_used = used;
-                Ok(())
+                Ok(pass)
             }
             Err(ItemTransferError::CapacityExceeded) => {
                 candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
@@ -522,106 +524,105 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        self.charge_item_transfer_work_unit(recovery.clone(), candidate)
+        let pass = self
+            .charge_item_transfer_work_unit(recovery.clone(), candidate)
             .await?;
         let frozen = FrozenTransfer::of(candidate);
         let node = node.clone();
         let mut context = (permit, weights);
 
-        self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, context| {
-                Box::pin(async move {
-                    let (permit, weights) = *context;
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let command = frozen.request.command;
-                    lock_cause(&mut tx, command).await?;
+        pass.run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let (permit, weights) = *context;
+                let mut tx = begin_type2_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                let command = frozen.request.command;
+                lock_cause(&mut tx, command).await?;
 
-                    if let Some(row) = load_receipt(&mut tx, command).await? {
-                        let stored: Vec<u8> = row.try_get("intent_binding")?;
-                        if stored != frozen.intent_binding {
-                            return Ok(Err(ItemTransferError::ConflictingCause));
-                        }
-                        let committed = decode_receipt(&row)?;
-                        tx.commit(deadline).await?;
-                        return Ok(Ok(ItemTransferOutcome::AlreadyCommitted(committed)));
-                    }
-
-                    let Some(row) = load_reservation(&mut tx, command).await? else {
-                        return Ok(Err(ItemTransferError::ConflictingCandidate));
-                    };
+                if let Some(row) = load_receipt(&mut tx, command).await? {
                     let stored: Vec<u8> = row.try_get("intent_binding")?;
                     if stored != frozen.intent_binding {
                         return Ok(Err(ItemTransferError::ConflictingCause));
                     }
-                    let reservation = decode_reservation(&row)?;
-                    if reservation.transaction_id != frozen.transaction_id
-                        || reservation.event_id != frozen.event_id
-                        || reservation.occurred_at_unix_ms != frozen.occurred_at_unix_ms
-                        || reservation.character_id != frozen.character_id
-                    {
-                        return Ok(Err(ItemTransferError::ConflictingCandidate));
-                    }
-                    let identity_reused: bool = sqlx::query_scalar(
-                        "SELECT EXISTS (SELECT 1 FROM game_item_transfer_receipts \
+                    let committed = decode_receipt(&row)?;
+                    tx.commit(deadline).await?;
+                    return Ok(Ok(ItemTransferOutcome::AlreadyCommitted(committed)));
+                }
+
+                let Some(row) = load_reservation(&mut tx, command).await? else {
+                    return Ok(Err(ItemTransferError::ConflictingCandidate));
+                };
+                let stored: Vec<u8> = row.try_get("intent_binding")?;
+                if stored != frozen.intent_binding {
+                    return Ok(Err(ItemTransferError::ConflictingCause));
+                }
+                let reservation = decode_reservation(&row)?;
+                if reservation.transaction_id != frozen.transaction_id
+                    || reservation.event_id != frozen.event_id
+                    || reservation.occurred_at_unix_ms != frozen.occurred_at_unix_ms
+                    || reservation.character_id != frozen.character_id
+                {
+                    return Ok(Err(ItemTransferError::ConflictingCandidate));
+                }
+                let identity_reused: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM game_item_transfer_receipts \
                                          WHERE transaction_id = encode($1,'hex')::uuid \
                                             OR event_id = encode($2,'hex')::uuid) \
                              OR EXISTS (SELECT 1 FROM game_item_audit_outbox \
                                          WHERE transaction_id = encode($1,'hex')::uuid \
                                             OR event_id = encode($2,'hex')::uuid)",
-                    )
-                    .bind(frozen.transaction_id.as_slice())
-                    .bind(frozen.event_id.as_slice())
-                    .fetch_one(&mut **tx)
-                    .await?;
-                    if identity_reused {
-                        return Ok(Err(ItemTransferError::ConflictingCandidate));
-                    }
+                )
+                .bind(frozen.transaction_id.as_slice())
+                .bind(frozen.event_id.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+                if identity_reused {
+                    return Ok(Err(ItemTransferError::ConflictingCandidate));
+                }
 
-                    let admitted = match admit(
-                        &mut tx,
-                        &node,
-                        &fence,
-                        &frozen.request,
-                        &reservation,
-                        weights,
-                    )
-                    .await?
-                    {
-                        Ok(admitted) => admitted,
-                        Err(error) => return Ok(Err(error)),
-                    };
-                    let message = transfer_message(&frozen.request, &fence, &admitted);
-                    let tuple = tx.tuple();
-                    let envelope = match audit::encode_transfer_event(
-                        TransferEventIdentity {
-                            event_id: frozen.event_id,
-                            transaction_id: frozen.transaction_id,
-                            occurred_at_unix_ms: frozen.occurred_at_unix_ms,
-                            server_build_id: SERVER_BUILD_ID,
-                        },
-                        message,
-                        tuple.tuple(),
-                    ) {
-                        Ok(envelope) => envelope,
-                        Err(error) => return Ok(Err(error.into())),
-                    };
-                    let committed =
-                        apply_transfer(&mut tx, permit, &frozen, &admitted, &envelope, tuple)
-                            .await?;
-                    super::quest_state::collect_outcome::decide(
-                        &mut tx,
-                        &fence,
-                        frozen.request.command,
-                        super::quest_state::collect_outcome::CollectReceipt::Transfer,
-                    )
-                    .await?;
-                    tx.commit(deadline).await?;
-                    Ok(Ok(ItemTransferOutcome::Committed(committed)))
-                })
+                let admitted = match admit(
+                    &mut tx,
+                    &node,
+                    &fence,
+                    &frozen.request,
+                    &reservation,
+                    weights,
+                )
+                .await?
+                {
+                    Ok(admitted) => admitted,
+                    Err(error) => return Ok(Err(error)),
+                };
+                let message = transfer_message(&frozen.request, &fence, &admitted);
+                let tuple = tx.tuple();
+                let envelope = match audit::encode_transfer_event(
+                    TransferEventIdentity {
+                        event_id: frozen.event_id,
+                        transaction_id: frozen.transaction_id,
+                        occurred_at_unix_ms: frozen.occurred_at_unix_ms,
+                        server_build_id: SERVER_BUILD_ID,
+                    },
+                    message,
+                    tuple.tuple(),
+                ) {
+                    Ok(envelope) => envelope,
+                    Err(error) => return Ok(Err(error.into())),
+                };
+                let committed =
+                    apply_transfer(&mut tx, permit, &frozen, &admitted, &envelope, tuple).await?;
+                super::quest_state::collect_outcome::decide(
+                    &mut tx,
+                    &fence,
+                    frozen.request.command,
+                    super::quest_state::collect_outcome::CollectReceipt::Transfer,
+                )
+                .await?;
+                tx.commit(deadline).await?;
+                Ok(Ok(ItemTransferOutcome::Committed(committed)))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Resolve an unknown outcome. The cause lock waits for any in-flight
@@ -635,30 +636,30 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        self.charge_item_transfer_work_unit(recovery.clone(), candidate)
+        let pass = self
+            .charge_item_transfer_work_unit(recovery.clone(), candidate)
             .await?;
         let command = candidate.request.command;
         let binding = candidate.intent_binding;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_cause(&mut tx, command).await?;
-                    let Some(row) = load_receipt(&mut tx, command).await? else {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(None));
-                    };
-                    let stored: Vec<u8> = row.try_get("intent_binding")?;
-                    if stored != binding {
-                        return Ok(Err(ItemTransferError::ConflictingCause));
-                    }
-                    let committed = decode_receipt(&row)?;
+        pass.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_cause(&mut tx, command).await?;
+                let Some(row) = load_receipt(&mut tx, command).await? else {
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(Some(committed)))
-                })
+                    return Ok(Ok(None));
+                };
+                let stored: Vec<u8> = row.try_get("intent_binding")?;
+                if stored != binding {
+                    return Ok(Err(ItemTransferError::ConflictingCause));
+                }
+                let committed = decode_receipt(&row)?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(Some(committed)))
             })
-            .await?
+        })
+        .await?
     }
 
     /// ITEM-MOVE-1 replay first: the committed result of `command` when the

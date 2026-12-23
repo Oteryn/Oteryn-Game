@@ -419,6 +419,16 @@ fn run_route(route: Route, relog: bool) -> TestResult {
                     .await
                     .map_err(debug)?;
             }
+            if route == Route::ClaimedStation && index == 3 {
+                // The armor chest puts its reward into a main backpack.
+                super::item_look_fixtures::seed_character_backpack_id(
+                    &h.pool,
+                    *fence.character_id.as_bytes(),
+                    220,
+                    &[],
+                )
+                .await?;
+            }
             let build = owner
                 .root
                 .read_character_build_state(owner.character, fence.character_id)

@@ -265,6 +265,7 @@ async fn journey(
     .map_err(debug)?;
     let id = player.continuity.next_command_id;
     let channel_session = player.game_session_id;
+    let channel_player = player;
     h.root.request_ready();
     assert!(h.root.maintain_ready_once().await.map_err(debug)?);
     let account: String = sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
@@ -306,7 +307,7 @@ async fn journey(
         quantities(&room, player, requirements).await?,
         [earned[0] - 1, earned[1]]
     );
-    finish_waves(&owner, &room, &mut player, scope.handoff)
+    finish_waves(&owner, &room, channel_player, &mut player, scope.handoff)
         .await
         .map_err(|error| format!("run Soulpit waves: {error}"))?;
     assert_ne!(player.game_session_id, channel_session);
@@ -615,6 +616,7 @@ async fn drain_rewards(
 async fn finish_waves(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     room: &ComposedFreshAdmission<'_, '_, '_>,
+    channel_player: AdmittedSession,
     player: &mut AdmittedSession,
     handoff: [u8; 16],
 ) -> TestResult {
@@ -741,11 +743,11 @@ async fn finish_waves(
                 .drive_shared_soulpits(now, global)
                 .await
                 .map_err(debug)?;
-            if owner
-                .activity_runtimes
-                .current_connection(instance_player)
-                .game_session_id
-                != instance_player.game_session_id
+            // Delivery of the return barrier prunes the Instance alias, possibly before this
+            // pass ends. The original Channel lineage survives it.
+            let current = owner.activity_runtimes.current_connection(channel_player);
+            if current.game_session_id != channel_player.game_session_id
+                && current.game_session_id != instance_player.game_session_id
             {
                 return Ok(());
             }

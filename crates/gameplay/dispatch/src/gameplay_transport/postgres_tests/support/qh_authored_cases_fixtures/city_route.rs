@@ -209,20 +209,20 @@ pub(super) async fn assert_door_does_not_hold_runtime(
     let command = admitted.continuity.next_command_id;
     let observer = owner.clone();
     let mut framed = std::pin::pin!(
-        crate::gameplay_transport::item_craft::HARVEST_OPERAND_BARRIER.scope(
+        crate::gameplay_transport::composed_admission::DOOR_OPERAND_BARRIER.scope(
             barrier.clone(),
             use_target(owner, admitted, command, &stale),
         )
     );
-    // Stop the real USE after its durable receipt lookup and before its operand locks.
+    // Stop the real USE in its door owner, before that owner takes its operand locks.
     let held = tokio::select! {
         biased;
-        reply = &mut framed => return Err(format!("USE bypassed harvest probe: {reply:?}").into()),
+        reply = &mut framed => return Err(format!("USE bypassed door probe: {reply:?}").into()),
         _ = barrier.wait() => observer.states.spell_states.lock().await,
     };
     tokio::select! {
         biased;
-        reply = &mut framed => return Err(format!("USE left harvest probe early: {reply:?}").into()),
+        reply = &mut framed => return Err(format!("USE left door probe early: {reply:?}").into()),
         _ = barrier.wait() => {}
     }
     std::future::poll_fn(|cx| {

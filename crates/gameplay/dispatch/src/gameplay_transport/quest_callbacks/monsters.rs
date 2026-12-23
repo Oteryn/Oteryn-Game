@@ -8,21 +8,27 @@ pub(in crate::gameplay_transport) fn settle_monster_puzzles(
     map: &BundleMap,
     registry: &[Callback],
 ) {
-    for callback in registry
-        .iter()
-        .filter(|callback| callback.actor_kind == world_callbacks::ActorKind::Monster)
-    {
-        let Some(plate) = callback.selector.position else {
-            continue;
-        };
-        let position = tile(plate);
+    // This runs on every encounter turn: read only the authored plates' own cells.
+    let plates = || {
+        registry
+            .iter()
+            .filter(|callback| callback.actor_kind == world_callbacks::ActorKind::Monster)
+            .filter_map(|callback| Some((callback, callback.selector.position?)))
+    };
+    let cells = plates().map(|(_, at)| local(at)).collect::<Vec<_>>();
+    if cells.is_empty() {
+        return;
+    }
+    // Refuse a partial census. Reconciliation also closes plates after death/despawn.
+    let Ok(occupied) = runtime.live_creature_cells_among(&cells) else {
+        return;
+    };
+    for (callback, at) in plates() {
+        let position = tile(at);
         let close = callback.trigger == Trigger::StepOut;
-        // Only the plate's own cell is asked, never the whole World. Reconciliation also
-        // closes plates after death/despawn.
-        let Ok(occupied) = runtime.live_creature_on(local(plate)) else {
-            return;
-        };
-        if close == occupied || (!close && !world_requirements_match(map, callback)) {
+        if close == occupied.contains(&local(at))
+            || (!close && !world_requirements_match(map, callback))
+        {
             continue;
         }
         let Some((key, before)) = unique_monster_plate(map, callback, position) else {

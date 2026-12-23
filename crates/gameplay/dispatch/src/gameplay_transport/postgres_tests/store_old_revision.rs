@@ -143,6 +143,16 @@ fn quote_digest(
 async fn exercise(h: &Harness) -> TestResult {
     prepare_current_session(h).await?;
     super::daily_reward_fixtures::epoch(h, 1).await?;
+    // The historical fixture root has no sex; the sex change order needs one.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query("UPDATE game_character_roots SET sex=2 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(CHARACTER).as_slice())
+        .execute(&mut *seed)
+        .await?;
+    seed.commit().await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root

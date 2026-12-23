@@ -72,17 +72,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        // A plain read issues nothing, so a busy holder is asked again for a bounded time.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
         let result = if let Some(page) = catalogue_page {
-            self.root
-                .read_boss_catalogue_page(self.character, self.holder, fence, page)
+            budget
+                .retry_durability("boss_catalogue", || {
+                    self.root.read_boss_catalogue_page(
+                        self.character,
+                        self.holder,
+                        fence,
+                        page.clone(),
+                    )
+                })
                 .await
         } else if kind == wire::COMMAND_TYPE_BOSS_REWARD_OPEN {
-            self.root
-                .read_boss_reward_chest_page(self.character, self.holder, fence, payload)
+            budget
+                .retry_durability("boss_reward_chest", || {
+                    self.root.read_boss_reward_chest_page(
+                        self.character,
+                        self.holder,
+                        fence,
+                        payload,
+                    )
+                })
                 .await
         } else {
-            self.root
-                .read_boss_cooldown_list(self.character, self.holder, fence, payload)
+            budget
+                .retry_durability("boss_cooldowns", || {
+                    self.root
+                        .read_boss_cooldown_list(self.character, self.holder, fence, payload)
+                })
                 .await
         };
         match result {
@@ -370,7 +389,10 @@ mod slot_loot_tests {
         // The bosstiary bonus rolls every equipment entry again: 96 entries, refused whole.
         super::apply_slot_loot_bonus(&mut table, 100, death, |_| true);
         let entries = direct(&table).map_err(|_| "bounded plan")?;
-        assert!(entries > GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX, "{entries}");
+        assert!(
+            entries > GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX,
+            "{entries}"
+        );
         assert_eq!(
             check_corpse_container_capacity(entries),
             Err(CombatResourceLimitError::CorpseContainerEntriesExceeded)

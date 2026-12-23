@@ -189,6 +189,8 @@ async fn health_lesson(
     use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
     use super::qengine_rewards_fixtures::talk_outcome;
 
+    // Santiago's fish needs a main backpack to land in.
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     let mut command = 1000;
     conversation(owner, admitted, npc, &mut command, &["hi", "yes", "yes"]).await?;
     let stage = format!("{ROOK_TRACK}santiago_npc_greet_storage");

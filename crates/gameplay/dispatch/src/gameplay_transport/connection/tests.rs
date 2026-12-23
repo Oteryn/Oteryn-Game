@@ -29,6 +29,9 @@ mod integrity;
 #[path = "tests/inventory_capacity_reread.rs"]
 mod inventory_capacity_reread;
 
+#[path = "tests/liveness_handoff.rs"]
+mod liveness_handoff;
+
 #[path = "tests/quick_loot_backpack_refresh.rs"]
 mod quick_loot_backpack_refresh;
 

@@ -7,7 +7,7 @@
 use super::{
     DB_PASS_DEADLINE, DurabilityRoot, HOLDER_IDLE_TIMEOUT, HOLDER_MAX_LIFETIME,
     ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, holder_deadline, holder_wait_forbidden,
-    note_checkout_refusal, pass_issuance_deadline,
+    note_checkout_refusal, note_holder_use, pass_issuance_deadline,
 };
 use crate::durability::{DurabilityError, HolderBusy};
 use sqlx::pool::PoolConnection;
@@ -170,6 +170,8 @@ impl DurabilityRoot {
             let mut connection = self.checkout_read_connection(pool).await?;
             // The answer of an earlier COMMIT may have been lost while this read waited.
             self.require_settled_writes()?;
+            // Its read commit is counted too, so it must not pass for an unfinished holder pass.
+            note_holder_use(true);
             let deadline = self.semantic_deadline()?;
             let result =
                 tokio::time::timeout_at(deadline, operation(&mut connection, deadline, context))

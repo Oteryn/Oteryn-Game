@@ -435,6 +435,26 @@ async fn enter_shared(
         .await)
 }
 
+/// Waits out the 200 ms world-action clock, so a later USE is not answered Exhausted.
+async fn wait_world_action(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+) -> TestResult {
+    let actor = a.runtime_actor.ok_or("actor")?;
+    loop {
+        let delay = owner
+            .states
+            .world_gate
+            .lock()
+            .map_err(|_| "world gate")?
+            .equip_delay(actor, 0, owner.clock_origin.elapsed());
+        let Some(delay) = delay else {
+            return Ok(());
+        };
+        tokio::time::sleep(delay).await;
+    }
+}
+
 async fn exercise_shared(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -463,6 +483,7 @@ async fn exercise_shared(
         place(owner, a, Position { x: at.x - 1, ..at }).await?;
         let appearance = machine.selector.appearance.ok_or("machine appearance")?;
         let target = super::questpc7_hoist_story_fixtures::target(owner, at, appearance)?;
+        wait_world_action(owner, a).await?;
         let command = a.continuity.next_command_id;
         let reply =
             super::quest_world_callbacks_fixtures::wire(owner, a, command, 2, target.clone())
@@ -472,6 +493,7 @@ async fn exercise_shared(
             UseDisposition::Committed
         );
         if index == 0 {
+            wait_world_action(owner, a).await?;
             let command = a.continuity.next_command_id;
             let reply =
                 super::quest_world_callbacks_fixtures::wire(owner, a, command, 2, target).await?;

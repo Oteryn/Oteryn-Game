@@ -78,11 +78,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // This read follows another durable pass, which may retire the holder.
         // Resolve the ban from current truth within the same admission budget;
         // transient holder absence is not an authenticated grant verdict.
+        // A character that is only namelocked goes on: the check behind the
+        // verified grant refuses it with its own authenticated answer, and the
+        // commit refuses it again.
         if budget
             .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(|_| Unavailable)?;
                 self.root
-                    .staff_admission_banned(self.character, record.account_id, character_id)
+                    .staff_admission_banned_beyond_namelock(
+                        self.character,
+                        record.account_id,
+                        character_id,
+                    )
                     .await
                     .map_err(|_| Unavailable)
             })
@@ -673,6 +680,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             loop {
                 self.admit_loop_training(&mut admitted).await;
                 if admitted.first_entry != FirstEntryOutcome::RefusedUnavailable
+                    || !retries_training_after(trained)
                     || !budget.retries_unavailable(Unavailable).await
                 {
                     break;

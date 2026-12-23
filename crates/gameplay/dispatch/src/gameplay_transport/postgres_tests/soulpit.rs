@@ -276,20 +276,31 @@ fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
         assert_eq!(result.disposition, UseDisposition::Rejected);
         assert_eq!(custody_snapshot(&harness).await?, before_stale);
 
-        // A stale first USE reaches the real Soulpit refusal path with otherwise valid
-        // inputs. On a resumed connection, setup::live first reconciles NPC purchases;
-        // character_promotion::read_premium_purchase_state refuses this stale fence before
-        // receipt lookup, so command::execute closes before USE routing. Do not weaken that
-        // unrelated owner or mistake its EOF for a Soulpit result. Rebuild the composed
-        // owner afterward, as the durable replay cases below simulate process restart.
-        let mut stale = initial;
+        // A join whose item fence names another scope generation is refused before any command
+        // (observe_join_inventory), so the stale USE is driven at the Soulpit owner itself.
         let mut stale_fence = fence;
         stale_fence.scope_ownership_generation =
             crate::foundation::ScopeOwnershipGeneration::new(2).map_err(debug)?;
-        stale.item_fence = Some(stale_fence);
-        let (_, result, _) =
-            exchange(&owner, stale, 1, &placeholder, Some(refs(rat, orc)?)).await?;
-        assert_eq!(result, UseDisposition::Rejected);
+        let result = owner
+            .dispatch_soulpit_items(
+                deps.actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 1,
+                    item_fence: Some(stale_fence),
+                },
+                &intent,
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    71,
+                ))),
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    72,
+                ))),
+            )
+            .await
+            .map_err(|()| "Soul Pit stale generation probe failed")?
+            .ok_or("Soul Pit craft must answer for its own inputs")?;
+        assert_eq!(result.disposition, UseDisposition::Rejected);
         assert_eq!(
             custody_snapshot(&harness).await?,
             before_stale,
@@ -373,13 +384,34 @@ fn scenario(busy_candidate: bool, rollback: bool) -> TestResult {
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;
-        let mut historical = initial;
         let mut historical_fence = fence;
         historical_fence.scope_ownership_generation =
             crate::foundation::ScopeOwnershipGeneration::new(2).map_err(debug)?;
-        historical.item_fence = Some(historical_fence);
-        let (_, replayed, _) = exchange(&owner, historical, 1, &first_payload, None).await?;
-        assert_eq!(replayed, UseDisposition::Committed);
+        let first_intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+            initial.continuity.selected_capabilities.as_slice(),
+            &first_payload,
+        )
+        .map_err(debug)?;
+        let replayed = owner
+            .dispatch_soulpit_items(
+                deps.actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 1,
+                    item_fence: Some(historical_fence),
+                },
+                &first_intent,
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    71,
+                ))),
+                Some(crate::gameplay_transport::item_view::ItemKey::Instance(id(
+                    72,
+                ))),
+            )
+            .await
+            .map_err(|()| "Soul Pit historical replay failed")?
+            .ok_or("Soul Pit history must answer for its own command")?;
+        assert_eq!(replayed.disposition, UseDisposition::Committed);
         assert_eq!(receipt(&harness, 1).await?, first);
         assert_eq!(receipt_count(&harness).await?, 1);
         drop(owner);

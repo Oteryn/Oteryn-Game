@@ -328,14 +328,14 @@ fn scenario() -> TestResult {
             sqlx::query("UPDATE game_character_build_state SET vocation='monk',magic_level=$1,mana_spent=$2 WHERE character_id=encode($3,'hex')::uuid")
                 .bind(level).bind(mana).bind(id(41).as_slice()).execute(&mut *tx).await?;
             tx.commit().await?;
-            let (status, bytes) = exchange(&owner, &mut admitted, u64::try_from(level)? * 2 + 7, kind, &[]).await?;
+            let (status, bytes) = exchange(&owner, &mut admitted, u64::try_from(level)? * 2 + 8, kind, &[]).await?;
             assert_eq!(status, CommandStatus::Accepted);
             let trained = SkillProgressSnapshot::decode(&bytes).ok_or("legacy magic progress")?;
             display_admitted.continuity = admitted.continuity;
             display_admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 &[OfferedCapability { id: 370, requires: &[] }], &[370],
             ).ok_or("display capability")?;
-            let (status, bytes) = exchange(&owner, &mut display_admitted, u64::try_from(level)? * 2 + 8, 640, &[]).await?;
+            let (status, bytes) = exchange(&owner, &mut display_admitted, u64::try_from(level)? * 2 + 9, 640, &[]).await?;
             assert_eq!(status, CommandStatus::Accepted);
             admitted.continuity = display_admitted.continuity;
             admitted.continuity.selected_capabilities = legacy_capabilities;

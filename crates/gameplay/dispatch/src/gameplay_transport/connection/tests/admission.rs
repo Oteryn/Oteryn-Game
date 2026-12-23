@@ -242,9 +242,14 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                     true,
                     "held_unplayable",
                 ),
+                (FirstEntryOutcome::RefusedByChannel, true, "held_unplayable"),
                 (FirstEntryOutcome::Positioned, false, "held_no_baseline"),
                 (FirstEntryOutcome::Positioned, true, "snapshot_flushed"),
             ] {
+                let refused = matches!(
+                    entry,
+                    FirstEntryOutcome::RefusedUnavailable | FirstEntryOutcome::RefusedByChannel
+                );
                 let mut result = Ok(());
                 let lines = oteryn_error_codes::capture(|| {
                     result = run(async {
@@ -252,7 +257,7 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                         admitted.first_entry = entry;
                         let (_, frames) = join_recovery::JOIN_RECOVERY
                             .scope(join_recovery::JoinRecovery::default(), async {
-                                if entry == FirstEntryOutcome::RefusedUnavailable {
+                                if refused {
                                     join_recovery::retain_entry_refusal(
                                         "resolve_session",
                                         format_args!(
@@ -266,6 +271,9 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                             .await?;
                         if entry == FirstEntryOutcome::RefusedUnavailable {
                             assert_eq!(frames, [error_frame(FoundationProtocolError::SessionJoinUnavailable, 1)]);
+                        } else if entry == FirstEntryOutcome::RefusedByChannel {
+                            // A Channel refusal without a join deadline is held in silence.
+                            assert!(frames.is_empty());
                         } else if entry==FirstEntryOutcome::AwaitingSpellRepair {
                             assert_eq!(frames,[error_frame(FoundationProtocolError::NotSupported,1)]);
                         } else {
@@ -288,7 +296,7 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                         line.contains("level=info module=gameplay_transport event=join_progress")
                             && line.contains(&format!("phase={expected}"))
                             && line.contains(&format!("first_entry={entry:?}"))
-                            && (entry != FirstEntryOutcome::RefusedUnavailable
+                            && (!refused
                                 || (line.contains("entry_stage=resolve_session")
                                     && line.contains("cause=RootNotReady")))
                     }),

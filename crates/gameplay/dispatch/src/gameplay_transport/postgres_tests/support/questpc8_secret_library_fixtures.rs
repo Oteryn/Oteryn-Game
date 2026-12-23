@@ -74,16 +74,13 @@ pub(super) async fn exercise(
     let mut command = 1;
     raise_level(owner, admitted, 249, 201).await?;
     let [charles, spectulus, gail, dedoras] = install_npcs(owner, admitted).await?;
-    say(
-        owner,
-        admitted,
-        dedoras,
-        &mut command,
-        &[
-            "hi", "museum", "desert", "fishmen", "order", "asuri", "isle",
-        ],
-    )
-    .await?;
+    // An NPC accepts four utterances per window.
+    for text in [
+        ["hi", "museum", "desert", "fishmen"],
+        ["hi", "order", "asuri", "isle"],
+    ] {
+        say(owner, admitted, dedoras, &mut command, &text).await?;
+    }
     for mission in [
         "mo_ta",
         "darashia",

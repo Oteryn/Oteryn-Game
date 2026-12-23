@@ -190,6 +190,11 @@ impl QualifiedSpellTile {
     pub fn source_step(&self) -> Option<&QualifiedSourceStepTile> {
         self.source_step.as_ref()
     }
+    #[cfg(feature = "test-support")]
+    pub(super) fn set_no_logout_for_test(&mut self) -> Option<()> {
+        self.source_step.as_mut()?.no_logout = true;
+        Some(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

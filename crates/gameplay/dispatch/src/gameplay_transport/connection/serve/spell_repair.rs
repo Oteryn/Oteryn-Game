@@ -8,13 +8,14 @@ enum PendingSpellEvent {
     Frame(std::io::Result<Vec<u8>>),
 }
 
-pub(super) type RepairedIo = (FrameReader, Liveness, tokio::time::Interval);
+pub(super) type RepairedIo = (FrameReader, tokio::time::Interval);
 
 pub(super) async fn wait<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
+    liveness: &mut Liveness,
     join_deadline: Option<tokio::time::Instant>,
 ) -> Result<RepairedIo, ServeEnd>
 where
@@ -23,7 +24,6 @@ where
 {
     let generation = admitted.continuity.connection_generation;
     let mut frames = FrameReader::default();
-    let mut liveness = Liveness::new(policy);
     let mut cadence = tokio::time::interval_at(
         tokio::time::Instant::now() + policy.interval,
         policy.interval,
@@ -91,10 +91,13 @@ where
                 }
                 PendingSpellEvent::Frame(frame) => {
                     let frame = frame.map_err(|_| ServeEnd::Disconnected)?;
-                    decode_wire_envelope(&frame)
-                        .and_then(|envelope| envelope.liveness_ack(generation))
-                        .and_then(|ack| liveness.ack(ack.probe_id))
-                        .map_err(ServeEnd::Closed)?;
+                    let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
+                    if !liveness.answers_previous_scope(&envelope) {
+                        envelope
+                            .liveness_ack(generation)
+                            .and_then(|ack| liveness.ack(ack.probe_id))
+                            .map_err(ServeEnd::Closed)?;
+                    }
                 }
             }
         }
@@ -113,7 +116,7 @@ where
         Ok(Ok(())) => {
             admitted.first_entry = FirstEntryOutcome::Reconciled;
             // Preserve outstanding probe IDs and partial frame bytes across promotion.
-            Ok((frames, liveness, cadence))
+            Ok((frames, cadence))
         }
         Ok(Err(ServeEnd::Closed(error))) => {
             Err(close_by(stream, *admitted, error, join_deadline).await)

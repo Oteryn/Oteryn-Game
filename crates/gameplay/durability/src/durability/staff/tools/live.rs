@@ -153,6 +153,50 @@ impl DurabilityRoot {
         })).await
     }
 
+    /// Whether an active ban other than a Namelock holds this character or its
+    /// account. A Namelock alone has its own answer behind the verified grant.
+    pub async fn staff_admission_banned_beyond_namelock(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        account: AccountId,
+        character: CharacterId,
+    ) -> Result<bool, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    // The first call is the complete rule. With an active Namelock it is
+                    // true anyway, so only then the other bans are looked up on their own.
+                    let banned = sqlx::query_scalar(
+                        "SELECT game_admin_enforcement_banned(t.account, t.character) AND (
+                   NOT game_enforcement_namelocked(t.character) OR EXISTS (
+                     SELECT FROM game_platform_enforcement_streams s
+                      WHERE s.account_id = t.account
+                        AND (s.profile = 'BAN_ACCOUNT'
+                             OR (s.profile = 'BAN_CHARACTER' AND s.character_id = t.character))
+                        AND s.state IN ('PENDING', 'ACTIVE')
+                        AND s.effective_at_ms <= game_platform_enforcement_now_ms()
+                        AND (s.expires_at_ms IS NULL
+                             OR s.expires_at_ms > game_platform_enforcement_now_ms())))
+                 FROM (SELECT encode($1,'hex')::uuid AS account,
+                              encode($2,'hex')::uuid AS character) t",
+                    )
+                    .bind(account.as_bytes().as_slice())
+                    .bind(character.as_bytes().as_slice())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(banned)
+                })
+            })
+            .await
+    }
+
     pub async fn staff_admission_banned(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

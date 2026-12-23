@@ -2209,14 +2209,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ..UseOutcome::rejected()
                 });
             }
-            // Crystal 201189f8 data/scripts/actions/items/fluids.lua:66-81.
+            // Crystal 201189f8 data/scripts/actions/items/fluids.lua:66-81; the first stage of
+            // 2886 lasts 45 seconds (imports/canary/items-xml/items.xml:6170-6181).
             (
                 0,
                 Some(ItemFluidSplash {
                     placement,
                     fluid_subtype: before,
                     splash_item_id: 2886,
-                    lifetime_millis: 10_000,
+                    lifetime_millis: 45_000,
                 }),
             )
         };

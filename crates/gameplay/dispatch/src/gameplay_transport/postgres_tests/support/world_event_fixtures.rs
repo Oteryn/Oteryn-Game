@@ -109,7 +109,7 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
                 sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-13 10:00 Europe/Berlin'; NEW.reset_month='2025-12'; RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else if clock == Some("Q115PirateLighthouse") {
-                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=CASE WHEN NEW.reset_epoch=1 THEN TIMESTAMPTZ '2026-12-18 06:00 Europe/Berlin' ELSE TIMESTAMPTZ '2026-12-19 06:00 Europe/Berlin' END; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=CASE WHEN NEW.reset_epoch<=1 THEN TIMESTAMPTZ '2026-12-18 10:00 Europe/Berlin' ELSE TIMESTAMPTZ '2026-12-19 10:00 Europe/Berlin' END; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
             } else if clock == Some("Christmas") {
                 sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-12 10:00 Europe/Berlin'; NEW.reset_month=to_char(game_server_save_day(NEW.activated_at),'YYYY-MM'); RETURN NEW; END $$")

@@ -128,7 +128,11 @@ impl DurabilityRoot {
             .map_err(|_| Error::AuthorityRejected)?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, permit| Box::pin(async move {
+        let pass = match prepared.pass {
+            Some(pass) => pass,
+            None => self.try_issue_semantic_pass()?.last(),
+        };
+        pass.run_with_context(&mut context, move |holder, deadline, permit| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -247,6 +251,9 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Ok(outcome));
             }
+            // The Store service guards (4119) match rows by the top-level transaction id, so the
+            // delivery rows below must not be written inside the savepoint.
+            sqlx::query("RELEASE SAVEPOINT task_board_effects").execute(&mut **tx).await?;
             view.reroll_tokens = view.reroll_tokens.checked_sub(u64::from(effects.reroll_tokens_spent))
                 .and_then(|value| value.checked_add(u64::from(effects.reroll_tokens_granted)))
                 .ok_or(DurabilityError::InvalidStoredState)?;

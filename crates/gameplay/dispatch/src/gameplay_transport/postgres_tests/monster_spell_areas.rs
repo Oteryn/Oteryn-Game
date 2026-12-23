@@ -162,15 +162,35 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let mut deps = Dependencies::new()?;
     deps.room = pin.qualified_room().clone();
+    // The source room is a Bundle map (the wave publishes its cues there): open ground in the
+    // same coordinates.
+    let map = crate::map::spell_tiles::tests::movement_arena::world();
+    let cells = map
+        .movement_cells(deps.room.movement_cells())
+        .map_err(debug)?;
+    deps.room = deps
+        .room
+        .bundle_view(
+            cells,
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: 2,
+                y: 11,
+                floor: 7,
+            },
+        )
+        .ok_or("source bundle room")?;
+    let floor = deps.room.entry_start().floor;
     deps.combat_room = Some(deps.room.clone());
     let content = ChannelContentPin::from_activation(
         world,
         pin.activation_sequence(),
         active.identity().server_artifact_digest(),
         active.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
+        deps.room.frame_binding().digest(),
         deps.room.map_revision_digest(),
-        (2, 11, -7),
+        (2, 11, floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         world,
@@ -195,7 +215,7 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         .initialize_source_pinned_lab_player_position(
             deps.actor,
             session,
-            MovementLocalPosition { x: 3, y, floor: -7 },
+            MovementLocalPosition { x: 3, y, floor },
         )
         .map_err(debug)?;
     let far_wave_player = if heal.is_none() {
@@ -206,7 +226,7 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
             .initialize_source_pinned_lab_player_position(
                 actor,
                 session,
-                MovementLocalPosition { x: 4, y, floor: -7 },
+                MovementLocalPosition { x: 4, y, floor },
             )
             .map_err(debug)?;
         Some((actor, session))
@@ -223,7 +243,7 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         .map(|(x, key)| {
             let health =
                 u64::try_from(runtime.companion_policy(key).map_err(debug)?.maximum_health)?;
-            Ok(((x, y, -7), 60_000, key.to_owned(), health, false))
+            Ok(((x, y, floor), 60_000, key.to_owned(), health, false))
         })
         .collect::<TestResult<Vec<_>>>()?;
     let count = spawns.len();

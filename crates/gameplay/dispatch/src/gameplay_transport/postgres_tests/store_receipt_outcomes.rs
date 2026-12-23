@@ -8,6 +8,7 @@ use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::store::claim::LOSE_RETRIEVAL_ACK;
+use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::{CommandStatus, store as wire};
 use std::sync::{Arc, Mutex};
@@ -1386,11 +1387,13 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
         let probe = Arc::new(crate::gameplay_transport::store::StoreRedispatchProbe::default());
+        let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
         let replies = {
-            let mut serving = std::pin::pin!(
+            let mut serving = std::pin::pin!(ROPE_HOLDER_REGISTRATIONS.scope(
+                registered,
                 crate::gameplay_transport::store::STORE_REDISPATCH_PROBE
-                    .scope(probe.clone(), serve_open(&owner, &mut admitted, &commands),)
-            );
+                    .scope(probe.clone(), serve_open(&owner, &mut admitted, &commands)),
+            ));
             tokio::select! {
                 result = &mut serving => return Err(format!("purchase ended before send barrier: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.answer_issued.notified()) => result?,
@@ -1407,11 +1410,24 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
                 result = &mut serving => return Err(format!("issued command ended before refused checkout: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.answer_refused.notified()) => result?,
             }
-            // Return the pass promptly after the actual Busy conversion. On wake,
-            // the shared Channel gate sends issued non-item commands to receipt
-            // recovery instead of invoking the foreground Store handler again.
-            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             probe.continue_refused.notify_one();
+            // The purchase itself waits one command window for the holder. Keep the pass
+            // until that window ends and the connection parks the command. On wake, the
+            // shared Channel gate sends issued non-item commands to receipt recovery
+            // instead of invoking the foreground Store handler again.
+            loop {
+                tokio::select! {
+                    result = &mut serving => return Err(format!("issued command ended before it parked: {result:?}").into()),
+                    registration = tokio::time::timeout(Duration::from_secs(10), registrations.recv()) => {
+                        if registration?.ok_or("holder registrations closed")? == RopeHolderRegistration::Command {
+                            break;
+                        }
+                    }
+                }
+            }
+            // A pass that outlived its deadline retires the holder; readiness replaces it.
+            let _ = held.run(|_, _| Box::pin(async { Ok(()) })).await;
+            super::maintain_authority_ready(&owner).await;
             tokio::time::timeout(Duration::from_secs(30), &mut serving).await??
         };
         assert!(

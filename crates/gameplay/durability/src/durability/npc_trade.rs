@@ -1513,7 +1513,9 @@ async fn lock_entries(
                 OR COALESCE((SELECT f.fluid_subtype FROM game_item_fluid_states f \
                               WHERE f.item_instance_id = i.item_instance_id),0) <> CASE WHEN i.definition_production_key=$3 THEN $2 ELSE 0 END \
                 OR EXISTS (SELECT 1 FROM game_item_imbuements b \
-                            WHERE b.item_instance_id = i.item_instance_id) AS not_default \
+                            WHERE b.item_instance_id = i.item_instance_id) \
+                OR EXISTS (SELECT 1 FROM game_item_tiers t \
+                            WHERE t.item_instance_id = i.item_instance_id) AS not_default \
            FROM game_item_container_entries e \
            JOIN game_item_instances i ON i.item_instance_id = e.item_instance_id \
           WHERE e.parent_item_instance_id = encode($1,'hex')::uuid \

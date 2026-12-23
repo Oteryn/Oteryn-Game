@@ -120,6 +120,35 @@ fn scenario_with_refusals(refusals: bool) -> TestResult {
             assert_eq!(selected[0].0, CommandStatus::Rejected);
             assert_eq!(split_command_refusal_detail(&selected[0].1).map_err(debug)?, (&[][..], Some(RefusalDetail::InvalidCursor)));
             assert_eq!(selected[1], legacy[1]);
+            // A page the busy holder refused is a failed read, never a settled refusal.
+            harness.root.await_ready().await?;
+            let holder = loop {
+                match crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass()) {
+                    Ok(holder) => break holder,
+                    // A holder in use reads as not ready here.
+                    Err(crate::durability::DurabilityError::RootNotReady) => {
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                    Err(error) => return Err(debug(error)),
+                }
+            };
+            let (busy, flagged) = crate::gameplay_transport::observe_parking(
+                crate::gameplay_transport::store::purchase_recovery::read_execute(
+                    &owner,
+                    admitted,
+                    admitted.continuity.next_command_id,
+                    kind,
+                    &empty,
+                ),
+            )
+            .await;
+            holder.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(debug)?;
+            assert!(flagged.is_some(), "the holder refusal must reach the command");
+            assert!(matches!(
+                busy,
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(_)
+            ));
+            harness.root.await_ready().await?;
             sqlx::query("ALTER TABLE game_store_purchase_history RENAME TO store_history_unavailable")
                 .execute(&harness.pool).await?;
             let failed_id = admitted.continuity.next_command_id;

@@ -414,9 +414,11 @@ fn scenario(
                 progress(&owner, &admitted, &authority, JOURNAL_ANIMALS).await?,
                 3
             );
+            eprintln!("diag threatened_dreams step=book_use_replay command={command}");
             let replay = wire(&owner, &mut admitted, command, 2, payload.clone()).await?;
             assert_eq!(replay, reply);
             let fresh_command = admitted.continuity.next_command_id;
+            eprintln!("diag threatened_dreams step=book_use_reissue command={fresh_command}");
             let refused = wire(&owner, &mut admitted, fresh_command, 2, payload).await?;
             assert_ne!(
                 oteryn_protocol_oteryn::world_object::decode_use_result(&refused).map_err(debug)?,

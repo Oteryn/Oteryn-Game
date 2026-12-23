@@ -422,7 +422,10 @@ pub(super) fn run_scenario() -> TestResult {
         drop(owner);
         // Discard the conflict's retained rejection before testing reload independently.
         let owner = deps.owner(&h, &authority);
-        let resumed = admitted;
+        // Every command of the first connection is journaled, queries included; the
+        // reload continues after them instead of reusing their identities.
+        let mut resumed = admitted;
+        resumed.continuity.next_command_id = next;
         let (mut server, mut client) = tokio::io::duplex(128 * 1024);
         let serving = serve_admitted(&mut server, resumed, &owner, IDLE_LIVENESS);
         let driving = async {

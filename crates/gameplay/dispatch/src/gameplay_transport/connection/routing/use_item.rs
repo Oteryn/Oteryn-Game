@@ -156,7 +156,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
+        .inspect_err(|_| log_unresolved("event_world_object", "deadline", command.command_id))
         .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("event_world_object", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
     {
         return Ok(Dispatch::Use(outcome));
@@ -178,7 +180,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 command_id: command.command_id,
                 item_fence: admitted.item_fence,
             }, key, command.payload),
-        ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)?
+        )
+        .await
+        .inspect_err(|_| log_unresolved("cult_quest_corpse", "deadline", command.command_id))
+        .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("cult_quest_corpse", "owner_error", command.command_id))
+        .map_err(|()| issued_unknown)?
     {
         return Ok(Dispatch::Use(outcome));
     }
@@ -586,7 +593,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
+        .inspect_err(|_| log_unresolved("mount_machine", "deadline", command.command_id))
         .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("mount_machine", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
         {
             return Ok(Dispatch::Use(outcome));
@@ -646,6 +655,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         // Probe the quest receipt before fresh handle/custody admission. A
         // committed sample remains replayable after either handle disappears.
         // An opaque failure can follow a sent quest-tool commit.
+        let before = transport::current_write();
         if transport::cosmetic_item_use::quest_targets::probes(intent)
             && let Some(outcome) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
@@ -663,8 +673,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 ),
             )
             .await
+            .inspect_err(|_| log_unresolved("quest_tool", "deadline", command.command_id))
             .map_err(|_| issued_unknown)?
-            .map_err(|()| issued_unknown)?
+            .inspect_err(|_| log_unresolved("quest_tool", "owner_error", command.command_id))
+            // The owner records a receipt it could not read before its first write.
+            .map_err(|()| match transport::current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => issued_unknown,
+            })?
         {
             return Ok(Dispatch::Use(outcome));
         }
@@ -704,7 +720,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 // Other target arms can lose a taming or quest commit acknowledgement,
                 // and a timeout can interrupt the base-object callback while it commits.
-                Ok(Err(())) | Err(_) => return Err(issued_unknown),
+                Ok(Err(())) => {
+                    log_unresolved("mount_taming", "owner_error", command.command_id);
+                    return Err(issued_unknown);
+                }
+                Err(_) => {
+                    log_unresolved("mount_taming", "deadline", command.command_id);
+                    return Err(issued_unknown);
+                }
             }
         }
     }

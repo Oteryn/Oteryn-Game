@@ -53,19 +53,53 @@ struct House {
     #[serde(default)]
     retired: bool,
 }
-fn metadata(map: &crate::map::boot::BundleWorld) -> Result<Vec<PublicHouseMetadata>, ()> {
-    Ok(checked_metadata(map)?
-        .into_iter()
-        .map(|(_, row)| row)
-        .collect())
+/// The checked House records of one bundle World, built once before the node serves.
+///
+/// Parsing and hashing the committed records takes over a second in an unoptimised build. The
+/// workers below share one task with the gameplay supervisor, so doing it there stops every
+/// database pass that task has open.
+pub(super) struct HouseCatalogue {
+    map_revision: String,
+    records: Result<HouseRecords, ()>,
 }
 
-fn checked_metadata(
-    map: &crate::map::boot::BundleWorld,
-) -> Result<Vec<(u32, PublicHouseMetadata)>, ()> {
-    metadata_over(map.map_revision(), map.facts().house_ids(), |pos| {
-        map.facts().house_id(pos)
-    })
+struct HouseRecords {
+    metadata: Vec<PublicHouseMetadata>,
+    auctions: Vec<AuctionProperty>,
+}
+
+impl HouseCatalogue {
+    pub(super) fn build(map: &crate::map::boot::BundleWorld) -> Self {
+        Self {
+            map_revision: map.map_revision().to_owned(),
+            records: metadata_over(map.map_revision(), map.facts().house_ids(), |pos| {
+                map.facts().house_id(pos)
+            })
+            .map(|rows| HouseRecords {
+                auctions: auction_properties(&rows, map.facts().tiles_by_house()),
+                metadata: rows.into_iter().map(|(_, row)| row).collect(),
+            }),
+        }
+    }
+
+    pub(super) fn map_revision(&self) -> &str {
+        &self.map_revision
+    }
+
+    /// `Err` when the committed records do not fit the map.
+    pub(super) fn auctions(&self) -> Result<Vec<AuctionProperty>, ()> {
+        match &self.records {
+            Ok(records) => Ok(records.auctions.clone()),
+            Err(()) => Err(()),
+        }
+    }
+
+    fn metadata(&self) -> Result<Vec<PublicHouseMetadata>, ()> {
+        match &self.records {
+            Ok(records) => Ok(records.metadata.clone()),
+            Err(()) => Err(()),
+        }
+    }
 }
 
 /// The catalogue over the House ids of a checked map: every id it carries, and the id of a tile.
@@ -152,24 +186,25 @@ fn metadata_over(
 
 pub(super) type AuctionProperty = (String, &'static str, u64, Vec<[i32; 3]>);
 
-pub(super) fn auction_properties(
-    map: &crate::map::boot::BundleWorld,
-) -> Result<impl Iterator<Item = AuctionProperty> + '_, ()> {
-    Ok(checked_metadata(map)?
-        .into_iter()
+fn auction_properties(
+    rows: &[(u32, PublicHouseMetadata)],
+    mut tiles_by_house: std::collections::BTreeMap<u32, Vec<crate::map::overlay::TilePos>>,
+) -> Vec<AuctionProperty> {
+    rows.iter()
         .filter_map(|(source, row)| {
             let kind = match row.kind.as_str() {
                 "private_house" => "private_house",
                 "shop" => "shop",
                 _ => return None,
             };
-            let tiles: Vec<_> = map
-                .facts()
-                .house_tiles(source)
+            let tiles: Vec<_> = tiles_by_house
+                .remove(source)?
+                .into_iter()
                 .map(|tile| [i32::from(tile.x), i32::from(tile.y), i32::from(tile.floor)])
                 .collect();
-            (!tiles.is_empty()).then_some((row.house_key, kind, row.rent_gold, tiles))
-        }))
+            Some((row.house_key.clone(), kind, row.rent_gold, tiles))
+        })
+        .collect()
 }
 
 /// Source failure holds the house watermark; publication never gates gameplay.
@@ -180,9 +215,9 @@ pub(super) async fn capture(
     material: &Material,
     assignment: &RuntimeScopeAssignment,
     reset_epoch: u64,
-    bundle: Option<&crate::map::boot::BundleWorld>,
+    catalogue: Option<&HouseCatalogue>,
 ) {
-    if bundle.is_none() && !public_enabled(material) {
+    if catalogue.is_none() && !public_enabled(material) {
         return;
     }
     let mut ticks = tokio::time::interval(Duration::from_secs(5));
@@ -196,10 +231,10 @@ pub(super) async fn capture(
             material,
             assignment,
             reset_epoch,
-            bundle.map_or("", |world| world.map_revision()),
+            catalogue.map_or("", HouseCatalogue::map_revision),
             || {
-                bundle
-                    .map(metadata)
+                catalogue
+                    .map(HouseCatalogue::metadata)
                     .transpose()
                     .map(Option::unwrap_or_default)
             },

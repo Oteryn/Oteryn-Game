@@ -351,7 +351,8 @@ async fn loop_ground_with_policy(
             busy
         }
     };
-    let items = projection_read(
+    let items = foreground_projection_read(
+        admission.root,
         || async {
             let read = async || {
                 if synchronize_sculpture {
@@ -389,7 +390,8 @@ async fn loop_ground_with_policy(
         channel_id,
     } = scope
     {
-        projection_read(
+        foreground_projection_read(
+            admission.root,
             || async {
                 // Anchor the database's remaining time to this attempt before
                 // building the overlay or waiting on the projection reply.

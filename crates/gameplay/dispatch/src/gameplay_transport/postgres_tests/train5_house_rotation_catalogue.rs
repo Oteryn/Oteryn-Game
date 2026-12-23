@@ -224,6 +224,17 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
             LoopMoveResult::Committed,
         );
     }
+    // A busy holder parks the query; it was answered as a refusal (node run 51227611967, G07).
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+    let busy = crate::gameplay_transport::detect_parked_command(execute(
+        &owner,
+        admitted,
+        2,
+        Request::Query(0),
+    ))
+    .await;
+    assert!(busy.is_err(), "a busy holder must park the House query");
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
     let Some(Reply::Catalogue(catalogue)) = execute(&owner, admitted, 2, Request::Query(0)).await
     else {
         return Err("House rotation catalogue".into());
@@ -291,8 +302,15 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
         assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, WARDROBE).await?;
     }
     if base_definition == DORMANT_DRACOYLE {
-        assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, DORMANT_DRACOYLE_ROTATED)
-            .await?;
+        assert_static_rotation(
+            h,
+            &owner,
+            admitted,
+            &installed[0],
+            neighbor,
+            DORMANT_DRACOYLE_ROTATED,
+        )
+        .await?;
         let deadline: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM game_house_base_decorations WHERE decay_deadline_ms IS NOT NULL)",
         )
@@ -540,7 +558,10 @@ async fn assert_placed_rotation(
         item: id(74),
         expected_revision: 1,
     };
-    assert!(catalogue.entries.iter().any(|entry| entry.target == target), "placed rotation to {destination} must be offered");
+    assert!(
+        catalogue.entries.iter().any(|entry| entry.target == target),
+        "placed rotation to {destination} must be offered"
+    );
     let item = id(74);
     let custody = || {
         sqlx::query_scalar::<_, serde_json::Value>(

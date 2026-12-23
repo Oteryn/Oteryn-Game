@@ -296,50 +296,6 @@ pub(super) async fn read_equipment_within(
     Some(read.equipment().clone())
 }
 
-/// Read-only sibling for an admitted named House. The actual scope is retained
-/// through the native equipment reader; no Channel actor ref is manufactured.
-pub(super) async fn read_current_house_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: crate::foundation::ExactActorRef,
-    session: GameSessionId,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Option<character_equipment::EquipmentSnapshot> {
-    let (current, _) = FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(session)
-        .await
-        .ok()?;
-    if current.session_state() != GameSessionState::Active
-        || super::item_fence_of(current) != Some(fence)
-    {
-        return None;
-    }
-    read_fenced_house_equipment(admission, actor, session, fence).await
-}
-
-/// The item owner independently proves active or reconnectable item custody.
-pub(super) async fn read_fenced_house_equipment(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: crate::foundation::ExactActorRef,
-    session: GameSessionId,
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Option<character_equipment::EquipmentSnapshot> {
-    match ClockCheckpointError::classify(
-        read_house_equipment_for(admission, actor, session, fence, false)
-            .await
-            .map_err(ClockCheckpointError::from),
-    ) {
-        super::CheckoutOutcome::Acquired(snapshot) => Some(snapshot),
-        super::CheckoutOutcome::Busy(busy) => {
-            super::flag_busy(busy);
-            None
-        }
-        super::CheckoutOutcome::Failed(error) => {
-            error.report();
-            None
-        }
-    }
-}
-
 pub(super) async fn read_house_clock_equipment(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
@@ -431,18 +387,58 @@ pub(super) async fn observe_character_equipment(
     equipment_view(admission, equipment).await
 }
 
-/// The same domain-9 projection under the actual named-House actor and session.
+/// The same domain-9 projection under the actual named-House actor and session. The actual
+/// scope is retained through the native equipment reader; no Channel actor ref is manufactured.
+/// As for the inventory half, a busy holder is waited for: it must not end a House join.
 pub(super) async fn observe_house_character_equipment(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     game_session_id: GameSessionId,
 ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
-    let (current, _) = FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(game_session_id)
-        .await
-        .ok()?;
-    let fence = super::item_fence_of(current)?;
-    let equipment = read_current_house_equipment(admission, actor, game_session_id, fence).await?;
+    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+    let mut refused = None;
+    let equipment = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_unavailable(async || {
+            let (current, _) = FreshAdmissionStore::from_root(admission.root.clone())
+                .current_session_at(game_session_id)
+                .await
+                .map_err(|error| {
+                    refused = super::checkout_outcome(&error);
+                    if super::transient_preparation(&error) {
+                        Unavailable
+                    } else {
+                        Rejected
+                    }
+                })?;
+            if current.session_state() != GameSessionState::Active {
+                return Err(Rejected);
+            }
+            let fence = super::item_fence_of(current).ok_or(Rejected)?;
+            match ClockCheckpointError::classify(
+                read_house_equipment_for(admission, actor, game_session_id, fence, false)
+                    .await
+                    .map_err(ClockCheckpointError::from),
+            ) {
+                super::CheckoutOutcome::Acquired(snapshot) => Ok(snapshot),
+                super::CheckoutOutcome::Busy(busy) => {
+                    refused = Some(busy);
+                    Err(Unavailable)
+                }
+                super::CheckoutOutcome::Failed(error) => {
+                    refused = None;
+                    error.report();
+                    Err(Rejected)
+                }
+            }
+        })
+        .await;
+    let Ok(equipment) = equipment else {
+        // The enclosing attempt retries where this read may not wait.
+        if let Some(busy) = refused {
+            super::flag_busy(busy);
+        }
+        return None;
+    };
     equipment_view(admission, equipment).await
 }
 

@@ -174,9 +174,9 @@ impl ChannelRuntimeV1 {
     ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
         self.registered_creatures_of(self.carrier.occupied.iter().map(|&slot| slot as usize))
     }
-    /// The creatures of [`Self::source_registered_creature_census`] whose kind has a native
-    /// health event, read without a visit to the World's other creatures.
-    pub fn source_registered_health_event_census(
+    /// The [`Self::source_registered_creature_census`] members that own a native health event,
+    /// read without a visit to the World's other creatures: every AI and timer pass asks.
+    pub fn native_health_event_census(
         &self,
     ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
         self.registered_creatures_of(self.carrier.slots.health_event_indexes())

@@ -57,6 +57,8 @@ pub(super) struct GuildStoneMoves {
     pending: Mutex<HashMap<GameSessionId, PendingStone>>,
     #[cfg(test)]
     pub(super) lose_outcome: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(super) busy_lookup: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone, Copy)]
@@ -350,12 +352,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
         };
         let result = budget.retry_command_guard(attempt).await;
-        let result = if matches!(
+        #[cfg(test)]
+        let busy_lookup = self
+            .states
+            .guild_stone_moves
+            .busy_lookup
+            .swap(false, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(test)]
+        let result = if busy_lookup && stored.is_none() {
+            result.and(Err(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ))
+        } else {
+            result
+        };
+        let lost = matches!(
             result,
             Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
-        ) {
+        );
+        let result = if lost {
             // Resolve the same command and captured landing through its immutable receipt.
             budget.retry_command_guard(attempt).await
+        } else {
+            result
+        };
+        #[cfg(test)]
+        let result = if busy_lookup {
+            // The commit happened, its outcome was lost and the lookup, or the resume, found
+            // the holder busy.
+            result.and(Err(crate::durability::DurabilityError::HolderBusy(
+                crate::durability::HolderBusy::for_test(),
+            )))
         } else {
             result
         };
@@ -375,14 +402,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         revision.observe_endgame_progression();
         if let Err(error) = result {
+            // A busy checkout issued nothing, but an earlier attempt of this travel may have
+            // committed: its outcome was lost, or this is the resume of such a travel.
+            let unproven = lost || stored.is_some();
             let busy = super::checkout_outcome(&error);
-            // Only a proven refusal or an unstarted checkout releases the record; an unknown
+            // Only a proven refusal or an unstarted travel releases the record; an unknown
             // outcome keeps it, so the committed landing is installed before any capture.
-            if busy.is_some() || matches!(error, crate::durability::DurabilityError::CommitRejected)
+            if (busy.is_some() && !unproven)
+                || matches!(error, crate::durability::DurabilityError::CommitRejected)
             {
                 self.states.guild_stone_moves.forget(session);
             }
-            if matches!(travel, GuildStoneTravel::Enter { .. })
+            // A resumed travel keeps its own retry; both fresh travels report a busy holder.
+            // Running a lost travel again would read the origin it already consumed.
+            if !lost
+                && (stored.is_none() || matches!(travel, GuildStoneTravel::Enter { .. }))
                 && let Some(busy) = busy
             {
                 super::park_command(busy);

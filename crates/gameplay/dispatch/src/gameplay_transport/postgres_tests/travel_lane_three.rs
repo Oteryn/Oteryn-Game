@@ -228,7 +228,6 @@ async fn check_source_quotes(h: &Harness) -> TestResult {
     // The Crystal helpers use StdModule.travel without an extra route-specific predicate.
     for (npc, destination, fare) in [
         ("captain_jack", "tibia", 0),
-        ("ferryman_kamil", "meluna", 0),
         ("ferryman_kamil_meluna", "fibula", 0),
         ("harlow_vengoth", "yalahar", 0),
         ("hawkhurst", "passage", 400),
@@ -241,6 +240,13 @@ async fn check_source_quotes(h: &Harness) -> TestResult {
                 "{npc}/{destination}: {actual:?}, expected fare {fare}"
             ));
         }
+    }
+    // Meluna is the honeymoon passage: it needs a wedding within the last 24 hours.
+    let meluna = quote(route("ferryman_kamil", "meluna")?)
+        .await
+        .map_err(debug)?;
+    if meluna != Err(TravelRefusal::HoneymoonIneligible) {
+        mismatches.push(format!("ferryman_kamil/meluna unmarried: {meluna:?}"));
     }
     let kendra = route("kendra", "thais")?;
     assert_eq!(

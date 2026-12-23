@@ -64,7 +64,9 @@ pub(super) fn world(
         east.y + 2,
         CALASSA.floor,
     ));
-    super::questpc8_native_slice::world(
+    // The Calassa jump pads (item 470) have no Item profile and are open in the served
+    // World, so this route needs the production collision facts.
+    super::questpc8_native_slice::world_with_production_items(
         native,
         &patches,
         &[4992, 4378],

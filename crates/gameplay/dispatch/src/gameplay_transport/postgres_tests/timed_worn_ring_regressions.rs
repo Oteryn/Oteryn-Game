@@ -239,6 +239,8 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
     owner.evidence = &recovery.evidence;
+    // Ring clocks read the actor's own Character lease, which normal first entry binds.
+    deps.bind_current_lease(&owner).await?;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     let fence = owner
@@ -250,6 +252,8 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(fence.item_fence());
     owner.states.command_ingress.admit(session);
+    // The equipment clock needs the Character lease that first entry binds.
+    deps.bind_current_lease(&owner).await?;
 
     let base_key = format!("oteryn:item.tibia.i{base}");
     let ring_revision = index.revision(&base_key).ok_or("ring revision")?;

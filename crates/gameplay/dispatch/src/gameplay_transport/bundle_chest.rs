@@ -339,6 +339,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         fence,
                         command_ref,
                         claim_ref.clone(),
+                        claim.cooldown_hours,
                     )
                     .await
                 {

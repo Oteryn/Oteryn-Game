@@ -1,5 +1,5 @@
 use super::autowalk_fixtures::{at, place};
-use super::creature_push_fixtures::{bundle, prepare, push, reference, spawn};
+use super::creature_push_fixtures::{bundle, prepare, push, push_after_delay, reference, spawn};
 use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
 use super::fixture::{Harness, debug, join_two, run};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -8,6 +8,7 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
+use crate::gameplay_transport::creature_push::{PUSH_DELAY, PUSH_DELAY_STARTED};
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
@@ -131,125 +132,133 @@ fn creature_trap_case(name: &'static str, case: Case) -> TestResult {
                     SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 13, 82])
                         .ok_or("push capability")?;
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
-                let (_, result) = join_two(
-                    serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
-                    async {
-                        prepare(&mut client, &owner).await?;
-                        place(&owner, admitted, at(3, 3)).await?;
-                        let troll = spawn(&owner, "oteryn:creature.troll", at(3, 2)).await?;
-                        let target = reference(&owner, troll).await?;
-                        let map = owner.bundle_map().ok_or("trap map")?;
-                        let appearance = || -> TestResult<u16> {
-                            Ok(map
-                                .facts
-                                .base_entry(trap, 1, 3)
-                                .ok_or("trap tile")?
-                                .appearance_id)
-                        };
-                        let health = || async {
-                            deps.runtime
-                                .lock()
-                                .await
-                                .live_creature_health(troll)
-                                .ok_or("troll health")
-                        };
-                        let position = || async {
-                            deps.runtime
-                                .lock()
-                                .await
-                                .read_movement_actor_position(troll)
-                                .map_err(debug)
-                        };
-                        let baseline_hp = health().await?;
-                        assert_eq!(appearance()?, 3944);
-
-                        // Inhibit Tokio's automatic time advances during real SQL I/O.
-                        let (release, freeze) = std::sync::mpsc::channel::<()>();
-                        let freeze = tokio::task::spawn_blocking(move || {
-                            let _ = freeze.recv_timeout(Duration::from_secs(30));
-                        });
-                        tokio::time::pause();
-                        let assertions = async {
-                            if matches!(case, Case::ReservedTrap) {
-                                let key = crate::map::view::placement_key(trap, 1)
-                                    .ok_or("trap placement")?;
-                                let before = map.facts.object_revision(key);
-                                let closed = map
-                                    .facts
-                                    .quest_callback_replacement(key, 3945)
-                                    .ok_or("closed trap definition")?;
-                                let reservation = map
-                                    .facts
-                                    .reserve_source_boss_lever(key, before, closed)
-                                    .ok_or("trap placement revision reservation")?;
-                                assert_eq!(
-                                    push(&mut client, 1, target, at(4, 2)).await?,
-                                    Disposition::Moved as u8,
-                                );
-                                assert_eq!(position().await?.position(), at(4, 2));
-                                assert_eq!(map.facts.object_revision(key), before);
+                let (_, result) = PUSH_DELAY_STARTED
+                    .scope(
+                        Default::default(),
+                        join_two(
+                            serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
+                            async {
+                                prepare(&mut client, &owner).await?;
+                                place(&owner, admitted, at(3, 3)).await?;
+                                let troll =
+                                    spawn(&owner, "oteryn:creature.troll", at(3, 2)).await?;
+                                let target = reference(&owner, troll).await?;
+                                let map = owner.bundle_map().ok_or("trap map")?;
+                                let appearance = || -> TestResult<u16> {
+                                    Ok(map
+                                        .facts
+                                        .base_entry(trap, 1, 3)
+                                        .ok_or("trap tile")?
+                                        .appearance_id)
+                                };
+                                let health = || async {
+                                    deps.runtime
+                                        .lock()
+                                        .await
+                                        .live_creature_health(troll)
+                                        .ok_or("troll health")
+                                };
+                                let position = || async {
+                                    deps.runtime
+                                        .lock()
+                                        .await
+                                        .read_movement_actor_position(troll)
+                                        .map_err(debug)
+                                };
+                                let baseline_hp = health().await?;
                                 assert_eq!(appearance()?, 3944);
-                                assert_eq!(health().await?, baseline_hp);
-                                drop(reservation);
-                                return Ok(());
-                            }
-                            let before = tokio::time::Instant::now();
-                            let reply = push(&mut client, 1, target, at(4, 2)).await?;
-                            assert_eq!(tokio::time::Instant::now(), before);
-                            let landed = position().await?;
-                            assert_eq!(landed.position(), at(4, 2));
-                            // Crystal 201189f8 data/scripts/movements/trap.lua:5,35-44.
-                            assert_eq!(appearance()?, 3945);
-                            let after_hp = health().await?;
-                            assert!(
-                                (15..=30)
-                                    .any(|raw| baseline_hp - after_hp == ((raw - 1) * 11 + 5) / 10)
-                            );
 
-                            match case {
-                                Case::ExhaustionBoundary => {
-                                    assert_eq!(reply, Disposition::Moved as u8);
-                                    tokio::time::advance(Duration::from_millis(999)).await;
-                                    assert_eq!(
-                                        push(&mut client, 2, target, at(4, 3)).await?,
-                                        Disposition::Exhausted as u8
-                                    );
-                                    assert_eq!(position().await?, landed);
+                                // Inhibit Tokio's automatic time advances during real SQL I/O.
+                                let (release, freeze) = std::sync::mpsc::channel::<()>();
+                                let freeze = tokio::task::spawn_blocking(move || {
+                                    let _ = freeze.recv_timeout(Duration::from_secs(30));
+                                });
+                                tokio::time::pause();
+                                let assertions = async {
+                                    if matches!(case, Case::ReservedTrap) {
+                                        let key = crate::map::view::placement_key(trap, 1)
+                                            .ok_or("trap placement")?;
+                                        let before = map.facts.object_revision(key);
+                                        let closed = map
+                                            .facts
+                                            .quest_callback_replacement(key, 3945)
+                                            .ok_or("closed trap definition")?;
+                                        let reservation = map
+                                            .facts
+                                            .reserve_source_boss_lever(key, before, closed)
+                                            .ok_or("trap placement revision reservation")?;
+                                        assert_eq!(
+                                            push_after_delay(&mut client, 1, target, at(4, 2))
+                                                .await?,
+                                            Disposition::Moved as u8,
+                                        );
+                                        assert_eq!(position().await?.position(), at(4, 2));
+                                        assert_eq!(map.facts.object_revision(key), before);
+                                        assert_eq!(appearance()?, 3944);
+                                        assert_eq!(health().await?, baseline_hp);
+                                        drop(reservation);
+                                        return Ok(());
+                                    }
+                                    let before = tokio::time::Instant::now();
+                                    let reply =
+                                        push_after_delay(&mut client, 1, target, at(4, 2)).await?;
+                                    assert_eq!(tokio::time::Instant::now(), before + PUSH_DELAY);
+                                    let landed = position().await?;
+                                    assert_eq!(landed.position(), at(4, 2));
+                                    // Crystal 201189f8 data/scripts/movements/trap.lua:5,35-44.
                                     assert_eq!(appearance()?, 3945);
+                                    let after_hp = health().await?;
+                                    assert!(
+                                        (15..=30).any(|raw| baseline_hp - after_hp
+                                            == ((raw - 1) * 11 + 5) / 10)
+                                    );
+
+                                    match case {
+                                        Case::ExhaustionBoundary => {
+                                            assert_eq!(reply, Disposition::Moved as u8);
+                                            tokio::time::advance(Duration::from_millis(999)).await;
+                                            assert_eq!(
+                                                push(&mut client, 2, target, at(4, 3)).await?,
+                                                Disposition::Exhausted as u8
+                                            );
+                                            assert_eq!(position().await?, landed);
+                                            assert_eq!(appearance()?, 3945);
+                                            assert_eq!(health().await?, after_hp);
+                                            tokio::time::advance(Duration::from_millis(1)).await;
+                                            assert_eq!(
+                                                push_after_delay(&mut client, 3, target, at(4, 3))
+                                                    .await?,
+                                                Disposition::Moved as u8
+                                            );
+                                            assert_eq!(position().await?.position(), at(4, 3));
+                                            // Crystal 201189f8 data/scripts/movements/trap.lua:59-69.
+                                            assert_eq!(appearance()?, 3944);
+                                        }
+                                        Case::LostReply => {
+                                            // Discard the first reply at the transport boundary and
+                                            // retransmit the original command ID and exact payload.
+                                            assert_eq!(
+                                                push(&mut client, 1, target, at(4, 2)).await?,
+                                                Disposition::Moved as u8
+                                            );
+                                            assert_eq!(position().await?, landed);
+                                            assert_eq!(appearance()?, 3945);
+                                        }
+                                        Case::ReservedTrap => unreachable!(),
+                                    }
                                     assert_eq!(health().await?, after_hp);
-                                    tokio::time::advance(Duration::from_millis(1)).await;
-                                    assert_eq!(
-                                        push(&mut client, 3, target, at(4, 3)).await?,
-                                        Disposition::Moved as u8
-                                    );
-                                    assert_eq!(position().await?.position(), at(4, 3));
-                                    // Crystal 201189f8 data/scripts/movements/trap.lua:59-69.
-                                    assert_eq!(appearance()?, 3944);
+                                    Ok::<(), Box<dyn std::error::Error>>(())
                                 }
-                                Case::LostReply => {
-                                    // Discard the first reply at the transport boundary and
-                                    // retransmit the original command ID and exact payload.
-                                    assert_eq!(
-                                        push(&mut client, 1, target, at(4, 2)).await?,
-                                        Disposition::Moved as u8
-                                    );
-                                    assert_eq!(position().await?, landed);
-                                    assert_eq!(appearance()?, 3945);
-                                }
-                                Case::ReservedTrap => unreachable!(),
-                            }
-                            assert_eq!(health().await?, after_hp);
-                            Ok::<(), Box<dyn std::error::Error>>(())
-                        }
-                        .await;
-                        tokio::time::resume();
-                        drop(release);
-                        freeze.await?;
-                        client.shutdown().await?;
-                        assertions
-                    },
-                )
-                .await;
+                                .await;
+                                tokio::time::resume();
+                                drop(release);
+                                freeze.await?;
+                                client.shutdown().await?;
+                                assertions
+                            },
+                        ),
+                    )
+                    .await;
                 result?;
                 drop(owner);
                 drop(authority);

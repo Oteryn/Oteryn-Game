@@ -671,13 +671,16 @@ fn scenario(case: Case) -> TestResult {
                 }
                 let earlier = Some(seed::sid(90, 1).to_vec());
                 assert_eq!(title(h).await?, (3, earlier.clone(), earlier));
-                assert_eq!(money(h).await?, (balance - held, held, 3));
+                let price = if maximum == 60 { 61 } else { 70 };
+                // The online bid's hold, price and rent; a winner below its maximum also gets
+                // the unspent part of its hold back in one release entry.
+                let entries = if price < 70 { 4 } else { 3 };
+                assert_eq!(money(h).await?, (balance - held, held, entries));
                 let winner: (i64, i64, i64) = sqlx::query_as(
                     "SELECT price,first_rent,balance_after FROM game_house_operations WHERE kind=2",
                 )
                 .fetch_one(&h.pool)
                 .await?;
-                let price = if maximum == 60 { 61 } else { 70 };
                 assert_eq!(winner, (price, 20, balance - price - 20));
                 assert_eq!(
                     h.root
@@ -694,7 +697,7 @@ fn scenario(case: Case) -> TestResult {
                         .map_err(debug)?,
                     HouseOwnershipOutcome::Applied
                 );
-                assert_eq!(money(h).await?, (balance, 0, 4));
+                assert_eq!(money(h).await?, (balance, 0, entries + 1));
             } else {
                 let command = admitted.continuity.next_command_id;
                 // This bid is affordable and would have succeeded before the deadline.
@@ -792,18 +795,33 @@ async fn seed_full_census(
         .bind(auction.as_slice()).bind(world.as_bytes().as_slice()).execute(&mut *tx).await?;
     assert_eq!(inserted.rows_affected(), 256);
     tx.commit().await?;
-    // Pin the actual transaction deadline independently of test-host RTT.
-    sqlx::query("CREATE FUNCTION assert_auction_pass_budget() RETURNS trigger LANGUAGE plpgsql AS $$
+    // The pass carries the ordinary pass deadline, so its `transaction_timeout` says nothing
+    // about the budget. Measure the whole settlement transaction at COMMIT instead.
+    sqlx::query(
+        "CREATE FUNCTION assert_auction_pass_budget() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
-            IF current_setting('transaction_timeout') = '0'
-                OR current_setting('transaction_timeout')::interval > interval '500 milliseconds' THEN
-                RAISE EXCEPTION 'auction settlement exceeded its background transaction budget';
+            IF current_setting('transaction_timeout') = '0' THEN
+                RAISE EXCEPTION 'auction settlement runs without a transaction deadline';
+            END IF;
+            IF TG_WHEN = 'AFTER'
+                AND clock_timestamp() - transaction_timestamp() > interval '500 milliseconds' THEN
+                RAISE EXCEPTION 'auction settlement held the holder for %',
+                    clock_timestamp() - transaction_timestamp();
             END IF;
             RETURN NEW;
-        END $$")
-        .execute(&h.pool).await?;
+        END $$",
+    )
+    .execute(&h.pool)
+    .await?;
     sqlx::query(
-        "CREATE TRIGGER assert_auction_pass_budget BEFORE INSERT ON game_house_settlement_steps
+        "CREATE TRIGGER assert_auction_pass_deadline BEFORE INSERT ON game_house_settlement_steps
+        FOR EACH ROW EXECUTE FUNCTION assert_auction_pass_budget()",
+    )
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "CREATE CONSTRAINT TRIGGER assert_auction_pass_budget AFTER INSERT ON game_house_settlement_steps
+        DEFERRABLE INITIALLY DEFERRED
         FOR EACH ROW EXECUTE FUNCTION assert_auction_pass_budget()",
     )
     .execute(&h.pool)

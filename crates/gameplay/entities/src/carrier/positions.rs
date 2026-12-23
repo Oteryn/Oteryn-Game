@@ -659,6 +659,45 @@ impl ChannelRuntimeV1 {
     > {
         self.census(true)
     }
+    /// The players of [`Self::positioned_melee_census`], in the same order, without reading the
+    /// position of every creature of the World first.
+    pub fn positioned_player_sessions(
+        &self,
+    ) -> Result<Vec<(ExactActorRef, GameSessionId)>, CarrierError> {
+        self.carrier.validate_current_continuity(&self.continuity)?;
+        self.owner_fence()?;
+        let mut players = Vec::new();
+        for index in self.carrier.slots.player_indexes() {
+            if let Some(Slot::Occupied {
+                generation,
+                game_session_id: Some(session),
+                committed: true,
+                position: Some(_),
+                ..
+            }) = self.carrier.slots.get(index)
+            {
+                players.push((index, *generation, *session));
+            }
+        }
+        players
+            .into_iter()
+            .map(|(index, generation, session)| {
+                let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
+                    self.binding.runtime_scope,
+                    self.binding.scope_generation,
+                    ActorLocalId(
+                        u32::try_from(index + 1)
+                            .map_err(|_| CarrierError::CapacityArithmeticOverflow)?,
+                    ),
+                    ActorLocalGeneration(generation),
+                ));
+                if self.read_actor_position(actor)?.context() != self.pinned_movement_context() {
+                    return Err(CarrierError::PositionContextMismatch);
+                }
+                Ok((actor, session))
+            })
+            .collect()
+    }
     fn census(
         &self,
         include_control_lost: bool,

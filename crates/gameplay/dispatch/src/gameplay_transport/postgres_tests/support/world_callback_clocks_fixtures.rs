@@ -270,7 +270,7 @@ pub(super) async fn exercise_galthen_tree(
         "SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2),-1)",
     ).bind(&callback.quest).bind(&cooldown.track).fetch_one(&h.pool);
     let nested = || sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM game_item_container_entries e
+        "SELECT count(*) FROM game_item_nested_entries e
          JOIN game_item_instances child ON child.item_instance_id=e.item_instance_id
          JOIN game_item_instances parent ON parent.item_instance_id=e.parent_item_instance_id
          WHERE child.definition_production_key=$1 AND parent.definition_production_key=$2

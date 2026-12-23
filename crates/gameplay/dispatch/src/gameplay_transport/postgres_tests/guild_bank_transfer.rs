@@ -231,6 +231,11 @@ async fn exercise(h: &Harness) -> TestResult {
     .ok_or("retained NPC transfer outcome")?;
     assert_eq!(replay.disposition, completed.disposition);
     assert_eq!(bank_seed::financial_snapshot(h).await?, before_replay);
+    // A new talk window: the banker admits four messages per second (NPC0-RL-04).
+    owner.states.test_owner_time.store(
+        owner.owner_now().get() + oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS + 1,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let refused_prompt = talk(13, "guild transfer 71").await;
     assert!(
         refused_prompt.conversation.is_some_and(|conversation| {

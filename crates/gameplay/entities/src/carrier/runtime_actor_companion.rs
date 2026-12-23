@@ -40,6 +40,16 @@ impl CompanionState {
             .ok_or(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict)
     }
 }
+/// The facts of one [`CompanionSnapshot`], borrowed from the actor slot: a pass over every
+/// live creature reads them without copying each creature's policy.
+pub(super) struct CompanionView<'a> {
+    pub(super) state: &'a CompanionState,
+    pub(super) health: i64,
+    pub(super) maximum_health: i64,
+    pub(super) forge: Option<oteryn_gameplay_domain::domain::forge_creature::ForgeCreature>,
+    position: &'a VersionedPosition,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionSnapshot {
     pub actor: ExactActorRef,
@@ -1040,45 +1050,38 @@ impl ChannelRuntimeV1 {
         &self,
         actor: ExactActorRef,
     ) -> Result<CompanionSnapshot, CarrierError> {
-        let (health, state, spell_combat, position) = self.companion_slot(actor)?;
+        let view = self.companion_view_including_dead(actor)?;
         Ok(CompanionSnapshot {
             actor,
-            state: state.clone(),
-            health,
-            maximum_health: spell_combat.maximum_health,
-            forge: spell_combat.forge,
+            state: view.state.clone(),
+            health: view.health,
+            maximum_health: view.maximum_health,
+            forge: view.forge,
             position: MovementLocalPosition {
-                x: position.position.x,
-                y: position.position.y,
-                floor: position.position.floor,
+                x: view.position.position.x,
+                y: view.position.position.y,
+                floor: view.position.position.floor,
             },
-            position_revision: position.revision,
+            position_revision: view.position.revision,
         })
     }
-    /// The definition key of [`Self::companion_snapshot_including_dead`], borrowed.
-    pub fn companion_definition_key(&self, actor: ExactActorRef) -> Option<&str> {
-        let (_, state, ..) = self.companion_slot(actor).ok()?;
-        Some(&state.policy.definition_key)
-    }
-    /// The condition clock of [`Self::companion_snapshot`], borrowed: whether a turn at `now_us`
-    /// is still ahead of it. `None` when that snapshot is refused.
-    pub fn companion_accepts_time(&self, actor: ExactActorRef, now_us: u64) -> Option<bool> {
-        let (health, state, ..) = self.companion_slot(actor).ok()?;
-        (health > 0).then(|| state.conditions.accepts_time(now_us))
-    }
-    /// The parts of a companion snapshot, borrowed: a pass over the World's creatures copies none.
-    pub(super) fn companion_slot(
+    /// [`Self::companion_snapshot`] without the copy.
+    pub(super) fn companion_view(
         &self,
         actor: ExactActorRef,
-    ) -> Result<
-        (
-            i64,
-            &CompanionState,
-            &runtime_actor_spell::ActorCombatState,
-            &VersionedPosition,
-        ),
-        CarrierError,
-    > {
+    ) -> Result<CompanionView<'_>, CarrierError> {
+        let view = self.companion_view_including_dead(actor)?;
+        if view.health <= 0 {
+            return Err(
+                oteryn_gameplay_domain::domain::carrier_values::CarrierError::CreatureNotActionable,
+            );
+        }
+        Ok(view)
+    }
+    pub(super) fn companion_view_including_dead(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<CompanionView<'_>, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let index = usize::try_from(actor.0.actor_local_id.0.checked_sub(1).ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidActorIdentity,
@@ -1114,7 +1117,13 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
-        Ok((*health, state, spell_combat, position))
+        Ok(CompanionView {
+            state: state.as_ref(),
+            health: *health,
+            maximum_health: spell_combat.maximum_health,
+            forge: spell_combat.forge,
+            position,
+        })
     }
     pub fn owned_companions(
         &self,

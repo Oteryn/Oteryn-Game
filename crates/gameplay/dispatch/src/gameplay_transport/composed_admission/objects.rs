@@ -8,6 +8,8 @@ mod dropdown;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static DOOR_OPERAND_BARRIER:
+        std::sync::Arc<tokio::sync::Barrier>;
     pub(in crate::gameplay_transport) static KEY_INVENTORY_CHECKOUT:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
@@ -252,6 +254,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             (None, None)
         };
+        #[cfg(test)]
+        if let Ok(barrier) = DOOR_OPERAND_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.wait().await;
+            barrier.wait().await;
+        }
         let (mut runtime, mut spell_states) =
             crate::gameplay_transport::lock_runtime_and_spell_states(
                 &self.runtime,

@@ -7,6 +7,7 @@ use crate::foundation::{
 use oteryn_gameplay_content::content::ProductionKey;
 use oteryn_gameplay_encounter_rules::raid::{RaidCatalogue, SelectedRaid};
 use oteryn_gameplay_entities::RaidSpawnOutcome;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::world_spatial::StepDirection::{North, South, West};
 
 pub(in super::super) const JOURNEY: &str = "q115/chakoya-iceberg/s2/crossing";
@@ -131,6 +132,16 @@ pub(in super::super) async fn exercise(
         )
         .await?
         .ok_or("wave")?;
+    {
+        // Channel boot installs these; raid placement refuses a creature without one.
+        let mut runtime = owner.runtime.lock().await;
+        owner
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or("native iceberg policy")?
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+    }
     let placements = owner
         .apply_raid_wave(&wave, &selected, digest)
         .await

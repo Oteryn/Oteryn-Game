@@ -117,13 +117,14 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             )
             .await?
     );
+    // Server Save is 10:00 Europe/Berlin (migration 4106).
     // Qualify a deterministic October save by replacing only the clock reads
     // in this disposable database. The actual reset owners write all epochs.
     sqlx::raw_sql(
         "DO $test$ DECLARE f regprocedure; instant text; body text; BEGIN
          FOR f, instant IN VALUES
-           ('game_world_reset_initialize(uuid,bytea,text,bytea,bytea,bytea,text,numeric)'::regprocedure, '2026-10-30 06:00:00 Europe/Berlin'),
-           ('game_world_reset_activate(uuid,numeric,bytea,bytea,text,bytea,bytea,bytea,uuid,numeric)'::regprocedure, '2026-10-31 06:00:05 Europe/Berlin')
+           ('game_world_reset_initialize(uuid,bytea,text,bytea,bytea,bytea,text,numeric)'::regprocedure, '2026-10-30 10:00:00 Europe/Berlin'),
+           ('game_world_reset_activate(uuid,numeric,bytea,bytea,text,bytea,bytea,bytea,uuid,numeric)'::regprocedure, '2026-10-31 10:00:05 Europe/Berlin')
          LOOP
            body := pg_get_functiondef(f);
            IF position('instant:=clock_timestamp();' IN body)=0 THEN RAISE EXCEPTION 'reset clock hook missing'; END IF;
@@ -177,7 +178,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     assert!(publish(map).fetch_one(&h.pool).await?);
 
     let committed_ms: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-31 06:00:05 Europe/Berlin') * 1000)::bigint",
+        "SELECT (extract(epoch FROM TIMESTAMPTZ '2026-10-31 10:00:05 Europe/Berlin') * 1000)::bigint",
     ).fetch_one(&h.pool).await?;
     let hare = catalogue.active().next().ok_or("active Hare schedule")?;
     let CatalogueSchedule::PostSave { window } = hare.schedule else {
