@@ -111,8 +111,8 @@ pub(super) struct SpellPvp<'a> {
 #[derive(Clone)]
 struct PvpPairFacts {
     live: storage::LivePvpFacts,
-    source_tile: (bool, bool),
-    target_tile: (bool, bool),
+    source_tile: (bool, Option<bool>),
+    target_tile: (bool, Option<bool>),
 }
 
 /// ARCH-SPELL-LOCK-2 §1.5: pairs read in the cast's own transaction before it took the Channel
