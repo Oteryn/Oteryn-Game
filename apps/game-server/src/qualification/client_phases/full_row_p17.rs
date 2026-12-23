@@ -184,7 +184,13 @@ async fn cast(
             text: format!("exiva \"{target}\""),
         })
         .await?;
-    if outcome.status != CommandStatus::Accepted || outcome.disposition != expected {
+    // A refused chat intent is a REJECTED command (`connection/serve/result.rs`).
+    let status = if expected == ChatDisposition::Rejected {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if outcome.status != status || outcome.disposition != expected {
         return Err(format!(
             "Exiva reply: status={:?} disposition={:?} expected={expected:?}",
             outcome.status, outcome.disposition
@@ -298,11 +304,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut target).await?;
     drop(target);
     let mut target = connect_character(clients, 0xd6, 0).await?;
-    if target.join_snapshot().game_session_id == previous_session || list(&mut target).await? != allowed
+    if target.join_snapshot().game_session_id == previous_session
+        || list(&mut target).await? != allowed
     {
         return Err("step 6 fresh admission did not retain the durable allow-list".into());
     }
-    row.pass("fresh-admission-state", target.join_snapshot().game_session_id);
+    row.pass(
+        "fresh-admission-state",
+        target.join_snapshot().game_session_id,
+    );
 
     let mut remove = vec![2];
     remove.extend(caster_id);
