@@ -482,7 +482,7 @@ async fn busy_for_a_moment<T>(
     root: &crate::durability::DurabilityRoot,
     read: impl std::future::Future<Output = T>,
 ) -> Result<T, Box<dyn std::error::Error>> {
-    let held = root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())?;
     let (value, released) = tokio::join!(read, async {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         held.run(|_, _| Box::pin(async { Ok(()) })).await
