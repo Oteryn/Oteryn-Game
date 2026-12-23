@@ -233,11 +233,6 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         ))
         .id();
     commands.entity(equipment).add_child(column);
-    let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
-    commands
-        .entity(stop)
-        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
-    commands.entity(column).add_child(stop);
     let grid = |commands: &mut Commands, rows: u16| {
         commands
             .spawn(Node {
@@ -251,25 +246,35 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
             })
             .id()
     };
+    // The reference client's order: the stance columns, the full width PvP secure mode
+    // button, the expert PvP modes and Stop last.
     let modes = grid(commands, 3);
-    let pvp = grid(commands, 2);
-    let toggle = button(
+    let secure = button(
         commands,
         skins,
         0,
-        Command::ToggleExpert,
+        Command::Secure(true),
         "PvP",
         COMBAT_COLUMN,
     );
-    commands.entity(toggle).try_insert((
+    commands.entity(secure).try_insert((
         CombatControl,
         BorderColor::all(Color::NONE),
-        Name::new("Show expert PvP controls"),
+        Name::new("Secure mode"),
     ));
+    let icon = super::super::art::fixed(commands, &skins.font, "combat-secure", Vec2::splat(12.));
+    commands.entity(secure).insert_children(0, &[icon]);
+    let pvp = grid(commands, 2);
     commands
         .entity(pvp)
         .try_insert((ExpertControls, Name::new("Expert PvP controls")));
-    commands.entity(column).add_children(&[modes, toggle, pvp]);
+    let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
+    commands
+        .entity(stop)
+        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
+    commands
+        .entity(column)
+        .add_children(&[modes, secure, pvp, stop]);
     for (parent, command, key) in [
         (
             modes,
@@ -288,10 +293,9 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         ),
         (modes, Command::Chase(ChaseMode::Stand), "combat-stand"),
         (modes, Command::Chase(ChaseMode::Chase), "combat-chase"),
-        (modes, Command::Secure(true), "combat-secure"),
         (pvp, Command::Expert(0), "combat-pvp-dove"),
-        (pvp, Command::Expert(1), "combat-pvp-whitehand"),
         (pvp, Command::Expert(2), "combat-pvp-yellowhand"),
+        (pvp, Command::Expert(1), "combat-pvp-whitehand"),
         (pvp, Command::Expert(3), "combat-pvp-redfist"),
     ] {
         let slot = super::super::art::fixed(commands, &skins.font, key, Vec2::splat(COMBAT_BUTTON));
@@ -312,4 +316,19 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
             });
         commands.entity(parent).add_child(slot);
     }
+    // The expert toggle ends the stand and chase column.
+    let toggle = button(
+        commands,
+        skins,
+        0,
+        Command::ToggleExpert,
+        "Ex",
+        COMBAT_BUTTON,
+    );
+    commands.entity(toggle).try_insert((
+        CombatControl,
+        BorderColor::all(Color::NONE),
+        Name::new("Show expert PvP controls"),
+    ));
+    commands.entity(modes).add_child(toggle);
 }

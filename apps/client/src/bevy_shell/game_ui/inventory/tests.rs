@@ -797,6 +797,21 @@ fn inventory_widget_has_silhouettes_soul_and_cap_and_minimises() -> TestResult {
             .map(|(entity, _)| entity)
             .ok_or("widget button")
     };
+    // Minimise and Blessings sit in the top left corner, the store inbox in the top right.
+    for (wanted, left, right) in [
+        (super::view::WidgetButton::Minimise, px(0.), Val::Auto),
+        (super::view::WidgetButton::Blessings, px(14.), Val::Auto),
+        (super::view::WidgetButton::Purse, Val::Auto, px(0.)),
+    ] {
+        let entity = button(&mut app, wanted)?;
+        let holder = app.world().get::<ChildOf>(entity).ok_or("holder")?.parent();
+        let node = app.world().get::<Node>(holder).ok_or("holder node")?;
+        assert_eq!(
+            (node.position_type, node.left, node.right, node.top),
+            (PositionType::Absolute, left, right, px(0.)),
+            "{wanted:?}"
+        );
+    }
     let blessings = button(&mut app, super::view::WidgetButton::Blessings)?;
     app.world_mut()
         .trigger(bevy::ui_widgets::Activate { entity: blessings });

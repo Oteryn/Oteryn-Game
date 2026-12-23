@@ -482,6 +482,63 @@ fn follow_from_battle_row_while_look_is_pending() -> TestResult {
 include!("hud_projection_tests.rs");
 
 #[test]
+fn combat_column_follows_the_reference_order() -> TestResult {
+    let (mut app, _, _) = app()?;
+    let column = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "Combat controls").then_some(entity))
+        .ok_or("combat column")?;
+    let parts: Vec<Entity> = app
+        .world()
+        .get::<Children>(column)
+        .ok_or("combat parts")?
+        .iter()
+        .collect();
+    let [modes, secure, pvp, stop] = parts[..] else {
+        return Err("stance columns, secure mode, PvP modes and Stop".into());
+    };
+    let command = |entity: Entity| {
+        app.world()
+            .get::<HudAction>(entity)
+            .map(|action| action.command)
+    };
+    assert!(matches!(command(secure), Some(Command::Secure(_))));
+    assert!(matches!(command(stop), Some(Command::Stop)));
+    let commands_in = |grid: Entity| -> Vec<Command> {
+        app.world()
+            .get::<Children>(grid)
+            .into_iter()
+            .flatten()
+            .filter_map(|child| command(*child))
+            .collect()
+    };
+    assert!(matches!(
+        commands_in(modes)[..],
+        [
+            Command::Fight(FightMode::Offensive),
+            Command::Fight(FightMode::Balanced),
+            Command::Fight(FightMode::Defensive),
+            Command::Chase(ChaseMode::Stand),
+            Command::Chase(ChaseMode::Chase),
+            Command::ToggleExpert,
+        ]
+    ));
+    // Column by column: dove over yellow hand, white hand over red fist.
+    assert!(matches!(
+        commands_in(pvp)[..],
+        [
+            Command::Expert(0),
+            Command::Expert(2),
+            Command::Expert(1),
+            Command::Expert(3),
+        ]
+    ));
+    Ok(())
+}
+
+#[test]
 fn expert_mode_control_toggles_only_the_four_inventory_modes() -> TestResult {
     let (mut app, mut commands, _) = app()?;
     let find = |app: &mut App, name: &str| {
