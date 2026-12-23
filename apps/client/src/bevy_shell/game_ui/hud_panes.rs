@@ -461,14 +461,10 @@ struct Seen {
 /// Whether a container or corpse was opened, a new view appeared, or the inventory panel is shown
 /// again. Only that opens a closed Containers widget, so its close button stays in force.
 fn containers_revealed(owner: &HostOwner, seen: &mut Seen) -> bool {
-    let (views, opened) = owner.play.as_ref().map_or_else(Default::default, |play| {
-        let containers = play.link.container_panel();
-        let views = containers.views.iter().flat_map(|views| &views.views);
-        (
-            views.map(|view| view.view_id).collect::<Vec<_>>(),
-            play.link.take_containers_reveal(),
-        )
-    });
+    let (views, opened): (Vec<u8>, bool) = owner
+        .play
+        .as_ref()
+        .map_or_else(Default::default, |play| play.link.take_containers_reveal());
     let panel = owner.settings.preferences.panel_visible("inventory");
     let revealed = opened
         || views.iter().any(|id| !seen.views.contains(id))

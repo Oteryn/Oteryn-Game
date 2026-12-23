@@ -142,7 +142,15 @@ impl Minimap {
         if let Some(path) = self.path()
             && let Some((_, seen)) = self.cache_io.imports.get_mut(&path)
         {
-            seen.extend(cells);
+            for (position, cell) in cells {
+                // A later glimpse without a colour keeps the colour seen during this import.
+                if matches!(cell, Seen::Ground(_))
+                    && matches!(seen.get(&position), Some(Seen::Colour(_)))
+                {
+                    continue;
+                }
+                seen.insert(position, cell);
+            }
         }
     }
 

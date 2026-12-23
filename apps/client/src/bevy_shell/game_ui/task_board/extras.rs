@@ -334,11 +334,17 @@ pub(super) fn delivery_confirmation(
     skins: &Skins,
     frame: Entity,
     state: &State,
+    link: Option<&crate::play::PlayLink>,
 ) {
     let Some(chosen) = state.delivery else {
         return;
     };
-    widget(commands, skins, frame, state, &chosen.prompt(), None);
+    let catalogue = link.map(|link| link.inspection_panel().catalogue);
+    let name = catalogue
+        .as_ref()
+        .and_then(|items| items.get(&chosen.item()))
+        .map(|item| item.name.as_str());
+    widget(commands, skins, frame, state, &chosen.prompt(name), None);
     let confirm = Some(Kind::ConfirmDeliver);
     widget(commands, skins, frame, state, "Confirm", confirm);
     widget(commands, skins, frame, state, "Cancel", Some(Kind::Cancel));

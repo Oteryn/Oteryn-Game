@@ -62,9 +62,17 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
             source::button(skins.buttons.clone(), 80.),
         ))
         .observe(
-            |_: On<bevy::ui_widgets::Activate>, mut panels: Query<&mut ReportPanel>| {
+            |event: On<bevy::ui_widgets::Activate>,
+             mut panels: Query<&mut ReportPanel>,
+             focus: Option<ResMut<bevy::input_focus::InputFocus>>| {
                 for mut panel in &mut panels {
                     panel.dismissed = panel.shown;
+                }
+                // The hidden button must not keep Enter away from the chat.
+                if let Some(mut focus) = focus
+                    && focus.get() == Some(event.entity)
+                {
+                    focus.clear();
                 }
             },
         )
@@ -217,11 +225,19 @@ mod tests {
             .iter(app.world())
             .find_map(|(entity, name)| (name.as_str() == "death_report.dismiss").then_some(entity))
             .ok_or("Dismiss button")?;
+        let mut focus = bevy::input_focus::InputFocus::default();
+        focus.set(dismiss, bevy::input_focus::FocusCause::Navigated);
+        app.insert_resource(focus);
         app.world_mut()
             .trigger(bevy::ui_widgets::Activate { entity: dismiss });
         app.update();
         app.update();
         assert_eq!(display(&mut app)?, Display::None);
+        let focused = app
+            .world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get();
+        assert_eq!(focused, None);
         Ok(())
     }
 }

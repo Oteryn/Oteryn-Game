@@ -132,9 +132,11 @@ fn project(
     if let (Some((generation, shown, ..)), Some(play)) = (&panel, &owner.play)
         && shown.selected
         && snapshot.1 != Some(*generation)
+        // Another read in flight drops the request, so ask after its reply.
+        && (shown.catalogue.is_some() || !shown.pending)
     {
         snapshot.1 = Some(*generation);
-        if shown.catalogue.is_none() && !shown.pending {
+        if shown.catalogue.is_none() {
             play.link.boss_encounter_request(Intent::Catalogue);
         }
     }

@@ -23,6 +23,8 @@ pub(super) struct Awaiting {
     generation: u64,
     send: crate::play::feature_0007_chat::input::ChatSubmission,
     submitted: String,
+    /// The sent text was edited away while waiting, so the editor holds a new line.
+    replaced: bool,
     drafts: u64,
 }
 
@@ -92,6 +94,7 @@ fn perform(
                 generation: pending.generation,
                 send,
                 submitted,
+                replaced: false,
                 drafts: state.drafts,
             });
             true
@@ -166,7 +169,7 @@ pub(super) fn finish_history(
     mut state: ResMut<ChatState>,
     mut fields: Query<(&Field, &mut EditableText)>,
 ) {
-    let Some(awaiting) = state.awaiting.take() else {
+    let Some(mut awaiting) = state.awaiting.take() else {
         return;
     };
     let Some(play) = &owner.play else {
@@ -175,6 +178,11 @@ pub(super) fn finish_history(
     let panel = play.link.chat_panel();
     if awaiting.generation != owner.generation() || awaiting.send.scope != panel.scope {
         return;
+    }
+    if let Ok((Field::Message, text)) = fields.get(awaiting.entity)
+        && !text.value().to_string().starts_with(&awaiting.submitted)
+    {
+        awaiting.replaced = true;
     }
     let Some(accepted) = awaiting.send.completion.accepted() else {
         state.awaiting = Some(awaiting);
@@ -192,7 +200,9 @@ pub(super) fn finish_history(
         }
         // What was typed after the sent text is the next draft, to the same recipient.
         let typed = text.value().to_string();
-        if let Some(rest) = typed.strip_prefix(awaiting.submitted.as_str()) {
+        if !awaiting.replaced
+            && let Some(rest) = typed.strip_prefix(awaiting.submitted.as_str())
+        {
             set_text(&mut text, &format!("{}{rest}", awaiting.send.retained));
         }
     }

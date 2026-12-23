@@ -175,3 +175,62 @@ fn another_catalogue_page_has_its_own_scroll_position() -> Result {
     assert_ne!(key(&mut app)?, before);
     Ok(())
 }
+
+#[test]
+fn a_submitted_search_is_not_kept_as_a_draft_when_it_ends() -> Result {
+    use oteryn_client_runtime::charm_progression::catalogue as wire;
+    let (mut app, mut receiver, outbox) = open(false)?;
+    let page = wire::encode_page(&wire::Page {
+        next: None,
+        categories: vec!["Forest".into()],
+        cards: vec![wire::Card {
+            race: 7,
+            name: "Dragon".into(),
+            category: "Forest".into(),
+            ..Default::default()
+        }],
+    })
+    .map_err(|e| format!("{e:?}"))?;
+    let reply = |app: &mut App, sent: &FeatureCommand| {
+        outbox.bevy_bestiary_result(
+            sent,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload: page.clone(),
+            },
+        );
+        app.update();
+    };
+    for _ in 0..6 {
+        while let Ok(PlayCommand::Feature(sent)) = receiver.try_recv() {
+            refuse(&outbox, &sent);
+        }
+        app.update();
+    }
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .bestiary_catalogue_request(0);
+    reply(&mut app, &command(&mut receiver)?);
+    let mut editor = app
+        .world_mut()
+        .query_filtered::<&mut bevy::text::EditableText, With<CreatureSearch>>();
+    *editor.single_mut(app.world_mut())? = bevy::text::EditableText::new("Dragon");
+    click(&mut app, Kind::Search(false))?;
+    reply(&mut app, &command(&mut receiver)?);
+    click(&mut app, Kind::EndSearch)?;
+    app.update();
+    let value = app
+        .world_mut()
+        .query_filtered::<&bevy::text::EditableText, With<CreatureSearch>>()
+        .single(app.world())?
+        .value()
+        .to_string();
+    assert_eq!(value, "");
+    Ok(())
+}

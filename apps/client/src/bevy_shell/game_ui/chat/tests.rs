@@ -443,6 +443,8 @@ fn foreground_game_modal_blocks_enter_from_previous_composer_focus()
 
 mod text_input;
 
+mod replaced_draft;
+
 #[test]
 fn chat_input_sends_typing() -> Result<(), Box<dyn std::error::Error>> {
     use super::{Field, HostOwner, install};

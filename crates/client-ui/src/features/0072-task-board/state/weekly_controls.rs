@@ -45,10 +45,23 @@ impl WeeklyDeliveryConfirmation {
             })
     }
 
-    pub fn prompt(self) -> String {
-        format!(
-            "Do you really want to deliver {}x item {}?",
-            self.quantity, self.item
+    #[must_use]
+    pub const fn item(self) -> u32 {
+        self.item
+    }
+
+    /// `name` is the item catalogue's; an item it does not hold yet is shown by its id.
+    #[must_use]
+    pub fn prompt(self, name: Option<&str>) -> String {
+        let quantity = self.quantity;
+        name.map_or_else(
+            || {
+                format!(
+                    "Do you really want to deliver {quantity}x item {}?",
+                    self.item
+                )
+            },
+            |name| format!("Do you really want to deliver {quantity}x {name}?"),
         )
     }
 

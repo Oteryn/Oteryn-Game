@@ -185,3 +185,30 @@ fn refresh_keeps_the_shown_gallery_page() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn a_holdings_search_over_the_byte_limit_explains_itself() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    outbox.bevy_holdings_initialize();
+    app.update();
+    click(&mut app, Kind::Tab(Tab::Items))?;
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    let world = app.world_mut();
+    world
+        .query_filtered::<&mut bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+        .single_mut(world)?
+        .editor_mut()
+        .set_text(&"é".repeat(60));
+    click(&mut app, Kind::HoldingsFilter)?;
+    app.update();
+    assert!(
+        texts(&mut app)
+            .iter()
+            .any(|text| text == "Search text is too long")
+    );
+    Ok(())
+}

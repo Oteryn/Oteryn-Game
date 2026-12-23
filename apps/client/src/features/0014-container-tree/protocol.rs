@@ -94,8 +94,12 @@ impl PlayLink {
         lock(&self.mailbox).containers.clone()
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn take_containers_reveal(&self) -> bool {
-        std::mem::take(&mut lock(&self.mailbox).containers.reveal)
+    /// The open view ids and the pending reveal, taken together without cloning the panel.
+    pub(crate) fn take_containers_reveal(&self) -> (Vec<u8>, bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let views = mailbox.containers.views.iter().flat_map(|views| &views.views);
+        let views = views.map(|view| view.view_id).collect();
+        (views, std::mem::take(&mut mailbox.containers.reveal))
     }
 }
 

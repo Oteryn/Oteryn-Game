@@ -215,7 +215,7 @@ fn project(
         .catalogue
         .search
         .as_ref()
-        .is_some_and(|search| search.next.is_some())
+        .is_some_and(|search| search.next.is_some() && search.refusals < 2)
         && !panel.pending
     {
         play.link.bestiary_catalogue_request(10);
@@ -253,7 +253,7 @@ fn project(
     let focused = editor.is_some_and(|(entity, _)| focus.get() == Some(entity));
     let draft = editor
         .map(|(_, editor)| editor.value().to_string())
-        .filter(|value| value != searched);
+        .filter(|value| value.trim().to_lowercase() != searched);
     if let Some(root) = state.root.take() {
         clear_focus(&mut focus, root, &parents);
         commands.entity(root).despawn();

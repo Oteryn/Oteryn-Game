@@ -13,6 +13,8 @@ pub struct ItemSummary {
     pub pending_offset: Option<u16>,
     pub refused_request: Option<u64>,
     pub filtered_unavailable: bool,
+    /// The last submitted search exceeded the byte limit and was not sent.
+    pub search_too_long: bool,
     pub confirmed_edit_generation: Option<u64>,
     pub(super) pending_filters: Option<(String, Option<Location>)>,
 }
@@ -25,7 +27,9 @@ impl ItemSummary {
     }
 
     pub fn refusal_message(&self) -> Option<&'static str> {
-        if self.filtered_unavailable {
+        if self.search_too_long {
+            Some(tr!("Search text is too long"))
+        } else if self.filtered_unavailable {
             Some("Filtered Holdings is unavailable in this session")
         } else {
             self.refused_request

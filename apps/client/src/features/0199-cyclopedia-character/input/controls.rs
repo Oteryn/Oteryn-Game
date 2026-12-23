@@ -223,8 +223,11 @@ impl PlayLink {
         location: Option<Location>,
         edit_generation: Option<u64>,
     ) -> bool {
+        use oteryn_client_runtime::cyclopedia_character::items::filtered::MAX_SEARCH_BYTES;
+
         let mut mailbox = lock(&self.mailbox);
         let opening = Window::Character.opening(&mailbox);
+        mailbox.cyclopedia_character.items.search_too_long = search.len() > MAX_SEARCH_BYTES;
         let Some(prepared) = PreparedRequest::holdings(
             &mailbox.cyclopedia_character,
             search,

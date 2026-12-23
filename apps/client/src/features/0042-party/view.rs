@@ -40,6 +40,7 @@ impl PlayLink {
         expected: &PartyPanel,
         action: PartyViewAction,
     ) -> bool {
+        use oteryn_client_runtime::party::party::COMMAND_TYPE_PARTY_QUERY;
         use oteryn_client_ui::party::Intent;
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.party;
@@ -74,6 +75,15 @@ impl PlayLink {
                 // A roster query already in flight is the refresh that was asked for.
                 if intent == Intent::Refresh && panel.pending.is_some() {
                     panel.refresh_asked = true;
+                    // Clear the last action's line as a sent refresh would.
+                    if panel
+                        .pending
+                        .as_ref()
+                        .is_some_and(|pending| pending.kind == COMMAND_TYPE_PARTY_QUERY)
+                    {
+                        panel.feedback = None;
+                        panel.server_feedback = None;
+                    }
                     return true;
                 }
                 if matches!(intent, Intent::Kick | Intent::PassLeadership)

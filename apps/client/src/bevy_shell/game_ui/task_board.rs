@@ -299,7 +299,8 @@ fn project(
         );
     }
     extras::shop_confirmation(&mut commands, &skins, frame, &state, panel);
-    extras::delivery_confirmation(&mut commands, &skins, frame, &state);
+    let link = owner.play.as_ref().map(|play| &play.link);
+    extras::delivery_confirmation(&mut commands, &skins, frame, &state, link);
     widget(
         &mut commands,
         &skins,
