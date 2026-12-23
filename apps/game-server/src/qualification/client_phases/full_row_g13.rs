@@ -16,7 +16,8 @@ use oteryn_protocol_oteryn::spellbook_details as wire;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -158,7 +159,9 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
         )
         .into());
     }
-    for filter in [query(0, 1, 0, 0), query(0, 0, 1, 0), query(0, 2, 0, 8)] {
+    // Vocation filter value `n` selects served bit `n - 1` (`spellbook_details::vocation_bit`):
+    // 1 is "no vocation", which no spell lists, so the sorcerer is 4.
+    for filter in [query(0, 4, 0, 0), query(0, 0, 1, 0), query(0, 2, 0, 8)] {
         let wanted: Vec<_> = catalogue
             .iter()
             .filter(|entry| expected(&filter, entry))
