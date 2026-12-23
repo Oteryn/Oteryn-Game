@@ -724,7 +724,7 @@ fn adjacent(owner: &ComposedFreshAdmission<'_, '_, '_>, target: Position) -> Tes
         let cell = crate::content::LogicalCell {
             x: i32::from(x),
             y: i32::from(y),
-            z: i32::from(target.floor),
+            z: -i32::from(target.floor),
         };
         if cells.index().lookup(cells.scope(), cell) == Ok(crate::content::CollisionClass::Walkable)
             && !map.facts.quest_callback_blocked(

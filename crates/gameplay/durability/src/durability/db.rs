@@ -27,8 +27,6 @@ pub fn report_holder_tag_summary() {
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
-mod pass_ledger;
-pub use pass_ledger::{PassLedger, PassRecord, observe_pass_ledger};
 pub(super) mod publisher_pass;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
@@ -133,6 +131,25 @@ tokio::task_local! {
     static PASS_ISSUANCE_DEADLINE: Option<TokioInstant>;
     static HOLDER_CONTENTION: Option<Arc<AtomicBool>>;
     static CHECKOUT_REFUSED: Option<Arc<AtomicBool>>;
+    static HOLDER_USE: std::cell::Cell<HolderUse>;
+}
+
+/// What one command attempt did with the holder: how often it had it, how many commits it sent
+/// and how many of those ended a read, and whether its latest request for it was refused.
+#[derive(Clone, Copy, Default)]
+struct HolderUse {
+    acquired: u32,
+    commits: u32,
+    read_commits: u32,
+    refused_last: bool,
+}
+
+impl HolderUse {
+    /// Every pass of the attempt ended as a completed read, so it changed nothing durable.
+    /// A pass with any other end (an error, a rollback, a plain commit) is not proof.
+    fn only_read(self) -> bool {
+        self.acquired == self.read_commits && self.commits == self.read_commits
+    }
 }
 
 pub(super) use holder_queue::NoHolderWait;
@@ -156,7 +173,45 @@ pub async fn observe_checkout_refusal<F: Future>(
     )
 }
 
+/// Follow the holder requests of one command attempt, so its caller can ask
+/// [`checkout_refusal_ended_attempt`] why the attempt has no result.
+pub fn track_holder_use<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    HOLDER_USE.scope(std::cell::Cell::default(), Box::pin(future))
+}
+
+/// The refusal that ended a tracked attempt: its latest holder request was refused. An attempt
+/// that had the holder before may have issued a write, so it counts only when `read_only` or
+/// when every earlier pass is proven to have ended as a read.
+pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBusy> {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.refused_last && (read_only || used.only_read()))
+        .then_some(super::HolderBusy(()))
+}
+
+fn note_holder_use(acquired: bool) {
+    update_holder_use(|used| {
+        used.acquired = used.acquired.saturating_add(u32::from(acquired));
+        used.refused_last = !acquired;
+    });
+}
+
+fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
+    let _ = HOLDER_USE.try_with(|used| {
+        let mut next = used.get();
+        update(&mut next);
+        used.set(next);
+    });
+}
+
+/// Record a refused holder request without a root, for owners replaced by a test double.
+#[cfg(any(test, feature = "test-support"))]
+pub fn note_refused_checkout_for_test() {
+    note_holder_use(false);
+}
+
 fn note_checkout_refusal() {
+    note_holder_use(false);
     let _ = CHECKOUT_REFUSED.try_with(|refused| {
         if let Some(refused) = refused {
             refused.store(true, Ordering::Relaxed);
@@ -727,19 +782,16 @@ struct PassOwner {
     finished: bool,
     /// The connection trace of the issuing task, when it has one (LOGDBG-C).
     trace: Option<[u8; 16]>,
-    ledger: Option<pass_ledger::Entry>,
 }
 
 impl PassOwner {
     fn new(caller: Site, issued: Instant) -> Self {
-        let ledger = pass_ledger::issued();
         Self {
             caller,
             issued,
-            measurement: ledger.as_ref().map(|_| Hold::for_ledger()),
+            measurement: None,
             finished: false,
             trace: holder_trace(),
-            ledger,
         }
     }
 
@@ -758,14 +810,6 @@ impl Drop for PassOwner {
     fn drop(&mut self) {
         if let Some(hold) = &self.measurement {
             holder_metrics::released(hold, self.issued.elapsed());
-        }
-        if let Some(entry) = &self.ledger {
-            entry.released(
-                self.caller,
-                self.issued.elapsed(),
-                self.measurement.as_ref(),
-                self.finished,
-            );
         }
         if !self.finished {
             self.emit(
@@ -1618,6 +1662,17 @@ enum RootRuntime {
 }
 
 impl RootRuntime {
+    fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        match self.handle() {
+            Some(handle) => handle.spawn(future),
+            None => tokio::spawn(future),
+        }
+    }
+
     fn handle(&self) -> Option<&tokio::runtime::Handle> {
         match self {
             Self::Dedicated(handle) => Some(handle),
@@ -2041,7 +2096,6 @@ impl DurabilityRoot {
         F::Output: Send + 'static,
     {
         // A root task issues its passes for the task that spawned it (LOGDBG-C).
-        let future = pass_ledger::inherit(future);
         let future = HOLDER_GENERATIONS.scope(std::cell::Cell::new(holder_generations()), future);
         match holder_trace() {
             Some(trace) => self.spawn_untraced(HOLDER_TRACE.scope(trace, future)),
@@ -2054,13 +2108,7 @@ impl DurabilityRoot {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        match &self.runtime {
-            RootRuntime::Dedicated(handle) => handle.spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::OwnedTestFixture { runtime, .. } => runtime.handle().spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::AmbientTestFixture { .. } => tokio::spawn(future),
-        }
+        self.runtime.spawn(future)
     }
 
     /// Schedule the single root worker. It keeps empty-pool demand until
@@ -2173,7 +2221,7 @@ impl DurabilityRoot {
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
-            pass_ledger::refused(site);
+            note_holder_use(false);
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
@@ -2221,7 +2269,6 @@ impl DurabilityRoot {
             self.request_ready();
         }
         record_refused_checkout(&self.holder_owner, site);
-        pass_ledger::refused(site);
         CheckoutResult::from_outcome(if self.pool.is_closed() {
             CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
         } else {
@@ -2238,6 +2285,7 @@ impl DurabilityRoot {
         let mut connection = connection?;
         #[cfg(any(test, feature = "test-support"))]
         let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
+        note_holder_use(true);
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
             generations: holder_generations(),
@@ -2592,7 +2640,7 @@ impl DurabilityRoot {
         }
     }
 
-    fn pass_deadline(&self) -> Duration {
+    pub(super) fn pass_deadline(&self) -> Duration {
         Duration::from_millis(self.pass_deadline_millis.load(Ordering::Acquire))
     }
 
@@ -2667,6 +2715,10 @@ impl DurabilityRoot {
             recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: None,
+            },
             owner: PassOwner::new(caller, issued),
         }))
     }
@@ -2718,7 +2770,6 @@ impl DurabilityRoot {
                     note_holder_contention(true);
                 }
                 record_refused_checkout(&self.holder_owner, caller);
-                pass_ledger::refused(caller);
                 if self.pool.is_closed() {
                     CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
                 } else {
@@ -2803,6 +2854,10 @@ impl DurabilityRoot {
             recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: None,
+            },
             owner: PassOwner::new(caller, issued),
         }))
     }
@@ -2836,6 +2891,10 @@ impl DurabilityRoot {
             recovery: Arc::clone(&self.recovery),
             holder,
             deadline: bounded_pass_deadline(now, self.pass_deadline(), deadline),
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: Some(deadline),
+            },
             owner: PassOwner::new(caller, issued),
         })
     }
@@ -2867,8 +2926,71 @@ pub struct IssuedSemanticPass {
     recovery: Arc<HolderRecovery>,
     holder: PoolConnection<Postgres>,
     deadline: TokioInstant,
+    /// What a pass on this holder may take, so a second pass gets its own deadline.
+    budget: PassBudget,
     /// When the holder was checked out, and by which call site (NBDIAG-3, NBDIAG-4).
     owner: PassOwner,
+}
+
+#[derive(Clone, Copy)]
+struct PassBudget {
+    pass: Duration,
+    /// The explicit operation budget of [`DurabilityRoot::try_issue_semantic_pass_by`].
+    end: Option<TokioInstant>,
+}
+
+impl PassBudget {
+    fn deadline(self) -> TokioInstant {
+        let now = TokioInstant::now();
+        self.end.map_or(now + self.pass, |end| {
+            bounded_pass_deadline(now, self.pass, end)
+        })
+    }
+}
+
+/// The second and last pass on a holder kept by [`IssuedSemanticPass::run_then_keep`].
+/// It runs one operation or releases the holder; it cannot keep the holder again.
+#[must_use = "run the second operation or release the holder"]
+pub(super) struct FinalSemanticPass(IssuedSemanticPass);
+
+impl FinalSemanticPass {
+    pub(super) async fn run<T, F>(self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.0.run(operation).await
+    }
+
+    pub(super) async fn run_with_context<T, C, F>(
+        self,
+        context: &mut C,
+        operation: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.0.run_with_context(context, operation).await
+    }
+
+    /// Return the holder when the first operation already answered the command.
+    pub(super) async fn release(mut self) -> Result<(), DurabilityError> {
+        self.0.owner.finished = true;
+        self.0.return_result(Ok(())).await
+    }
 }
 
 /// A completed operation whose holder still needs an observed pool return.
@@ -2937,6 +3059,47 @@ impl IssuedSemanticPass {
         .await
     }
 
+    /// Run a pass that only reads as its own task.
+    ///
+    /// A pass driven inside its caller's task sends each statement only when that task is polled
+    /// again. The Channel's task also computes creature turns, so the one holder stood idle
+    /// between two statements. As its own task the read keeps the holder for its statements only.
+    /// It finishes even when the caller is cancelled, so a write, whose outcome the caller has to
+    /// learn, must not use it.
+    pub(super) async fn run_read_as_task<T, F>(self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'static,
+    {
+        let runtime = self.runtime.clone();
+        let periodic = PERIODIC_LOCK_BUDGET.try_with(|()| ()).is_ok();
+        let read = HOLDER_USE.scope(std::cell::Cell::default(), async move {
+            let read = self.run(operation);
+            let result = if periodic {
+                PERIODIC_LOCK_BUDGET.scope((), read).await
+            } else {
+                read.await
+            };
+            (result, HOLDER_USE.with(std::cell::Cell::get))
+        });
+        let (result, used) = runtime
+            .spawn(read)
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
+        // The caller counted the checkout; its attempt also needs how the pass ended.
+        update_holder_use(|attempt| {
+            attempt.commits = attempt.commits.saturating_add(used.commits);
+            attempt.read_commits = attempt.read_commits.saturating_add(used.read_commits);
+        });
+        result
+    }
+
     /// Keep borrowed real owner context scoped to this existing bounded pass.
     /// The context is an input borrow, not a captured 'static controller or a
     /// copied authority. Holder acquisition, deadline, unknown-COMMIT handling
@@ -2961,6 +3124,50 @@ impl IssuedSemanticPass {
             .await
             .finish()
             .await
+    }
+
+    /// This pass as the last one on its holder, for an owner that takes either.
+    pub(super) fn last(self) -> FinalSemanticPass {
+        FinalSemanticPass(self)
+    }
+
+    /// Commit a first operation and keep the holder for exactly one more pass.
+    ///
+    /// For work that commits a retry charge before the write it pays for: without
+    /// this, a waiter takes the holder between the two passes, the write is refused
+    /// and the charge is spent on an attempt that never started. Each pass has its
+    /// own full deadline, so a holder waiter now waits at most for both passes.
+    /// A refusal or an error of the first operation returns the holder as `run` does.
+    /// When the connection dies between the passes, the second one fails as
+    /// unavailable and the committed charge stays spent.
+    pub(super) async fn run_then_keep<T, E, C, F>(
+        self,
+        context: &mut C,
+        operation: F,
+    ) -> Result<Result<(T, FinalSemanticPass), E>, DurabilityError>
+    where
+        T: Send,
+        E: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            ) -> Pin<
+                Box<dyn Future<Output = Result<Result<T, E>, DurabilityError>> + Send + 'a>,
+            > + Send,
+    {
+        let SemanticPassReturn { mut pass, result } =
+            self.run_before_pool_return(context, operation).await;
+        match result {
+            Ok(Ok(value)) => {
+                pass.deadline = pass.budget.deadline();
+                pass.owner.finished = false;
+                Ok(Ok((value, FinalSemanticPass(pass))))
+            }
+            Ok(Err(refusal)) => pass.return_result(Ok(Err(refusal))).await,
+            Err(error) => pass.return_result(Err(error)).await,
+        }
     }
 
     /// Lets an owner release volatile guards before observing SQLx's return ping.
@@ -3396,6 +3603,7 @@ pub(super) async fn commit_semantic_read(
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
     commit_holder_transaction(transaction, deadline).await?;
+    update_holder_use(|used| used.read_commits = used.read_commits.saturating_add(1));
     Ok(())
 }
 
@@ -3628,6 +3836,7 @@ where
             DurabilityError::RootPassDeadlineExceeded,
         ));
     }
+    update_holder_use(|used| used.commits = used.commits.saturating_add(1));
     // Enter the potentially sent phase before polling the first COMMIT write.
     tokio::time::timeout_at(deadline, send())
         .await

@@ -144,7 +144,8 @@ pub(super) async fn exercise(
         encode_step_intent(StepDirection::North),
     )
     .await?;
-    assert_eq!(decode_step_result(&reply).map_err(debug)?, StepDisposition::Blocked);
+    // The refused StepIn enters the vortex and returns to fromPosition in the same STEP.
+    assert_eq!(decode_step_result(&reply).map_err(debug)?, StepDisposition::Moved);
     assert_at(owner, admitted, VORTEX_APPROACH).await?;
     equip_diving_helmet(owner, admitted, h, 3659).await?;
     let equipped: bool = sqlx::query_scalar(

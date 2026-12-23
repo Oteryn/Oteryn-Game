@@ -165,7 +165,7 @@ fn soulpit_discovery_yields_on_populated_and_empty_pages_postgres() -> TestResul
 }
 
 #[test]
-fn logout_training_fence_retries_a_busy_holder_with_paused_time_postgres() -> TestResult {
+fn logout_training_release_store_does_not_wait_for_a_busy_holder_postgres() -> TestResult {
     use crate::durability::fresh_admission::FreshAdmissionStore;
     use oteryn_gameplay_progression::loop_training::TrainingRates;
     use std::sync::Arc;
@@ -214,22 +214,13 @@ fn logout_training_fence_retries_a_busy_holder_with_paused_time_postgres() -> Te
             );
 
             let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            // The fence comes from the admitted session, so a busy holder neither
+            // delays nor refuses the release store.
             let mut logout_read = pin!(owner.training_release_store(store, &admitted, true));
-            tokio::time::pause();
-            let started = Instant::now();
-            let waiting = poll_fn(|cx| Poll::Ready(logout_read.as_mut().poll(cx).is_pending())).await;
-            assert_eq!(started.elapsed(), std::time::Duration::ZERO);
-            assert!(waiting, "a busy holder must leave the logout fence read pending");
-            tokio::time::advance(crate::gameplay_transport::RECONCILE_BACKOFF).await;
-            let waiting = poll_fn(|cx| Poll::Ready(logout_read.as_mut().poll(cx).is_pending())).await;
-            tokio::time::resume();
-            assert!(waiting, "a still-busy holder must stay within the retry window");
-            let (released, logout) = timeout(COMMAND_HOLDER_WINDOW, async {
-                tokio::join!(held.run(|_, _| Box::pin(async { Ok(()) })), logout_read)
-            })
-            .await?;
-            released?;
-            assert!(logout.is_some());
+            let logout = poll_fn(|cx| Poll::Ready(logout_read.as_mut().poll(cx))).await;
+            assert!(matches!(logout, Poll::Ready(Some(_))));
+            assert!(!h.root.is_ready(), "the holder was held throughout");
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         }
         h.cleanup().await
     })

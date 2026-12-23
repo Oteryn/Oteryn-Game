@@ -4,17 +4,9 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-
 use crate::foundation::{CommandId, CommandRef};
 
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
-
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
-};
-
-use std::sync::Arc;
 
 const CAKE: &str =
     "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/sweet_as_chocolate_cake";
@@ -28,41 +20,23 @@ pub(super) const DEMERON: &str =
 const HARLAN: &str =
     "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/harlan";
 
+/// Earlier progress as saved state: the quest writer refuses a synthetic
+/// transition on a track that a registered callback owns.
 async fn seed(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
-    transition: usize,
+    h: &super::fixture::Harness,
+    values: &[(&str, i64)],
+    occurrence: u8,
 ) -> TestResult {
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?;
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let outcome = slot
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: format!(
-                    "oteryn:quest-transition/npc-inventory-fixture/{transition}"
-                ),
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(53000 + u64::try_from(transition)?).map_err(debug)?,
-                )),
-            },
-            owner.quest_catalogue.as_ref().ok_or("catalogue")?.clone(),
-        )
-        .await
-        .map_err(debug)?;
-    assert!(
-        matches!(outcome, QuestTransitionOutcome::Committed(_)),
-        "fixture: {outcome:?}"
-    );
-    drop(slot);
+    let values: Vec<_> = values
+        .iter()
+        .map(|(track, value)| ((*track).to_owned(), *value))
+        .collect();
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &values, occurrence,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
@@ -118,48 +92,8 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     h: &super::fixture::Harness,
 ) -> TestResult {
-    // Legal fixture-only historical progress uses the real transition owner and
-    // catalogue hashing. Source NPC programs and their binding markers remain intact.
-    let mut catalogue = owner
-        .quest_catalogue
-        .as_ref()
-        .ok_or("catalogue")?
-        .as_ref()
-        .clone();
-    for (index, assignments) in [
-        vec![(CAKE, 1)],
-        vec![(STAG, 3), (HARLAN, 1)],
-        vec![(STAG, 4)],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let quest = catalogue
-            .track(assignments[0].0)
-            .ok_or("track")?
-            .quest
-            .clone();
-        catalogue = catalogue
-            .with_fixture_transition(QuestTransition {
-                key: format!("oteryn:quest-transition/npc-inventory-fixture/{index}"),
-                quest,
-                effects: assignments
-                    .into_iter()
-                    .map(|(track, value)| QuestEffect {
-                        track: track.into(),
-                        from: QuestComparison::Any,
-                        effect: QuestEffectKind::Set(value),
-                    })
-                    .collect(),
-                completes: false,
-                experience: None,
-                world_change: None,
-            })
-            .map_err(debug)?;
-    }
-    owner.quest_catalogue = Some(Arc::new(catalogue));
-    seed(owner, admitted, 0).await?;
-    seed(owner, admitted, 1).await?;
+    seed(owner, admitted, h, &[(CAKE, 1)], 221).await?;
+    seed(owner, admitted, h, &[(STAG, 3), (HARLAN, 1)], 222).await?;
     let [bolfona, demeron, harlan] = super::classic_quests_fixtures::install(
         owner,
         admitted,
@@ -281,7 +215,7 @@ pub(super) async fn exercise(
     talk(owner, admitted, demeron, 53112, "yes").await?;
     talk(owner, admitted, demeron, 53113, "yes").await?;
     assert_eq!(topic(owner, admitted), Some(3));
-    seed(owner, admitted, 2).await?;
+    seed(owner, admitted, h, &[(STAG, 4)], 223).await?;
     let missing = talk(owner, admitted, demeron, 53114, "yes").await?;
     assert!(
         missing

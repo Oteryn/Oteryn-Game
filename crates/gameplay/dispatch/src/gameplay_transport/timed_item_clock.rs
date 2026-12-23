@@ -341,7 +341,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut sessions = {
             let runtime = self.runtime.lock().await;
-            let Ok(census) = runtime.positioned_melee_player_census() else {
+            let Ok(players) = runtime.positioned_player_sessions() else {
                 return;
             };
             let spells = self.states.spell_states.lock().await;
@@ -349,9 +349,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 runtime.house_actor_state(*actor, *session).ok()?;
                 Some((*actor, *session, true))
             });
-            census
+            players
                 .into_iter()
-                .map(|(actor, _, session)| (actor, session, false))
+                .map(|(actor, session)| (actor, session, false))
                 .chain(residents)
                 .collect::<Vec<_>>()
         };

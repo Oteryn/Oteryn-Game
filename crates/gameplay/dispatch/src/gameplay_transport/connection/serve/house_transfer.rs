@@ -138,6 +138,8 @@ pub(super) struct Join<'a> {
     pub(super) require_session_binding: bool,
     pub(super) deadline: Option<tokio::time::Instant>,
     pub(super) repaired_io: Option<spell_repair::RepairedIo>,
+    /// The probes of this socket, kept current for the scope that follows.
+    pub(super) liveness: &'a mut Liveness,
 }
 
 async fn emit_party_notices<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
@@ -217,11 +219,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         require_session_binding,
         deadline: join_deadline,
         repaired_io,
+        liveness,
     } = join;
     let generation = admitted.continuity.connection_generation;
     let selected = admitted.continuity.selected_capabilities;
     let mut staged = admitted;
     let mut snapshot_started = false;
+    // Names the read that refused the join; the client is told only the code.
+    let mut stage = "scope_ack";
     let bootstrap = async {
         let (_, projection) = authority
             .house_scope_ack(staged)
@@ -234,6 +239,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
         let actor = staged.runtime_actor.ok_or(ServeEnd::Disconnected)?;
+        stage = "services";
         let (mut services, mut item_domains) =
             house_hireling::State::prepare(authority, actor, &mut staged).await?;
         if selected.domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY) {
@@ -250,6 +256,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             );
             staged.continuity.overlay_revision = 0;
         }
+        stage = "cooldowns";
         super::cooldowns::snapshot(
             authority,
             &staged,
@@ -257,7 +264,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &mut item_domains,
         )
         .await?;
+        stage = "cyclopedia_tracker";
         cyclopedia_tracker::snapshot(authority, staged, &mut item_domains).await?;
+        stage = "quick_loot";
         crate::gameplay_transport::quick_loot::append_filter_snapshot(
             authority,
             staged,
@@ -265,6 +274,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await
         .map_err(|()| ServeEnd::Disconnected)?;
+        stage = "snapshot";
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
             revision: 1,
@@ -293,10 +303,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &domains,
         )
         .map_err(|_| ServeEnd::Disconnected)?;
+        stage = "snapshot_fence";
         let fence = authority
             .join_snapshot_fence(actor, staged)
             .await
             .ok_or(ServeEnd::Disconnected)?;
+        stage = "snapshot_write";
         write_join_snapshot(stream, fence, &snapshot, &mut snapshot_started, policy)
             .await
             .ok_or(ServeEnd::Disconnected)?
@@ -335,6 +347,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             ready
         }
         Some(Err(_)) | None if join_deadline.is_some() && !snapshot_started => {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=join_preparation_refused reason_code={} cause=house_{stage}",
+                FoundationProtocolError::SessionJoinUnavailable.code(),
+            ));
             return Err(Box::new(
                 join_unavailable_by(stream, admitted, generation, join_deadline).await,
             ));
@@ -353,13 +369,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     )
     .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
     let mut podium = None::<PodiumWalk>;
-    let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
+    let (frames, mut cadence) = repaired_io.unwrap_or_else(|| {
         let mut cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + policy.interval,
             policy.interval,
         );
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        (FrameReader::default(), Liveness::new(policy), cadence)
+        (FrameReader::default(), cadence)
     });
     let mut queue = house_hireling::step::Queue::with_frames(frames)
         .bound_to(admitted, require_session_binding);
@@ -587,6 +603,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 house_hireling::step::Event::Input(input) => input,
             };
             let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
+            if liveness.answers_previous_scope(&envelope) {
+                continue;
+            }
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
                     FoundationProtocolError::StaleConnectionGeneration,
@@ -874,7 +893,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         let result = result.map_err(|end| {
                             super::command::retain_guard_refusal(&mut commands, &admitted, command, write, end)
                         })?;
-                        if !owner_classifies_commit && Instant::now() >= deadline {
+                        // A busy holder that used the whole window keeps its busy refusal, as on a
+                        // Channel; only item moves and podium reads still treat it as expired.
+                        let holder_busy = matches!(result, GuardOutcome::HolderBusy)
+                            && !is_item_move
+                            && !podium_read;
+                        if !owner_classifies_commit && !holder_busy && Instant::now() >= deadline {
                             GuardOutcome::Deadline
                         } else {
                             result

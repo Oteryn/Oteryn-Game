@@ -159,7 +159,7 @@ fn scenario(case: Case) -> TestResult {
             .map_err(|error| format!("peer admission fixture: {error}"))?;
             let character = *peer.commit().character_id().as_bytes();
             seed_character_backpack_id(
-                &harness,
+                &harness.pool,
                 character,
                 90,
                 &[

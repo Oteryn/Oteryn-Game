@@ -279,16 +279,7 @@ impl oteryn_gameplay_entities::NativeHealthNameRead for CurrentNativeHealthNames
 }
 fn native_health_targets(runtime: &ChannelRuntimeV1) -> Result<Vec<ExactActorRef>, ()> {
     let mut targets = Vec::new();
-    for (actor, _) in runtime
-        .source_registered_health_event_census()
-        .map_err(|_| ())?
-    {
-        let key = runtime.creature_spell_target_atom(actor).map_err(|_| ())?;
-        if !oteryn_gameplay_content::content::native_monster_callbacks::requires_native_health_event(
-            &key,
-        ) {
-            continue;
-        }
+    for (actor, _) in runtime.native_health_event_census().map_err(|_| ())? {
         if runtime.native_health_event(actor).map_err(|_| ())?.is_some_and(|event| {
             event.kind() == oteryn_gameplay_content::content::native_monster_callbacks::NativeHealthEventKind::HealthForgotten
         }) && runtime.companion_snapshot_including_dead(actor).map_err(|_| ())?.health > 0 {

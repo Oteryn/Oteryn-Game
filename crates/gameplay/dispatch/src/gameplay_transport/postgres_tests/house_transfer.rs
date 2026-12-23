@@ -1,7 +1,11 @@
 //! HOUSE-TRANSFER-1 exercises the production composition through framed dispatch.
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::house_transfer_fixtures::{RecoveryIdentifiers, RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, bytes, drive, drive_frames, prepare_owned_session, prepare_transfer_scene, initialize_transfer_source, resume_same_session, scalar};
+use super::house_transfer_fixtures::{
+    RecoveryIdentifiers, RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, bytes, drive, drive_frames,
+    house_transfer_imbuement_remaining, initialize_transfer_source, prepare_owned_session,
+    prepare_transfer_scene, resume_same_session, scalar, seed_house_transfer_imbuement,
+};
 
 use super::*;
 use crate::foundation::{MessageType, MovementLocalPosition, decode_wire_envelope};
@@ -511,21 +515,6 @@ async fn install_reconnect_conditions(
     let snapshot = next.owned_conditions().clone();
     assert!(states.commit(&runtime, deps.actor, deps.admitted.game_session_id, next));
     Ok(snapshot)
-}
-
-async fn seed_house_transfer_imbuement(h: &Harness) -> TestResult {
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
-        .bind(id(70).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-async fn house_transfer_imbuement_remaining(h: &Harness) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT remaining_ms FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid AND slot=0")
-        .bind(id(70).as_slice()).fetch_one(&h.pool).await?)
 }
 
 async fn case(h: &Harness, check_imbuements: bool) -> TestResult {

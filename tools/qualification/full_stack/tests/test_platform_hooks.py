@@ -109,7 +109,7 @@ def test_platform_overrides_require_full_stack_mode(tmp_path, monkeypatch, mode,
         ''', "bash", str(PREPARE.with_name("lifecycle.sh"))],
         capture_output=True, text=True, timeout=10, check=False,
     )
-    pin = "6b122337fbf36339d9cb845c70d049a50b357ca9"
+    pin = "08a8b85756b52dc248ec46e02a4402a4ff7dc82a"
     assert result.stdout.splitlines() == [ref if use_override else pin]
     assert result.stderr == ("" if use_override else "checked prebuilt Platform artifact\n")
     if verify_status and not use_override:

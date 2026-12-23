@@ -650,8 +650,8 @@ fn crypt(
     data.manifest.world = bundle::Extent {
         min_x: START.x - 1,
         min_y: START.y,
-        max_x: HELMET.x,
-        max_y: HELMET.y,
+        max_x: HELMET.x + 1,
+        max_y: HELMET.y + 1,
         floors: vec![-8],
     };
     let mut sectors = std::collections::BTreeMap::<_, Vec<_>>::new();

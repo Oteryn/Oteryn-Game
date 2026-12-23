@@ -329,7 +329,8 @@ fn scenario(
             let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let payload = encode_guild_war_intent(&accept).map_err(debug)?;
             let replay = owner.guild_war_wire(opponent, accepted_id, &payload).await;
-            drop(held);
+            // A dropped pass returns its holder later; the next step makes a single checkout.
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             assert!(
                 matches!(replay, crate::gameplay_transport::guild_intent::GuildReply::Unavailable),
                 "holder refusal must leave the committed war command available for replay"

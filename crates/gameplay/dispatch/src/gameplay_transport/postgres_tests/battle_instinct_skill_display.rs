@@ -1,14 +1,20 @@
 use super::cyclopedia_fixtures::support::exchange;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
-use crate::foundation::ChannelContentPin;
+use crate::foundation::{ChannelContentPin, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{
+    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+};
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::skill_display::{
     CAPABILITY_SKILL_DISPLAY_V1, COMMAND_TYPE_SKILL_DISPLAY_QUERY, SkillDisplay,
 };
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+};
+use tokio::io::AsyncWriteExt;
 
 #[test]
 fn battle_instinct_skill_display_preserves_fist_on_postgres() -> TestResult {
@@ -181,6 +187,20 @@ fn scenario() -> TestResult {
                 .ok_or("Battle Instinct census")?
         };
         assert!(battle.melee > 0 && battle.shielding > 0);
+        // A join's vitals observation re-reads the Wheel and clears effects that have no
+        // durable allocation, so read the boosted projection from the owner before any join.
+        let bytes = owner
+            .skill_display_page(admitted, 1)
+            .await
+            .ok_or("skill display page")?;
+        let display = SkillDisplay::decode(&bytes).ok_or("skill display")?;
+        let mut expected = display.loyalty_levels.map(u32::from);
+        for value in &mut expected[2..5] {
+            *value += battle.melee;
+        }
+        expected[6] += battle.shielding;
+        assert_eq!(display.current_levels, Some(expected));
+        // The wire query answers after that join, without the in-memory bonus.
         let (status, bytes) = exchange(
             &owner,
             &mut admitted,
@@ -190,13 +210,82 @@ fn scenario() -> TestResult {
         )
         .await?;
         assert_eq!(status, CommandStatus::Accepted);
-        let display = SkillDisplay::decode(&bytes).ok_or("skill display")?;
-        let mut expected = display.loyalty_levels.map(u32::from);
-        for value in &mut expected[2..5] {
-            *value += battle.melee;
-        }
-        expected[6] += battle.shielding;
-        assert_eq!(display.current_levels, Some(expected));
+        let joined = SkillDisplay::decode(&bytes).ok_or("joined skill display")?;
+        assert_eq!(
+            joined.current_levels,
+            Some(joined.loyalty_levels.map(u32::from))
+        );
+        // Reinstall the bonus once another join has finished: the wire query reports it too.
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let command_id = admitted.continuity.next_command_id;
+        let query = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: COMMAND_TYPE_SKILL_DISPLAY_QUERY,
+                payload: &[],
+            },
+        )
+        .map_err(debug)?;
+        let observed = &owner;
+        let driving = async move {
+            loop {
+                let frame = read_frame(&mut client).await?;
+                if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            {
+                let runtime = observed.runtime.lock().await;
+                let mut states = observed.states.spell_states.lock().await;
+                let state = states
+                    .get_mut(&runtime, deps.actor, admitted.game_session_id)
+                    .ok_or("current player spell state")?;
+                let mut effects =
+                    oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+                effects.active_unique_perks.insert("battle_instinct".into());
+                state.install_wheel_effects(effects);
+                let census = state
+                    .wheel_battle_instinct(&runtime, deps.actor, observed.owner_now().get())
+                    .ok_or("Battle Instinct census")?;
+                assert_eq!(
+                    (census.melee, census.shielding),
+                    (battle.melee, battle.shielding)
+                );
+            }
+            write_frame(&mut client, &query).await?;
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(
+                        (result.command_id, result.status),
+                        (command_id, CommandStatus::Accepted)
+                    );
+                    let boosted =
+                        SkillDisplay::decode(result.payload).ok_or("boosted skill display")?;
+                    assert_eq!(boosted.current_levels, Some(expected));
+                    break;
+                }
+            }
+            client.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (end, driven) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(
+                Box::pin(serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS)),
+                driving
+            )
+        })
+        .await?;
+        driven?;
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+            "{end:?}"
+        );
         eprintln!("BATTLE_INSTINCT_SKILL_DISPLAY POSTGRES_CASE_COMPLETED");
         drop(owner);
         drop(authority);

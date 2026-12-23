@@ -28,6 +28,10 @@ pub(super) async fn apply(
     let mut lane = TimedItemLane::live_from_row(revision, values, 0);
     match request.operation {
         TimedOperation::Use { elapsed_ms } => {
+            // Only the clock ends an item that has no charges to spend.
+            if values.charges().is_none() {
+                return Err(TimedWriteError::NotAStoreableChange);
+            }
             let live = lane.is_active();
             lane.advance(elapsed_ms);
             // A use whose elapsed time ran the clock out writes that expiry (§8);

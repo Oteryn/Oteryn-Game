@@ -151,8 +151,10 @@ async fn observe_until(
         return Err(ObservationError::Unavailable);
     }
     let read = async || {
+        // A periodic read that its window ends inside the fence read observed nothing yet:
+        // the last sent state stays and the next refresh reads again.
         if let Ok(mut reason) = unfinished.lock() {
-            *reason = None;
+            *reason = periodic.then_some(ObservationError::HolderBusy);
         }
         let mut failure = None;
         let observation = observe_once(
@@ -162,6 +164,7 @@ async fn observe_until(
             empty_outfit,
             &entities,
             periodic,
+            unfinished,
             &mut failure,
         )
         .await;
@@ -319,6 +322,10 @@ async fn observation_fence(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the last unresolved reason belongs to this observation"
+)]
 async fn observe_once(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     observer: ExactActorRef,
@@ -326,6 +333,7 @@ async fn observe_once(
     empty_outfit: bool,
     entities: &[wire::EntityRef],
     periodic: bool,
+    unfinished: &std::sync::Mutex<Option<ObservationError>>,
     failure: &mut Option<ReadFailure>,
 ) -> Option<Observation> {
     let (context, content) = note_none(admission.appearance_context(), "content")?;
@@ -334,6 +342,10 @@ async fn observe_once(
         failure,
         "fence",
     )?;
+    // From here a storage read that does not end in the window is a failure.
+    if let Ok(mut reason) = unfinished.lock() {
+        *reason = None;
+    }
     let own = read_state_result(
         house::read_state(admission, own_fence, content.earned_grant_keys()).await,
         failure,

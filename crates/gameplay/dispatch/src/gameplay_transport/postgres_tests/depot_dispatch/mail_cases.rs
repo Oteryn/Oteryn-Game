@@ -469,8 +469,9 @@ pub(super) async fn exercise(
     }
     // The mail owner admits one post per sender each second.
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
-    let parcel_command = if mode == Mode::MailPostCapacity {
-        post_parcel_and_observe_capacity(owner, admitted).await?
+    let (parcel_command, wire_post) = if mode == Mode::MailPostCapacity {
+        let (command_id, post) = post_parcel_and_observe_capacity(owner, admitted).await?;
+        (command_id, Some(post))
     } else {
         assert_eq!(
             owner
@@ -478,16 +479,27 @@ pub(super) async fn exercise(
                 .await,
             LoopMoveResult::Committed
         );
-        507
+        (507, None)
     };
     let stamped = (String::from("oteryn:item.tibia.i3504"), 1, 2);
     assert_eq!(state(pool, parcel).await?, stamped);
-    assert_eq!(
-        owner
-            .move_loop_item(actor, command(parcel_command), move_to(parcel, 8))
-            .await,
-        LoopMoveResult::Committed
-    );
+    // A command ID stays bound to its wire request: a Post sent over the wire replays as
+    // that Post, and a drag under the same ID is a replay conflict.
+    if let Some(post) = wire_post {
+        assert_eq!(
+            owner
+                .mail_command(actor, admitted, parcel_command, &post, None, None)
+                .await,
+            Some(MailOutcome::Posted)
+        );
+    } else {
+        assert_eq!(
+            owner
+                .move_loop_item(actor, command(parcel_command), move_to(parcel, 8))
+                .await,
+            LoopMoveResult::Committed
+        );
+    }
     assert_eq!(state(pool, parcel).await?, stamped);
     let parent: String = sqlx::query_scalar("SELECT parent_item_instance_id::text FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid")
         .bind(label.as_slice()).fetch_one(pool).await?;
@@ -1236,7 +1248,7 @@ async fn exercise_inbox_container(
 async fn post_parcel_and_observe_capacity(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
-) -> TestResult<u64> {
+) -> TestResult<(u64, Vec<u8>)> {
     use crate::gameplay_transport::{
         connection::serve_admitted,
         tcp_tls::{read_frame, write_frame},
@@ -1270,6 +1282,7 @@ async fn post_parcel_and_observe_capacity(
         serve_admitted(&mut server, admitted, owner, SCENARIO_LIVENESS).await;
         drop(server);
     };
+    let mut posted_wire = Vec::new();
     let driving = async {
         let mut parcel_handle = None;
         let mut mailbox_handle = None;
@@ -1315,6 +1328,7 @@ async fn post_parcel_and_observe_capacity(
             mailbox_handle: mailbox_handle.ok_or("wire mailbox handle")?,
         })
         .map_err(debug)?;
+        posted_wire.extend_from_slice(&post);
         let frame = encode_client_command(
             admitted.continuity.connection_generation,
             &ClientCommandValue {
@@ -1359,7 +1373,7 @@ async fn post_parcel_and_observe_capacity(
     })
     .await?;
     result?;
-    Ok(command_id)
+    Ok((command_id, posted_wire))
 }
 
 fn hex(item: [u8; 16]) -> String {

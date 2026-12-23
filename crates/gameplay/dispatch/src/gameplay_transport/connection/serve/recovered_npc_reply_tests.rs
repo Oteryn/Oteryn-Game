@@ -172,6 +172,7 @@ impl JoinPath {
                         require_session_binding: false,
                         deadline: Some(deadline),
                         repaired_io: None,
+                        liveness: &mut Liveness::new(REPLY_LIVENESS),
                     },
                 ))
                 .await

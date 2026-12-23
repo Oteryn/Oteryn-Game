@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::autowalk_fixtures::{read, send};
+use super::death_ml_loss_composed_fixtures::production_generation_with_pin;
 use super::fixture::{Harness, debug, id, join_two};
 use super::item_look_fixtures::seed_main_backpack;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::watch_use_fixtures::use_watch_then_logout;
 use super::{Dependencies, TestResult, prepare_current_session, track};
-use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::content::{
     NpcDataCatalogue, ProjectV2DefinitionRef, ProjectV2Family, ProjectV2ServiceOffer,
     ProjectV2ServiceOfferDirection, npc_catalogue_preproduction_limits,
@@ -66,7 +66,8 @@ async fn exercise(harness: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) = activated_with_loot_tables(world, None);
+    // The logout training write needs the Character root's content revision.
+    let (controller, pin) = production_generation_with_pin(world, "content-1")?;
     super::tutorial_vitals_fixture::publish_native_activation(harness, &pin).await?;
     let active = controller.active().ok_or("NPC content activation")?;
     let channel_pin = ChannelContentPin::from_activation(

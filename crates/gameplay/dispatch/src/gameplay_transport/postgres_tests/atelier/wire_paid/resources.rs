@@ -96,6 +96,69 @@ async fn read_unchanged(
     Ok(bytes)
 }
 
+async fn read_retries_busy_fence_unchanged(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expected: resource_wire::ResourceBalances,
+) -> TestResult {
+    use crate::gameplay_transport::atelier::AtelierWireReply;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use crate::gameplay_transport::logout::{
+        DURABILITY_RETRY_ATTEMPTS, DURABILITY_RETRY_BARRIER, DurabilityRetryAttempts, RetryBarrier,
+    };
+    use std::cell::Cell;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Notify;
+
+    let before = scope_footprint(h).await?;
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
+        .map_err(debug)?;
+    let barrier = RetryBarrier::default();
+    let attempts = Arc::new(DurabilityRetryAttempts {
+        second_attempt_started: Notify::new(),
+        attempts: AtomicUsize::new(0),
+    });
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        // The framed case below separately verifies mapping to Accepted. Call
+        // the same dispatched owner directly so admission cannot hit the holder first.
+        let query = DURABILITY_RETRY_BARRIER.scope(
+            ("atelier_resources_fence", Cell::new(Some(barrier.clone()))),
+            DURABILITY_RETRY_ATTEMPTS.scope(
+                ("atelier_resources_fence", attempts.clone()),
+                owner.atelier_command(
+                    admitted,
+                    resource_wire::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
+                    &[],
+                ),
+            ),
+        );
+        tokio::pin!(query);
+        tokio::select! {
+            _ = &mut query => return Err::<_, Box<dyn std::error::Error>>(
+                "resources ended before observing a busy fence checkout".into(),
+            ),
+            () = barrier.0.notified() => {}
+        }
+        drop(held);
+        barrier.1.notify_one();
+        Ok(query.await)
+    })
+    .await??;
+
+    assert_eq!(attempts.attempts.load(Ordering::SeqCst), 2);
+    let AtelierWireReply::Payload(bytes) = reply else {
+        return Err("resource fence did not recover to a snapshot".into());
+    };
+    assert_eq!(
+        resource_wire::decode_reply(&bytes).map_err(debug)?,
+        expected
+    );
+    assert_eq!(scope_footprint(h).await?, before);
+    Ok(())
+}
+
 async fn workshop_unchanged(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -400,6 +463,7 @@ pub(super) async fn check(
         basic_fragments: 100,
         supreme_fragments: 100,
     };
+    read_retries_busy_fence_unchanged(h, owner, *admitted, baseline).await?;
     read_unchanged(h, owner, admitted, baseline).await?;
     assert_eq!(
         workshop_unchanged(h, owner, admitted, None).await?.grades,

@@ -581,9 +581,14 @@ async fn check_outcome_after_pickup(
     death: &crate::durability::character_death::CommittedCharacterDeath,
 ) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
-    use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
+    use crate::durability::item_loop_move::ItemLoopContent as _;
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::item_transfer::{
+        ItemTransferDestination, ItemTransferOutcome, ItemTransferRequest, ItemWeightLookup as _,
+    };
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+    use crate::interaction_chest_use::entry_chest;
     use oteryn_protocol_oteryn::{
         CommandStatus,
         death_protection::{COMMAND_TYPE_DEATH_REPORT_QUERY, DeathReportReply},
@@ -608,29 +613,55 @@ async fn check_outcome_after_pickup(
         .active()
         .and_then(|active| active.native_gameplay())
         .ok_or("native item rules")?;
-    let permit = owner.optional_spell_lane_permit().await.ok_or("pickup lane")?;
-    // Commit the same fenced Ground-to-carried move used by command 9.
-    owner
+    // The death writer put the loss in the corpse. Take it out with the same
+    // fenced corpse-to-backpack TRANSFER that a corpse pickup command commits.
+    let weights = NativeItemWeights(native);
+    let facts = |key: &str| {
+        weights.loop_facts(&TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: "definition-r1".into(),
+        })
+    };
+    let fence = admitted.item_fence.ok_or("pickup fence")?;
+    let mut candidate = owner
         .root
-        .commit_item_loop_move(
+        .freeze_item_transfer(
+            owner.character,
+            owner.holder,
+            fence,
+            ItemTransferRequest {
+                command: CommandRef::new(
+                    admitted.game_session_id,
+                    CommandId::new(800).map_err(debug)?,
+                ),
+                source_item_instance_id: item,
+                weight_generation_digest: weights.generation_digest(),
+                destination: ItemTransferDestination::MainBackpack,
+                item: facts("oteryn:item.tibia.i3031").ok_or("lost item facts")?,
+                backpack: Some(facts("oteryn:item.tibia.i2854").ok_or("backpack facts")?),
+                content_revision: entry_chest::CONTENT_REVISION.to_owned(),
+                ruleset_revision: entry_chest::RULESET_REVISION.to_owned(),
+                sim_revision: entry_chest::SIM_REVISION.to_owned(),
+            },
+            &weights,
+        )
+        .await
+        .map_err(debug)?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("pickup lane")?;
+    let outcome = owner
+        .root
+        .commit_item_transfer(
             &permit,
             owner.character,
             owner.holder,
-            &admitted.item_fence.ok_or("pickup fence")?,
-            CommandRef::new(
-                admitted.game_session_id,
-                CommandId::new(800).map_err(debug)?,
-            ),
-            &NativeItemWeights(native),
-            LoopMoveRequest {
-                item,
-                count: None,
-                pickup_cell: Some(death.death_cell.spatial_position.clone()),
-                destination: LoopDestination::MainBackpack,
-            },
+            fence,
+            &mut candidate,
+            &weights,
         )
-        .await?
+        .await
         .map_err(debug)?;
+    assert!(matches!(outcome, ItemTransferOutcome::Committed(_)));
     drop(permit);
 
     let live_complete: bool = sqlx::query_scalar("SELECT game_player_death_items_complete($1)")

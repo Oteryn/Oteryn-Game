@@ -154,6 +154,8 @@ async fn exercise_trial(h: &Harness) -> TestResult {
     owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&bundle_room), Some(&bundle_room));
     owner.premium_coordinator = Some(&premium);
     let mut admitted = deps.admitted;
+    // The live loop refuses a session without a positioned first entry.
+    admitted.first_entry = super::FirstEntryOutcome::Positioned;
     owner.admit_premium(id(40), admitted.game_session_id);
     assert!(
         owner
@@ -407,6 +409,12 @@ async fn prepare_inventory(
         .await
         .map_err(debug)?;
     admitted.item_fence = Some(fence);
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(admitted).await;
     Ok(())
 }

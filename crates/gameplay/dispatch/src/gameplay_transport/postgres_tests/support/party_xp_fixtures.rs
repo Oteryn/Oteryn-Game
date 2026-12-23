@@ -375,9 +375,35 @@ async fn scenario(
         pin.clone(),
     )
     .map_err(debug)?;
-    native
-        .install_companion_policies(&mut runtime)
-        .map_err(debug)?;
+    if matches!(task_board_case, Case::CharmFatalHold) {
+        // Keep the rat ordinary: the hold outlasts a Forge population tick, and a Forge
+        // classification restores full health.
+        let policies = native
+            .policies()
+            .policies()
+            .iter()
+            .map(|policy| {
+                let mut policy = policy.as_ref().clone();
+                if policy.definition_key == "oteryn:creature.rat" {
+                    policy.forge_difficulty = None;
+                }
+                policy
+            })
+            .collect();
+        runtime
+            .install_companion_policies(
+                crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                    native.policies().source_digest(),
+                    policies,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+    } else {
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+    }
     if forge_boosted_exhausted {
         runtime.install_daily_boost(crate::content::daily_boost::DailyBoostSelection {
             reset_epoch: 1,
@@ -894,6 +920,17 @@ async fn scenario(
             .apply_owner_premium_transition(true, Some(u64::MAX))
             .map_err(debug)?;
     }
+    // A queued death takes its time from the scheduled-event clock. The Cake window is wall
+    // time, so this clock leaves the neutral epoch once the window row exists.
+    let _cake_clock = if cake_case {
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                .fetch_one(&h.pool)
+                .await?;
+        Some(test_clock::set(Schedule::default(), now))
+    } else {
+        None
+    };
     if let Some((rule, starts_at, _clock)) = &bewitched {
         let completed = i32::from(rule.rounds()) - i32::from(!bewitched_success);
         sqlx::query(

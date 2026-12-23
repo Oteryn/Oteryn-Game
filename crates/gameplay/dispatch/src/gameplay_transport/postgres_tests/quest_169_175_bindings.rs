@@ -191,6 +191,9 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18])
                 .map(|capabilities| admitted.continuity.selected_capabilities = capabilities)
                 .ok_or("NPC capabilities")?;
+            owner.runtime.lock().await
+                .initialize_first_entry_position(deps.actor)
+                .map_err(debug)?;
             owner.admit_progression_session(&mut admitted).await;
             let [fernlor_actor, lai_actor] = super::classic_quests_fixtures::install(
                 &owner, &admitted, [&fernlor.npc, &lai.npc],

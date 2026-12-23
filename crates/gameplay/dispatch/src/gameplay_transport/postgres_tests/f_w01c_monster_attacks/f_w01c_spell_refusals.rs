@@ -4,6 +4,7 @@ use super::super::srx3_native_source_cast_fixtures::drain_ready_monster_melee_at
 use super::super::{TestResult, prepare_current_session};
 use crate::foundation::{ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::monster_profile_cycle::with_native_ai_seed;
 use oteryn_gameplay_domain::domain::condition::{ConditionType, StatusKind};
 
 #[test]
@@ -111,11 +112,12 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
         set_drunk_immunity(&owner, player, session, true).await?;
     }
     let (start_health, _) = health(&owner, player, session).await?;
+    let seed = selecting_seed(monster, entry)?;
     let mut refused = None;
     for tick in 0..32 {
         let now = start + tick * 1_000_000;
         relocate_monster(&owner, monster, blocked_at).await?;
-        drain_ready_monster_melee_at(&owner, now).await?;
+        with_native_ai_seed(seed, drain_ready_monster_melee_at(&owner, now)).await?;
         let states = owner.states.spell_states.lock().await;
         let report = states
             .monster_melee
@@ -151,7 +153,7 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
         let now = start + tick * 1_000_000;
         relocate_monster(&owner, monster, open_at).await?;
         let (before, _) = health(&owner, player, session).await?;
-        drain_ready_monster_melee_at(&owner, now).await?;
+        with_native_ai_seed(seed, drain_ready_monster_melee_at(&owner, now)).await?;
         let changed = match case {
             SpellCase::BlockedArrow => {
                 let (after, _) = health(&owner, player, session).await?;
@@ -169,6 +171,42 @@ async fn run_spell_case(harness: &Harness, case: SpellCase) -> TestResult {
         }
     }
     Err("the same spell never affected an eligible player".into())
+}
+
+/// The default seed is the content digest, so each content change draws other thinks. Pick a
+/// seed whose real draws issue `entry` in both windows of the case, on odd and on even thinks
+/// (the spells roll every second think).
+fn selecting_seed(monster: ExactActorRef, entry: usize) -> TestResult<[u8; 32]> {
+    use crate::ai_think::{
+        ThinkOccurrence,
+        profile_schedule::{ScheduleList, decision_occurrence},
+    };
+    use oteryn_simulation_determinism::{GameplayDecisionRoot, deterministic_decision_u64};
+    // The drunkenness entry has the lowest chance of the tested spells.
+    const CHANCE_PPM: u64 = 100_000;
+    for candidate in 0..=u8::MAX {
+        let seed = [candidate; 32];
+        let root = GameplayDecisionRoot::from_bytes(seed);
+        let issues = |mut thinks: std::ops::Range<u64>, parity: u64| {
+            thinks.any(|sequence| {
+                sequence % 2 == parity
+                    && deterministic_decision_u64(
+                        &root,
+                        decision_occurrence(ThinkOccurrence {
+                            actor: monster,
+                            sequence,
+                        }),
+                        ScheduleList::Attack.purpose(),
+                        entry as u64,
+                    )
+                    .is_ok_and(|draw| draw % 1_000_000 < CHANCE_PPM)
+            })
+        };
+        if (0..2).all(|parity| issues(3..16, parity) && issues(17..30, parity)) {
+            return Ok(seed);
+        }
+    }
+    Err("no seed issues the tested spell in both windows".into())
 }
 
 async fn set_drunk_immunity(

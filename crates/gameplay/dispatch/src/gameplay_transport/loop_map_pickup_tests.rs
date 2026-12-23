@@ -273,6 +273,8 @@ fn scenario_after_mint(
         .lock()
         .map_err(|_| "map pickup test gate poisoned")?;
     run(async move |admin| {
+        // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+        oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
         let harness =
             Harness::create_with_admission_seed(admin, "map_pickup_dispatch", true, false).await?;
         if epoch != 0 {
@@ -804,7 +806,11 @@ fn scenario_after_mint(
                     }
                     let after = footprint(&harness.pool).await?;
                     assert_eq!(after[0], before[0]);
-                    assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
+                    // A refused holder charges nothing; a write that rolled back does.
+                    assert_eq!(
+                        after[1..3],
+                        [before[1] + 1, before[2] + i64::from(rollback)]
+                    );
                     assert_eq!(after[3..], before[3..]);
 
                     // A fresh projection and a different command must be able to take the source.
@@ -1346,7 +1352,7 @@ async fn refuse_ground_drop_checkout(
     sqlx::raw_sql(
         "CREATE FUNCTION wait_for_drop_checkout() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN PERFORM pg_advisory_xact_lock(8040); RETURN NEW; END $$;
-         CREATE TRIGGER wait_for_drop_checkout BEFORE UPDATE OF work_units_used
+         CREATE TRIGGER wait_for_drop_checkout BEFORE INSERT
          ON game_map_item_mint_reservations FOR EACH ROW EXECUTE FUNCTION wait_for_drop_checkout()",
     )
     .execute(&harness.pool)
@@ -1362,7 +1368,7 @@ async fn refuse_ground_drop_checkout(
     ));
     tokio::pin!(operation);
     tokio::select! {
-        result = &mut operation => return Err(format!("drop finished before the work charge: {result:?}").into()),
+        result = &mut operation => return Err(format!("drop finished before its reservation: {result:?}").into()),
         waiting = super::ground_move_interleaving::wait_for_drop_gate(&harness.pool, 8040) => waiting?,
     }
     assert!(matches!(

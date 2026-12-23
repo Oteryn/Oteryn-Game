@@ -154,6 +154,8 @@ pub(super) async fn exercise(
         }
     }
 
+    // The fountain USE is new input: wait for the world action clock of the ritual.
+    super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
     if full {
         assert_eq!(use_(admitted, 3, 1).await?, UseDisposition::Rejected);
     } else {
@@ -223,6 +225,7 @@ pub(super) async fn exercise(
     for (n, gem) in ritual.offerings.iter().enumerate() {
         offering(owner, fence.item_fence(), gem, u64::try_from(n)? + 11).await?;
     }
+    super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
     assert_eq!(
         use_(admitted, 4, 2).await?,
         UseDisposition::Rejected,

@@ -506,6 +506,30 @@ jobs:
           chmod 755 "$RUNNER_TEMP/pg-run"
           echo "PG_RUN=$RUNNER_TEMP/pg-run" >> "$GITHUB_ENV"
 
+      # The cluster lives only for this job, so it does not wait for the disk: checkpoint syncs of up
+      # to 13 s on hosted runners outlast the 2 s pass deadline. Molehill starts its cluster the same way.
+      - name: Turn off disk syncs of the PostgreSQL service container
+        if: runner.environment != 'self-hosted'
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          sql() { docker exec "$PG_CONTAINER" psql -U oteryn_test_admin -d postgres -v ON_ERROR_STOP=1 -tAc "$1"; }
+          for setting in fsync synchronous_commit full_page_writes; do
+            sql "ALTER SYSTEM SET $setting = off"
+          done
+          sql 'SELECT pg_reload_conf()'
+          # The reload is asynchronous: read the values back in new connections.
+          for _ in $(seq 20); do
+            values="$(sql "SELECT string_agg(setting, ',') FROM pg_settings WHERE name IN ('fsync', 'synchronous_commit', 'full_page_writes')")"
+            if [[ "$values" == 'off,off,off' ]]; then
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "PostgreSQL still waits for the disk: $values" >&2
+          exit 1
+
       # The binaries read repository files through the build job's compile-time workspace path. All
       # Molehill runners share one host, so each partition keeps a per-head checkout and runs its tests
       # in a private mount namespace where that checkout is bound at the build path. Partitions of

@@ -1704,9 +1704,10 @@ async fn equip_reef_helmet_and_dive(
             encode_step_intent(StepDirection::North),
         )
         .await?;
+        // The refused StepIn enters the vortex and returns to fromPosition in the same STEP.
         assert_eq!(
             decode_step_result(&reply).map_err(debug)?,
-            StepDisposition::Blocked
+            StepDisposition::Moved
         );
         Ok(())
     }

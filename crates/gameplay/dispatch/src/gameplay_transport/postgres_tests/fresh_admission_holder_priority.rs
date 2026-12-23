@@ -104,7 +104,14 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
             Box::pin(owner.admit(attempt)),
         )
         .await?;
-        assert!(matches!(result, Err(AdmissionRefusal::Unavailable)));
+        let Err(AdmissionRefusal::PostgresHolderUnavailable { waited }) = result else {
+            return Err(format!("a held holder must be the named refusal: {result:?}").into());
+        };
+        // The one Character read waited its whole recovery window for that holder.
+        assert!(
+            waited >= ROOT_RECOVERY_WINDOW && waited <= started.elapsed(),
+            "{waited:?}"
+        );
         assert!(
             started.elapsed()
                 >= ROOT_RECOVERY_WINDOW

@@ -22,6 +22,14 @@ fn entry_room_postgres_step_survives_peer_using_unrelated_door() -> TestResult {
             let deps = Dependencies::new()?;
             let owner = deps.owner(&h, &authority);
             let session = deps.admitted.game_session_id;
+            // STEP refreshes stored PvP locks under the actor's bound character lease.
+            let fence = super::current_fence(&owner, session).await?;
+            let lease = crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?;
             let peer_session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
             let peer = {
                 let mut runtime = owner.runtime.lock().await;
@@ -41,6 +49,9 @@ fn entry_room_postgres_step_survives_peer_using_unrelated_door() -> TestResult {
                 }
                 runtime
                     .initialize_first_entry_position(deps.actor)
+                    .map_err(debug)?;
+                runtime
+                    .bind_attacker_lease(deps.actor, session, lease)
                     .map_err(debug)?;
                 let from = runtime.read_actor_position(deps.actor).map_err(debug)?;
                 let mut to = from.position();

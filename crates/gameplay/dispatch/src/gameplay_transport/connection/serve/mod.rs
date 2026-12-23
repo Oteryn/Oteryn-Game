@@ -622,6 +622,7 @@ where
     let mut activity_input = None;
     let mut binding = SocketBinding::new(admitted);
     let mut handoff_effect_start = None;
+    let mut liveness = Liveness::new(policy);
     loop {
         crate::gameplay_transport::listener::transport_owner(admitted);
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
@@ -714,6 +715,7 @@ where
                 &mut admitted,
                 authority,
                 policy,
+                &mut liveness,
                 join_deadline,
             ))
             .await
@@ -734,6 +736,7 @@ where
         }) {
             // House services carry their own routing and view futures. Keep that
             // branch off the Channel connection's inline future, as for autowalk.
+            let source_generation = admitted.continuity.connection_generation;
             admitted = match house_transfer::start(
                 stream,
                 admitted,
@@ -746,6 +749,7 @@ where
                     require_session_binding: binding.observe(admitted),
                     deadline: join_deadline.take(),
                     repaired_io: repaired_io.take(),
+                    liveness: &mut liveness,
                 },
             )
             .await
@@ -753,6 +757,7 @@ where
                 Ok(next) => next,
                 Err(end) => return *end,
             };
+            liveness = liveness.handed_off(source_generation);
             // The House exit is a new destination bootstrap on the same socket.
             join_deadline =
                 Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
@@ -785,6 +790,7 @@ where
         .await
             != Some(true)
         {
+            operator_event("event=join_preparation_refused cause=jail_reconcile");
             return join_unavailable_by(stream, admitted, generation, join_deadline).await;
         }
         record_join_progress("baseline", admitted.first_entry);
@@ -831,9 +837,9 @@ where
                 return end.finish_with_phase(admitted, Some("prepare"));
             }
         };
-        if let Some((frames, liveness, cadence)) = repaired_io {
+        session.liveness = liveness;
+        if let Some((frames, cadence)) = repaired_io {
             session.frames = frames;
-            session.liveness = liveness;
             session.cadence = cadence;
         }
         if let Some((frames, expected)) = activity_input.take() {
@@ -886,6 +892,7 @@ where
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
                     ));
+                    liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
                     integrity = std::mem::take(&mut session.integrity);
                     break;
@@ -955,6 +962,7 @@ where
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
                     ));
+                    liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
                     integrity = std::mem::take(&mut session.integrity);
                     break;
@@ -1003,6 +1011,7 @@ where
                             std::mem::take(&mut session.frames),
                             session.activity_ack.take(),
                         ));
+                        liveness = session.liveness.handed_off(session.generation);
                         admitted = next;
                         integrity = std::mem::take(&mut session.integrity);
                         break;
@@ -1058,6 +1067,7 @@ where
             .await
             {
                 if let ServeEnd::Transferred(next) = end {
+                    liveness = session.liveness.handed_off(session.generation);
                     activity_input = Some((
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
@@ -1205,20 +1215,22 @@ pub(in crate::gameplay_transport) async fn regression_item_use_with_busy_holder(
     .await
     .map_err(|_| "receive readmitted item USE")?
     .ok_or("missing readmitted item USE")?;
+    let definition = session
+        .item_view
+        .as_ref()
+        .and_then(|view| view.projected_definition(item))
+        .or_else(|| {
+            session
+                .container_views
+                .as_ref()
+                .and_then(|views| views.projected_definition(item))
+        })
+        .ok_or("projected item definition")?;
     let held = authority.root.issue_ready_semantic_pass().await?;
-    let special = authority.use_drome_cube(
-        actor,
-        UseCommand {
-            game_session_id: session.admitted.game_session_id,
-            command_id: session.commands.next_command_id(),
-            item_fence: session.admitted.item_fence,
-        },
-        intent,
-        Some(item),
-    );
-    let decision = tokio::time::timeout(std::time::Duration::from_secs(5), special).await?;
+    // The same check as ordinary USE routing, which skips the Drome owner for a
+    // projected plain item.
     assert!(
-        matches!(decision, Ok(None)),
+        !authority.drome_use_candidate(definition).await,
         "the plain item must bypass the Drome probes while the holder is busy"
     );
     let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
@@ -1411,6 +1423,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
     tokio::time::pause();
     let started = Instant::now();
     session.serene = Some(interval_at(started + SERENE_EVALUATION, SERENE_EVALUATION));
+    let passed = tokio::sync::Notify::new();
     let mut refresh = std::pin::pin!(async {
         loop {
             let Some(cadence) = session.serene.as_mut() else {
@@ -1423,6 +1436,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
             {
                 return Err("refresh vitals");
             }
+            passed.notify_one();
         }
     });
     let mut mana = paid_mana;
@@ -1434,13 +1448,20 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
             .store(second * 1_000_000 + 1, Ordering::Relaxed);
         // Sample just after each scheduled tick to allow for timer rounding.
         let sample = SERENE_EVALUATION * second as u32 + std::time::Duration::from_millis(1);
-        advance(sample - started.elapsed()).await;
-        let completed =
-            std::future::poll_fn(|cx| std::task::Poll::Ready(refresh.as_mut().poll(cx))).await;
-        if let std::task::Poll::Ready(result) = completed {
-            result?;
-            return Err("vitals refresh loop ended".into());
+        advance(sample.saturating_sub(started.elapsed())).await;
+        let sampled = started.elapsed();
+        // The pass makes PostgreSQL round trips (I10a splash expiry), so it runs on the
+        // live clock: a paused clock skips to their deadlines while they are in flight.
+        tokio::time::resume();
+        tokio::select! {
+            biased;
+            result = &mut refresh => {
+                result?;
+                return Err("vitals refresh loop ended".into());
+            }
+            () = passed.notified() => {}
         }
+        tokio::time::pause();
         while let Some(size) = tokio::select! {
             biased;
             size = client.read_u32() => Some(size?),
@@ -1458,7 +1479,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
                             .map_err(|_| "decode published vitals")?
                             .mana;
                     if current > mana {
-                        published.push(started.elapsed());
+                        published.push(sampled);
                         mana = current;
                     }
                 }

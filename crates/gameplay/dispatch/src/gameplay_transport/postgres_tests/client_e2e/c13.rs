@@ -43,7 +43,7 @@ pub(super) async fn exercise(
             );
             support::wait_for(&mut client, |client| creatures(client) == Some(count + 1)).await?;
         } else {
-            assert_eq!(feedback.text(), Some("Spells unavailable"));
+            assert_eq!(feedback.text(), Some("Level too low"));
             assert_eq!(client.actor_vitals(), Some(&before));
             assert_eq!(creatures(&client), Some(count));
         }

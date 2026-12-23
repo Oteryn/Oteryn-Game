@@ -404,7 +404,9 @@ async fn assert_assignment_rejected(
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_quick_loot_receipts")
         .fetch_one(scenario.pool)
         .await?;
-    assert_eq!(receipts, 1);
+    // The accepted assignment and both destination reviews record a receipt; the refused
+    // command records none.
+    assert_eq!(receipts, 3);
     Ok(())
 }
 

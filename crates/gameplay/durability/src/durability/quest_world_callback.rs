@@ -1448,7 +1448,7 @@ async fn consume_inputs(
                      SELECT transaction_id FROM game_item_fluid_splashes \
                      WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
                      AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
-                     AND octet_length(placement)=40 AND fluid_subtype=$4 \
+                     AND octet_length(placement)=40 AND splash_item_id=2886 AND fluid_subtype=$4 \
                      AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
                      AND expires_at>clock_timestamp()",
                 )

@@ -11,10 +11,11 @@
         "9ad8f0f7619b12fd88a12b9267f4b5a656d78cb4856507e14c48226dd2187d6c",
         "bf49c963b23509910fc4225623acd4ce058eb9776437278aa2805f496d67cb3e",
         "50f5dd225af00ec969afbfd221096c8f0b94b44f70252afbf9075f387bd8ee5d",
-        "93073b3c17f71ea179535ab32cb44a272fc20a5bb89d46d5f6755943a728c6d0"
+        "93073b3c17f71ea179535ab32cb44a272fc20a5bb89d46d5f6755943a728c6d0",
+        "0d8d06f2690ad86eee196ab8dd675ca17391d0d68ac5d3f5793157c2cc69a9da"
       ],
       "published": "e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620",
-      "note": "7b refreshed the canonical definition shards in unchanged World and death plans. q115 train 1: only the death- and World-plan keys differ from origin/staging. q115 train 2: only the death- and World-plan keys differ from origin/staging. q115 train 3 merge: only transition keys differ from origin/staging."
+      "note": "7b refreshed the canonical definition shards in unchanged World and death plans. q115 train 1: only the death- and World-plan keys differ from origin/staging. q115 train 2: only the death- and World-plan keys differ from origin/staging. q115 train 3 merge: only transition keys differ from origin/staging. CONTENT-REPAIR-1: republished placement regions change only the digests that the death plans cite. Measured against staging e6ec9e1964."
     },
     {
       "kind": "citation_refresh",
@@ -89,10 +90,11 @@
         "000531ecb7b5b406f4bed2de2262f8d42a785061401ed1ab05931f0e8e53d8d2",
         "4314663038632105b2b8a5d4030131e877a2b42c8b605f1e2283e71fc2a919a1",
         "5421119d282b056665c0ef7254234abcaf904ddf5d88c16b1fbc27d7581abcda",
-        "071e6bce11d7e95a49941d17d19face20d061449936f79d30f08b71bef507cb0"
+        "071e6bce11d7e95a49941d17d19face20d061449936f79d30f08b71bef507cb0",
+        "19a440c46543638df00944a4eb80eb2c6785022b91d5458837bc148f6b023962"
       ],
       "published": "d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
-      "note": "q115 train 1: only the death- and World-plan keys differ from origin/staging. q115 train 2: only the death-plan keys differ from origin/staging. q115 train 3 merge: only transition keys differ from origin/staging."
+      "note": "q115 train 1: only the death- and World-plan keys differ from origin/staging. q115 train 2: only the death-plan keys differ from origin/staging. q115 train 3 merge: only transition keys differ from origin/staging. CONTENT-REPAIR-1: republished placement regions change only the digests that the death plans cite. Measured against staging e6ec9e1964."
     },
     {
       "kind": "citation_refresh",
@@ -768,6 +770,15 @@
         "c8ac6eaaef72b6a2fc35ac7e384dbdb7596b3d7caf73f9a35912133fe57757ea"
       ],
       "published": "0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"
+    },
+    {
+      "kind": "citation_refresh",
+      "quest": "oteryn:quest.grimvale_quest",
+      "refreshed": [
+        "c6a9b2236825786d586d13268542d2a996d774a72b7bce27406fbec1e77fb8fe"
+      ],
+      "published": "a0c4905807edd2e05a53a4c0b8df9cf95a29998f8019c55ac861477612c12787",
+      "note": "CONTENT-REPAIR-1: republished placement regions change only the digests that the death plans cite. Measured against staging e6ec9e1964."
     },
     {
       "kind": "gameplay",

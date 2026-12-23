@@ -39,6 +39,7 @@ const UPPER_NORTH: Position = at(33871, 32680, -14);
 const LOWER_NORTH: Position = at(33871, 32683, -15);
 const MINER: &str = "oteryn:creature.moonstone_miner";
 const CRYSTAL: &str = "oteryn:item.tibia.i54267";
+const SCRAPS: &str = "oteryn:item.tibia.i54640";
 
 const fn at(x: u16, y: u16, floor: i8) -> Position {
     Position { x, y, floor }
@@ -52,6 +53,50 @@ pub(super) fn world(
         START,
         &[LOBBY, LOWER_SOUTH, UPPER_SOUTH, LOWER_NORTH, UPPER_NORTH],
     )
+}
+
+/// Production content with only Mimar's scrap roll made certain, so the
+/// difficulty gate is always exercised on the native kill.
+pub(super) fn generation(
+    world: crate::foundation::WorldId,
+) -> TestResult<(
+    crate::content::ContentActivationController,
+    crate::content::NativeEntryContentPin,
+)> {
+    use sha2::{Digest, Sha256};
+    let mut input =
+        super::death_ml_loss_composed_fixtures::production_input_with_source("content-1", None)?;
+    let section = input
+        .loot_tables
+        .as_mut()
+        .ok_or("production loot section")?;
+    let mut loot: serde_json::Value = serde_json::from_slice(&section.bytes)?;
+    let identity = loot["creature_loot"]
+        .as_array()
+        .ok_or("creature loot")?
+        .iter()
+        .find(|row| row["creature"]["key"] == MIMAR)
+        .ok_or("Mimar loot binding")?["loot"]
+        .clone();
+    let entry = loot["tables"]
+        .as_array_mut()
+        .ok_or("loot tables")?
+        .iter_mut()
+        .find(|table| table["identity"] == identity)
+        .and_then(|table| table["entries"].as_array_mut())
+        .and_then(|entries| {
+            entries
+                .iter_mut()
+                .find(|entry| entry["item"]["key"] == SCRAPS)
+        })
+        .ok_or("Mimar scrap roll")?;
+    entry["probability_ppm"] = 1_000_000.into();
+    section.bytes = serde_json::to_vec(&loot)?;
+    section.sha256 = Sha256::digest(&section.bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    crate::content::native_gameplay::test_support::try_activate_input(world, &input).map_err(debug)
 }
 
 async fn step_to(
@@ -512,5 +557,32 @@ pub(super) async fn exercise(
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(finished, 7);
+    // The open-world fight selects no difficulty: the scrap roll is frozen in
+    // the settlement, but below difficulty five nothing is granted.
+    let intent: Vec<u8> = sqlx::query_scalar("SELECT intent FROM game_boss_reward_deaths")
+        .fetch_one(&h.pool)
+        .await?;
+    let intent: serde_json::Value = serde_json::from_slice(&intent)?;
+    assert!(
+        intent["boss"]
+            .as_str()
+            .is_some_and(|boss| boss.ends_with("mimar_haffar"))
+    );
+    assert!(
+        intent["participants"]
+            .as_array()
+            .ok_or("Mimar reward chests")?
+            .iter()
+            .flat_map(|chest| chest["items"].as_array().into_iter().flatten())
+            .any(|item| item["key"] == SCRAPS),
+        "the certain scrap roll reached the settlement"
+    );
+    let granted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_boss_reward_items WHERE definition_production_key=$1",
+    )
+    .bind(SCRAPS)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(granted, 0, "Mimar scraps require difficulty five");
     Ok(())
 }

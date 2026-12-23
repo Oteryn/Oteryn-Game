@@ -83,6 +83,11 @@ pub(super) async fn exercise(
             .await
         }
         "q6-stealth-ring" => {
+            // The coffin floor admits only a character that entered the pyramid at its top.
+            relocate(owner, admitted, p(33313, 32281, 7)).await?;
+            step(owner, admitted, StepDirection::West).await?;
+            assert_eq!(at(owner, admitted).await?, p(33312, 32282, 8));
+            relocate(owner, admitted, p(33308, 32283, 12)).await?;
             // The pyramid stairs climb from the lower floor into the coffin chamber.
             for (at_coffin, claim_key, item) in [
                 (

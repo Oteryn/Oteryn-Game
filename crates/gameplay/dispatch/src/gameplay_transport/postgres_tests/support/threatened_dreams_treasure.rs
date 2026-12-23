@@ -87,7 +87,7 @@ pub(super) async fn earn_map_fragments(
     h: &Harness,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     [tree, stone]: [oteryn_protocol_oteryn::world_spatial_entities::EntityRef; 2],
-) -> TestResult {
+) -> TestResult<(Vec<String>, i64)> {
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
     assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
@@ -96,12 +96,14 @@ pub(super) async fn earn_map_fragments(
     assert!(premature.iter().all(|line| !line.contains("Take my part")));
     assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
     assert_eq!(quantity(h, MAP_PARTS[1]).await?, 0, "the story topic was never offered");
-    let offer = talk(owner, admitted, tree, 2221, "map").await?;
-    assert!(offer.iter().any(|line| line.contains("bedtime story")), "{offer:?}");
+    let map_offer = talk(owner, admitted, tree, 2221, "map").await?;
+    // data-global/npc/tired_tree.lua:66, the Tired Tree's own words.
+    assert!(map_offer.iter().any(|line| line.contains("we are so tired")), "{map_offer:?}");
     assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 0);
     let accepted = talk(owner, admitted, tree, 2222, "yes").await?;
     assert!(accepted.iter().any(|line| line.contains("dryads")), "{accepted:?}");
-    assert_eq!(progress(owner, admitted, authority, TREE_TRACK).await?, 1);
+    let tree_accepted = progress(owner, admitted, authority, TREE_TRACK).await?;
+    assert_eq!(tree_accepted, 1);
     talk(owner, admitted, tree, 2223, "mission").await?;
     let ready = talk(owner, admitted, tree, 2224, "yes").await?;
     assert!(ready.iter().any(|line| line.contains("listening")), "{ready:?}");
@@ -204,7 +206,8 @@ pub(super) async fn earn_map_fragments(
         UseDisposition::Committed
     );
     assert_eq!(quantity(h, MAP_PARTS[3]).await?, 1);
-    relocate(owner, actor, session, west(MOSAIC)).await
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    Ok((map_offer, tree_accepted))
 }
 
 pub(super) async fn deliver_tooth_fairy_presents(

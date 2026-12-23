@@ -4,7 +4,9 @@ use super::house_transfer_fixtures::{
     prepare_owned_session, prepare_transfer_scene,
 };
 use super::*;
+use crate::durability::CheckoutOutcome;
 use crate::foundation::{CarrierError, LocalPosition, MovementLocalPosition};
+use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::house_transfer::{HOUSE_CHECKOUT_BARRIER, HouseCheckoutBarrier};
 use std::future::{Future, poll_fn};
@@ -14,15 +16,29 @@ use std::task::Poll;
 
 #[test]
 fn house_exit_reserves_its_channel_tile_across_the_handoff() -> TestResult {
-    scenario(false)
+    scenario(Race::ChannelTile)
 }
 
 #[test]
 fn house_handoff_publishes_both_clocks_in_the_custody_turn() -> TestResult {
-    scenario(true)
+    scenario(Race::Clocks)
 }
 
-fn scenario(check_clocks: bool) -> TestResult {
+/// The entry is durable before its views are carried. A holder that is busy for every one of
+/// those later passes used to end the connection of a character that already moved.
+#[test]
+fn house_entry_waits_for_a_busy_holder_after_its_commit() -> TestResult {
+    scenario(Race::BusyEntry)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Race {
+    ChannelTile,
+    Clocks,
+    BusyEntry,
+}
+
+fn scenario(race: Race) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-handoff-publication", move || {
         run(async |admin| {
             let h = Harness::create_with_admission_seed(
@@ -32,14 +48,14 @@ fn scenario(check_clocks: bool) -> TestResult {
                 false,
             )
             .await?;
-            let result = exercise(&h, check_clocks).await;
+            let result = exercise(&h, race).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
+async fn exercise(h: &Harness, race: Race) -> TestResult {
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -57,6 +73,9 @@ async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
     let mut body = vec![8, 1, 18, HOUSE.len() as u8];
     body.extend_from_slice(HOUSE.as_bytes());
+    if race == Race::BusyEntry {
+        return busy_entry(h, &owner, source, &body).await;
+    }
     let (inside, reply) = tokio::time::timeout(
         Duration::from_secs(8),
         owner.house_transfer(source, source.continuity.next_command_id, &body),
@@ -75,7 +94,7 @@ async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
     body[1] = 2;
 
     let barrier = Arc::new(HouseCheckoutBarrier {
-        publication: check_clocks.then(Default::default),
+        publication: (race == Race::Clocks).then(Default::default),
         ..Default::default()
     });
     let mut transfer = std::pin::pin!(HOUSE_CHECKOUT_BARRIER.scope(
@@ -203,6 +222,70 @@ async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
         assert_eq!(outside.runtime_actor, Some(actor));
         assert_eq!(runtime.read_actor_position(other).map_err(debug)?, from);
     }
+    Ok(())
+}
+
+async fn busy_entry(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    source: AdmittedSession,
+    body: &[u8],
+) -> TestResult {
+    let barrier = Arc::new(HouseCheckoutBarrier {
+        publication: Some(Default::default()),
+        ..Default::default()
+    });
+    let waiting = Arc::new(tokio::sync::Notify::new());
+    let mut transfer = std::pin::pin!(HOLDER_TICKET_REGISTERED.scope(
+        waiting.clone(),
+        HOUSE_CHECKOUT_BARRIER.scope(
+            barrier.clone(),
+            owner.house_transfer(source, source.continuity.next_command_id, body),
+        ),
+    ));
+    wait_for(transfer.as_mut(), &barrier.ready).await?;
+    barrier.attempt.notify_one();
+    let (committed, publish) = barrier.publication.as_ref().ok_or("publication")?;
+    wait_for(transfer.as_mut(), committed).await?;
+
+    // Take the holder again whenever it is free and return it once the entry waits for it.
+    let refusals = std::cell::Cell::new(0_u32);
+    let contend = async {
+        let mut published = false;
+        loop {
+            let mut held = loop {
+                match h.root.checkout_ready().checkout_outcome() {
+                    CheckoutOutcome::Acquired(held) => break held,
+                    CheckoutOutcome::Busy(_) => tokio::task::yield_now().await,
+                    CheckoutOutcome::Failed(error) => return TestResult::<()>::Err(error.into()),
+                }
+            };
+            if !std::mem::replace(&mut published, true) {
+                publish.notify_one();
+            }
+            waiting.notified().await;
+            refusals.set(refusals.get() + 1);
+            held.return_to_pool_observed_until(
+                std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+            )
+            .await;
+        }
+    };
+    let (inside, reply) = tokio::select! {
+        entered = tokio::time::timeout(Duration::from_secs(8), transfer) => entered?,
+        ended = contend => return Err(format!("holder fixture ended: {ended:?}").into()),
+    }
+    .into_result()
+    .map_err(|_| "the committed House entry lost its result")?;
+    let inside = inside.ok_or_else(|| format!("House entry refused: {reply:?}"))?;
+    assert!(refusals.get() > 0, "the entry never met the busy holder");
+    let actor = inside.runtime_actor.ok_or("resident")?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, inside.game_session_id)
+        .map_err(debug)?;
     Ok(())
 }
 

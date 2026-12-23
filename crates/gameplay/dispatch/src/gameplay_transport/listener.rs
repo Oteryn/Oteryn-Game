@@ -661,12 +661,17 @@ where
             Err(end) => (end, false),
             Ok(admitted) => match first(
                 async {
+                    // Admission bounded its own waits. Preparing the held session is the next
+                    // step and gets its own window, as a House exit does: a slow but successful
+                    // admission must not leave it none for its first busy holder.
+                    let bootstrap_deadline =
+                        tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
                     let serving = Box::pin(connection::serve_admitted_by(
                         &mut stream,
                         admitted,
                         authority,
                         IDLE_LIVENESS,
-                        Some(join_deadline),
+                        Some(bootstrap_deadline),
                     ));
                     match trace {
                         Some(trace)

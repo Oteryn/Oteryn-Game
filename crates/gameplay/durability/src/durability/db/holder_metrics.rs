@@ -38,8 +38,7 @@ pub(super) enum Refusal {
 }
 
 pub(super) struct Hold {
-    /// `None` measures a pass for its ledger only and stays out of the tag report.
-    tag: Option<Tag>,
+    tag: Tag,
     checkout: Duration,
     profile: Arc<PgQueryProfile>,
     other_await: Duration,
@@ -49,14 +48,6 @@ pub(super) struct Hold {
 
 impl Hold {
     pub(super) fn new(tag: Tag, checkout: Duration) -> Self {
-        Self::measuring(Some(tag), checkout)
-    }
-
-    pub(super) fn for_ledger() -> Self {
-        Self::measuring(None, Duration::ZERO)
-    }
-
-    fn measuring(tag: Option<Tag>, checkout: Duration) -> Self {
         Self {
             tag,
             checkout,
@@ -65,11 +56,6 @@ impl Hold {
             return_time: Duration::ZERO,
             dispatch: Duration::ZERO,
         }
-    }
-
-    /// Statements issued so far and the time spent in them.
-    pub(super) fn sql_totals(&self) -> (u64, Duration) {
-        self.profile.totals()
     }
 
     pub(super) async fn observe<T>(&mut self, future: impl Future<Output = T>) -> T {
@@ -250,11 +236,8 @@ pub(super) fn refused(tag: Tag, elapsed: Duration, refusal: Refusal) {
 }
 
 pub(super) fn released(hold: &Hold, elapsed: Duration) {
-    let Some(tag) = hold.tag else {
-        return;
-    };
-    let (statements, sql) = hold.sql_totals();
-    update(tag, |usage| {
+    let (statements, sql) = hold.profile.totals();
+    update(hold.tag, |usage| {
         usage.passes += 1;
         usage.checkout += hold.checkout;
         usage.held += elapsed;

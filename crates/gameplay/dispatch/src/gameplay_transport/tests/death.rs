@@ -303,3 +303,16 @@ fn identifiers_are_fresh_uuid_v7_and_nonzero_transport() {
         GameSessionId::decode(&CHARACTER),
     );
 }
+
+/// A refused arrival leaves the entry unplayable, so training gets one attempt and the join
+/// window is not spent on repeats that cannot change the answer.
+#[test]
+fn a_refused_arrival_does_not_repeat_training() {
+    assert!(!retries_training_after(respawned_first_entry(
+        FirstEntryOutcome::Positioned,
+        false
+    )));
+    for entry in [FirstEntryOutcome::Positioned, FirstEntryOutcome::Reconciled] {
+        assert!(retries_training_after(respawned_first_entry(entry, true)));
+    }
+}

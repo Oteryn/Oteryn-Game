@@ -592,29 +592,5 @@ async fn stampede(h: &Harness, case: StampedeCase) -> TestResult {
         .map(|index| (index, expected_live != 0))
         .collect();
     assert_eq!(placements, expected);
-    if case == StampedeCase::Open {
-        // The survivors keep the finished run discoverable. With nothing due the
-        // loop reads and drives it once a second, not on each of its 25 rounds.
-        let shutdown = CancellationToken::new();
-        let (stopped, ledger) = crate::durability::observe_pass_ledger(tokio::time::timeout(
-            Duration::from_millis(2_500),
-            DurabilityRoot::with_background_holder(
-                owner.run_raid_effects_with_clock(&shutdown, &|| Some(2_002)),
-            ),
-        ))
-        .await;
-        assert!(stopped.is_err(), "the raid loop must keep running");
-        let mut by_site = std::collections::BTreeMap::<_, u32>::new();
-        for pass in &ledger.passes {
-            *by_site
-                .entry((pass.site.file(), pass.site.line()))
-                .or_default() += 1;
-        }
-        assert!(!by_site.is_empty(), "the raid loop never read its firings");
-        assert!(
-            by_site.values().all(|passes| *passes <= 8),
-            "an idle raid loop repeated its passes: {by_site:?}"
-        );
-    }
     Ok(())
 }

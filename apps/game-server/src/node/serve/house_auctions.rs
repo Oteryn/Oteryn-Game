@@ -1,4 +1,7 @@
-use super::{public_house_catalogue::AuctionProperty, *};
+use super::{
+    public_house_catalogue::{AuctionProperty, HouseCatalogue},
+    *,
+};
 use crate::durability::house_ownership::{HouseAuctionCatalogue, HouseAuctionProperty};
 
 pub(super) struct HouseAuctions<'a, 'f, 's> {
@@ -15,17 +18,13 @@ fn listing_qualification_due(round: u32) -> bool {
 }
 
 impl HouseAuctions<'_, '_, '_> {
-    pub(super) async fn run(
-        self,
-        bundle: &crate::map::boot::BundleWorld,
-        stop: &CancellationToken,
-    ) {
-        DurabilityRoot::with_background_holder(self.run_loop(bundle, stop)).await;
+    pub(super) async fn run(self, houses: &HouseCatalogue, stop: &CancellationToken) {
+        DurabilityRoot::with_background_holder(self.run_loop(houses, stop)).await;
     }
 
-    async fn run_loop(self, bundle: &crate::map::boot::BundleWorld, stop: &CancellationToken) {
-        let mut pending: Vec<_> = match super::public_house_catalogue::auction_properties(bundle) {
-            Ok(properties) => properties.collect(),
+    async fn run_loop(self, houses: &HouseCatalogue, stop: &CancellationToken) {
+        let mut pending = match houses.auctions() {
+            Ok(properties) => properties,
             Err(()) => {
                 event("event=house_auction_catalogue action=qualification_failed");
                 return;

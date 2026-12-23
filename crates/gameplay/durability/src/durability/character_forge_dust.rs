@@ -487,8 +487,8 @@ use super::character_forge_dust_audit::{
     self as dust_audit, DUST_LIMIT_RULESET_REVISION, OneForgeDustBalanceV1, OneItemForgeDustLimitV1,
 };
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
-    lock_admission_relations,
+    FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
+    commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_mint_audit::{self as mint_audit, SelectedType2Tuple};
 use super::item_transfer::{CurrentCharacterItemFence, character_item_fence_is_current, scope_of};
@@ -777,15 +777,17 @@ impl DurabilityRoot {
     /// Charge bounded retry work before a mutation attempt. Known terminal receipts cost no
     /// further work and remain replayable after the budget is exhausted. Reconciliation is a
     /// bounded read, so an ambiguous final attempt can always be resolved.
+    /// The holder stays checked out for the one pass the unit pays for, so a queued
+    /// waiter cannot take it in between and leave the unit spent on nothing.
     async fn charge_forge_dust_limit_attempt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         frozen: FrozenDustLimit,
-    ) -> LimitResult<()> {
+    ) -> LimitResult<FinalSemanticPass> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.try_issue_semantic_pass()?.run_then_keep(&mut (), move |holder, deadline, _| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -802,7 +804,7 @@ impl DurabilityRoot {
                 commit_semantic_transaction(tx, deadline).await?;
                 Ok(Ok(()))
             })
-        }).await?
+        }).await?.map(|((), pass)| pass)
     }
 
     pub async fn commit_forge_dust_limit(
@@ -816,11 +818,12 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
-        self.charge_forge_dust_limit_attempt(authority, candidate.frozen.clone())
+        let pass = self
+            .charge_forge_dust_limit_attempt(authority, candidate.frozen.clone())
             .await?;
         let frozen = candidate.frozen.clone();
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        pass.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;

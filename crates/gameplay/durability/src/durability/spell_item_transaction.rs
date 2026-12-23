@@ -4554,6 +4554,51 @@ pub async fn creature_ground_scope_empty_in_transaction(
         .await?)
 }
 
+/// Field positions of the whole scope in one read, by the same rules as
+/// [`read_creature_field_positions_in_transaction`]. `None` when the scope holds more
+/// than `visit_rows` ground items, or an opaque placement; the caller then
+/// asks for its exact cells.
+pub async fn read_creature_field_scope_positions_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    field_keys: &[&str],
+    visit_rows: i64,
+) -> Result<Option<Vec<Vec<u8>>>> {
+    check_scope_transaction(tx, authority).await?;
+    let (scope_kind, channel, instance) =
+        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    let scope_id = channel
+        .or(instance)
+        .ok_or(SpellItemError::Rejected("creature field scope"))?;
+    let (exact_cells, positions) = sqlx::query_as::<_, (bool, Vec<Vec<u8>>)>(
+        "WITH stack AS MATERIALIZED (
+            (SELECT g.item_instance_id,g.spatial_position FROM game_item_ground_locations g
+             WHERE $2=1 AND g.scope_kind=1 AND g.world_id=encode($1,'hex')::uuid
+               AND g.channel_id=encode($3,'hex')::uuid LIMIT $5+1)
+            UNION ALL
+            (SELECT g.item_instance_id,g.spatial_position FROM game_item_ground_locations g
+             WHERE $2=2 AND g.scope_kind=2 AND g.world_id=encode($1,'hex')::uuid
+               AND g.instance_id=encode($3,'hex')::uuid LIMIT $5+1)
+         )
+         SELECT (SELECT count(*)>$5 OR COALESCE(bool_or(octet_length(spatial_position)<>10),false)
+                 FROM stack),
+                ARRAY(SELECT stack.spatial_position FROM stack
+                      LEFT JOIN game_item_instances i
+                        ON i.item_instance_id=stack.item_instance_id AND i.lifecycle=1
+                       AND i.definition_production_key=ANY($4::text[])
+                      GROUP BY stack.spatial_position
+                      HAVING count(*)>=501 OR count(i.item_instance_id)>0)",
+    )
+    .bind(authority.world.as_slice())
+    .bind(scope_kind)
+    .bind(scope_id.as_slice())
+    .bind(field_keys)
+    .bind(visit_rows)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok((!exact_cells).then_some(positions))
+}
+
 /// Candidate positions only. The locked tile reader still qualifies the full
 /// definition, ordering and provenance before the caller can use a recipe.
 pub async fn read_creature_field_positions_in_transaction(

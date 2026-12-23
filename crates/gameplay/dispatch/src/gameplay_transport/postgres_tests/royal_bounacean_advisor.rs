@@ -18,7 +18,7 @@ fn royal_bounacean_base_grant_is_once_and_john_requires_preservation() -> TestRe
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("q115-royal-advisor", || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "q115_royal_advisor", true, false).await?;
+            let h = Harness::create_appearance(admin, "q115_royal_advisor").await?;
             let result = exercise(&h).await;
             let cleanup = h.cleanup().await;
             result?;
@@ -101,7 +101,7 @@ async fn exercise(h: &Harness) -> TestResult {
          WHERE unlock_key LIKE 'oteryn:outfit.royal_bounacean_advisor/quest-grant/%'
          ORDER BY unlock_key LIMIT 7",
     ).fetch_all(&h.pool).await?;
-    assert_eq!(grants.len(), 2);
-    assert!(grants.iter().all(|grant| grant.ends_with("/0")));
+    // Equal female and male rewards share one sex-neutral grant.
+    assert_eq!(grants, ["oteryn:outfit.royal_bounacean_advisor/quest-grant/0"]);
     Ok(())
 }

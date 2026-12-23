@@ -92,6 +92,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         #[cfg(test)]
+        let _ = FIRST_ENTRY_LANE.try_with(|probe| probe.loads.set(probe.loads.get() + 1));
+        #[cfg(test)]
         stage("resolve_session");
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
@@ -399,9 +401,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         stage("durable_position_read");
         phase.set("reserve_precondition");
-        match self.observed_assignment_precondition().await {
-            Ok(true) => {}
-            Ok(false) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        // A lost holder repeats this read, not the state loaded above.
+        let assignment =
+            budget
+                .retry_durability("entry_assignment", async || {
+                    match self.observed_assignment_precondition().await {
+                    Err(crate::durability::runtime_scope_assignment::AssignmentError::Unavailable(
+                        error,
+                    )) => Err(error),
+                    current => Ok(current),
+                }
+                })
+                .await;
+        match assignment {
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+            Ok(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
             Err(error) => return phase.unavailable(format_args!("{error:?}")),
         }
         phase.set("equipment_effects");
@@ -415,38 +430,71 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Finish detached reads under one captured lane predecessor. The final
         // session read proves the exact transport/lease before local publication.
-        phase.set("spell_lane");
-        let permit = match self.spell_lane_permit().await {
-            Ok(permit) => permit,
-            Err(error) => return phase.unavailable(format_args!("{error:?}")),
-        };
-        let lane = permit.read_fence();
-        drop(permit);
-        let latest = match self
-            .root
-            .observe_current_character(self.character, character_id)
-            .await
-        {
-            Ok(character) => character,
-            Err(error) => return phase.unavailable(format_args!("{error:?}")),
-        };
-        if latest.revision != character_revision {
-            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
-        }
-        phase.set("final_session");
-        let fresh = match store.observe_committed_admission(request.operation()).await {
-            Ok(Some(fresh)) => fresh,
-            Ok(None) => return phase.unavailable("committed_session_missing"),
-            Err(error) => return phase.unavailable(format_args!("{error:?}")),
-        };
-        if item_fence_of(fresh) != item_fence_of(current)
-            || fresh.current_transport() != current.current_transport()
-        {
-            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
-        }
-        phase.set("resume_spell_lane");
-        let Some(permit) = self.spell_lane.try_resume_read(&lane) else {
-            return phase.unavailable("spell_lane_predecessor_changed");
+        // Every monster cast moves the lane, so a changed predecessor repeats only these proofs:
+        // the state loaded above stays exact while the Character revision does.
+        let permit = loop {
+            phase.set("spell_lane");
+            let permit = match self.spell_lane_permit().await {
+                Ok(permit) => permit,
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            };
+            let lane = permit.read_fence();
+            drop(permit);
+            #[cfg(test)]
+            let _ = FIRST_ENTRY_LANE.try_with(|probe| {
+                if probe.interventions.borrow().len() < probe.casts
+                    && self.spell_lane.try_acquire().is_some()
+                {
+                    probe.interventions.borrow_mut().push(probe.loads.get());
+                }
+            });
+            let latest = match budget
+                .retry_durability("entry_character", async || {
+                    match self
+                        .root
+                        .observe_current_character(self.character, character_id)
+                        .await
+                    {
+                        Err(
+                            crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                                error,
+                            ),
+                        ) => Err(error),
+                        current => Ok(current),
+                    }
+                })
+                .await
+            {
+                Ok(Ok(character)) => character,
+                Ok(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            };
+            if latest.revision != character_revision {
+                return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+            }
+            phase.set("final_session");
+            let fresh = match budget
+                .retry_durability("entry_session", async || {
+                    store.observe_committed_admission(request.operation()).await
+                })
+                .await
+            {
+                Ok(Some(fresh)) => fresh,
+                Ok(None) => return phase.unavailable("committed_session_missing"),
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            };
+            if item_fence_of(fresh) != item_fence_of(current)
+                || fresh.current_transport() != current.current_transport()
+            {
+                return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+            }
+            phase.set("resume_spell_lane");
+            if let Some(permit) = self.spell_lane.try_resume_read(&lane) {
+                break permit;
+            }
+            if tokio::time::Instant::now() >= budget.deadline {
+                return phase.unavailable("spell_lane_predecessor_changed");
+            }
         };
         // One Channel-owner lock covers the binding comparison and the write.
         phase.set("channel_owner");

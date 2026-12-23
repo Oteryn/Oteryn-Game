@@ -428,6 +428,47 @@ impl CurrentOwnerExactActorLookup<'_> {
 }
 
 impl ChannelRuntimeV1 {
+    /// The live creatures of [`Self::visible_entities`] whose definition identity
+    /// `selects`, in the same order.
+    pub fn visible_creatures_identified_by(
+        &self,
+        selects: impl Fn(&[u8]) -> bool,
+    ) -> Vec<(ExactActorRef, MovementLocalPosition)> {
+        let context = self.pinned_position_context();
+        let carrier = &self.carrier;
+        carrier
+            .occupied
+            .iter()
+            .filter_map(|index| carrier.slots.get(usize::try_from(*index).ok()?))
+            .filter_map(|slot| match slot {
+                Slot::CreatureOccupied {
+                    health,
+                    target_identity,
+                    position: Some(version),
+                    ..
+                } if *health > 0
+                    && version.context == context
+                    && selects(target_identity.as_ref()) =>
+                {
+                    Some((
+                        ExactActorRef(ActorRef::from_scoped_owner_parts(
+                            carrier.runtime_scope,
+                            carrier.scope_generation,
+                            version.actor_local_id,
+                            version.actor_local_generation,
+                        )),
+                        MovementLocalPosition {
+                            x: version.position.x,
+                            y: version.position.y,
+                            floor: version.position.floor,
+                        },
+                    ))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// VIS-3 (MOVE-RL-11 §4.2, D524): every entity this Channel shows in
     /// `WORLD_SPATIAL_VISIBILITY` under the pinned Movement context, read in one owner work item:
     /// committed present players, live creatures and placed NPCs. Corpses wait on their item binding (D3-7).
@@ -643,6 +684,21 @@ impl ChannelRuntimeV1 {
     /// Unrelated creatures never exhaust a caller-selected perception budget.
     pub fn current_live_creature_census(&self) -> Result<Vec<ExactActorRef>, CarrierError> {
         self.current_live_creature_candidates(self.carrier.slots.len())
+    }
+
+    /// The members of `cells` a live creature stands on. Only the asked cells are read, so a
+    /// caller that asks about a few fixed cells on every owner turn does not pay for a World census.
+    pub fn live_creature_cells_among(
+        &self,
+        cells: &[MovementLocalPosition],
+    ) -> Result<Vec<MovementLocalPosition>, CarrierError> {
+        let mut found = Vec::new();
+        for cell in cells {
+            if !found.contains(cell) && self.live_creature_on(*cell)? {
+                found.push(*cell);
+            }
+        }
+        Ok(found)
     }
 
     /// Read the existing current carrier, not timer enrollment. The explicit candidate budget

@@ -154,6 +154,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .fetch_all(&h.pool)
         .await
     };
+    super::first_step_statics::load_first_step_statics(&owner)?;
     for (direction, expected_effects, expected_deadlines) in [
         (StepDirection::East, 1, &[1060][..]),
         (StepDirection::East, 2, &[1060, 1060][..]),
@@ -168,6 +169,15 @@ async fn scenario(h: &Harness) -> TestResult {
                 .0
                 .disposition,
             StepDisposition::Moved
+        );
+        // STEP may acknowledge the tile before its publication applies the mark.
+        assert!(
+            crate::gameplay_transport::within_operation(
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                owner.settle_step_publications(deps.actor, session),
+            )
+            .await?,
+            "glowing mark publication must settle"
         );
         assert_eq!(map.facts.movement_effects_since(0).len(), expected_effects);
         assert_eq!(deadlines().await?, expected_deadlines);

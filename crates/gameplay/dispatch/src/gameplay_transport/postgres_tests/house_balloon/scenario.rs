@@ -245,6 +245,14 @@ pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
     ).map_err(debug)?;
+    if case == Case::ResidentProficiencyReceipt {
+        // The boot catalogue is the live producer of offers 448 and 736. A House
+        // transfer keeps a selection only while its producer is still present.
+        owner.proficiency_catalogue = Some(
+            crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue::embedded()
+                .ok_or("proficiency catalogue")?,
+        );
+    }
     if recovering_move {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;

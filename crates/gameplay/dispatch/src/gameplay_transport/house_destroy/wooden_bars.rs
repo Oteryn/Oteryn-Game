@@ -1,4 +1,4 @@
-//! A sword cuts an untagged base placement through the current Channel owner.
+//! A sword cuts an untagged base bar or web through the current Channel owner.
 use super::{destroy_roll, destroy_roll_succeeds, is_destroy_weapon, item_id};
 use crate::content::ReferenceItemField;
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
@@ -24,10 +24,13 @@ pub enum Target {
     Handle(ItemKey),
 }
 
-// Crystal 201189f8 register_actions.lua:110-116. The map timer restores the
-// exact original placement even when several bar appearances share debris.
+// Crystal 201189f8 register_actions.lua:110-116 (bars) and :236-237 (spider
+// webs). The map timer restores the exact original placement even when several
+// bar appearances share debris.
 fn debris(appearance: u16) -> Option<u16> {
     match appearance {
+        182 => Some(188),
+        183 => Some(189),
         2291 | 2292 => Some(3146),
         2293..=2296 => Some(3145),
         _ => None,

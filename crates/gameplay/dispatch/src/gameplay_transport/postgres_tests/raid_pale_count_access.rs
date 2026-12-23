@@ -43,7 +43,8 @@ fn pale_count_raid_gates_entry_and_ejects_players_fifteen_minutes_after_the_warn
 }
 
 async fn exercise(h: &Harness) -> TestResult {
-    let scene = super::srx3_soul_war_world_fixture_fixtures::source_world(EXIT)?;
+    let (scene, _, entry) =
+        super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(EXIT)?;
     let deps = Dependencies::with_content_and_capacity(
         scene.pin.clone(),
         scene.room.clone(),
@@ -69,6 +70,16 @@ async fn exercise(h: &Harness) -> TestResult {
         .ok_or("native policies")?
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
+    // The equipment writer proves the recorded Content activation of the Channel.
+    let scope = super::fixture::fence(1)?.runtime_scope;
+    let channel = scope.channel_id().ok_or("World Channel")?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+        .execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+        .bind(entry.server_artifact_digest().as_slice()).bind(entry.client_artifact_digest().as_slice())
+        .bind(entry.frame_binding_digest().as_slice()).execute(&h.pool).await?;
     let mut admitted = deps.admitted;
     super::srx3_activity_source_fixture::prepare_player(h, &owner, &mut admitted, 1999).await?;
 

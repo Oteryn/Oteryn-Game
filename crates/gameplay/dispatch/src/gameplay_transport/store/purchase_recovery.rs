@@ -19,6 +19,19 @@ impl Recovery {
         self.0.lock().is_ok_and(|state| state.issued)
     }
 
+    /// Before the first write a busy holder parks the command, and receipt recovery has its
+    /// own turns. Between them this connection repeats an unresolved purchase itself.
+    fn repeats_while_connected(&self, outcome: &ReceiptOutcome<(CommandStatus, Vec<u8>)>) -> bool {
+        matches!(
+            outcome,
+            ReceiptOutcome::IssuedUnknown(_)
+                | ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner)
+        ) && self
+            .0
+            .lock()
+            .is_ok_and(|state| state.issued && !state.recovering)
+    }
+
     pub(in crate::gameplay_transport) fn matches(
         &self,
         command: CommandRef,
@@ -195,7 +208,11 @@ pub(in crate::gameplay_transport) async fn execute(
     run_attempt(owner, admitted, command, command_type, payload, &recovery).await
 }
 
-/// Both entry and resume preserve the same issue facts and classify this attempt.
+/// Both entry and resume preserve the same issue facts and classify the final attempt.
+///
+/// A busy holder met after the first write no longer parks the command: its wake can only end
+/// the connection. The purchase waits here and repeats from its journal, for at most one
+/// command window over all attempts. The wait holds no runtime lock.
 async fn run_attempt(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -204,24 +221,72 @@ async fn run_attempt(
     payload: &[u8],
     recovery: &Recovery,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-    let (terminal, modal) = {
+    let modal = {
         let Ok(state) = recovery.0.lock() else {
             return unresolved();
         };
-        (
-            state.delivery_refused || state.restore_conflict,
-            state.modal.clone(),
-        )
+        state.modal.clone()
     };
-    let outcome = if terminal {
-        classify_attempt(owner, recovery, REJECTED).await
-    } else {
-        checkout_attempt(owner, admitted, command, command_type, payload, recovery, modal.as_ref())
-            .await
+    let mut window = None;
+    let outcome = loop {
+        let (outcome, busy) = super::super::observe_parking(Box::pin(one_attempt(
+            owner,
+            admitted,
+            command,
+            command_type,
+            payload,
+            recovery,
+            modal.as_ref(),
+        )))
+        .await;
+        let Some(busy) = busy else {
+            break outcome;
+        };
+        if recovery.repeats_while_connected(&outcome)
+            && window
+                .get_or_insert_with(|| super::super::AdmissionRetryBudget::for_command(owner.root))
+                .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                .await
+        {
+            continue;
+        }
+        super::super::park_command(busy);
+        break outcome;
     };
     match modal {
         Some(modal) => modal.settle(owner, outcome),
         None => outcome,
+    }
+}
+
+async fn one_attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: CommandRef,
+    command_type: u32,
+    payload: &[u8],
+    recovery: &Recovery,
+    modal: Option<&Completion>,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let terminal = {
+        let Ok(state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        state.delivery_refused || state.restore_conflict
+    };
+    if terminal {
+        classify_attempt(owner, recovery, REJECTED).await
+    } else {
+        checkout_attempt(
+            owner,
+            admitted,
+            command,
+            command_type,
+            payload,
+            recovery,
+            modal,
+        )
+        .await
     }
 }
 
@@ -234,7 +299,7 @@ async fn checkout_attempt(
     recovery: &Recovery,
     modal: Option<&Completion>,
 ) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
-    let (pending_noncommit_probe, was_issued, token, journal) = {
+    let (pending_noncommit_probe, was_issued, token, journal, recovering) = {
         let Ok(mut state) = recovery.0.lock() else {
             return unresolved();
         };
@@ -243,7 +308,13 @@ async fn checkout_attempt(
             state.definitive = false;
             state.attempt_value_issued = false;
         }
-        (state.pending_noncommit_probe, state.issued, state.token, state.journal.clone())
+        (
+            state.pending_noncommit_probe,
+            state.issued,
+            state.token,
+            state.journal.clone(),
+            state.recovering,
+        )
     };
     // A token purchase has one atomic writer. After possible issuance it can
     // only settle from the original receipt, including a locked miss.
@@ -265,6 +336,11 @@ async fn checkout_attempt(
                 flag(&error);
                 return unresolved();
             }
+        }
+        // The session may have been replaced while this connection waited. Its successor
+        // finishes the purchase through receipt recovery.
+        if !recovering && super::gameplay_fence(owner, admitted).await.is_none() {
+            return unresolved();
         }
     }
     let (execute_type, execute_payload) = match modal {
@@ -451,7 +527,9 @@ pub(in crate::gameplay_transport) async fn read_execute(
             super::execute(owner, admitted, command_id, command_type, payload),
         )
         .await;
-    if recovery.0.lock().is_ok_and(|state| state.failure) {
+    // A read the holder refused has no answer to settle: committing its refusal would leave
+    // the command unresolved instead of parked for its retry.
+    if recovery.0.lock().is_ok_and(|state| state.failure) || super::super::pending_holder_busy() {
         ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
     } else {
         ReceiptOutcome::Committed(reply)

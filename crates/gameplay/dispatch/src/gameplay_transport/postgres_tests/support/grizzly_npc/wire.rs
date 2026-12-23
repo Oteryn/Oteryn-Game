@@ -228,14 +228,6 @@ async fn conversation(
     block: Option<ConfirmationBlock>,
     expected_reply: Option<&str>,
 ) -> TestResult {
-    let fresh = commands
-        .iter()
-        .filter(|(id, _)| *id >= admitted.continuity.next_command_id)
-        .map(|(id, _)| *id)
-        .collect::<std::collections::BTreeSet<_>>();
-    // Retained command replay exits ingress before NPC dispatch and does not consume
-    // the four-utterance source window.
-    assert!(fresh.len() <= 4, "source NPC talk window");
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -274,11 +266,18 @@ async fn conversation(
                 break;
             }
         }
+        let mut sent = 0_usize;
         for (offset, (command_id, text)) in commands.iter().enumerate() {
             let last = offset + 1 == commands.len();
             let replay = *command_id < expected_next;
             if !replay {
                 expected_next = command_id.checked_add(1).ok_or("command exhaustion")?;
+                // The server takes four utterances a second (a retained replay does not
+                // count), so a longer conversation waits out the window like a player.
+                sent += 1;
+                if sent > 1 && sent % 4 == 1 {
+                    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+                }
             }
             if let Some((target, lane)) = parked_lane.as_ref()
                 && command_id == target

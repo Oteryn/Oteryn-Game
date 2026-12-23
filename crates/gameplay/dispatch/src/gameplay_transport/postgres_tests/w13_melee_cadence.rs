@@ -23,6 +23,20 @@ fn ordinary_combat_tick_does_no_durable_work_with_many_held_targets() -> TestRes
     super::kill_reward_e2e_fixtures::scenario_thread::run("w13-melee-budget", || scenario(64))
 }
 
+/// One proof read, as the Channel makes once per second. The swing inputs are held without a
+/// read only while it is current (`owner_copy`).
+async fn prove(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    let (scope, generation) = {
+        let runtime = owner.runtime.lock().await;
+        let binding = runtime.binding();
+        (binding.runtime_scope(), binding.scope_generation())
+    };
+    if owner.prove_owner(scope, generation).await.map_err(debug)? {
+        return Err("the scope has another owner".into());
+    }
+    Ok(())
+}
+
 fn scenario(extra_actors: usize) -> TestResult {
     world_scenario!(
         "w13_melee_cadence",
@@ -82,6 +96,7 @@ fn scenario(extra_actors: usize) -> TestResult {
                 owner.set_fight_modes(actor, session, modes).await,
                 AttackIntentDisposition::Ok
             );
+            prove(&owner).await?;
             assert_eq!(
                 owner
                     .select_attack_target(actor, session, 1, Some(entity))
@@ -117,8 +132,9 @@ fn scenario(extra_actors: usize) -> TestResult {
             }
 
             owner.refresh_attack_weapon(actor, session).await;
+            assert!(owner.states.owner_copies.swing(session).is_some());
             h.root.await_ready().await?;
-            let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            let mut holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let interval = AttackConstants::checked_in()
                 .ok_or("attack constants")?
                 .attack_interval_micros();
@@ -174,6 +190,14 @@ fn scenario(extra_actors: usize) -> TestResult {
                 );
                 health = snapshot.health;
                 tokio::time::advance(Duration::from_micros(interval)).await;
+                // The once-per-second proof runs between the ticks, never inside one.
+                tokio::time::resume();
+                drop(holder);
+                prove(&owner).await?;
+                h.root.await_ready().await?;
+                holder =
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+                tokio::time::pause();
             }
             tokio::time::resume();
             drop(holder);
