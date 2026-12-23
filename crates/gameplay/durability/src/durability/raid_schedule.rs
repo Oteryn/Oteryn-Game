@@ -9,6 +9,7 @@ mod feroxa;
 mod lua;
 mod operator_reservation;
 mod operator_trigger;
+mod pass_rows;
 mod scheduler;
 mod storage;
 

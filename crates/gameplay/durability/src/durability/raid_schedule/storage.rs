@@ -2,6 +2,17 @@ use super::{ProductionKey, RaidSchedule, RaidStoreError, RaidTransition, WorldId
 use oteryn_gameplay_encounter_rules::raid::{Firing, FiringState};
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 
+macro_rules! schedule_columns {
+    () => {
+        "s.revision::text,s.reset_epoch::text,s.check_ordinal::text,s.next_firing_ordinal::text,s.next_check_at_ms,s.last_fired_at_ms,s.last_fixed_slot_ms,s.retired,f.ordinal::text,f.firing_id::text,f.reset_epoch::text AS firing_epoch,f.fired_at_ms,f.deadline_ms,f.bundle_digest,f.state"
+    };
+}
+macro_rules! latest_firing {
+    () => {
+        "LEFT JOIN LATERAL (SELECT * FROM public.game_world_raid_firings WHERE world_id=s.world_id AND raid_key=s.raid_key ORDER BY ordinal DESC LIMIT 1) f ON true"
+    };
+}
+
 /// One statement gives a coherent snapshot even to a reader without a key lock.
 /// The numeric ORDER BY is intentional: text order selects 9 ahead of 10/11.
 pub async fn load(
@@ -9,12 +20,12 @@ pub async fn load(
     world: WorldId,
     key: &ProductionKey,
 ) -> Result<Option<RaidSchedule>, RaidStoreError> {
-    let row = sqlx::query("SELECT s.revision::text,s.reset_epoch::text,s.check_ordinal::text,s.next_firing_ordinal::text,s.next_check_at_ms,s.last_fired_at_ms,s.last_fixed_slot_ms,s.retired,f.ordinal::text,f.firing_id::text,f.reset_epoch::text AS firing_epoch,f.fired_at_ms,f.deadline_ms,f.bundle_digest,f.state FROM public.game_world_raid_schedules s LEFT JOIN LATERAL (SELECT * FROM public.game_world_raid_firings WHERE world_id=s.world_id AND raid_key=s.raid_key ORDER BY ordinal DESC LIMIT 1) f ON true WHERE s.world_id=encode($1,'hex')::uuid AND s.raid_key=$2 LIMIT 1")
+    let row = sqlx::query(concat!("SELECT ", schedule_columns!(), " FROM public.game_world_raid_schedules s ", latest_firing!(), " WHERE s.world_id=encode($1,'hex')::uuid AND s.raid_key=$2 LIMIT 1"))
         .bind(world.as_bytes().as_slice()).bind(key.as_str()).fetch_optional(&mut **tx).await?;
     row.as_ref().map(decode).transpose()
 }
 
-fn decode(row: &PgRow) -> Result<RaidSchedule, RaidStoreError> {
+pub(super) fn decode(row: &PgRow) -> Result<RaidSchedule, RaidStoreError> {
     let invalid = || RaidStoreError::InvalidStoredState;
     let latest_firing = if row.try_get::<Option<String>, _>("ordinal")?.is_some() {
         let id = super::super::item_mint::uuid_text(row.try_get("firing_id")?)?;
@@ -57,6 +68,17 @@ fn number(row: &PgRow, name: &str) -> Result<u64, RaidStoreError> {
     row.try_get::<String, _>(name)?
         .parse()
         .map_err(|_| RaidStoreError::InvalidStoredState)
+}
+
+/// Every stored schedule of `keys` with its source kind, in one statement. The rows are
+/// not decoded here, so an unreadable raid fails only the pass that reaches it.
+pub(super) async fn load_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    keys: Vec<String>,
+) -> Result<Vec<PgRow>, sqlx::Error> {
+    sqlx::query(concat!("SELECT ", schedule_columns!(), ",s.raid_key,k.source_kind FROM public.game_world_raid_schedules s ", latest_firing!(), " LEFT JOIN public.game_world_raid_schedule_sources k ON k.world_id=s.world_id AND k.raid_key=s.raid_key WHERE s.world_id=encode($1,'hex')::uuid AND s.raid_key=ANY($2)"))
+        .bind(world.as_bytes().as_slice()).bind(keys).fetch_all(&mut **tx).await
 }
 
 pub(super) async fn insert_schedule(
