@@ -682,6 +682,8 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         }
         crate::native_world_read::qualified_static_owner(self.room, runtime, self.objects)
             .map_err(|_| SpellItemError::Rejected("current Monster Map field scope"))?;
+        // An empty scope has no field cell to look up.
+        let scope_empty = self.ground_scope_empty().await?;
         // Both keys can enter the canonical item-policy lookup. A broad key match
         // leaves revision, provenance, and top-of-stack choice with the tile reader.
         let field_keys = self
@@ -705,36 +707,40 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         // A World's ground holds far fewer items than the World has creatures, so ask
         // once where its fields are. Asking for every creature's cell takes over a
         // hundred reads while this pass keeps the holder from every player.
-        let positions = match read_creature_field_scope_positions_in_transaction(
-            self.tx,
-            self.authority,
-            &field_keys,
-            FIELD_SCOPE_ROWS,
-        )
-        .await?
-        {
-            Some(positions) => positions.into_iter().collect::<BTreeSet<_>>(),
-            None => {
-                let requested = creatures
-                    .iter()
-                    .filter(|creature| !creature.periodic)
-                    .map(|creature| address(creature.position).to_vec())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect::<Vec<_>>();
-                let mut positions = BTreeSet::new();
-                for batch in requested.chunks(256) {
-                    positions.extend(
-                        read_creature_field_positions_in_transaction(
-                            self.tx,
-                            self.authority,
-                            batch,
-                            &field_keys,
-                        )
-                        .await?,
-                    );
+        let positions = if scope_empty {
+            BTreeSet::new()
+        } else {
+            match read_creature_field_scope_positions_in_transaction(
+                self.tx,
+                self.authority,
+                &field_keys,
+                FIELD_SCOPE_ROWS,
+            )
+            .await?
+            {
+                Some(positions) => positions.into_iter().collect::<BTreeSet<_>>(),
+                None => {
+                    let requested = creatures
+                        .iter()
+                        .filter(|creature| !creature.periodic)
+                        .map(|creature| address(creature.position).to_vec())
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    let mut positions = BTreeSet::new();
+                    for batch in requested.chunks(256) {
+                        positions.extend(
+                            read_creature_field_positions_in_transaction(
+                                self.tx,
+                                self.authority,
+                                batch,
+                                &field_keys,
+                            )
+                            .await?,
+                        );
+                    }
+                    positions
                 }
-                positions
             }
         };
         Ok(creatures

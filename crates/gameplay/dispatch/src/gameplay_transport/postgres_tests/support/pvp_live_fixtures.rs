@@ -1180,6 +1180,16 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
             return h.cleanup().await;
         }
         let original_health = health(&owner, target).await?;
+        // The driver below shares its task with the attacker's serve loop, whose observations
+        // forbid a holder wait for the whole task: read the victim's fence before both start.
+        let victim_fence = match presentation {
+            Some(_) => Some(
+                current_fence(&owner, target_admitted.game_session_id)
+                    .await?
+                    .item_fence(),
+            ),
+            None => None,
+        };
         let (mut server, client_stream) = tokio::io::duplex(1 << 20);
         let serving = async { serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await };
         let driving = async {
@@ -1387,8 +1397,10 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 .wait_for(wait_for_login_protection_to_expire(&h.pool, session))
                 .await?;
             if let Some(selected) = presentation {
+                let mut victim = target_admitted;
+                victim.item_fence = victim_fence;
                 melee_presentation::drive(
-                    &mut client, &owner, admitted, target_admitted, &payload, selected,
+                    &mut client, &owner, admitted, victim, &payload, selected,
                 ).await?;
                 client.stream.shutdown().await?;
                 return Ok(());
@@ -1494,6 +1506,9 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
+            // Creature visuals live in the bundle map facts; a fixture World has no map view
+            // (`bundle_map`), so only a bundle World publishes them.
+            assert_eq!(owner.bundle_map().is_some(), bundle_fixture);
             // Every committed PvP swing publishes one attributed damage visual,
             // which the attacker reads as dealt and the struck player as received.
             client
@@ -1519,7 +1534,8 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                                     )
                                 })
                                 .count();
-                            if committed > 0 && i64::try_from(published) == Ok(committed) {
+                            let visible = if bundle_fixture { committed } else { 0 };
+                            if committed > 0 && i64::try_from(published) == Ok(visible) {
                                 return Ok::<_, Box<dyn std::error::Error>>(());
                             }
                             tokio::time::sleep(READINESS_POLL).await;
@@ -1529,6 +1545,9 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                     .map_err(|_| "a committed PvP swing has no damage visual")?
                 })
                 .await?;
+            if !bundle_fixture {
+                assert!(owner.observe_creature_visuals(0).is_empty());
+            }
             eprintln!("PVP SWING VISUALS POSTGRES_CASE_COMPLETED mode={mode}");
             if mode == GEARED_OPEN {
                 assert!(health(&owner, target).await? < original_health);
@@ -1732,6 +1751,15 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
+        if presentation.is_some() {
+            // The presentation run stops after one committed swing; the kill, points and
+            // reload assertions below belong to the lethal mode 6 run.
+            assert!(receipt_count > 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if retro {
             assert!(receipt_count > 0);
             let points: Vec<i32> = sqlx::query_scalar("SELECT points_milli FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid")

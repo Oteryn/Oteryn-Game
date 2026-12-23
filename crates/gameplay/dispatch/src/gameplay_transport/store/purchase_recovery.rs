@@ -527,7 +527,9 @@ pub(in crate::gameplay_transport) async fn read_execute(
             super::execute(owner, admitted, command_id, command_type, payload),
         )
         .await;
-    if recovery.0.lock().is_ok_and(|state| state.failure) {
+    // A read the holder refused has no answer to settle: committing its refusal would leave
+    // the command unresolved instead of parked for its retry.
+    if recovery.0.lock().is_ok_and(|state| state.failure) || super::super::pending_holder_busy() {
         ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
     } else {
         ReceiptOutcome::Committed(reply)

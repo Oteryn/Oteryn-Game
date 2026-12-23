@@ -70,7 +70,7 @@ async fn check_migration(db: &mut sqlx::PgConnection) -> TestResult {
         "INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,transaction_count,
          event_type_id,schema_revision,retention_profile_id,item_instance_id,occurred_at,expires_at,
          envelope,envelope_sha256,publication_state)
-         SELECT event_id,transaction_id,1,1,2,1,'DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V1',
+         SELECT event_id,transaction_id,1,1,2,2,'DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2',
          NULL,occurred_at,occurred_at+7776000000,$1,sha256($1),1
          FROM game_forge_dust_limit_reservations",
     ).bind(&envelope).execute(&mut *tx).await?;
@@ -195,7 +195,8 @@ fn historical_envelope() -> TestResult<Vec<u8>> {
             scope_ownership_generation: 1,
             character_revision: 1,
         },
-        Type2EventTuple::V1,
+        // Migration 3882 activated (2, V2), so every receipt after it has that tuple.
+        Type2EventTuple::V2,
     )
     .map_err(debug)
 }

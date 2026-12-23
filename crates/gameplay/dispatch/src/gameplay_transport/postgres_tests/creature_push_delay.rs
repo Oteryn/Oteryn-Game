@@ -64,7 +64,22 @@ fn scenario() -> TestResult {
             },
             world_id,
             channel_id,
-            |key| crate::map::boot::native_item_definition(active.native_gameplay(), key),
+            // The fixture palette's synthetic Item ids, as in the other push journeys.
+            |key| {
+                Some(crate::map::facts::ItemDefinition {
+                    reference: std::num::NonZeroU32::new(match key {
+                        "oteryn:item.tibia.i3944" => 4,
+                        "oteryn:item.tibia.i3945" => 5,
+                        "oteryn:item.tibia.i12368" => 6,
+                        "oteryn:item.tibia.i12369" => 7,
+                        _ => return None,
+                    })?,
+                    solid: Some(false),
+                    blocks_projectile: false,
+                    pickupable: false,
+                    door: false,
+                })
+            },
         )
         .map_err(debug)?;
         let room = pin.qualified_room().clone();

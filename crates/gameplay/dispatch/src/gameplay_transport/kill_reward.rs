@@ -5444,6 +5444,8 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 "oteryn:creature.koshei_the_deathless"
                     | oteryn_gameplay_quests::quest::make_believe::CULT_INITIATE
                     | oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN
+                    | "oteryn:creature.glitterscale"
+                    | "oteryn:creature.heoni"
             ) {
                 // Quest USE qualifies these remains through their original Creature identity.
                 admission.active_generation.and_then(|generation| {

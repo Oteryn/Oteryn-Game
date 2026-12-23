@@ -341,6 +341,16 @@ fn shrine_in_reach(
         })
 }
 
+const SHRINE_KNOWLEDGE_TRACK: &str = "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes";
+
+/// The tomes every direct shrine imbuement needs, Basic included (IMBUE-FORGE0 §3 Access).
+fn knows_shrines(quests: &crate::durability::quest_state::QuestStateCopy) -> bool {
+    quests
+        .tracks()
+        .get(SHRINE_KNOWLEDGE_TRACK)
+        .is_some_and(|value| *value > 0)
+}
+
 fn is_shrine(index: &ItemDefinitionIndex, definition: MapDefinition) -> bool {
     matches!(definition, MapDefinition::Item(reference)
         if index.definition_at(reference)
@@ -397,18 +407,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let reachable = at.at.floor == floor
             && at.at.x.abs_diff(i32::from(resolved.pos.x)) <= 1
             && at.at.y.abs_diff(i32::from(resolved.pos.y)) <= 1;
+        let refusal_detail = oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
+            i32::from(at.at.floor),
+            i32::from(floor),
+        );
+        drop(runtime);
         Some(UseOutcome {
             disposition: if reachable {
-                UseDisposition::Committed
+                self.shrine_knowledge(admitted).await
             } else {
                 UseDisposition::TooFar
             },
-            refusal_detail: oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
-                i32::from(at.at.floor),
-                i32::from(floor),
-            ),
+            refusal_detail,
             ..UseOutcome::rejected()
         })
+    }
+
+    /// Direct shrine use needs the Forgotten Knowledge tomes (IMBUE-FORGE0 §3 Access).
+    /// A failed or superseded read opens nothing.
+    async fn shrine_knowledge(&self, admitted: AdmittedSession) -> UseDisposition {
+        use crate::durability::character_progression::CharacterProgressionError;
+
+        // Both reads change nothing, so a busy holder is retried within the command budget.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let Ok(Some(current)) = budget
+            .retry_command_guard(async || {
+                self.current_quest_fence_durable(admitted.game_session_id)
+                    .await
+            })
+            .await
+        else {
+            return UseDisposition::Rejected;
+        };
+        if Some(current.item_fence()) != admitted.item_fence {
+            return UseDisposition::Rejected;
+        }
+        match budget
+            .retry_command_guard(async || {
+                match self
+                    .root
+                    .read_character_quest_state(self.character, current.character_id)
+                    .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+        {
+            Ok(Ok(quests)) if knows_shrines(&quests) => UseDisposition::Committed,
+            Ok(Ok(_)) => UseDisposition::RequirementNotMet,
+            Ok(Err(_)) | Err(_) => UseDisposition::Rejected,
+        }
     }
 
     /// Production item-on-item USE adapter. Match the wire target before probing a receipt,
@@ -814,22 +864,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(rule) => rule,
                 Err(_) => return ImbuementReply::Unavailable,
             };
-            if tier == 3 || requirement.is_some() {
-                let Ok(copy) = self
-                    .root
-                    .read_character_quest_state(self.character, current.character_id)
-                    .await
-                else {
-                    return ImbuementReply::Unavailable;
-                };
-                // The following durable write checks the same Character revision. A
-                // concurrent quest write makes the command stale, never a free grant.
-                if copy.character_revision() != Some(current.expected_character_revision) {
-                    return ImbuementReply::Rejected;
-                }
-                if !quest_learning_permits(family, tier, requirement, &copy) {
-                    return encode(&reply(ImbuementResult::RequirementNotMet));
-                }
+            let Ok(copy) = self
+                .root
+                .read_character_quest_state(self.character, current.character_id)
+                .await
+            else {
+                return ImbuementReply::Unavailable;
+            };
+            // The following durable write checks the same Character revision. A
+            // concurrent quest write makes the command stale, never a free grant.
+            if copy.character_revision() != Some(current.expected_character_revision) {
+                return ImbuementReply::Rejected;
+            }
+            if !knows_shrines(&copy)
+                || ((tier == 3 || requirement.is_some())
+                    && !quest_learning_permits(family, tier, requirement, &copy))
+            {
+                return encode(&reply(ImbuementResult::RequirementNotMet));
             }
         }
         let Ok(Some(bag)) = self
@@ -1114,6 +1165,7 @@ mod knowledge_gate_tests {
         let completed_only = earned(forgotten, true, None)?;
         assert!(quest_learning_permits(3, 3, requirement, &completed_only));
         let neither = QuestStateCopy::default();
+        assert!(!knows_shrines(&neither));
         assert!(!quest_learning_permits(3, 3, requirement, &neither));
         let wrong_boss = earned(forgotten, false, Some("lloyd"))?;
         assert!(!quest_learning_permits(3, 3, requirement, &wrong_boss));

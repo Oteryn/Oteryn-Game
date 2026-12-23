@@ -299,6 +299,7 @@ pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
+pub use quest_callbacks::load_step_content;
 pub use raid_notices::ChannelBroadcastRefusal;
 pub use seam_rooms::SeamRooms;
 #[allow(

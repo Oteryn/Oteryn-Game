@@ -96,6 +96,57 @@ fn fresh_quest_callback_admission_retries_busy_grizzly_lookup_postgres() -> Test
     result
 }
 
+/// A holder that is never returned ends the callback step at the join window.
+#[test]
+fn quest_callback_admission_ends_with_its_window_on_a_kept_holder_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| run(kept_holder_callback_stage))
+}
+
+async fn kept_holder_callback_stage(admin: String) -> TestResult {
+    let harness =
+        Harness::create_with_admission_seed(admin, "quest_callback_kept_holder", true, false)
+            .await?;
+    prepare_current_session(&harness).await?;
+    let result = {
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&harness, &authority);
+        let mut admitted = deps.admitted;
+        let holder = fixture_checkout(harness.root.checkout_semantic_pass()).map_err(debug)?;
+        eprintln!(
+            "PG_EXECUTED quest_callback_admission_ends_with_its_window_on_a_kept_holder_postgres: holder occupied"
+        );
+        let window = Duration::from_secs(1);
+        let started = Instant::now();
+        let playable = join_stage(
+            Some(started + window),
+            owner.prepare_quest_callback_resume(&mut admitted),
+        )
+        .await;
+        let elapsed = started.elapsed();
+        holder
+            .run(|_, _| Box::pin(async { Ok(()) }))
+            .await
+            .map_err(debug)?;
+        (playable, elapsed >= window / 2, elapsed < window * 3)
+    };
+    harness.cleanup().await?;
+    assert_eq!(
+        result,
+        (Some(false), true, true),
+        "(playable, waited, ended with the window)"
+    );
+    Ok(())
+}
+
 /// The `sessions` stage of a join reads the speaker through the same holder. A holder that is busy
 /// when the stage starts is waited for inside the join window, not turned into a disconnect.
 /// This was already so before the background passes stopped starving a join: it pins the wait that

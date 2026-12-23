@@ -672,6 +672,17 @@
       "note": "The rolled-back House transfer could not restore its original actor fence during recovery."
     },
     {
+      "event": "house_transfer_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "source"
+      ],
+      "codes": [],
+      "note": "A House transfer command was refused before it moved the player. Reason is the wire refusal; source is the code location of the check that refused. No player identity."
+    },
+    {
       "event": "house_transfer_source_fence_lift_failed",
       "level": "warn",
       "span": false,
@@ -680,6 +691,26 @@
       ],
       "codes": [],
       "note": "The source actor fence could not be lifted after a House transfer refusal."
+    },
+    {
+      "event": "inspection_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "An inspection got no answer. Cause is deadline, not_observed or the retryable read that outlived the window. No player identity."
+    },
+    {
+      "event": "item_move_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "An item move was refused. Cause is the typed refusal. No player identity."
     },
     {
       "event": "join_appearance_refused",
@@ -1061,6 +1092,17 @@
       "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
     },
     {
+      "event": "quest_callback_resume_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "reason"
+      ],
+      "codes": [],
+      "note": "The quest callbacks of a joining session could not resume. Step names the callback owner; reason is refused or join_window_spent. No player identity."
+    },
+    {
       "event": "quest_teleport_refused",
       "level": "warn",
       "span": false,
@@ -1238,6 +1280,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "spell_cast_pending",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "exit",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A cast ended with an unknown outcome and waits for recovery. Exit names the closed site; reason is its fixed cause. No player identity."
+    },
+    {
       "event": "spell_cast_refused_unstarted",
       "level": "info",
       "span": false,
@@ -1410,6 +1463,16 @@
       ],
       "codes": [],
       "note": "A paid Store service needs an operator. Subject is the operation or purchase id, or the page (receipts, purchases) that could not be read, reason a fixed code. Logged once per subject and reason in a process."
+    },
+    {
+      "event": "task_board_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "A Task Board request got no answer. Cause is quest_entry_after_commit or reply_not_encoded; the committed receipt stays recoverable. No player identity."
     },
     {
       "event": "transport_close",

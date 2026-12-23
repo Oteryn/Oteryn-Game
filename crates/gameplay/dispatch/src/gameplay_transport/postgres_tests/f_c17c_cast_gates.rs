@@ -319,7 +319,11 @@ async fn cast_gates(
     let owed = lane
         .past_deadline(owner.cast_parameters(actor, session, 3, &intent, &access))
         .await?;
-    assert!(matches!(owed.cast, NativeCastDispatch::Pending), "{:?}", owed.cast);
+    assert!(
+        matches!(owed.cast, NativeCastDispatch::Pending),
+        "{:?}",
+        owed.cast
+    );
     lane.release().await?;
     let replay = owner
         .cast_parameters(actor, session, 3, &intent, &access)

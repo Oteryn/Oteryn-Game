@@ -2298,15 +2298,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        // A carried quest item that could not read its receipt returns before any write,
+        // so a read failure it recorded on a clean command stays a read failure.
+        let before = current_write();
         if let Some(outcome) = self
             .use_carried_item_disguise(actor, command, &intent, source)
             .await
-            .map_err(legacy_error)?
+            .map_err(|()| match current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => legacy_error(()),
+            })?
         {
             return Ok(Some(outcome));
         }
-        // A carried quest item that could not read its receipt returns before any write,
-        // so a read failure it recorded on a clean command stays a read failure.
         let before = current_write();
         if let Some(outcome) = self
             .use_carried_quest_item(actor, command, &intent, source, None, None, visible_target)
@@ -2318,10 +2322,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        let before = current_write();
         if let Some(outcome) = self
             .use_cosmetic_item_impl(actor, command, intent.clone(), source)
             .await
-            .map_err(legacy_error)?
+            .map_err(|()| match current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => legacy_error(()),
+            })?
         {
             return Ok(Some(outcome));
         }

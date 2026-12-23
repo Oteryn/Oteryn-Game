@@ -1,7 +1,8 @@
 use super::{StepDirection, StepDisposition, TestResult, player_health};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, connection::AdmittedSession, field_removal::faults,
+    ComposedFreshAdmission, actor_spell::player_field::FIELD_RESTAGE_BUSY_LANE,
+    connection::AdmittedSession, field_removal::faults,
 };
 use oteryn_gameplay_characters::soul::SoulKillHook;
 
@@ -24,8 +25,13 @@ pub(super) async fn assert_waits_for_damage(
     };
     owner.root.await_ready().await?;
     let mut lost_ack = faults::arm(faults::PLAYER, true);
-    let (step, _) = owner
-        .ordinary_paced_step(target, session, StepDirection::West, None, None)
+    // STEP drains its publication through the lane, which would install the damage at once.
+    // The busy-lane seam keeps the committed receipt parked for the reward below.
+    let (step, _) = FIELD_RESTAGE_BUSY_LANE
+        .scope(
+            (),
+            owner.ordinary_paced_step(target, session, StepDirection::West, None, None),
+        )
         .await;
     assert_eq!(step.disposition, StepDisposition::Moved);
     assert_eq!(

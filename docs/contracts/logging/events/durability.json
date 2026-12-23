@@ -183,6 +183,17 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
+      "event": "raid_schedule_deadline",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "elapsed_ms",
+        "candidates"
+      ],
+      "codes": [],
+      "note": "A raid scheduler pass ran out of its deadline and is retried on the next tick. Candidates counts the schedules the pass had read."
+    },
+    {
       "event": "wheel_reset_refused",
       "level": "warn",
       "span": false,

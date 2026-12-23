@@ -273,6 +273,8 @@ fn scenario_after_mint(
         .lock()
         .map_err(|_| "map pickup test gate poisoned")?;
     run(async move |admin| {
+        // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+        oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
         let harness =
             Harness::create_with_admission_seed(admin, "map_pickup_dispatch", true, false).await?;
         if epoch != 0 {

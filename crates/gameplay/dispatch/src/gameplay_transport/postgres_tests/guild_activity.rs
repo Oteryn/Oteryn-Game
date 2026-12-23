@@ -36,12 +36,6 @@ async fn scenario(admin: String) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "guild_activity", true, false).await?;
     prepare_current_session(&h).await?;
     seed::prepare(&h.pool).await?;
-    sqlx::raw_sql(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/game-server/migrations/3773_guild_activity_keyset.sql"
-    )))
-    .execute(&h.pool)
-    .await?;
     let (second_node, second) = world::admit_second_node(&h).await?;
     let guild = GuildId::from_bytes(seed::sid(92, 3)).map_err(debug)?;
     seed::initial_guild(

@@ -4,7 +4,7 @@ use super::{
     prepare_current_session, reset, track,
 };
 use crate::foundation::{CharacterId, CharacterLease};
-use crate::gameplay_transport::{AdmissionRetryBudget, SessionDeath};
+use crate::gameplay_transport::{AdmissionRetryBudget, SessionDeath, fixture_checkout};
 
 #[test]
 fn black_skull_live_respawn_publishes_and_saves_reduced_vitals() -> TestResult {
@@ -107,11 +107,37 @@ fn scenario(admin: String, recover_pending: bool) -> TestResult {
                     .map_err(debug)?;
             }
             restored.initialize(&restored_owner).await;
+            // The attempt stops at the revision slot with the lane taken. The holder is then busy
+            // for its next read: it must give the lane back and wait, not refuse the join.
             let budget = AdmissionRetryBudget::for_root(&session, &h.root);
+            let pause = std::time::Duration::from_millis(5);
+            let slot = restored_owner
+                .revision_sequencer
+                .acquire(CharacterId::decode(&id(41)).map_err(debug)?)
+                .await;
+            let (consumed, released) = tokio::join!(
+                restored_owner.consume_admitted_respawn(&budget, session, actor, None),
+                async {
+                    while restored_owner.spell_lane.try_acquire_unparked().is_some() {
+                        tokio::time::sleep(pause).await;
+                    }
+                    let holder = loop {
+                        match fixture_checkout(h.root.checkout_semantic_pass()) {
+                            Ok(holder) => break holder,
+                            Err(_) => tokio::time::sleep(pause).await,
+                        }
+                    };
+                    drop(slot);
+                    while restored_owner.spell_lane.try_acquire_unparked().is_none() {
+                        tokio::time::sleep(pause).await;
+                    }
+                    holder.run(|_, _| Box::pin(async { Ok(()) })).await
+                },
+            );
+            released.map_err(debug)?;
             assert!(
-                restored_owner
-                    .consume_admitted_respawn(&budget, session, actor, None)
-                    .await
+                consumed,
+                "a busy holder must not refuse the respawn admission"
             );
             let runtime = restored.runtime.lock().await;
             let states = restored_owner.states.spell_states.lock().await;

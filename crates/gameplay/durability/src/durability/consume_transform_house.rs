@@ -299,6 +299,21 @@ async fn read_house_item_action_receipt(
     .transpose().map_err(crate::durability::command_replay::receipt_read_error)
 }
 
+async fn house_access_granted(
+    tx: &mut sqlx::PgConnection,
+    context: &HouseActionContext,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
+         WHERE content_fenced IS FALSE AND role IN ('OWNER','SUBOWNER','GUEST'))",
+    )
+    .bind(context.house.world_id().as_bytes().as_slice())
+    .bind(context.house.house_key())
+    .bind(context.fence.character_id.as_bytes().as_slice())
+    .fetch_one(tx)
+    .await?)
+}
+
 pub(in crate::durability) async fn house_action_current_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
@@ -522,6 +537,11 @@ impl DurabilityRoot {
             if !prove_current_incarnation(&mut tx, &node).await?
                 || !fenced(CURRENT, &node, &context).fetch_one(&mut **tx).await?.try_get::<bool, _>(0)? {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
+            }
+            // A resident whose access was revoked keeps no turn of placed furniture, as for
+            // House base decorations (game_house_base_decoration_authorize).
+            if context.rotation.is_some() && !house_access_granted(&mut tx, &context).await? {
+                return Ok(ConsumeTransformResult::refused(UseDisposition::Rejected));
             }
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())

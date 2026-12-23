@@ -237,11 +237,12 @@ pub(super) async fn guildhall_sleep(
         .await
         .map_err(debug)?;
     tx.rollback().await?;
-    assert_eq!(outsider, (1, HouseAccess::NotInvited));
+    // The guild takeover is an ownership successor, so the generation is 2 (migration 0228).
+    assert_eq!(outsider, (2, HouseAccess::NotInvited));
     assert_eq!(
         access,
         (
-            1,
+            2,
             if rank == 1 {
                 HouseAccess::Owner
             } else {

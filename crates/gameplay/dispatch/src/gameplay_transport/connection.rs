@@ -79,7 +79,20 @@ pub(super) async fn test_world_object_use_route(
         command_type: wire::COMMAND_TYPE_USE_INTENT,
         payload: &payload,
     };
-    match routing::use_item::route(
+    // USE routing binds its wire to the reserved command, as the serving ingress does.
+    let sequence = command_id.checked_sub(1).ok_or("command id")?;
+    admitted.continuity.next_command_id = command_id;
+    admitted.continuity.server_sequence = sequence;
+    let mut stream =
+        super::session_ingress::SessionCommandStream::open(owner.session_commands(), &admitted)
+            .ok_or("world-object USE ingress")?;
+    if !matches!(
+        stream.begin_command(command, &admitted, sequence, false),
+        Ok(super::session_ingress::CommandAction::Execute)
+    ) {
+        return Err("reserve world-object USE".into());
+    }
+    let reply = match routing::use_item::route(
         owner,
         actor,
         &mut admitted,
@@ -90,11 +103,24 @@ pub(super) async fn test_world_object_use_route(
     )
     .await
     {
-        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)) => Ok(payload),
-        Ok(Dispatch::Use(outcome)) => wire::encode_use_result(outcome.disposition)
-            .map_err(|error| format!("{error:?}").into()),
-        _ => Err("missing world-object USE outcome".into()),
-    }
+        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)) => payload,
+        Ok(Dispatch::Use(outcome)) => {
+            wire::encode_use_result(outcome.disposition).map_err(|error| format!("{error:?}"))?
+        }
+        _ => return Err("missing world-object USE outcome".into()),
+    };
+    let result = oteryn_protocol_oteryn::encode_command_result(
+        admitted.continuity.connection_generation,
+        command_id,
+        command_id,
+        crate::foundation::CommandStatus::Accepted,
+        &reply,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    stream
+        .terminalize(command_id, &result)
+        .ok_or("retain world-object USE outcome")?;
+    Ok(reply)
 }
 
 #[cfg(test)]

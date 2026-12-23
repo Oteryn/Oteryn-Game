@@ -1270,7 +1270,7 @@ fn a_retained_familiar_logout_save_neither_blocks_a_later_logout_nor_the_loss() 
 }
 
 #[test]
-fn an_uncommitted_unknown_logout_becomes_an_ordinary_loss() -> TestResult {
+fn an_uncommitted_unknown_logout_is_finished_by_its_transport_loss() -> TestResult {
     run(async |admin| {
         reset();
         let harness =
@@ -1300,24 +1300,20 @@ fn an_uncommitted_unknown_logout_becomes_an_ordinary_loss() -> TestResult {
         );
         assert!(actor_present(&owner, &dependencies).await);
 
-        // The connection closed with no result: the lifecycle lifts the kept fence and records
-        // the transport loss as for any closed client.
-        let controller = dependencies.admitted.controller.ok_or("controller")?;
+        // The connection closed with no result. The logout had passed its actor end, so its kept
+        // fence is not lifted: the transport loss finishes that logout (`finish_kept_logout`)
+        // before an ordinary loss could be recorded.
         assert_eq!(
             owner
-                .commit_control_loss(
-                    dependencies.admitted.game_session_id,
-                    dependencies.actor,
-                    controller,
-                )
+                .lose_control_for_cause(dependencies.admitted, std::time::Duration::ZERO, None)
                 .await,
-            ControlLossResult::Recorded
+            ControlLossResult::Terminal
         );
         assert_eq!(
             session_state(&harness, &dependencies).await?,
-            GameSessionState::Reconnectable
+            GameSessionState::Terminal
         );
-        assert!(actor_present(&owner, &dependencies).await);
+        assert!(!actor_present(&owner, &dependencies).await);
         drop(owner);
         drop(authority);
         drop(seal);

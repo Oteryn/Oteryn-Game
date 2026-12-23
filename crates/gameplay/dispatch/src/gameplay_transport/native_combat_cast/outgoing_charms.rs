@@ -9,7 +9,7 @@ use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_entities::carrier::runtime_actor_spell::SpellCharmChild;
 use oteryn_gameplay_progression::charm_effects::{
     CharmAttackerFacts, CharmDamageKind, CharmEffectOutcome, CharmElement, CharmHitSource,
-    CharmHookEvent,
+    CharmHookEvent, CharmStateRead,
 };
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
@@ -39,6 +39,80 @@ pub(super) fn hit_occurrence(
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&hash[..16]);
     DecisionOccurrenceId::from_bytes(bytes)
+}
+
+/// The occupied tiles beside each creature a Carnage kill can start from. They can lie outside
+/// the spell area, so the cast reads them next to its own footprint.
+pub(super) fn carnage_tiles(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    in_footprint: impl Fn(&TilePosition) -> bool,
+) -> BTreeSet<TilePosition> {
+    let Some(charms) = roster
+        .iter()
+        .find(|(present, _, _)| *present == actor)
+        .and_then(|(_, _, session)| *session)
+        .and_then(|session| states.charm_state(runtime, actor, session))
+    else {
+        return BTreeSet::new();
+    };
+    let creatures = || {
+        roster
+            .iter()
+            .filter(|(_, _, session)| session.is_none())
+            .map(|(creature, at, _)| (*creature, tile(at.position())))
+    };
+    let mut tiles = BTreeSet::new();
+    for (creature, origin) in creatures().filter(|(_, at)| in_footprint(at)) {
+        let carnage = runtime.companion_snapshot(creature).is_ok_and(|snapshot| {
+            charms
+                .assignments_for_race(&snapshot.state.policy.definition_key)
+                .is_ok_and(|assigned| {
+                    assigned
+                        .iter()
+                        .any(|charm| charm.charm_key == charm_combat::CARNAGE_KEY)
+                })
+        });
+        if carnage {
+            tiles.extend(creatures().map(|(_, at)| at).filter(|at| {
+                at.floor == origin.floor
+                    && at.x.abs_diff(origin.x) + at.y.abs_diff(origin.y) == 1
+                    && !in_footprint(at)
+            }));
+        }
+    }
+    tiles
+}
+
+/// The facts of [`carnage_tiles`]. They only decide Carnage: the spell's own targets and sight
+/// never see them, and a tile without geometry facts takes no Carnage damage.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the existing fenced tile reader's inputs"
+)]
+pub(super) async fn read_carnage_tiles(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    objects: &LocalObjectRuntime,
+    positions: BTreeSet<TilePosition>,
+) -> Result<BTreeMap<TilePosition, TileFlags>, SpellCastDisposition> {
+    let mut facts = BTreeMap::new();
+    for position in positions {
+        if let Some((flags, _)) =
+            read_projectile_tile(tx, authority, room, runtime, objects, position).await?
+        {
+            facts.insert(position, flags);
+        }
+    }
+    Ok(facts)
 }
 
 impl PreparedNativeCombatCast {

@@ -236,7 +236,9 @@ fn scenario() -> TestResult {
             owner.clock_origin = clock_at(due)?;
             owner.drain_quest_encounter_deadlines().await;
             let retry = owner.states.quest_callbacks.next_encounter_due_us().ok_or("retry deadline")?;
-            assert!(retry > due);
+            // A blocked return keeps its due deadline and is retried on the next owner turn
+            // (quest_callbacks/encounter.rs `expire_returns`).
+            assert_eq!(retry, due);
             {
                 let mut runtime = owner.runtime.lock().await;
                 assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(LANDING));

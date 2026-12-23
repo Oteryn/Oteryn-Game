@@ -178,6 +178,7 @@ fn exercise(name: &'static str, direction: StepDirection, landing: ActorPosition
         )
         .map_err(debug)?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let observed = &owner;
         let read = async move {
             let mut startup = vec![accepted];
             loop {
@@ -251,6 +252,19 @@ fn exercise(name: &'static str, direction: StepDirection, landing: ActorPosition
                 if done {
                     break;
                 }
+            }
+            {
+                // Both transitions leave the stairhop exhaust armed, whichever check refused.
+                let runtime = observed.runtime.lock().await;
+                let states = observed.states.spell_states.lock().await;
+                assert!(
+                    states
+                        .get(&runtime, actor, session)
+                        .ok_or("spell state")?
+                        .cooldowns
+                        .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
+                        .is_some_and(|until| observed.owner_now() < until)
+                );
             }
             if std::env::var_os("OTERYN_M03_RECORD_FRAMES").is_some() {
                 // Retain the exact received movement and cast frames with the corresponding intents.

@@ -367,8 +367,10 @@ async fn summon_protection(
         }),
         aim_at_target: true,
     };
+    // The protected summon leaves no target, and a caster that has not turned yet has no front
+    // tile to fall back to: `TargetRequired` (`ordinary_combat::lower`).
     for (command_id, expected) in [
-        (2, actor_spell::SpellCastDisposition::Rejected),
+        (2, actor_spell::SpellCastDisposition::TargetRequired),
         (3, actor_spell::SpellCastDisposition::Cast),
     ] {
         if command_id == 3 {
@@ -383,7 +385,7 @@ async fn summon_protection(
         .await?;
         assert_eq!(actor_spell::decode_spell_cast_result(&result).map_err(debug)?, expected);
         let after = owner.runtime.lock().await.companion_snapshot(summon).map_err(debug)?.health;
-        if expected == actor_spell::SpellCastDisposition::Rejected {
+        if expected == actor_spell::SpellCastDisposition::TargetRequired {
             assert_eq!(after, health);
         } else {
             assert!(after < health, "the unrelated summon takes damage");
@@ -847,8 +849,9 @@ pub(super) async fn drive(
         .await?;
         assert_eq!(
             actor_spell::decode_spell_cast_result(&result).map_err(debug)?,
-            // The ordinary spell owner removes illegal players before its target preview.
-            actor_spell::SpellCastDisposition::Rejected
+            // The ordinary spell owner removes illegal players before its target preview; a
+            // caster that has not turned has no front tile left to strike.
+            actor_spell::SpellCastDisposition::TargetRequired
         );
         assert_eq!(health(owner, victim).await?, before);
         let harms: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")

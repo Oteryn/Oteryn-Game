@@ -151,11 +151,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        #[cfg(test)]
-        if let Ok(barrier) = HARVEST_OPERAND_BARRIER.try_with(std::sync::Arc::clone) {
-            barrier.wait().await;
-            barrier.wait().await;
-        }
         let (operand, actor_position) = {
             let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
                 &self.runtime,

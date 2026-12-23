@@ -314,6 +314,8 @@ fn postgres_walk() -> TestResult {
         let spells = crate::spell::cast::v1_spell_book().map_err(debug)?;
         let deps = super::Dependencies::with_content(pin, room, spells)?;
         let owner = deps.owner(&h, &authority);
+        // A step refreshes the PvP locks, which needs the admitted Character lease.
+        deps.bind_current_lease(&owner).await?;
         deps.initialize(&owner).await;
         let start = MovementLocalPosition {
             x: start.x,

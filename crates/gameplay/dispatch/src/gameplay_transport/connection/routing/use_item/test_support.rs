@@ -7,6 +7,10 @@ impl transport::ComposedFreshAdmission<'_, '_, '_> {
         command: ClientCommandView<'_>,
         item_view: SessionItemView,
     ) -> Option<UseOutcome> {
+        // The serve loop reserves each command before it reaches the route.
+        self.states
+            .command_ingress
+            .reserve_for_test(admitted, command.command_id)?;
         match route(
             self,
             admitted.runtime_actor?,

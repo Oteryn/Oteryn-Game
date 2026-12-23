@@ -110,7 +110,11 @@ async fn refused_census(harness: &Harness) -> TestResult {
                 u16::MAX - u16::try_from(x)?,
                 content,
                 AttackCase::Hunter.creature_key(),
-                MovementLocalPosition { x, y: 13, floor: -7 },
+                MovementLocalPosition {
+                    x,
+                    y: 13,
+                    floor: -7,
+                },
             )
             .map_err(debug)?
             .actor)
@@ -139,7 +143,10 @@ async fn refused_census(harness: &Harness) -> TestResult {
     let mut holder = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready())?;
     assert!(!harness.root.background_holder_ready());
     drain(start).await;
-    assert!(admitted(first).await, "the first refused swing still admits");
+    assert!(
+        admitted(first).await,
+        "the first refused swing still admits"
+    );
 
     let second = spawn(2).await?;
     for step in 1..=4 {

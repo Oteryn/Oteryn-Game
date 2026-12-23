@@ -1106,10 +1106,15 @@ async fn reflected_kill_with_unread_reply(
                 }
                 // A normal owner turn publishes the reflected death to the durable reward queue.
                 owner.drain_auto_attacks().await;
-                assert_eq!(
-                    owner.drain_kill_rewards(session).await,
-                    DrainOutcome::Drained
-                );
+                // The served connection shares the holder. A drain that meets it defers and
+                // leaves the kill queued for the next turn, as the production callers do.
+                tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                    while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .map_err(|_| "the kill reward drain stayed deferred for 30 s")?;
                 drop(client);
                 Ok::<_, Box<dyn std::error::Error>>(())
             }

@@ -11,7 +11,8 @@ async fn retry_grizzly_lookup(
     AdmissionRetryBudget::for_initial_read(root)
         .retry_unavailable(async || {
             let Some(_lookup_permit) = acquire().await else {
-                return Err(AdmissionRefusal::Rejected);
+                // Nothing was read: a lane that stayed busy is asked again within the window.
+                return Err(AdmissionRefusal::Unavailable);
             };
             lookup()
                 .await
@@ -458,5 +459,54 @@ async fn fresh_grizzly_lookup_queues_on_holder_refusal() -> Result<(), Box<dyn s
     );
     assert!(matches!(admission.await, Some(Ok(None))));
     assert_eq!(lookup_attempts.get(), 2);
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn fresh_grizzly_lookup_asks_a_busy_lane_again() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::{DurabilityRoot, spell_owner_commit::SpellLane};
+    use crate::foundation::{ChannelId, WorldId};
+    use crate::gameplay_transport::connection::join_stage;
+    use std::{cell::Cell, time::Duration};
+    use tokio::time::Instant;
+
+    let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/unused")?;
+    let identity = |seed| {
+        [
+            seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+        ]
+    };
+    let lane = SpellLane::new(
+        WorldId::decode(&identity(1)).map_err(|error| format!("{error:?}"))?,
+        ChannelId::decode(&identity(2)).map_err(|error| format!("{error:?}"))?,
+    );
+    for free_from in [Some(2), None] {
+        let asked = Cell::new(0_u32);
+        let started = Instant::now();
+        let window = Duration::from_secs(3);
+        let answer = join_stage(
+            Some(started + window),
+            retry_grizzly_lookup(
+                &root,
+                async || {
+                    asked.set(asked.get() + 1);
+                    if free_from.is_some_and(|free_from| asked.get() >= free_from) {
+                        lane.acquire().await.ok()
+                    } else {
+                        None
+                    }
+                },
+                async || Ok(None),
+            ),
+        )
+        .await;
+        assert!(asked.get() > 1, "a busy lane is asked again in the window");
+        assert_eq!(matches!(answer, Some(Ok(None))), free_from.is_some());
+        assert!(
+            started.elapsed() < window * 2,
+            "a lane that stays busy ends with the window"
+        );
+    }
     Ok(())
 }

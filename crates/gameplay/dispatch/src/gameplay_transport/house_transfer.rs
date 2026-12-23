@@ -96,6 +96,7 @@ pub(super) struct HouseTransferLostResponses {
 tokio::task_local! {
     pub(super) static HOUSE_TRANSFER_LOST_RESPONSES: HouseTransferLostResponses;
     pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
+    pub(super) static HOUSE_CLOCK_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
     pub(super) static HOUSE_TRANSFER_COMMIT_UNKNOWN: std::cell::Cell<bool>;
 }
 
@@ -231,6 +232,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if tracked_equipment || tracked_imbuements {
             // The spell lane is not held yet, so a busy holder is waited for here. Nothing
             // has moved: after the window the client gets the retryable refusal.
+            #[cfg(test)]
+            let clock_barrier = HOUSE_CLOCK_BARRIER.try_with(Clone::clone).ok();
+            #[cfg(test)]
+            if let Some(barrier) = &clock_barrier {
+                barrier.ready.notify_one();
+                barrier.attempt.notified().await;
+            }
             let budget = super::AdmissionRetryBudget::for_command(self.root);
             loop {
                 match ClockCheckpointError::classify(
@@ -239,6 +247,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     CheckoutOutcome::Acquired(()) => break,
                     CheckoutOutcome::Busy(_) => {
+                        #[cfg(test)]
+                        if let Some(barrier) = &clock_barrier {
+                            barrier.busy.notify_one();
+                        }
                         if !budget
                             .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
                             .await
