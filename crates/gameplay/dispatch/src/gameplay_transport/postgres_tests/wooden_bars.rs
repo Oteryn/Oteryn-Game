@@ -495,14 +495,9 @@ fn cut_bar(
                     .seed_offered_for_test(binding, admitted.game_session_id, partner, coin)
                     .ok_or("offered coin")?;
             }
-            let (next, result, open) = exchange_sampling_trade(
-                &owner,
-                admitted,
-                command,
-                &payload,
-                current_source,
-            )
-            .await?;
+            let (next, result, open) =
+                exchange_sampling_trade(&owner, admitted, command, &payload, current_source)
+                    .await?;
             assert_eq!(
                 result,
                 UseDisposition::Committed,
