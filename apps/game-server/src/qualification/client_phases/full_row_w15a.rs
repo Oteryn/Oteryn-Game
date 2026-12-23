@@ -8,7 +8,7 @@
 //!    conversation delta confirming that the first real mission started.
 //! 3. Send `QuestLogQuery::List` and `QuestLogQuery::Quest` for the started quest;
 //!    require matching domain deltas and retain its mission projection.
-//! 4. Send `QuestLogQuery::Track`; require an accepted command and a delta whose
+//! 4. Track the quest's first mission; require an accepted command and a delta whose
 //!    tracked line is that concrete quest.
 //! 5. Exercise the refusal path with a protocol-encoded query for an unlisted quest;
 //!    require `Rejected` and an empty command reply rather than fabricated state.
@@ -117,6 +117,34 @@ async fn query(
         .await?;
     wire::decode_quest_log(&delta.payload)
         .map_err(|error| format!("query={query:?}:delta-decode={error:?}").into())
+}
+
+/// Tracks the first mission of `line`: the session selects mission tracking, so the server takes
+/// missions, not quest indexes.
+async fn track(
+    client: &mut DevClientSession,
+    line: &wire::QuestLine,
+) -> TestResult<wire::QuestLog> {
+    let pair = wire::TrackedMission {
+        quest_index: line.quest_index,
+        mission_index: line
+            .missions
+            .first()
+            .ok_or_else(|| format!("track={}:quest-has-no-mission", line.quest_index))?
+            .mission_index,
+    };
+    let payload = wire::encode_quest_mission_track(&[pair])
+        .map_err(|error| format!("track={pair:?}:encode={error:?}"))?;
+    let reply = runtime::send(client.session_mut(), &payload).await?;
+    if reply.status != CommandStatus::Accepted || !reply.payload.is_empty() {
+        return Err(format!("track={pair:?}:reply={reply:?}").into());
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(runtime::STATE_DOMAIN_QUEST_LOG, 1)
+        .await?;
+    wire::decode_quest_log(&delta.payload)
+        .map_err(|error| format!("track={pair:?}:delta-decode={error:?}").into())
 }
 
 async fn settle_rate(client: &mut DevClientSession) -> TestResult {
@@ -281,13 +309,7 @@ async fn journey(
     )?;
     row.pass(3, &before);
     settle_rate(&mut client).await?;
-    let tracked = query(
-        &mut client,
-        &wire::QuestLogQuery::Track {
-            quest_indexes: vec![started_index],
-        },
-    )
-    .await?;
+    let tracked = track(&mut client, &before).await?;
     if tracked
         .tracked
         .iter()
@@ -350,13 +372,7 @@ async fn journey(
         .into());
     }
     settle_rate(&mut client).await?;
-    let tracked = query(
-        &mut client,
-        &wire::QuestLogQuery::Track {
-            quest_indexes: vec![changed_index],
-        },
-    )
-    .await?;
+    let tracked = track(&mut client, &changed).await?;
     if tracked
         .tracked
         .iter()
