@@ -31,6 +31,56 @@ class CreatureReferenceCorrectionsTest(unittest.TestCase):
             subject._set(profile, ["speed"], 160, 0, "oteryn:creature.x")
         self.assertEqual({"speed": 90}, profile)
 
+    def test_official_balance_creatures_stay_untouched(self):
+        ledger = json.loads(
+            (ROOT / "content/creatures/official-balance.json").read_bytes()
+        )
+        official = {
+            "oteryn:creature." + row["creature"]
+            for name in ("overrides", "reference_overrides")
+            for row in ledger[name]
+        }
+        for change in subject.load_facts(ROOT)["set"]:
+            if change["target"][0] == "Creature" and change["path"][0] in (
+                "health",
+                "experience",
+                "armor",
+                "resistances",
+                "immunities",
+            ):
+                self.assertNotIn(change["target"][1], official)
+
+    def test_each_creature_value_is_set_once_and_sourced(self):
+        reference, declarations = committed_world()
+        facts = subject.load_facts(ROOT)
+        subject.apply(reference, declarations, facts)
+        profiles = {
+            row["target"]["key"]: row["data"]["profile"]
+            for row in declarations["authoring_profiles"]
+            if row["target"]["family"] == "Creature"
+        }
+        seen = set()
+        for change in facts["set"]:
+            if change["target"][0] != "Creature":
+                continue
+            key, field = change["target"][1], change["path"][0]
+            if field == "details":
+                continue
+            self.assertNotIn((key, field), seen)
+            seen.add((key, field))
+            self.assertTrue(change["source"])
+            self.assertEqual(profiles[key].get(field), change["after"])
+            if field == "resistances":
+                kinds = [row["damage_type"] for row in change["after"]]
+                self.assertEqual(kinds, sorted(set(kinds)))
+                immune = set(profiles[key].get("immunities", []))
+                neutral_or_partial = {
+                    row["damage_type"]
+                    for row in change["after"]
+                    if row["percent"]["numerator"] != 100
+                }
+                self.assertFalse(immune & neutral_or_partial)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10156,6 +10156,1194 @@
     "Creature",
     "oteryn:creature.overseer_osverger"
    ]
+  },
+  {
+   "after": 340000,
+   "before": 350000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Abyssador revision 1181356 hp = 340000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.abyssador"
+   ]
+  },
+  {
+   "after": 12,
+   "before": 13,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Abyssal_Calamary revision 1191592 armor = 12; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.abyssal_calamary"
+   ]
+  },
+  {
+   "after": 10,
+   "before": 11,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Amazon revision 1191789 armor = 10; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.amazon"
+   ]
+  },
+  {
+   "after": 15000,
+   "before": 10000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Annihilon revision 1181514 exp = 15000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.annihilon"
+   ]
+  },
+  {
+   "after": 1600,
+   "before": 1700,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Arachir_the_Ancient_One revision 1154865 hp = 1600; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.arachir_the_ancient_one"
+   ]
+  },
+  {
+   "after": 32,
+   "before": 35,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Blood_Beast revision 1192220 armor = 32; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.blood_beast"
+   ]
+  },
+  {
+   "after": 12,
+   "before": 13,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Braindeath revision 1192193 armor = 12; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.braindeath"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1200,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Cheese_Thief revision 967880 hp = 1100; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.cheese_thief"
+   ]
+  },
+  {
+   "after": 6500,
+   "before": 6000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Containment_Machine revision 971872 hp = 6500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.containment_machine"
+   ]
+  },
+  {
+   "after": 25,
+   "before": 24,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Corym_Skirmisher revision 1191897 armor = 25; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.corym_skirmisher"
+   ]
+  },
+  {
+   "after": 28,
+   "before": 29,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Cyclops_Smith revision 1191767 armor = 28; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.cyclops_smith"
+   ]
+  },
+  {
+   "after": 1,
+   "before": 0,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Damned_Soul revision 1040235 exp = 1; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.damned_soul"
+   ]
+  },
+  {
+   "after": 750,
+   "before": 500,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Deadeye_Devious revision 1200441 exp = 750; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.deadeye_devious"
+   ]
+  },
+  {
+   "after": 200000,
+   "before": 250000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Deathstrike revision 1214691 hp = 200000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.deathstrike"
+   ]
+  },
+  {
+   "after": 35000,
+   "before": 30000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Deep_Terror revision 1101123 exp = 35000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.deep_terror"
+   ]
+  },
+  {
+   "after": 4500,
+   "before": 3750,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Demodras revision 986288 hp = 4500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.demodras"
+   ]
+  },
+  {
+   "after": 55,
+   "before": 255,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Desperate_White_Deer revision 1070447 hp = 55; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.desperate_white_deer"
+   ]
+  },
+  {
+   "after": 570,
+   "before": 380,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Dharalion revision 1179207 exp = 570; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.dharalion"
+   ]
+  },
+  {
+   "after": 16200,
+   "before": 16000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Dracola revision 1206116 hp = 16200; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.dracola"
+   ]
+  },
+  {
+   "after": 11000,
+   "before": 15000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Dracola revision 1206116 exp = 11000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.dracola"
+   ]
+  },
+  {
+   "after": 800,
+   "before": 795,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Dreadbeast revision 1181277 hp = 800; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.dreadbeast"
+   ]
+  },
+  {
+   "after": 9500,
+   "before": 12500,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Ethershreck revision 1181421 hp = 9500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.ethershreck"
+   ]
+  },
+  {
+   "after": 5600,
+   "before": 7500,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Ethershreck revision 1181421 exp = 5600; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.ethershreck"
+   ]
+  },
+  {
+   "after": 5500,
+   "before": 5800,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Fetter revision 1083419 hp = 5500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.fetter"
+   ]
+  },
+  {
+   "after": 3500,
+   "before": 4000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Flameborn revision 1181671 hp = 3500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.flameborn"
+   ]
+  },
+  {
+   "after": 2550,
+   "before": 2900,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Flameborn revision 1181671 exp = 2550; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.flameborn"
+   ]
+  },
+  {
+   "after": 6,
+   "before": 7,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Frost_Troll revision 1191863 armor = 6; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.frost_troll"
+   ]
+  },
+  {
+   "after": 48500,
+   "before": 48000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Gaffir revision 1116558 hp = 48500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.gaffir"
+   ]
+  },
+  {
+   "after": 77000,
+   "before": 60000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Ghazbaran revision 1106290 hp = 77000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.ghazbaran"
+   ]
+  },
+  {
+   "after": 40000,
+   "before": 23750,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Golgordan revision 1202237 hp = 40000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.golgordan"
+   ]
+  },
+  {
+   "after": 10000,
+   "before": 8500,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Golgordan revision 1202237 exp = 10000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.golgordan"
+   ]
+  },
+  {
+   "after": 4500,
+   "before": 6900,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Gorgo revision 1181499 hp = 4500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.gorgo"
+   ]
+  },
+  {
+   "after": 12000,
+   "before": 10000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Grand_Commander_Soeren revision 1181546 exp = 12000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.grand_commander_soeren"
+   ]
+  },
+  {
+   "after": 3100,
+   "before": 2000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Gravelord_Oshuran revision 1181475 hp = 3100; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.gravelord_oshuran"
+   ]
+  },
+  {
+   "after": 3000,
+   "before": 2700,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Grorlam revision 1175631 hp = 3000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.grorlam"
+   ]
+  },
+  {
+   "after": 18000,
+   "before": 21600,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Horadron revision 852549 exp = 18000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.horadron"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 1600,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Humorless_Fungus revision 1175813 exp = 0; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.humorless_fungus"
+   ]
+  },
+  {
+   "after": 110000,
+   "before": 160000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Infernatil revision 1181663 hp = 110000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.infernatil"
+   ]
+  },
+  {
+   "after": 30000,
+   "before": 85000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Infernatil revision 1181663 exp = 30000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.infernatil"
+   ]
+  },
+  {
+   "after": 10000,
+   "before": 6800,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Kerberos revision 1171718 exp = 10000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.kerberos"
+   ]
+  },
+  {
+   "after": 40,
+   "before": 35,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Killer_Caiman revision 1192307 armor = 40; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.killer_caiman"
+   ]
+  },
+  {
+   "after": 3000,
+   "before": 1200,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Koshei_the_Deathless revision 1181298 hp = 3000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.koshei_the_deathless"
+   ]
+  },
+  {
+   "after": 25000,
+   "before": 23750,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Latrivan revision 1202238 hp = 25000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.latrivan"
+   ]
+  },
+  {
+   "after": 10000,
+   "before": 8500,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Latrivan revision 1202238 exp = 10000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.latrivan"
+   ]
+  },
+  {
+   "after": 6000,
+   "before": 10000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Leviathan revision 1116319 hp = 6000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.leviathan"
+   ]
+  },
+  {
+   "after": 50,
+   "before": 55,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Lost_Thrower revision 1191901 armor = 50; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.lost_thrower"
+   ]
+  },
+  {
+   "after": 12000,
+   "before": 6000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Lucifuga_Aranea revision 1128517 hp = 12000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.lucifuga_aranea"
+   ]
+  },
+  {
+   "after": 10000,
+   "before": 8500,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Lucifuga_Aranea revision 1128517 exp = 10000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.lucifuga_aranea"
+   ]
+  },
+  {
+   "after": 75000,
+   "before": 33500,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Madareth revision 1179228 hp = 75000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.madareth"
+   ]
+  },
+  {
+   "after": 777,
+   "before": 770,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Man_in_the_Cave revision 1171643 exp = 777; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.man_in_the_cave"
+   ]
+  },
+  {
+   "after": 32000,
+   "before": 30000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Massacre revision 1193090 hp = 32000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.massacre"
+   ]
+  },
+  {
+   "after": 3640,
+   "before": 3820,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Memory_of_a_Wolf revision 1057454 hp = 3640; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.memory_of_a_wolf"
+   ]
+  },
+  {
+   "after": 60,
+   "before": 61,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Metal_Gargoyle revision 1191639 armor = 60; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.metal_gargoyle"
+   ]
+  },
+  {
+   "after": 6,
+   "before": 7,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Minotaur_Archer revision 1197057 armor = 6; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.minotaur_archer"
+   ]
+  },
+  {
+   "after": 160,
+   "before": 125,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Minotaur_Poacher revision 906872 hp = 160; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.minotaur_poacher"
+   ]
+  },
+  {
+   "after": 500,
+   "before": 0,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Minotaur_Totem revision 1107717 exp = 500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.minotaur_totem"
+   ]
+  },
+  {
+   "after": 960,
+   "before": 800,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Monstor revision 1084167 hp = 960; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.monstor"
+   ]
+  },
+  {
+   "after": 22000,
+   "before": 10000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Mr._Punish revision 968100 hp = 22000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.mr_punish"
+   ]
+  },
+  {
+   "after": 32,
+   "before": 35,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Mutated_Rat revision 1192079 armor = 32; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.mutated_rat"
+   ]
+  },
+  {
+   "after": 600,
+   "before": 580,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Necromancer_Servant revision 968360 hp = 600; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.necromancer_servant"
+   ]
+  },
+  {
+   "after": 590,
+   "before": 580,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Necromancer_Servant revision 968360 exp = 590; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.necromancer_servant"
+   ]
+  },
+  {
+   "after": 490,
+   "before": 665,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Ocyakao revision 1150697 exp = 490; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.ocyakao"
+   ]
+  },
+  {
+   "after": 322000,
+   "before": 200000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Omrafir revision 1077955 hp = 322000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.omrafir"
+   ]
+  },
+  {
+   "after": 210000,
+   "before": 200000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Prince_Drazzak revision 1188869 exp = 210000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.prince_drazzak"
+   ]
+  },
+  {
+   "after": 20000,
+   "before": 32000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Realityquake revision 1140918 exp = 20000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.realityquake"
+   ]
+  },
+  {
+   "after": 14000,
+   "before": 13960,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Reflection_of_Mawhawk revision 1176230 exp = 14000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.reflection_of_mawhawk"
+   ]
+  },
+  {
+   "after": 35000,
+   "before": 33000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Reflection_of_Obujos revision 1212717 hp = 35000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.reflection_of_obujos"
+   ]
+  },
+  {
+   "after": 1195,
+   "before": 1200,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Rift_Worm revision 1108553 exp = 1195; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.rift_worm"
+   ]
+  },
+  {
+   "after": 6000,
+   "before": 7000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Risen_Soldier revision 1083418 hp = 6000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.risen_soldier"
+   ]
+  },
+  {
+   "after": 1750,
+   "before": 1400,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Roaring_Water_Elemental revision 1181281 hp = 1750; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.roaring_water_elemental"
+   ]
+  },
+  {
+   "after": 70,
+   "before": 64,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Salamander_Trainer revision 1074717 exp = 70; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.salamander_trainer"
+   ]
+  },
+  {
+   "after": 115,
+   "before": 147,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Scar_Tribe_Shaman revision 907694 hp = 115; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.scar_tribe_shaman"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 2750,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Security_Golem revision 1084587 exp = 0; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.security_golem"
+   ]
+  },
+  {
+   "after": 550,
+   "before": 500,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Slick_Water_Elemental revision 1181250 hp = 550; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.slick_water_elemental"
+   ]
+  },
+  {
+   "after": 1300,
+   "before": 2000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Sulphur_Scuttler revision 1116387 hp = 1300; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sulphur_scuttler"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 1400,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Sulphur_Scuttler revision 1116387 exp = 900; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sulphur_scuttler"
+   ]
+  },
+  {
+   "after": 7600,
+   "before": 6100,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Sun-Marked_Goanna revision 988004 exp = 7600; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sun_marked_goanna"
+   ]
+  },
+  {
+   "after": 30000,
+   "before": 25000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Tanjis revision 1212256 hp = 30000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.tanjis"
+   ]
+  },
+  {
+   "after": 15000,
+   "before": 14500,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Tanjis revision 1212256 exp = 15000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.tanjis"
+   ]
+  },
+  {
+   "after": 1200,
+   "before": 1100,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/The_Evil_Eye revision 1192420 hp = 1200; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_evil_eye"
+   ]
+  },
+  {
+   "after": 300000,
+   "before": 290000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/The_False_God revision 1140937 hp = 300000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_false_god"
+   ]
+  },
+  {
+   "after": 7500,
+   "before": 10000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/The_Handmaiden revision 1181315 exp = 7500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_handmaiden"
+   ]
+  },
+  {
+   "after": 15000,
+   "before": 4750,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/The_Imperor revision 1179522 hp = 15000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_imperor"
+   ]
+  },
+  {
+   "after": 8000,
+   "before": 10500,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/The_Imperor revision 1179522 exp = 8000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_imperor"
+   ]
+  },
+  {
+   "after": 9500,
+   "before": 8500,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/The_Noxious_Spawn revision 1181506 hp = 9500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_noxious_spawn"
+   ]
+  },
+  {
+   "after": 3200,
+   "before": 3550,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/The_Old_Widow revision 1216889 hp = 3200; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_old_widow"
+   ]
+  },
+  {
+   "after": 7500,
+   "before": 7350,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/The_Plasmother revision 1181611 hp = 7500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_plasmother"
+   ]
+  },
+  {
+   "after": 15,
+   "before": 0,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Thieving_Squirrel revision 999079 exp = 15; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.thieving_squirrel"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 15000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Thorn_Steed revision 929262 exp = 0; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.thorn_steed"
+   ]
+  },
+  {
+   "after": 45500,
+   "before": 35000,
+   "path": [
+    "experience"
+   ],
+   "source": "tibia.fandom.com/wiki/Timira_the_Many-Headed revision 1206529 exp = 45500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.timira_the_many_headed"
+   ]
+  },
+  {
+   "after": 3000,
+   "before": 2900,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Tromphonyte revision 1179270 hp = 3000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.tromphonyte"
+   ]
+  },
+  {
+   "after": 100000,
+   "before": 125000,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Versperoth revision 1080895 hp = 100000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.versperoth"
+   ]
+  },
+  {
+   "after": 1500,
+   "before": 2500,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Warlord_Ruzad revision 1083283 hp = 1500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.warlord_ruzad"
+   ]
+  },
+  {
+   "after": 36,
+   "before": 34,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Werewolf revision 1191964 armor = 36; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.werewolf"
+   ]
+  },
+  {
+   "after": 20,
+   "before": 26,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Wild_Dog revision 907354 hp = 20; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.wild_dog"
+   ]
+  },
+  {
+   "after": 8,
+   "before": 9,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Wild_Warrior revision 1191784 armor = 8; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.wild_warrior"
+   ]
+  },
+  {
+   "after": 36,
+   "before": 38,
+   "path": [
+    "armor"
+   ],
+   "source": "tibia.fandom.com/wiki/Worm_Priestess revision 1191907 armor = 36; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.worm_priestess"
+   ]
+  },
+  {
+   "after": 13000,
+   "before": 12600,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Zanakeph revision 1116397 hp = 13000; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.zanakeph"
+   ]
+  },
+  {
+   "after": 90500,
+   "before": 52500,
+   "path": [
+    "health"
+   ],
+   "source": "tibia.fandom.com/wiki/Zugurosh revision 1181669 hp = 90500; replaces a TibiaWiki BR fill, which ranks below Fandom (owner source order D43)",
+   "target": [
+    "Creature",
+    "oteryn:creature.zugurosh"
+   ]
   }
  ]
 }
