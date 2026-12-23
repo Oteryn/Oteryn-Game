@@ -84,7 +84,8 @@ pub(super) async fn exercise(
         .read_character_quest_state(authority, fence.character_id)
         .await
         .map_err(debug)?;
-    npc::journal(&begun, 0, false)?;
+    let quest_log = npc::quest_log()?;
+    npc::journal(&quest_log, &begun, 0, false)?;
     if full_backpack {
         rewards::fill(owner, admitted, authority).await?;
     }
@@ -325,7 +326,7 @@ pub(super) async fn exercise(
             copy.tracks().get(monk_shrines::COUNT_TRACK),
             Some(&(i64::try_from(index)? + 1))
         );
-        npc::journal(&copy, index + 1, false)?;
+        npc::journal(&quest_log, &copy, index + 1, false)?;
         let offensive = (index + 1).saturating_sub(2).min(5) as u8;
         assert_eq!(monk_shrines::offensive_count(copy.tracks()), offensive);
         let tuning = oteryn_gameplay_combat_rules::monk_shrines::MonkShrineBonuses::checked_in()
@@ -408,6 +409,16 @@ pub(super) async fn exercise(
         .await?;
         assert_eq!(learned, 1, "{spell}");
     }
-    npc::finish(owner, admitted, h, authority, world, pema, return_position).await?;
+    npc::finish(
+        owner,
+        admitted,
+        h,
+        authority,
+        world,
+        pema,
+        return_position,
+        &quest_log,
+    )
+    .await?;
     Ok(())
 }
