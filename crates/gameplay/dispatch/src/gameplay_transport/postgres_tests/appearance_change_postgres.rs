@@ -435,16 +435,26 @@ async fn lost_appearance_ack(
             .selected;
         assert!(next.prior.is_some());
         next.selection.colours = [4, 3, 2, 1];
-        let actual = owner
-            .change_appearance(
+        // A holder that is busy when the select arrives and returns within the command
+        // window costs the player nothing.
+        let held =
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await
+        };
+        let (actual, released) = tokio::join!(
+            owner.change_appearance(
                 actor,
                 UseCommand {
                     command_id: 2,
                     ..command
                 },
                 next,
-            )
-            .await;
+            ),
+            release,
+        );
+        released?;
         assert_eq!(actual, Some(appearance::ChangeResult::Committed(3)));
         assert_eq!(revision(harness).await?, 3);
         assert_eq!(

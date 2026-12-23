@@ -326,12 +326,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(wire::ChangeResult::Rejected);
         }
-        match self.root.reconcile_character_appearance_request(
-            self.character,
-            admitted.character_id,
-            crate::domain::CharacterRevision::new(change.expected_root_revision).ok()?,
-            request,
-        ).await {
+        // The reads before the commit repeat a refused checkout: nothing was issued, and a
+        // bare rejection would lose the player's select.
+        let revision = crate::domain::CharacterRevision::new(change.expected_root_revision).ok()?;
+        match repeat_refused_checkout(self.root, Result::is_err, async || {
+            self.root
+                .reconcile_character_appearance_request(
+                    self.character,
+                    admitted.character_id,
+                    revision,
+                    request.clone(),
+                )
+                .await
+        })
+        .await
+        {
             Ok(Some(receipt)) => {
                 super::command_write::record_committed();
                 self.refresh_riding(actor, command).await?;
@@ -377,9 +386,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (fence, request, sex, content)
         } else {
-            let fence = match super::character_gameplay_fence::current_once(
-                self, command.game_session_id, false,
-            ).await {
+            let fence = match repeat_refused_checkout(self.root, Result::is_err, async || {
+                super::character_gameplay_fence::current_once(self, command.game_session_id, false)
+                    .await
+            })
+            .await
+            {
                 Ok(Some(fence)) => fence,
                 Ok(None) => return Some(wire::ChangeResult::Rejected),
                 Err(_) => {
@@ -399,15 +411,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Some(wire::ChangeResult::Rejected);
             }
-            let state = match self
-                    .root
-                    .read_current_character_appearance_state(
-                        self.character,
-                        self.holder,
-                        fence,
-                        content.earned_grant_keys(),
-                    )
-                    .await
+            let state = match repeat_refused_checkout(self.root, Result::is_err, async || {
+                    self.root
+                        .read_current_character_appearance_state(
+                            self.character,
+                            self.holder,
+                            fence,
+                            content.earned_grant_keys(),
+                        )
+                        .await
+                })
+                .await
                 {
                     Ok(state) => state,
                     Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => {
