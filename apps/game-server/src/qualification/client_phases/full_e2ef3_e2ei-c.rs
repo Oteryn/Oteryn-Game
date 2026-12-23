@@ -47,17 +47,19 @@ async fn spawn_route(
     world: &'static BundleWorld,
     from: TilePos,
     approaches: &BTreeSet<TilePos>,
-) -> TestResult<Result<Vec<StepDirection>, usize>> {
+) -> TestResult<Result<Vec<TownAction>, usize>> {
     let occupied = occupied_tiles(client);
     let approaches = approaches.clone();
     off_session_task(client, move || {
-        find_route(
-            from,
-            |at| approaches.contains(&at) && hunt_landing_available(at, &occupied),
-            |at, step| {
-                destination(world, at, step).filter(|next| hunt_landing_available(*next, &occupied))
-            },
-        )
+        let goal = |at| approaches.contains(&at) && hunt_landing_available(at, &occupied);
+        // A player takes the sewer grate or ladder: the rats by the temple are under it.
+        if let Some(path) = travel_path(world, from, goal, &occupied) {
+            return Ok(path);
+        }
+        find_route(from, goal, |at, step| {
+            destination(world, at, step).filter(|next| hunt_landing_available(*next, &occupied))
+        })
+        .map(|path| path.into_iter().map(TownAction::Step).collect())
     })
     .await
 }
@@ -78,22 +80,16 @@ async fn walk_to_approach(
             Ok(path) => path,
             Err(visited) => return Ok(Err(visited)),
         };
-        let goal = path
-            .iter()
-            .try_fold(from, |at, &step| destination(world, at, step));
-        let walked = walk_with_landing_budget(
-            client,
-            &path,
-            |at, step| {
-                destination(world, at, step)
-                    .filter(|next| route_available(*next) && *next != WOLF_TILE)
-            },
-            None,
-            None,
-            Some(deadline),
-            |_| {},
-        )
-        .await;
+        let goal = path.iter().try_fold(from, |at, action| match *action {
+            TownAction::Step(step) => destination(world, at, step),
+            TownAction::OpenDoor { key, .. } => {
+                crate::map::view::placement_of(key).map(|(at, _)| at)
+            }
+            TownAction::ChangeFloor { landing, .. } => Some(landing),
+        });
+        let walked =
+            town_actions::walk_town_actions_observed(client, world, &path, Some(deadline), |_| {})
+                .await;
         let Err(error) = walked else {
             return Ok(Ok(()));
         };
