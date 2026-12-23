@@ -816,7 +816,7 @@ impl State {
         arrived_while_buffered: bool,
     ) -> route::StepAction {
         let dispatch = match decode_step_intent_selected(
-            admitted.continuity.selected_capabilities.as_slice(),
+            &admitted.continuity.selected_capabilities.to_vec(),
             command.payload,
         ) {
             Err(_) => Dispatch::Step(StepOutcome::rejected(), 0),

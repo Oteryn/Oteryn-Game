@@ -131,7 +131,7 @@ impl ProvenNativeReply {
                     oteryn_protocol_oteryn::world_object::encode_use_result(disposition).ok()?;
                 oteryn_protocol_oteryn::refusal_detail::append_refusal_detail(
                     &mut payload,
-                    selected.as_slice(),
+                    &selected.to_vec(),
                     oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_use(disposition),
                 );
                 Some((
@@ -653,7 +653,7 @@ impl SessionCommands {
         .ok()?;
         refusal_detail::append_refusal_detail(
             &mut payload,
-            selected.as_slice(),
+            &selected.to_vec(),
             refusal_detail::RefusalDetail::of_item_move(outcome),
         );
         state.complete_reconciled(command.command_id(), false, &payload)
@@ -1314,7 +1314,7 @@ impl SessionCommandStream {
         let envelope = oteryn_protocol_oteryn::decode_wire_envelope(frame).ok()?;
         let command = envelope.client_command(generation).ok()?;
         if command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-            || decode_step_intent_selected(self.selected.as_slice(), command.payload).is_err()
+            || decode_step_intent_selected(&self.selected.to_vec(), command.payload).is_err()
         {
             return None;
         }
@@ -1323,7 +1323,7 @@ impl SessionCommandStream {
             generation,
             server_sequence,
             true,
-            &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
+            &encode_step_outcome(&self.selected.to_vec(), StepDisposition::Rejected, 0),
         )
     }
 

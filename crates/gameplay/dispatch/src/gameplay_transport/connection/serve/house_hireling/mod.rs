@@ -288,7 +288,7 @@ impl State {
         match command.command_type {
             world_object::COMMAND_TYPE_USE_INTENT => {
                 if let Ok(intent) = decode_use_intent_target(
-                    admitted.continuity.selected_capabilities.as_slice(),
+                    &admitted.continuity.selected_capabilities.to_vec(),
                     command.payload,
                 ) && matches!(intent.target, UseTarget::WorldObject(_))
                     && intent.use_with.is_none()
@@ -329,7 +329,7 @@ impl State {
                 // The House event owner classifies exact bed kits with native bed
                 // map targets; creature/rune and other map targets keep their owners.
                 let plain = decode_use_intent_target(
-                    admitted.continuity.selected_capabilities.as_slice(),
+                    &admitted.continuity.selected_capabilities.to_vec(),
                     command.payload,
                 )
                 .is_ok_and(|intent| {

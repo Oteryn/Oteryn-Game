@@ -397,7 +397,7 @@ pub(super) const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, 
 pub(super) fn refused(admitted: AdmittedSession, reason: RefusalDetail) -> (CommandStatus, Vec<u8>) {
     let selected = admitted.continuity.selected_capabilities;
     let mut payload = Vec::new();
-    append_command_refusal_detail(&mut payload, selected.as_slice(), reason);
+    append_command_refusal_detail(&mut payload, &selected.to_vec(), reason);
     (CommandStatus::Rejected, payload)
 }
 
@@ -408,7 +408,7 @@ pub(super) async fn execute(
     command_type: u32,
     payload: &[u8],
 ) -> (CommandStatus, Vec<u8>) {
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let reject = |reason| refused(admitted, reason);
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
