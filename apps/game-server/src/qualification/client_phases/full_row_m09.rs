@@ -28,7 +28,7 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
     encode_item_use_intent,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::num::NonZeroU32;
 
@@ -172,6 +172,21 @@ fn objects(bytes: &[u8]) -> TestResult<Vec<MapObject>> {
     Ok(found)
 }
 
+/// The first water object on `at` or one of its eight neighbours.
+fn beside(waters: &BTreeMap<TilePos, MapObject>, at: TilePos) -> Option<MapObject> {
+    (-1i16..=1)
+        .flat_map(|dx| (-1i16..=1).map(move |dy| (dx, dy)))
+        .filter_map(|(dx, dy)| {
+            waters.get(&TilePos {
+                x: at.x.checked_add_signed(dx)?,
+                y: at.y.checked_add_signed(dy)?,
+                floor: at.floor,
+            })
+        })
+        .copied()
+        .next()
+}
+
 fn target(world: &BundleWorld, object: MapObject) -> TestResult<WorldObjectTarget> {
     let key =
         crate::map::view::placement_key(object.at, object.ordinal).ok_or("M09 placement key")?;
@@ -195,10 +210,7 @@ async fn use_on(
         use_with_position: None,
     })
     .map_err(|error| format!("M09 USE-WITH encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = decode_use_result(&reply.payload)
         .map_err(|error| format!("M09 USE-WITH reply status={:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
@@ -220,7 +232,9 @@ async fn buy(
         .definition_ref("Item", key, revision)
         .ok_or("step 1 definition reference absent")?;
     let offers: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
-    let metadata = crate::qualification::client_world::served_walk(&fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?)?;
+    let metadata = crate::qualification::client_world::served_walk(&fs::read(required(
+        "NODE_BOOT_WORLD_BUNDLE",
+    )?)?)?;
     for record in offers["records"]
         .as_array()
         .ok_or("step 1 trade records absent")?
@@ -284,11 +298,9 @@ async fn buy(
                 }
                 continue;
             }
-            let window = qualification_npc_trade_window(
-                &delta.payload,
-                client.selected_capabilities(),
-            )
-                .map_err(|e| format!("step 1 trade frame: {e:?}"))?;
+            let window =
+                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+                    .map_err(|e| format!("step 1 trade frame: {e:?}"))?;
             let (offer_index, offer) = window
                 .offers
                 .iter()
@@ -352,8 +364,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "2 carried platinum coins",
         "the fishing rod costs more than the starter gold",
     );
-    let mut client =
-        character_prep::connect_world_with_items(clients, 0xb9, &[(3035, 2)]).await?;
+    let mut client = character_prep::connect_world_with_items(clients, 0xb9, &[(3035, 2)]).await?;
     let rod_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3483", 1).await?;
     let worm_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3492", 1).await?;
     let fish_ref = reference(&index, 3578)?;
@@ -363,25 +374,27 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
 
     let start = tile(client.world_spatial().actor_position)?;
-    let water = crate::qualification::client_world::walk_off_session(&mut client, &bytes, objects)
-        .await?
-        .into_iter()
-        .filter(|object| {
-            oteryn_gameplay_items::fishing::is_water(&format!(
-                "oteryn:item.tibia.i{}",
-                object.appearance
-            ))
+    // One search for the nearest authored water, off the session task: a search per water
+    // object outlasts server liveness.
+    let (path, waters) =
+        crate::qualification::client_world::walk_off_session(&mut client, &bytes, move |bytes| {
+            let mut waters = BTreeMap::new();
+            for object in objects(bytes)? {
+                if oteryn_gameplay_items::fishing::is_water(&format!(
+                    "oteryn:item.tibia.i{}",
+                    object.appearance
+                )) {
+                    waters.entry(object.at).or_insert(object);
+                }
+            }
+            let path = route(world, start, |at| beside(&waters, at).is_some())
+                .ok_or("step 2 no reachable authored fishing water")?;
+            Ok((path, waters))
         })
-        .filter_map(|object| {
-            route(world, start, |at| {
-                at.floor == object.at.floor
-                    && at.x.abs_diff(object.at.x).max(at.y.abs_diff(object.at.y)) <= 1
-            })
-            .map(|path| (path, object))
-        })
-        .min_by_key(|(path, object)| (path.len(), object.at))
-        .ok_or("step 2 no reachable authored fishing water")?;
-    walk(&mut client, world, &water.0).await?;
+        .await?;
+    walk(&mut client, world, &path).await?;
+    let water = beside(&waters, tile(client.world_spatial().actor_position)?)
+        .ok_or("step 2 route ended away from the authored water")?;
     let rod = carried(&client, rod_ref).ok_or("step 2 rod not directly carried")?;
     let before_fish = units(&client, fish_ref);
     let mut committed = None;
@@ -391,7 +404,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         let reply = use_on(
             &mut client,
             rod.handle,
-            MapUseTarget::Object(target(world, water.1)?),
+            MapUseTarget::Object(target(world, water)?),
         )
         .await?;
         if reply == (CommandStatus::Accepted, UseDisposition::Committed) {
@@ -425,20 +438,31 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     while let Some(bait) = carried(&client, worm_ref) {
         let before = units(&client, worm_ref);
         let at = client.world_spatial().actor_position;
-        let moved = client.move_item(&oteryn_dev_client::ItemMoveIntent {
-            source: bait.handle,
-            destination: oteryn_dev_client::ItemMoveDestination::Ground(
-                oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                    x: at.x, y: at.y, floor: at.floor,
-                },
-            ),
-        }).await?;
+        let moved = client
+            .move_item(&oteryn_dev_client::ItemMoveIntent {
+                source: bait.handle,
+                destination: oteryn_dev_client::ItemMoveDestination::Ground(
+                    oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                        x: at.x,
+                        y: at.y,
+                        floor: at.floor,
+                    },
+                ),
+            })
+            .await?;
         let remaining = before.checked_sub(u64::from(bait.count.get()));
-        settle_until(&mut client, |client| Some(units(client, worm_ref)) == remaining).await?;
+        settle_until(&mut client, |client| {
+            Some(units(client, worm_ref)) == remaining
+        })
+        .await?;
         if moved.outcome != oteryn_dev_client::ItemMoveOutcome::Moved
             || units(&client, worm_ref) != before - u64::from(bait.count.get())
         {
-            return Err(format!("step=clear-spare-bait observed={moved:?} before={before} after={}", units(&client, worm_ref)).into());
+            return Err(format!(
+                "step=clear-spare-bait observed={moved:?} before={before} after={}",
+                units(&client, worm_ref)
+            )
+            .into());
         }
     }
     if units(&client, worm_ref) != 0 {
@@ -448,7 +472,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let refusal = use_on(
         &mut client,
         rod.handle,
-        MapUseTarget::Object(target(world, water.1)?),
+        MapUseTarget::Object(target(world, water)?),
     )
     .await?;
     settle(&mut client).await?;
@@ -492,7 +516,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 .is_ok_and(|after| skin_yield_matches(&before_skin, &after, leather.get()))
                 && client
                     .world_entities()
-                    .and_then(|entities| entities.iter().find(|entry| entry.entity == corpse.entity))
+                    .and_then(|entities| {
+                        entities.iter().find(|entry| entry.entity == corpse.entity)
+                    })
                     .copied()
                     .and_then(object_definition)
                     == Some(spent)
@@ -658,7 +684,11 @@ async fn hunt_corpse(
         .and_then(|entities| {
             entities.iter().find(|entry| {
                 entry.kind == oteryn_dev_client::EntityKind::Creature
-                    && entry.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Minotaur")
+                    && entry
+                        .display_name
+                        .as_ref()
+                        .and_then(|name| name.as_str().ok())
+                        == Some("Minotaur")
                     && entry.position.floor == at.floor
                     && entry
                         .position
@@ -670,7 +700,9 @@ async fn hunt_corpse(
         })
         .copied()
         .ok_or("step=skinning-hunt observed=no-live-minotaur-in-melee-range")?;
-    let previous_corpses: Vec<_> = client.world_entities().into_iter()
+    let previous_corpses: Vec<_> = client
+        .world_entities()
+        .into_iter()
         .flat_map(|entities| entities.iter())
         .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Corpse)
         .map(|entry| entry.entity)
@@ -686,7 +718,8 @@ async fn hunt_corpse(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     loop {
         settle(client).await?;
-        let Some(live) = client.world_entities()
+        let Some(live) = client
+            .world_entities()
             .and_then(|entities| entities.iter().find(|entry| entry.entity == target.entity))
         else {
             break;
@@ -711,21 +744,36 @@ async fn hunt_corpse(
         .ok_or_else(|| "step 4 kill published no corpse item handle".into())
 }
 
-
 fn purchase_observed(before: u64, after: u64, expected_credit: u64) -> bool {
     expected_credit > 0 && before.checked_add(expected_credit) == Some(after)
 }
 
-fn non_leather_inventory(client: &DevClientSession, leather: NonZeroU32) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
-    let mut inventory = client.inventory().cloned().ok_or("step=skinning-yield missing=inventory")?;
-    inventory.entries.retain(|item| item.item_definition_ref != leather);
+fn non_leather_inventory(
+    client: &DevClientSession,
+    leather: NonZeroU32,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    let mut inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("step=skinning-yield missing=inventory")?;
+    inventory
+        .entries
+        .retain(|item| item.item_definition_ref != leather);
     Ok(inventory)
 }
 
 fn skin_yield_matches(before: &[(u32, u32, u32)], after: &[(u32, u32, u32)], leather: u32) -> bool {
-    let count = |items: &[(u32, u32, u32)]| items.iter().filter(|item| item.0 == leather).map(|item| u64::from(item.1)).sum::<u64>();
+    let count = |items: &[(u32, u32, u32)]| {
+        items
+            .iter()
+            .filter(|item| item.0 == leather)
+            .map(|item| u64::from(item.1))
+            .sum::<u64>()
+    };
     count(before).checked_add(1) == Some(count(after))
-        && before.iter().filter(|item| item.0 != leather)
+        && before
+            .iter()
+            .filter(|item| item.0 != leather)
             .eq(after.iter().filter(|item| item.0 != leather))
 }
 #[cfg(test)]
@@ -742,9 +790,17 @@ mod tests {
     fn review_second_skinning_requires_one_leather_and_preserves_other_items() {
         let before = [(41, 1, 0), (73, 2, 0)];
         assert!(!skin_yield_matches(&before, &before, 52));
-        assert!(skin_yield_matches(&before, &[(41, 1, 0), (52, 1, 0), (73, 2, 0)], 52));
+        assert!(skin_yield_matches(
+            &before,
+            &[(41, 1, 0), (52, 1, 0), (73, 2, 0)],
+            52
+        ));
         assert!(!skin_yield_matches(&before, &[(52, 1, 0), (73, 2, 0)], 52));
-        assert!(!skin_yield_matches(&before, &[(41, 1, 0), (52, 1, 0), (73, 3, 0)], 52));
+        assert!(!skin_yield_matches(
+            &before,
+            &[(41, 1, 0), (52, 1, 0), (73, 3, 0)],
+            52
+        ));
     }
 
     #[test]
