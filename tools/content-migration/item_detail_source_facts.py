@@ -4,7 +4,7 @@ import copy
 import json
 from collections import Counter
 
-from import_cyclopedia_global import apply_stats, item_id, load_weights
+from import_cyclopedia_global import SKILL_KINDS, apply_stats, item_id, load_weights
 
 WEIGHT_IDS = (
     43501,
@@ -112,6 +112,78 @@ def apply_capture_stats(profiles, capture):
             raise ValueError("ITEM_DETAILS_PRODUCTION_IDENTITY")
         if row := capture.get(item_id(identity)):
             apply_stats(record, row["basic"], counts)
+
+
+# The client Skill Boost differs here, but the items tree keeps the same value
+# from a qualified Crystal vector (lower_wiki_stats_packet.CRYSTAL_MODIFIER_IDS,
+# register_spell_families) or an earlier promotion.
+KEPT_SKILL_MODIFIERS = frozenset(
+    (28825, 28826, 29425, 34088, 34089, 34150, 34151, 39157, 39159, 39162, 39163, 43880)
+)
+# TibiaWiki infobox `range`; the donor entries carry 3 or 5.
+GLOBAL_WEAPON_RANGES = dict.fromkeys((3072, 3075, 8092, 25700, 25735, 34152), 4)
+
+
+def _point_modifier(fact):
+    return fact["kind"].startswith("SKILL_") or fact["kind"].endswith("MAGIC_LEVEL_POINTS")
+
+
+def _merge_modifiers(old, captured):
+    """Take point skills from the capture and keep the facts the client omits."""
+    merged = {fact["kind"]: fact for fact in old if not _point_modifier(fact)}
+    merged.update({fact["kind"]: fact for fact in captured})
+    return sorted(merged.values(), key=lambda fact: SKILL_KINDS.index(fact["kind"]))
+
+
+def apply_global_item_values(profiles, capture):
+    """Client values for the records that no earlier capture pass covers."""
+    for record in profiles["records"]:
+        identifier = item_id(record["production_binding"]["target"])
+        semantics = record["semantics"]
+        if identifier in GLOBAL_WEAPON_RANGES:
+            cells = GLOBAL_WEAPON_RANGES[identifier]
+            semantics["weapon"]["value"]["range"] = known(cells)
+            record["authoring"]["ranged"]["range_cells"] = cells
+        row = capture.get(identifier)
+        if not row:
+            continue
+        captured = copy.deepcopy(record)
+        apply_stats(captured, row["basic"], Counter())
+        for group, field in (
+            ("weapon", "attack"),
+            ("weapon", "defense"),
+            ("weapon", "elemental"),
+            ("protection", "armor"),
+            ("protection", "resistances"),
+            ("skill_modifiers", "modifiers"),
+        ):
+            old = semantics.get(group, {}).get("value", {}).get(field)
+            new = captured["semantics"].get(group, {}).get("value", {}).get(field)
+            if old == new or not old or old.get("state") != "KNOWN" or not new:
+                continue
+            if field == "modifiers":
+                if identifier in KEPT_SKILL_MODIFIERS:
+                    continue
+                new = known(_merge_modifiers(old["value"], new["value"]))
+            elif field == "resistances":
+                if sorted(map(repr, old["value"])) == sorted(map(repr, new["value"])):
+                    continue
+            semantics[group]["value"][field] = new
+        if captured["attributes"] != record["attributes"]:
+            record["attributes"] = captured["attributes"]
+        duration = semantics.get("temporal", {}).get("value", {}).get("duration", {})
+        expire = row["basic"].get("Total Expire Time")
+        if duration.get("state") == "KNOWN" and expire and expire != "unknown":
+            duration["value"] = _milliseconds(expire)
+
+
+def _milliseconds(text):
+    units = {"second": 1, "minute": 60, "hour": 3600, "day": 86400}
+    total = 0
+    for part in text.split(", "):
+        amount, unit = part.split()
+        total += int(amount) * units[unit.removesuffix("s")]
+    return total * 1000
 
 
 def apply_global_shield_defence(profiles, capture):

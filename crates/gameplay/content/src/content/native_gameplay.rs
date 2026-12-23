@@ -3338,7 +3338,8 @@ mod tests {
             }
         }
         assert_eq!(usable, 150);
-        for (base, active, duration) in [(6299, 6300, 480_000), (9019, 9018, 3_600_000)] {
+        // 6300: client Cyclopedia capture "Total Expire Time" 7 minutes, 30 seconds.
+        for (base, active, duration) in [(6299, 6300, 450_000), (9019, 9018, 3_600_000)] {
             let base_key = format!("oteryn:item.tibia.i{base}");
             let active_key = format!("oteryn:item.tibia.i{active}");
             let carried = &native
@@ -5179,8 +5180,10 @@ mod tests {
         assert_eq!(
             abilities.abilities,
             [
+                // Client Cyclopedia capture and TibiaWiki: 22130 is the knight
+                // axe fighting helmet; 22127 carries the magic level.
                 ItemAbility::SkillBoost {
-                    skill: AbilitySkill::MagicLevel,
+                    skill: AbilitySkill::Axe,
                     points: 1
                 },
                 ItemAbility::Protection {

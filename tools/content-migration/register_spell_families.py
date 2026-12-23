@@ -2406,6 +2406,7 @@ def _outputs(
     )
     items = json.loads(generated[item_path])
     weapon_equip_requirements.apply_off_hand_group(items["records"])
+    item_detail_source_facts.apply_global_item_values(items, capture)
     generated[item_path] = spell_import.canonical_bytes(items)
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
