@@ -32,6 +32,8 @@ pub(in crate::durability) async fn retire_top(
     .fetch_optional(&mut ***tx)
     .await?;
     let Some(row) = row else {
+        #[cfg(any(test, feature = "test-support"))]
+        eprintln!("diag arena_retire_top skipped=no_live_row");
         return Ok(());
     };
     let stored_position: Vec<u8> = row.try_get("spatial_position")?;
@@ -46,6 +48,8 @@ pub(in crate::durability) async fn retire_top(
             .await?
             .is_some()
     {
+        #[cfg(any(test, feature = "test-support"))]
+        eprintln!("diag arena_retire_top skipped=top_row_mismatch_or_reserved");
         return Ok(());
     }
 

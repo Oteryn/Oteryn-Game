@@ -190,7 +190,9 @@ impl DurabilityRoot {
         let node = node.clone();
         let state = state.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, permit| {
+        #[cfg(any(test, feature = "test-support"))]
+        let (started, item_count) = (std::time::Instant::now(), items.len());
+        let outcome = self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, permit| {
             Box::pin(async move {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -199,6 +201,8 @@ impl DurabilityRoot {
                     return Ok(Err(error));
                 }
                 if !lock_reset_custody(&mut tx, fence, &state).await? {
+                    #[cfg(any(test, feature = "test-support"))]
+                    eprintln!("diag arena_pit_reset refused=custody");
                     return Ok(Ok(ArenaPitResetOutcome::Refused));
                 }
                 let binding: Option<Vec<u8>> = sqlx::query_scalar(
@@ -224,6 +228,8 @@ impl DurabilityRoot {
                     )
                     .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
                     .fetch_one(&mut **tx).await? {
+                        #[cfg(any(test, feature = "test-support"))]
+                        eprintln!("diag arena_pit_reset refused=ground_busy");
                         return Ok(Ok(ArenaPitResetOutcome::GroundBusy));
                     }
                     for item in items {
@@ -233,6 +239,19 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 Ok(Ok(ArenaPitResetOutcome::Applied))
             })
-        }).await?
+        }).await;
+        #[cfg(any(test, feature = "test-support"))]
+        eprintln!(
+            "diag arena_pit_reset items={item_count} elapsed_ms={} result={}",
+            started.elapsed().as_millis(),
+            match &outcome {
+                Ok(Ok(ArenaPitResetOutcome::Applied)) => "applied".to_owned(),
+                Ok(Ok(ArenaPitResetOutcome::Refused)) => "refused".to_owned(),
+                Ok(Ok(ArenaPitResetOutcome::GroundBusy)) => "ground_busy".to_owned(),
+                Ok(Err(error)) => format!("authority_error {error:?}"),
+                Err(error) => format!("error {error:?}"),
+            }
+        );
+        outcome?
     }
 }
