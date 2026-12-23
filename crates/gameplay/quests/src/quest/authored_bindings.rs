@@ -12,8 +12,11 @@ mod occurrence;
 pub(super) use occurrence::retain_horse_station_predecessor;
 pub use occurrence::{
     HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
-    Occurrence, PersonalEventProfile, bored_witch_exchange, counter_canonical_quest,
-    counter_helper_quest, personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
+    Occurrence, bored_witch_exchange, personal_event_offered, wyda_blood_herb_opening,
+};
+pub(super) mod personal_events;
+pub use personal_events::{
+    PersonalEventProfile, counter_canonical_quest, counter_helper_quest, personal_event_profile,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;
@@ -25,6 +28,7 @@ pub mod task_board_use;
 pub mod terrain_use;
 pub use kills::KillCounter;
 
+use super::definition_predecessors::BindingRoute;
 use super::reward_callbacks::RewardCallback;
 use super::world_callbacks::Callback;
 use super::{QuestStateCatalogue, QuestTrack, QuestTransition};
@@ -498,14 +502,8 @@ impl Bindings {
                     defaults: Default::default(),
                 });
             *before = finish_authored_hash(digest, quest)?;
-            if matches!(
-                quest.quest.as_str(),
-                "oteryn:quest.the_new_frontier_quest"
-                    | "oteryn:quest.the_shattered_isles_quest"
-                    | "oteryn:quest.forgotten_knowledge_quest"
-                    | "oteryn:quest.the_hidden_city_of_beregar_quest"
-                    | super::dreamer_fire_bug::QUEST
-            ) {
+            let route = super::definition_predecessors::binding(&quest.quest)?;
+            if matches!(route, Some(BindingRoute::ExtendsNpcPrograms)) {
                 // Existing NPC programs already wrote tracks in the published
                 // catalogue. Preserve explicit progress and use the new route's
                 // zero when the old donor default was an absent -1.
@@ -537,12 +535,9 @@ impl Bindings {
                 catalogue.predecessors.insert(quest.quest.clone(), accepted);
                 continue;
             }
-            // Ape City and Paradox retain their source NPC programs and their
-            // exact absent-value adapters alongside the authored world routes.
-            if !matches!(
-                quest.quest.as_str(),
-                "oteryn:quest.the_ape_city_quest" | "oteryn:quest.the_paradox_tower_quest"
-            ) {
+            // A Quest that keeps its source NPC programs keeps their exact
+            // absent-value adapters alongside the authored world routes.
+            if !matches!(route, Some(BindingRoute::KeepsNpcDefaults)) {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
             catalogue.predecessors.remove(&quest.quest);
@@ -564,22 +559,22 @@ impl Bindings {
                     .predecessors
                     .insert(quest.quest.clone(), vec![previous]);
             }
-            if quest.quest == "oteryn:quest.authored.a_pirate_s_death_to_me" {
+            if let Some(BindingRoute::ExtendsStage(published)) = route {
                 let starter = quest
                     .stages
                     .iter()
-                    .find(|stage| stage.key == "s1")
-                    .ok_or("published Pirate starter missing")?;
+                    .find(|stage| stage.key == *published)
+                    .ok_or_else(|| format!("published stage missing: {}", quest.quest))?;
                 let transition = starter.transition(&quest.quest)?;
                 let track_key = transition
                     .effects
                     .first()
-                    .ok_or("Pirate starter track")?
+                    .ok_or("published stage track")?
                     .track
                     .clone();
-                let track = catalogue.track(&track_key).ok_or("Pirate starter track")?;
+                let track = catalogue.track(&track_key).ok_or("published stage track")?;
                 let mut predecessor = quest.clone();
-                predecessor.stages.retain(|stage| stage.key == "s1");
+                predecessor.stages.retain(|stage| stage.key == *published);
                 predecessor.tracks.retain(|track| track.key == track_key);
                 let definition = super::definition_hash(
                     &quest.quest,
@@ -601,10 +596,10 @@ impl Bindings {
                     }],
                 );
             }
-            // The first Threatened Dreams bindings extend the published NPC
-            // route. Shared-track and transition validation above preserves its
-            // original state and defaults, including in-progress characters.
-            if quest.quest == "oteryn:quest.threatened_dreams_quest"
+            // The bindings extend the published NPC route. Shared-track and
+            // transition validation above preserves its original state and
+            // defaults, including in-progress characters.
+            if matches!(route, Some(BindingRoute::ExtendsDefinition))
                 && let Some(hash) = base.definition_hash(&quest.quest)
             {
                 catalogue.predecessors.insert(

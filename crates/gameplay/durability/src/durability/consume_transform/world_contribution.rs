@@ -28,6 +28,7 @@ impl DurabilityRoot {
         self.consume_transform_inner(
             permit, recovery, node, fence, request, native, content, probe, None,
             ActionContext::WorldContribution(context),
+            None,
         ).await
     }
 }

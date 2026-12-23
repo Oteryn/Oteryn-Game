@@ -3,7 +3,10 @@ use super::{
     large_stack, player_health, run,
 };
 use crate::foundation::{ExactActorRef, GameSessionId};
-use crate::gameplay_transport::{ComposedFreshAdmission, field_removal::faults};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission, actor_spell::player_field::FIELD_RESTAGE_BUSY_LANE,
+    field_removal::faults,
+};
 use std::time::Duration;
 
 #[test]
@@ -47,8 +50,13 @@ pub(super) async fn assert_replacement(
     let before = player_health(owner, actor, session).await?;
     owner.root.await_ready().await?;
     let mut lost = faults::arm(faults::PLAYER, false);
-    let (step, _) = owner
-        .ordinary_paced_step(actor, session, StepDirection::West, None, None)
+    // STEP drains its publication through the lane, which would resolve the entry at once.
+    // The busy-lane seam keeps the rolled-back entry parked for the retry below.
+    let (step, _) = FIELD_RESTAGE_BUSY_LANE
+        .scope(
+            (),
+            owner.ordinary_paced_step(actor, session, StepDirection::West, None, None),
+        )
         .await;
     assert_eq!(step.disposition, StepDisposition::Moved);
     assert_eq!(lost.try_recv(), Ok(()), "the first field cycle rolled back");

@@ -76,7 +76,7 @@ async fn exercise(admin_url: String, scenario: Scenario) -> TestResult {
                     .execute(&mut connection).await?;
             }
             crate::durability::MigrationExecutor::connect_migration(&url).await?.apply_embedded_ledger().await?;
-            let keys: Vec<String> = sqlx::query_scalar("SELECT change_key FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=1 ORDER BY change_key")
+            let keys: Vec<String> = sqlx::query_scalar("SELECT change_key FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=1 ORDER BY change_key COLLATE \"C\"")
                 .bind(world.as_bytes().as_slice()).fetch_all(&mut connection).await?;
             let mut expected: Vec<_> = CounterKind::ALL.iter().copied()
                 .filter(|kind| *kind != CounterKind::Thornfire)
@@ -133,7 +133,7 @@ async fn read_active_world(
     } else {
         let day = root.world_changes(world, 1).await?.ok_or("first reset")?;
         assert_eq!(root.world_changes(world, 1).await?, Some(day));
-        let keys: Vec<String> = sqlx::query_scalar("SELECT change_key FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=1 ORDER BY change_key")
+        let keys: Vec<String> = sqlx::query_scalar("SELECT change_key FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=1 ORDER BY change_key COLLATE \"C\"")
             .bind(world.as_bytes().as_slice()).fetch_all(&mut *connection).await?;
         let mut expected = CounterKind::ALL.map(CounterKind::key);
         expected.sort_unstable();

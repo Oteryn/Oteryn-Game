@@ -286,15 +286,13 @@ impl PlayLink {
         }
         if let Some(action) = action {
             super::gem_presentation::activate(&mut m, &self.commands, action);
-        } else if m.wheel.gems.last_revision
-            != m.wheel.confirmed_atelier.as_ref().map(|a| a.revision)
-            || m.wheel
-                .gems
-                .review
-                .as_ref()
-                .is_some_and(|review| review.expires <= std::time::Instant::now())
-        {
-            super::gem_presentation::query(&mut m, &self.commands);
+        } else {
+            oteryn_client_ui::wheel_allocation::gems::expire(&mut m.wheel);
+            if m.wheel.gems.last_revision
+                != m.wheel.confirmed_atelier.as_ref().map(|a| a.revision)
+            {
+                super::gem_presentation::query(&mut m, &self.commands);
+            }
         }
         true
     }

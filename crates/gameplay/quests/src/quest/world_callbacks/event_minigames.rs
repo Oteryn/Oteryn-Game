@@ -111,34 +111,6 @@ pub fn policy(callback: &super::Callback) -> Result<Option<&'static Policy>, Str
     Ok(policy)
 }
 
-pub(in crate::quest) fn orcsoberfest_journal(
-    catalogue: &crate::quest::QuestStateCatalogue,
-) -> Option<crate::quest::log::QuestLogQuest> {
-    use crate::quest::log::{
-        JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest,
-    };
-
-    const TRACK: &str = "oteryn:quest-progress/orcsoberfest/arrival";
-    let track = catalogue.track(TRACK)?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Orcsoberfest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((TRACK.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Festival ferry".into(),
-            track: TRACK.into(),
-            start_value: 1,
-            end_value: 1,
-            journal: QuestJournal::Fixed(JournalText::Text(
-                "You took the festival ferry from south of Thais to Orcsoberfest Island.".into(),
-            )),
-        }],
-    })
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -157,7 +129,14 @@ mod tests {
         ));
         assert!(ferry.requires_live_premium());
         assert!(lowered.catalogue().transition(&ferry.key).is_some());
-        assert!(orcsoberfest_journal(lowered.catalogue()).is_some());
+        let log = crate::quest::log::loader::load_embedded_quest_log(&lowered)?;
+        assert!(
+            log.content
+                .active()
+                .quests()
+                .iter()
+                .any(|journal| journal.key == ferry.quest)
+        );
         let mut detached = ferry.clone();
         detached.requires_world_admission = false;
         assert!(policy(&detached).is_err());

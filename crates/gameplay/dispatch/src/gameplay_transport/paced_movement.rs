@@ -2260,7 +2260,10 @@ mod reward_step_receipt_tests {
 #[tokio::test]
 async fn a_step_out_of_time_is_parked_so_an_autowalk_repeats_it() {
     let parked = super::detect_parked_command(async { step_at_deadline(None) }).await;
-    assert!(parked.is_err(), "an unmoved step out of time must be repeated");
+    assert!(
+        parked.is_err(),
+        "an unmoved step out of time must be repeated"
+    );
     let moved = StepAcknowledgement {
         outcome: StepOutcome {
             disposition: StepDisposition::Moved,
@@ -2271,8 +2274,10 @@ async fn a_step_out_of_time_is_parked_so_an_autowalk_repeats_it() {
     };
     let kept = super::detect_parked_command(async { step_at_deadline(Some(moved)) }).await;
     assert!(
-        kept.is_ok_and(|(outcome, duration)| outcome.disposition == StepDisposition::Moved
-            && duration == Some(Duration::from_millis(400))),
+        kept.is_ok_and(
+            |(outcome, duration)| outcome.disposition == StepDisposition::Moved
+                && duration == Some(Duration::from_millis(400))
+        ),
         "a committed step must never repeat"
     );
 }

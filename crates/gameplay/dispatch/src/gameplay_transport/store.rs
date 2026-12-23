@@ -436,7 +436,7 @@ pub(super) const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, 
 pub(super) fn refused(admitted: AdmittedSession, reason: RefusalDetail) -> (CommandStatus, Vec<u8>) {
     let selected = admitted.continuity.selected_capabilities;
     let mut payload = Vec::new();
-    append_command_refusal_detail(&mut payload, selected.as_slice(), reason);
+    append_command_refusal_detail(&mut payload, &selected.to_vec(), reason);
     (CommandStatus::Rejected, payload)
 }
 
@@ -447,7 +447,7 @@ pub(super) async fn execute(
     command_type: u32,
     payload: &[u8],
 ) -> (CommandStatus, Vec<u8>) {
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let reject = |reason| refused(admitted, reason);
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
@@ -1400,9 +1400,11 @@ async fn request_platform_purchase(
     }
     let world = owner.root.store_checkout_world(journal.purchase_request_id)
         .await.inspect_err(purchase_recovery::flag).ok()?.unwrap_or(world);
-    let mut client = platform.lock().await;
-    purchase_recovery::platform_sent();
-    let answer = client.purchase(
+    // Platform calls need no holder, so a waiting purchase keeps no place reserved meanwhile.
+    let answer = owner.root.without_holder_reservation(async {
+        let mut client = platform.lock().await;
+        purchase_recovery::platform_sent();
+        client.purchase(
         &PurchaseStoreOffer {
             purchase_request_id: uuid_text(&journal.purchase_request_id),
             account_id: uuid_text(&journal.account_id),
@@ -1414,7 +1416,8 @@ async fn request_platform_purchase(
             quantity: 1,
             currency: currency.into(),
         }, unit_kind,
-    ).await;
+        ).await
+    }).await;
     if unit_kind == service_session::UNIT_KIND && answer == Err(ProtocolError::Conflict) {
         return service_session::conflict(journal.purchase_request_id);
     }
@@ -1687,9 +1690,11 @@ async fn delivery_intent(
         purchase_recovery::restore_conflict();
         return None;
     }
-    let intent = platform.lock().await.read_intent(
-        crate::native_admission_source::store::OperationKind::Deliver, operation,
-    ).await.ok()?;
+    let intent = owner.root.without_holder_reservation(async {
+        platform.lock().await.read_intent(
+            crate::native_admission_source::store::OperationKind::Deliver, operation,
+        ).await
+    }).await.ok()?;
     (intent.quantity == Some(1)
         && intent.account_id == uuid_text(binding.account_id.as_bytes())
         && intent.offer_key.as_deref() == Some(binding.offer_key.as_str())
@@ -1700,14 +1705,14 @@ async fn delivery_intent(
 async fn publish(owner:&ComposedFreshAdmission<'_, '_, '_>,platform:&StorePlatform,operation_id:[u8;16],intent:&crate::native_admission_source::store::DeliveryIntent,receipt:&crate::durability::store::DeliveryReceipt,
 )->Option<()> {
     // Publication is best effort here: the outbox keeps the receipt until Platform accepts it.
-    let acknowledged = {
+    let acknowledged = owner.root.without_holder_reservation(async {
         let mut client = platform.lock().await;
         if let Ok(bytes) = client.delivery_receipt(intent, &receipt.recovery_generation, &receipt.decided_at) {
             client.publish_receipt(&bytes).await.is_ok()
         } else {
             false
         }
-    };
+    }).await;
     if acknowledged {
         let _ = owner.root.mark_store_receipt_acknowledged(operation_id).await;
     }
@@ -1892,6 +1897,9 @@ pub(super) async fn execute_with_catalogue<'a>(
     };
             if let Some(offer) = rules::prey_offer(&request.offer_key)
                 && !service_session::sold(&request.catalog_revision, &request.offer_key)
+                // A v1 quote stays on the v1 path while this World has no Prey v2 sales.
+                && (platform_unit(&request.catalog_revision, &request.offer_key).is_none()
+                    || prey_v2::sells(owner, admitted).await)
             {
                 if customization.is_some() { return REJECTED; }
                 let Some(result) = prey_v2::purchase(owner, admitted, &request, offer).await else { return REJECTED; };

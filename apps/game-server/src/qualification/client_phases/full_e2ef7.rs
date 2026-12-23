@@ -3524,7 +3524,7 @@ mod raw_observer_tests {
                 .copied()
                 .filter(|id| !dynamic_only.contains(id))
                 .collect();
-            assert_eq!(selected.as_slice(), expected.as_slice());
+            assert_eq!(selected.to_vec(), expected);
             let deferred: Vec<_> = supported
                 .iter()
                 .copied()

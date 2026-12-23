@@ -1893,26 +1893,21 @@ async fn read_priority_case(
         return Ok(());
     }
     if matches!(case, ReadCase::LookDuringMovement) {
-        use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
-        use std::sync::Arc;
-        use tokio::sync::Notify;
-
-        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
-            .map_err(debug)?;
-        let registered = Arc::new(Notify::new());
-        let mut look = std::pin::pin!(DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
-            Arc::clone(&registered),
-            reserved_trade_command(
-                owner, admitted[0], &mut streams[0], 2,
-                Intent::Look { trade_id, counter_offer: true }, None,
-            ),
-        )));
-        tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, async {
-            tokio::select! {
-                () = registered.notified() => Ok(()),
-                result = &mut look => Err(format!("Look returned before movement: {result:?}")),
-            }
-        }).await??;
+        // A busy holder restarts the whole Look on fresh positions, so stop the
+        // first attempt inside its own SQL read, after it captured the positions.
+        let mut locker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
+        sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *locker)
+            .await?;
+        let mut look = std::pin::pin!(reserved_trade_command(
+            owner, admitted[0], &mut streams[0], 2,
+            Intent::Look { trade_id, counter_offer: true }, None,
+        ));
+        tokio::select! {
+            result = &mut look => return Err(format!("Look returned before movement: {:?}", result?).into()),
+            result = wait_for_trade_sql_lock(&h.pool, pid) => result?,
+        }
         {
             let mut runtime = owner.runtime.try_lock().map_err(|_| "Look held the runtime")?;
             let partner = admitted[1].runtime_actor.ok_or("partner")?;
@@ -1922,7 +1917,7 @@ async fn read_priority_case(
                 prior, crate::foundation::MovementLocalPosition { y: at.y + 1, ..at },
             ).map_err(debug)?;
         }
-        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        locker.rollback().await?;
         assert_eq!(look.await?, ResultCode::Stale);
         assert!(owner.states.player_trades.open(admitted[0].game_session_id));
         return Ok(());

@@ -156,6 +156,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if let Some(list) = acl_list {
         sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid)")
             .bind(id(42).as_slice()).bind(HOUSE).bind(list).bind(id(41).as_slice()).execute(&mut *tx).await?;
+        if case == Case::Guest {
+            // The closed entrance door admits a guest only through its own door list.
+            sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'door:32309:32804:-7',encode($3,'hex')::uuid)")
+                .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
+        }
     }
     tx.commit().await?;
     let role: Option<String> = sqlx::query_scalar(

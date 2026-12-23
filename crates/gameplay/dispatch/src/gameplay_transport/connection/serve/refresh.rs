@@ -799,8 +799,7 @@ where
             Err(
                 ObservationError::HolderBusy
                 | ObservationError::Changed { .. }
-                | ObservationError::RespawnPending
-                | ObservationError::ObjectLookUnavailable,
+                | ObservationError::RespawnPending,
             ) => return Ok(()),
             Err(ObservationError::Unavailable) => {
                 operator_event(&format!("event=visibility_refresh_refused step={step}"));
@@ -1156,9 +1155,7 @@ where
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
         Err(ObservationError::Changed { .. } | ObservationError::RespawnPending) => {}
-        Err(ObservationError::Unavailable | ObservationError::ObjectLookUnavailable) => {
-            return Err(ServeEnd::Disconnected);
-        }
+        Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";
     // CLOCK-1 (§11.3): a due domain 18 delta, at most one per 10,000 ms.

@@ -5,12 +5,14 @@ use oteryn_gameplay_content::content::spell_data::{
     Carrier, Execution, SpellDefinition, SpellEffect,
 };
 
-/// Narrow the ordinary healing rune target rule to the caster.
+/// Narrow the ordinary healing rune target rule to the caster. The cast owner widens Ultimate
+/// Healing to `Any` once it has resolved a player target; that widening stays in force.
 pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
     match spell.carrier {
-        Carrier::Rune {
-            item: 3152 | 3160, ..
-        } => AllowedTargets::SelfOnly,
+        Carrier::Rune { item: 3152, .. } => AllowedTargets::SelfOnly,
+        Carrier::Rune { item: 3160, .. } if spell.allowed_targets != AllowedTargets::Any => {
+            AllowedTargets::SelfOnly
+        }
         _ => spell.allowed_targets,
     }
 }
@@ -203,6 +205,22 @@ mod tests {
         assert!(!rule.allows(&target));
         target.creature = target.caster;
         assert!(rule.allows(&target));
+    }
+
+    #[test]
+    fn ultimate_healing_reaches_another_player_only_when_widened() {
+        use crate::target::{AllowedTargetsExt, CastTarget};
+
+        let mut spell = test_source("candidate:spell/rune/ultimate_healing_rune");
+        let target = CastTarget {
+            caster: 1,
+            creature: 2,
+            actor: String::new(),
+            master: None,
+        };
+        assert!(!target_rule(&spell).allows(&target));
+        spell.allowed_targets = AllowedTargets::Any;
+        assert!(target_rule(&spell).allows(&target));
     }
 
     #[test]

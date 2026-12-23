@@ -216,6 +216,15 @@ async fn slot_open_backend_pid(root: &DurabilityRoot) -> TestResult<i32> {
     .await?)
 }
 
+/// An unknown COMMIT outcome retires the holder. A settled COMMIT whose reply only
+/// reaches the pass deadline leaves a healthy holder, which the root keeps.
+fn reply_stalled(fault: &SlotOpenCommitFault) -> bool {
+    matches!(
+        fault,
+        SlotOpenCommitFault::CommittedReplyStalled | SlotOpenCommitFault::RolledBackReplyStalled
+    )
+}
+
 fn check_committed_slot_open(test_name: &'static str, fault: SlotOpenCommitFault) -> TestResult {
     run_slot_open_postgres(test_name, move |database| {
         Box::pin(async move {
@@ -242,13 +251,14 @@ fn check_committed_slot_open(test_name: &'static str, fault: SlotOpenCommitFault
 
             let root = ready_root(&database.url).await?;
             let original_pid = slot_open_backend_pid(&root).await?;
+            let retires = !reply_stalled(&fault);
             let writer = with_slot_open_commit_fault(
                 fault,
                 RuntimeScopeAssignmentWriter::open(root.clone(), "writer-a"),
             )
             .await
             .map_err(|error| format!("open after committed slot insert: {error:?}"))?;
-            assert_ne!(slot_open_backend_pid(&root).await?, original_pid);
+            assert_eq!(slot_open_backend_pid(&root).await? != original_pid, retires);
             // A different root keeps the comparison independent of the in-memory queue.
             let clean =
                 RuntimeScopeAssignmentWriter::open(ready_root(&database.url).await?, "writer-a")
@@ -279,13 +289,14 @@ fn check_rolled_back_slot_open(test_name: &'static str, fault: SlotOpenCommitFau
         Box::pin(async move {
             let root = ready_root(&database.url).await?;
             let original_pid = slot_open_backend_pid(&root).await?;
+            let retires = !reply_stalled(&fault);
             let writer = with_slot_open_commit_fault(
                 fault,
                 RuntimeScopeAssignmentWriter::open(root.clone(), "writer-a"),
             )
             .await
             .map_err(|error| format!("open after rolled-back slot insert: {error:?}"))?;
-            assert_ne!(slot_open_backend_pid(&root).await?, original_pid);
+            assert_eq!(slot_open_backend_pid(&root).await? != original_pid, retires);
             let pool = database.pool().await?;
             let occupied: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT operation_key FROM game_runtime_scope_assignment_slots

@@ -392,7 +392,11 @@ async fn assert_assignment_rejected(
     assert!(before.fallback_to_main);
     assert_eq!(
         scenario.send(command).await?,
-        (CommandStatus::Rejected, Vec::new())
+        (
+            CommandStatus::Rejected,
+            // Every Quick Loot refusal names its reason; an unresolved assignment is Stale.
+            encode_quick_loot_refusal(QuickLootRefusal::Stale)
+        )
     );
     assert_eq!(scenario.destinations().await?, before);
     assert_eq!(scenario.parent(id(71)).await?, (id(70).to_vec(), 1));

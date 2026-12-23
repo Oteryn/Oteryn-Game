@@ -282,7 +282,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope_generation: 1,
                 connection_generation: 1,
                 lease_generation: lease.generation(),
-                selection: selected.as_slice().to_vec(),
+                selection: selected.to_vec(),
                 position: [position.x, position.y, i32::from(position.floor)],
             },
             last_position: original,

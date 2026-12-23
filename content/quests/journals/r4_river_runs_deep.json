@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.river_runs_deep_mini_world_change",
+      "title": "River Runs Deep Mini World Change",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/world-change-journal/river_runs_deep/caught",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Desert Fisher",
+          "track": "oteryn:quest-progress/world-change-journal/river_runs_deep/caught",
+          "start_value": 1,
+          "end_value": 1,
+          "pieces": [
+            {
+              "text": "You caught a Sandfish in the flooded river in northern Zao."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

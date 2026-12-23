@@ -546,6 +546,14 @@ pub(super) async fn framed_talk(
     .await
 }
 
+/// Words that the player says to an NPC, and what must come back. The words before the last
+/// turn may only open the topic of the next one.
+pub(super) struct Turn<'a> {
+    pub(super) words: &'a str,
+    pub(super) disposition: NpcIntentDisposition,
+    pub(super) line: Option<&'a str>,
+}
+
 /// One connection: the greeting when `greet`, then the words.
 pub(super) async fn framed_talk_with(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -555,6 +563,23 @@ pub(super) async fn framed_talk_with(
     text: &str,
     expected_disposition: NpcIntentDisposition,
     expected_line: Option<&str>,
+) -> TestResult {
+    let turn = Turn {
+        words: text,
+        disposition: expected_disposition,
+        line: expected_line,
+    };
+    framed_talk_turns(owner, admitted, npc_actor, greet, &[turn]).await
+}
+
+/// One connection: the greeting when `greet`, then every turn. A new connection would end the
+/// conversation and lose its topic. The server takes four intents in one second.
+pub(super) async fn framed_talk_turns(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc_actor: Option<EntityRef>,
+    greet: bool,
+    turns: &[Turn<'_>],
 ) -> TestResult {
     use crate::foundation::{MessageType, decode_wire_envelope};
     use crate::gameplay_transport::connection::ConnectionEnd;
@@ -570,6 +595,10 @@ pub(super) async fn framed_talk_with(
     };
     use tokio::io::AsyncWriteExt;
 
+    let spoken = turns
+        .iter()
+        .map(|turn| (turn.words, turn.line))
+        .collect::<Vec<_>>();
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -591,8 +620,18 @@ pub(super) async fn framed_talk_with(
             != MessageType::SnapshotCommit
         {}
         let first = before.continuity.next_command_id;
-        let greeting = greet.then_some("hi");
-        for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
+        let hello = Turn {
+            words: "hi",
+            disposition: NpcIntentDisposition::Ok,
+            line: None,
+        };
+        let hello = turns
+            .iter()
+            .find(|turn| turn.words == hello.words)
+            .unwrap_or(&hello);
+        let greeting = greet.then_some(hello);
+        for (offset, turn) in greeting.into_iter().chain(turns).enumerate() {
+            let words = turn.words;
             let command_id = first + u64::try_from(offset)?;
             let (command_type, payload) = if let Some(npc_actor) = npc_actor {
                 let payload = encode_npc_talk_intent(&NpcTalkIntent {
@@ -621,13 +660,9 @@ pub(super) async fn framed_talk_with(
             write_frame(&mut client, &frame).await?;
             let mut acknowledged = false;
             let mut found_line = false;
-            let is_subject = words == text;
-            let expected = expected_line.filter(|_| is_subject);
-            let disposition = if is_subject {
-                expected_disposition
-            } else {
-                NpcIntentDisposition::Ok
-            };
+            let is_subject = turns.iter().any(|own| own.words == words);
+            let expected = turn.line;
+            let disposition = turn.disposition;
             let status = if disposition == NpcIntentDisposition::Rejected {
                 CommandStatus::Rejected
             } else {
@@ -679,7 +714,7 @@ pub(super) async fn framed_talk_with(
                                 if disposition == NpcIntentDisposition::Rejected {
                                     assert!(
                                         matches,
-                                        "NPC_TALK {text:?} returned {:?}, expected {line:?}",
+                                        "NPC_TALK {words:?} returned {:?}, expected {line:?}",
                                         dialogue.lines
                                     );
                                 }
@@ -705,11 +740,11 @@ pub(super) async fn framed_talk_with(
     )
     .await
     .map_err(|_| {
-        format!("NPC_TALK {text:?} timed out waiting for acknowledgement or {expected_line:?}")
+        format!("NPC_TALK {spoken:?} timed out waiting for an acknowledgement or a line")
     })?;
     result?;
     let ConnectionEnd::AdmittedThenDisconnected(current) = ended else {
-        return Err(format!("NPC_TALK {text:?} did not disconnect normally: {ended:?}").into());
+        return Err(format!("NPC_TALK {spoken:?} did not disconnect normally: {ended:?}").into());
     };
     *admitted = current;
     Ok(())

@@ -2247,7 +2247,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let has_defenders = !monsters.is_empty() || native_koshei.is_some();
-        let mut visits = if phases.is_none() && has_defenders {
+        // Only the visit holds the room lease, so a leased boss-forms run needs one too.
+        let mut visits = if (phases.is_none() || lease.is_some()) && has_defenders {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };

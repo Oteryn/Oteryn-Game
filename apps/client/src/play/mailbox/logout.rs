@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 pub(in crate::play) mod feature_decoders;
 mod initialize;
 mod ordered;
+mod refused;
 mod registry;
 mod worker;
 
@@ -671,8 +672,9 @@ impl Mailbox {
         commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     ) -> Result<PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
         loop {
-            if matches!(commands.try_recv()?, PlayCommand::Logout) {
-                return Ok(PlayCommand::Logout);
+            match commands.try_recv()? {
+                PlayCommand::Logout => return Ok(PlayCommand::Logout),
+                command => command.discard(),
             }
         }
     }

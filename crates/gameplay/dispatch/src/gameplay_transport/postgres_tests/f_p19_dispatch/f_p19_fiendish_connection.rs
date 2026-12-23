@@ -237,9 +237,18 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             );
             let facts = pending.facts;
             kill.requeue();
+            // Each recipient draws its own dust from the death and its Character.
+            let dust = {
+                use sha2::{Digest, Sha256};
+                Sha256::new()
+                    .chain_update(b"oteryn:forge-dust-recipient:v1")
+                    .chain_update(facts.death.native_bytes())
+                    .chain_update(id(41))
+                    .finalize()[0]
+            };
             (
                 3 + u32::from(facts.occurrence[14] % 5),
-                15 + i64::from(facts.occurrence[15] % 31),
+                15 + i64::from(dust % 31),
             )
         };
         assert_eq!(receipt_counts(h).await?, (0, 0, 0));

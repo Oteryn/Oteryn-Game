@@ -38,6 +38,7 @@ pub(in crate::bevy_shell::game_ui) struct HouseWindow {
     guildhalls: Option<bool>,
     rented: Option<bool>,
     order: Option<oteryn_client_ui::house::HouseOrder>,
+    reordered: bool,
 }
 impl HouseWindow {
     pub(in crate::bevy_shell::game_ui) fn is_open(&self, generation: u64) -> bool {
@@ -113,7 +114,7 @@ fn project(
     skin: Res<Skins>,
     mut state: ResMut<HouseWindow>,
     mut focus: ResMut<InputFocus>,
-    fields: Query<(Entity, &Field)>,
+    fields: Query<(Entity, &Field, &EditableText)>,
 ) {
     if state.generation != Some(owner.generation()) || owner.play.is_none() {
         state.open = false;
@@ -124,11 +125,29 @@ fn project(
         .play
         .as_ref()
         .map(|play| play.link.house_ownership_panel());
-    let projected = owner.play.as_ref().filter(|_| state.open).map(|play| {
+    let mut projected = owner.play.as_ref().filter(|_| state.open).map(|play| {
         play.link.house_browse_all(false);
         play.link.house_panel()
     });
+    let row = fields
+        .iter()
+        .find(|(_, field, _)| field.0 == 2)
+        .map(|(_, _, text)| text.value().to_string());
+    // A finished read restores its own row, so the typed one no longer counts.
+    let reading = state.model.as_ref().is_some_and(|old| old.pending_acl_read);
+    let dropped = !reading
+        && projected
+            .as_ref()
+            .zip(row.as_ref())
+            .is_some_and(|(panel, row)| {
+                state.activity_revision == panel.activity_revision && panel.list_misplaced(row)
+            });
+    if dropped && let Some(play) = &owner.play {
+        play.link.house_drop_list();
+        projected = Some(play.link.house_panel());
+    }
     if let Some(panel) = &projected
+        && !dropped
         && !state.redraw
         && state.activity_revision == panel.activity_revision
         && state.model.as_ref() == Some(&panel.model)
@@ -154,7 +173,7 @@ fn project(
                         == new.page.rows.get(new.index).map(|row| &row.house)
             })
     });
-    let acl_read_finished = state.model.as_ref().is_some_and(|old| old.pending_acl_read)
+    let acl_read_finished = reading
         && projected
             .as_ref()
             .is_some_and(|panel| !panel.model.pending_acl_read);
@@ -178,19 +197,39 @@ fn project(
                     oteryn_client_runtime::house::HouseAclSelector::Door { .. }
                 )
             });
+    // The typed row stands for the house it named when the player read the list.
+    let replaced = !acl_read_finished
+        && projected.as_ref().is_some_and(|panel| {
+            state.activity_revision == panel.activity_revision
+                && state
+                    .model
+                    .as_ref()
+                    .zip(row.as_ref())
+                    .is_some_and(|(old, row)| old.house_at(row) != panel.model.house_at(row))
+        });
+    let unselect = std::mem::take(&mut state.reordered) || replaced;
+    if unselect
+        && projected.is_some()
+        && let Some(play) = &owner.play
+    {
+        play.link.house_unselect();
+        projected = Some(play.link.house_panel());
+    }
     let retain = |index: usize| {
         projected.as_ref().is_some_and(|panel| {
             state.activity_revision == panel.activity_revision
                 && (same_house || !matches!(index, 2 | 4 | 6 | 7))
                 // Even a refusal restores the requested row before any snapshot is loaded.
                 && !(acl_read_finished && index == 2)
+                && !(unselect && index == 2)
+                && !((unselect || dropped) && matches!(index, 4 | 6 | 7))
                 && !(acl_loaded && matches!(index, 4 | 6))
                 && !(door_loaded && index == 5)
                 && panel.fields[index] == state.fields[index]
         })
     };
     let mut retained = [None; 8];
-    for (entity, field) in &fields {
+    for (entity, field, _) in &fields {
         if retain(field.0) {
             retained[field.0] = Some(entity);
             commands.entity(entity).remove::<ChildOf>();
@@ -348,6 +387,7 @@ fn finish(
             38 => state.order = Some(oteryn_client_ui::house::HouseOrder::Name),
             _ => state.order = Some(oteryn_client_ui::house::HouseOrder::Area),
         }
+        state.reordered = matches!(selection, 38 | 39);
         state.redraw = true;
         return;
     }

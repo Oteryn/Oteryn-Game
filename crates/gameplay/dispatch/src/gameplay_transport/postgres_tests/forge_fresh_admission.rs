@@ -123,7 +123,7 @@ async fn hunt(admin: String, kind: ForgeCreature) -> TestResult {
         owner.active_generation = Some(active);
         let scope = crate::foundation::RuntimeScopeRefV1::channel(world, owner.channel_id);
         owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
-            &[], scope, 1, "policy-1", BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[11, 18, 30], scope, 1, "policy-1", BUNDLE_WORLD_OFFERED_CAPABILITIES,
         ).map_err(debug)?;
         let supported = oteryn_session::CLIENT_SUPPORTED_CAPABILITIES;
         let selected = owner.required_capabilities.authenticate_support(supported).map_err(debug)?.selected();

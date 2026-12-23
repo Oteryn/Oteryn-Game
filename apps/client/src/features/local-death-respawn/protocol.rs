@@ -243,6 +243,8 @@ impl Mailbox {
                 self.death.deaths = self.death.deaths.saturating_add(1);
                 self.death.observed = ObservedDeath::from_lethal_vitals(vitals);
                 self.death.clear_receipt();
+                // The dying life's query no longer answers this death.
+                self.death.pending = false;
                 self.death.protection_refused = false;
                 self.death.report_finished = false;
                 self.death.report_retried = false;
@@ -482,6 +484,7 @@ pub(in crate::play) fn receive_command(
                 mailbox.activity_reset_commands = false;
                 return Ok(command);
             }
+            command.discard();
         }
         mailbox.activity_reset_commands = false;
     }

@@ -100,6 +100,18 @@ pub(crate) fn load() -> Result<Option<Bindings>, String> {
     Ok(Some(bindings))
 }
 
+/// A Quest with a chosen recipe in the compiled definitions, or with native state of its own.
+pub(in crate::quest) fn known_quest(
+    catalogue: &crate::quest::QuestStateCatalogue,
+    quest: &str,
+) -> bool {
+    catalogue.definition_hash(quest).is_some()
+        || catalogue
+            .native_recipe_evidence
+            .as_ref()
+            .is_some_and(|evidence| evidence.recipes.contains_key(quest))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RecipeEvidence {
     recipes: BTreeMap<String, Recipe>,

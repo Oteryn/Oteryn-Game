@@ -99,12 +99,17 @@ async fn check_seasons(harness: &Harness) -> TestResult {
             (-2 * CHECK_INTERVAL_MS, true, false),
             (-CHECK_INTERVAL_MS, false, false),
             (0, false, false),
-            (0, true, true),
-            (CHECK_INTERVAL_MS, false, false),
+            // A committed save admits the raid one check interval later.
+            (0, true, false),
+            (CHECK_INTERVAL_MS, false, true),
+            (2 * CHECK_INTERVAL_MS, false, false),
             (DAY_MS - CHECK_INTERVAL_MS, false, false),
-            (DAY_MS, true, true),
-            ((days - 1) * DAY_MS, true, true),
+            (DAY_MS, true, false),
+            (DAY_MS + CHECK_INTERVAL_MS, false, true),
+            ((days - 1) * DAY_MS, true, false),
+            ((days - 1) * DAY_MS + CHECK_INTERVAL_MS, false, true),
             (days * DAY_MS, true, false),
+            (days * DAY_MS + CHECK_INTERVAL_MS, false, false),
         ] {
             let now_ms = save_ms + offset;
             if activate {

@@ -2745,6 +2745,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             )
         {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=spell_cast_refused_unstarted exit={exit}"
+            ));
             NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
         } else {
             CastCaller::Foreground.keep_pending(exit, "original_unsettled")
@@ -3953,6 +3956,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             };
             if batch.applied {
                 states.analyser.supplies(actor,session,&attempt.request.operations);
+                // A conjure or reagent spell changed the backpack; rune USE refreshes its own view.
+                if attempt.rune.is_none() && !attempt.request.operations.is_empty() {
+                    owner.states.tutorial_sessions.inventory_changed(session);
+                }
                 for session in attempt.expired_spell_equipment {
                     owner.states.tutorial_sessions.inventory_changed(session);
                 }

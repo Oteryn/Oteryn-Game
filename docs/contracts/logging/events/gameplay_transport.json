@@ -78,7 +78,7 @@
         "generation"
       ],
       "codes": [],
-      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census or companion_snapshot_unavailable. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
+      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census, player_hidden, peer_appearance_unavailable, companion_snapshot_unavailable or object_look_unpinned. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
     },
     {
       "event": "arena_portal_gate_busy",
@@ -145,7 +145,7 @@
         "command_id"
       ],
       "codes": [],
-      "note": "S7-1 port: a boss activity command was refused after a durability or catalogue error. Phase is participant_entry or primal_catalogue; error is the typed error debug form; command_id correlates the refusal. No player identity."
+      "note": "S7-1 port: a boss activity command was refused after a durability or catalogue error. Phase is participant_entry, primal_catalogue or rotten_blood_catalogue; error is the typed error debug form; command_id correlates the refusal. No player identity."
     },
     {
       "event": "boss_activity_unavailable",
@@ -1197,6 +1197,16 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "spell_cast_refused_unstarted",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "exit"
+      ],
+      "codes": [],
+      "note": "A fresh cast was refused before its owner write because a lane, session or durability holder was busy; exit names the closed site. No player identity."
     },
     {
       "event": "step_blocked",

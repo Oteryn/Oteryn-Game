@@ -63,6 +63,17 @@ async fn set_epoch(h: &Harness, world: WorldId, epoch: u64) -> TestResult {
     .execute(&h.pool)
     .await?;
     assert_eq!(updated.rows_affected(), 1);
+    // The World counters follow the active reset; only their epoch moves here.
+    sqlx::query(
+        "UPDATE game_world_change_counters SET reset_epoch=$2::text::numeric,
+             state=state || jsonb_build_object('epoch', $2::text::numeric, 'entered_epoch',
+                 LEAST((state->>'entered_epoch')::numeric, $2::text::numeric))
+         WHERE world_id=encode($1,'hex')::uuid",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .execute(&h.pool)
+    .await?;
     Ok(())
 }
 

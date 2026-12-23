@@ -642,7 +642,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let mut payload = Vec::new();
                     oteryn_protocol_oteryn::refusal_detail::append_command_refusal_detail(
                         &mut payload,
-                        lost.continuity.selected_capabilities.as_slice(),
+                        &lost.continuity.selected_capabilities.to_vec(),
                         super::prey::refusal_detail(reason),
                     );
                     return ingress.complete_reconciled(reference, true, &payload);
@@ -1378,7 +1378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let actor = lost.runtime_actor?;
         let intent =
-            decode_use_intent_target(lost.continuity.selected_capabilities.as_slice(), &wire)
+            decode_use_intent_target(&lost.continuity.selected_capabilities.to_vec(), &wire)
                 .ok()?;
         let encoded = encode_item_use_intent(&intent).ok()?;
         // A terminal result can complete the ledger without lane-owned gameplay cleanup.

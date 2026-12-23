@@ -37,6 +37,8 @@ const REWARD_TOWN_LANDING: TilePos = TilePos {
 };
 const HUNT_GATE_X: [u16; 5] = [33615, 33618, 33621, 33624, 33627];
 const HUNT_GATE_Y: u16 = 31422;
+const FIRST_NPC: &str = "oteryn:npc.flickering_soul";
+const ROUTE_BUDGET: usize = 500_000;
 
 const SOUL: &[&str] = &[
     "oteryn:creature.goshnar_s_malice",
@@ -80,7 +82,7 @@ pub(super) async fn complete(
         client,
         world,
         &metadata.npcs,
-        "oteryn:npc.flickering_soul",
+        FIRST_NPC,
         &["hi", "task", "yes"],
     )
     .await?;
@@ -134,6 +136,23 @@ async fn check_access(clients: &SeamClients<'_>, soul: bool) -> TestResult {
     Ok(())
 }
 
+fn published_npc<'a>(
+    npcs: &'a oteryn_world_bundle::npc::Table,
+    key: &str,
+) -> TestResult<&'a oteryn_world_bundle::npc::Npc> {
+    npcs.npcs
+        .iter()
+        .find(|npc| npc.key == key)
+        .ok_or_else(|| format!("missing published NPC {key}").into())
+}
+
+fn in_talk_range(npc: &oteryn_world_bundle::npc::Npc, at: TilePos) -> bool {
+    npc.placements.iter().any(|p| {
+        let distance = at.x.abs_diff(p.x).max(at.y.abs_diff(p.y));
+        p.floor == at.floor && (1..=3).contains(&distance)
+    })
+}
+
 async fn speak(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
@@ -143,21 +162,11 @@ async fn speak(
     key: &str,
     lines: &[&str],
 ) -> TestResult {
-    let npc = npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == key)
-        .ok_or_else(|| format!("missing published NPC {key}"))?;
+    let npc = published_npc(npcs, key)?;
     let start = character_prep::npc_fixture_tile(world, npc)
         .ok_or_else(|| format!("no fixture approach to published NPC {key}"))?;
     fixture.relocate(clients, client, start, key).await?;
-    walk_to(client, world, key, |at| {
-        npc.placements.iter().any(|p| {
-            let distance = at.x.abs_diff(p.x).max(at.y.abs_diff(p.y));
-            p.floor == at.floor && (1..=3).contains(&distance)
-        })
-    })
-    .await?;
+    walk_to(client, world, key, |at| in_talk_range(npc, at)).await?;
     let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in lines {
         let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
@@ -182,15 +191,46 @@ async fn walk_to(
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let budget = std::cell::Cell::new(500_000_usize);
-    let path = find_route(from, goal, |at, direction| {
-        budget.set(budget.get().checked_sub(1)?);
-        destination(world, at, direction)
+    let path = journey_route(
+        from,
+        goal,
+        |at, direction| destination(world, at, direction),
+        ROUTE_BUDGET,
+    )
+    .map_err(|reason| format!("W11 route to {label} from {from:?}: {reason}"))?;
+    walk(client, world, &path).await
+}
+
+fn journey_route(
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+    max_cells: usize,
+) -> Result<Vec<StepDirection>, String> {
+    // The shared BFS requests edges once per expanded cell, including dead ends.
+    let remaining = std::cell::Cell::new(max_cells);
+    let landing = &landing;
+    find_route_with_edges(from, goal, |at| {
+        let steps = if let Some(left) = remaining.get().checked_sub(1) {
+            remaining.set(left);
+            &CARDINAL_STEPS[..]
+        } else {
+            &[]
+        };
+        steps
+            .iter()
+            .copied()
+            .filter_map(move |direction| landing(at, direction).map(|next| (next, direction)))
     })
     .map_err(|visited| {
-        format!("W11 route to {label} from {from:?} exhausted after {visited} cells")
-    })?;
-    walk(client, world, &path).await
+        // A goal on the last frontier still counts. Only a skipped expansion
+        // makes the failure inconclusive.
+        if visited > max_cells {
+            format!("budget exhausted (expanded={max_cells} visited={visited})")
+        } else {
+            format!("no path (visited={visited})")
+        }
+    })
 }
 
 pub(in super::super) async fn lever(
@@ -823,6 +863,61 @@ mod route_tests {
     }
 
     #[test]
+    #[ignore = "requires the W11 NODE_BOOT_WORLD_BUNDLE and NODE_BOOT_WORLD_PIN"]
+    fn w11_compiled_route_from_town_to_first_npc() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| check_compiled_route().map_err(|error| error.to_string()))?
+            .join()
+            .map_err(|_| "W11 compiled route check panicked")??;
+        Ok(())
+    }
+
+    fn check_compiled_route() -> TestResult {
+        let read = |name: &str| -> TestResult<Vec<u8>> {
+            let path = required(name)?;
+            Ok(std::fs::read(&path).map_err(|error| format!("{name}={path}: {error}"))?)
+        };
+        let bytes = read("NODE_BOOT_WORLD_BUNDLE")?;
+        let pin = serde_json::from_slice(&read("NODE_BOOT_WORLD_PIN")?)?;
+        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+        let npc = published_npc(&metadata.npcs, FIRST_NPC)?;
+        // Boot these exact bytes even if another test populated load_world's cache.
+        let world = boot_world(
+            bytes,
+            &pin,
+            WorldId::decode(&v7(1, 2))?,
+            ChannelId::decode(&v7(1, 3))?,
+        )?
+        .bundle;
+        let path = journey_route(
+            TOWN,
+            |at| in_talk_range(npc, at),
+            |at, direction| destination(&world, at, direction),
+            ROUTE_BUDGET,
+        )
+        .map_err(|reason| {
+            format!(
+                "W11 route from {TOWN:?} to {FIRST_NPC} at {:?}: {reason}",
+                npc.placements
+            )
+        })?;
+        assert!(!path.is_empty(), "W11 must walk from town to {FIRST_NPC}");
+        let mut at = TOWN;
+        for (index, &direction) in path.iter().enumerate() {
+            at = destination(&world, at, direction).ok_or_else(|| {
+                format!("W11 step {index} from {at:?} toward {direction:?} refused")
+            })?;
+        }
+        assert!(in_talk_range(npc, at), "W11 ended out of range at {at:?}");
+        eprintln!(
+            "W11 reached {FIRST_NPC} talk range at {at:?} in {} steps",
+            path.len()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn w11_reward_crossings_require_a_fresh_matching_step_delta() -> TestResult {
         use oteryn_dev_client::AppliedDelta;
 
@@ -880,5 +975,34 @@ mod route_tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn w11_budget_allows_every_direction_per_expanded_cell() {
+        let middle = TilePos {
+            x: TOWN.x - 1,
+            ..TOWN
+        };
+        let end = TilePos {
+            x: middle.x - 1,
+            ..middle
+        };
+        let landing = |at, direction| match (at, direction) {
+            (TOWN, StepDirection::West) => Some(middle),
+            (pos, StepDirection::West) if pos == middle => Some(end),
+            _ => None,
+        };
+        assert_eq!(
+            journey_route(TOWN, |at| at == end, landing, 2),
+            Ok(vec![StepDirection::West; 2])
+        );
+        assert_eq!(
+            journey_route(TOWN, |at| at == end, landing, 1),
+            Err("budget exhausted (expanded=1 visited=2)".into())
+        );
+        assert_eq!(
+            journey_route(TOWN, |_| false, landing, 3),
+            Err("no path (visited=3)".into())
+        );
     }
 }

@@ -56,6 +56,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "character_services",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "alarm",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Every due deletion finalization is held back; reason is cancel_unread or listing_incomplete. No character or operation identifiers."
+    },
+    {
       "event": "character_services_projection",
       "level": "info",
       "span": false,

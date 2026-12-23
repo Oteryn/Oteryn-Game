@@ -1,0 +1,333 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.cartography_101_quest",
+      "title": "Cartography 101 Quest",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/cartography-101/assignment",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Guild survey",
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "start_value": 1,
+          "end_value": 2,
+          "stages": [
+            {
+              "value": 1,
+              "pieces": [
+                {
+                  "text": "Use your map near the listed landmarks. Survey progress: "
+                },
+                {
+                  "percentage": {
+                    "track": "oteryn:quest-progress/cartography-101/surveyed",
+                    "total": 18
+                  }
+                },
+                {
+                  "text": ". Show the completed survey to Rotem Valos."
+                }
+              ]
+            },
+            {
+              "value": 2,
+              "text": "Rotem Valos accepted your completed survey."
+            }
+          ]
+        },
+        {
+          "name": "asura palace",
+          "track": "oteryn:quest-progress/cartography-101/asura-palace",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32950, 32695, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "blood shrine",
+          "track": "oteryn:quest-progress/cartography-101/blood-shrine",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33111, 31726, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "chakoya iceberg",
+          "track": "oteryn:quest-progress/cartography-101/chakoya-iceberg",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32622, 32585, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "corym black market",
+          "track": "oteryn:quest-progress/cartography-101/corym-black-market",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32267, 32815, floor 11)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "desert scarab lair",
+          "track": "oteryn:quest-progress/cartography-101/desert-scarab-lair",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33235, 32577, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "dragon caves",
+          "track": "oteryn:quest-progress/cartography-101/dragon-caves",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33070, 32656, floor 6)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "dryad gardens",
+          "track": "oteryn:quest-progress/cartography-101/dryad-gardens",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33264, 32013, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "forbidden sanctuary",
+          "track": "oteryn:quest-progress/cartography-101/forbidden-sanctuary",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33316, 32673, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "grimvale",
+          "track": "oteryn:quest-progress/cartography-101/grimvale",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33305, 31719, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "hive outpost",
+          "track": "oteryn:quest-progress/cartography-101/hive-outpost",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32165, 32834, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "medusa tower",
+          "track": "oteryn:quest-progress/cartography-101/medusa-tower",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32852, 32814, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "mountain scarab lair",
+          "track": "oteryn:quest-progress/cartography-101/mountain-scarab-lair",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33080, 32547, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "old fortress",
+          "track": "oteryn:quest-progress/cartography-101/old-fortress",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33219, 31661, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "quara grotto",
+          "track": "oteryn:quest-progress/cartography-101/quara-grotto",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32206, 32883, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "swamp of lost souls",
+          "track": "oteryn:quest-progress/cartography-101/swamp-of-lost-souls",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32709, 31939, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "tiquanda spider caves",
+          "track": "oteryn:quest-progress/cartography-101/tiquanda-spider-caves",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32851, 32870, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "treeling witch",
+          "track": "oteryn:quest-progress/cartography-101/treeling-witch",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (33322, 31946, floor 8)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        },
+        {
+          "name": "water elemental caverns",
+          "track": "oteryn:quest-progress/cartography-101/water-elemental-caverns",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Use your map near (32678, 32964, floor 7)."
+            },
+            {
+              "value": 1,
+              "text": "Charted."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

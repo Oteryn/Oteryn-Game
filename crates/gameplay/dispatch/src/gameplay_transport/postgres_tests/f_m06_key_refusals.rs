@@ -713,12 +713,40 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
                     crate::map::view::placement_key(station_pos, 2).ok_or("doorway coin")?;
                 assert!(!map.facts().base_hidden(coin_key));
                 // Crystal 201189f8 data/scripts/movements/closing_door.lua:84-102.
-                // With both tiles free, east wins. Stepping east occupies it and makes south next.
-                let direction = if matches!(case, DoorCase::DisplaceEast | DoorCase::ResumeClose) {
-                    StepDirection::West
-                } else {
-                    StepDirection::East
-                };
+                // With both tiles free, east wins. The probe ignores the departing player, so
+                // only another creature on the east tile makes south next.
+                let direction = StepDirection::West;
+                if matches!(case, DoorCase::DisplaceSouth | DoorCase::DisplaceBlocked) {
+                    let session =
+                        crate::foundation::GameSessionId::decode(&id(73)).map_err(debug)?;
+                    let mut runtime = owner.runtime.lock().await;
+                    let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+                    let peer = runtime.commit_fresh_session(reserved).map_err(debug)?;
+                    runtime
+                        .initialize_pinned_test_position(
+                            peer,
+                            MovementLocalPosition {
+                                x: i32::from(door_x + 1),
+                                y: i32::from(door_y),
+                                floor: -i16::from(door_floor),
+                            },
+                        )
+                        .map_err(debug)?;
+                    owner
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .initialize(
+                            &runtime,
+                            peer,
+                            session,
+                            crate::gameplay_transport::actor_spell::tests::FACTS,
+                            (0, 0),
+                            owner.owner_now(),
+                        )
+                        .ok_or("east neighbour state")?;
+                }
                 if matches!(case, DoorCase::ResumeClose) {
                     let lost = lose_step_reply(&owner, next, direction).await?;
                     assert_eq!(map.facts().doors().revision(placement_key), 1);

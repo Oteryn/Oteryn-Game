@@ -174,9 +174,10 @@ async fn evidence(h: &Harness, action: Request, bank_before: i64) -> TestResult 
             true
         )
     );
-    let minted: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances i JOIN game_forge_operations p ON p.transaction_id=i.minted_transaction_id WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid")
-        .bind(id(41).as_slice()).bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?;
-    assert_eq!(minted, 0, "mixed payment cannot mint a change stack");
+    let minted: Vec<String> = sqlx::query_scalar("SELECT i.definition_production_key FROM game_item_instances i JOIN game_forge_operations p ON p.transaction_id=i.minted_transaction_id WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid")
+        .bind(id(41).as_slice()).bind(action.occurrence.as_slice()).fetch_all(&h.pool).await?;
+    // A successful native pair always delivers its survivor in one new Exaltation Chest.
+    assert_eq!(minted, [CHEST], "mixed payment cannot mint a change stack");
     Ok(())
 }
 
