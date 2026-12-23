@@ -10,7 +10,7 @@ RAID=8e6d036a30341c45881f7acdcc77876a67d1bbd6
 B=claude/happy-davinci-ijz3wy
 D=crates/gameplay/dispatch/src/gameplay_transport
 say() { echo "$(date -u +%T) $*" >> $S; }
-(cd src && git fetch -q origin staging $B-capload $B-capraid $B-captest) || { say "FETCH FAILED"; exit 1; }
+(cd src && git fetch -q origin staging $B-capload $B-capraid "+refs/heads/$B-captest:refs/remotes/origin/$B-captest") || { say "FETCH FAILED"; exit 1; }
 trap 'docker rm -f capbuild-vps capcase-pg >/dev/null 2>&1; docker network rm capcase-net >/dev/null 2>&1; (cd src && git checkout -qf HEAD -- .); say END' EXIT
 docker rm -f capbuild-vps capcase-pg >/dev/null 2>&1
 docker network create capcase-net >/dev/null 2>&1
