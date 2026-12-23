@@ -1,0 +1,75 @@
+# Release versioning contract
+
+Status: DRAFT. Owner consent 2026-12-23. Takes effect after the staging to main promotion.
+
+## 1. What gets a version
+
+One version per artifact that ships on its own:
+
+| Artifact | Version source | Carries |
+|---|---|---|
+| Client (`oteryn-client`, launcher, installer) | own `version` in `apps/client/Cargo.toml` | release id |
+| Game server (`oteryn-game-server` and its tools) | own `version` in `apps/game-server/Cargo.toml` | release id |
+| Platform (`oteryn-portal`: website, admin panel, login, internal API, worker, gateway) | `portal-rs` workspace `version` | release id |
+| Edge (`oteryn-edge`) | its existing image tag | image tag |
+
+The Platform roles are one binary and one image, so they share one version. Content has no version
+of its own: the server commit and the World digest identify it. Library crates stay at `0.1.0`.
+
+## 2. Format
+
+`<x.y.z>+<channel>.<route>.g<first 12 hex of the commit>`, the grammar that the client already
+validates in `apps/client/src/build_info.rs`: at most 50 bytes, channel `dev`, `preproduction` or
+`stable`, route `ci`, `rel` or `local`. Machine-readable places also carry the full 40-character
+commit.
+
+- `x`: a break that players or operators must act on. It stays `0` until the public opening.
+- `y`: every promotion to `main` that changes the artifact.
+- `z`: a repair released between promotions.
+
+## 3. Who changes it
+
+Only the coordinator raises a number, in the promotion or directly after it. Lanes never do so in
+their own PRs. A released number is never reused for another commit.
+
+## 4. Compatibility is separate
+
+No component accepts or refuses another one by comparing `x.y.z`. The existing checks decide:
+protocol version and transport profile, `/internal/v1` contract versions, highest migration, World
+digest and catalogue schema.
+
+A too old client is refused by its Downloads **release sequence** for its channel, never by the
+version text, and it must show the existing "Update required" message with the download address.
+Downloads channels map to release channels: `stable` to `stable`, `beta` to `preproduction`. `dev`
+builds have no Downloads release and no sequence. The Downloads release id keeps its own grammar;
+the signed release entry names the client release id.
+
+## 5. Release manifest
+
+Each environment has one manifest that states what runs there:
+
+- Game: release id, full commit, image digest, highest migration, World digest;
+- public catalogue: digest and schema version;
+- Platform: release id, full commit, image digest; Edge: image digest;
+- client: release id, Downloads channel and sequence, minimum accepted sequence.
+
+The installer writes it from what it verified and started; the portal never declares a Game
+version itself. A rollback selects an earlier manifest and never rebuilds. It is allowed only when
+the earlier server accepts the database at its current migration.
+
+## 6. Where it is visible
+
+- client: About dialog (exists), and the server version once the server sends it;
+- server: `--version` (exists), boot report, log, and the full build id in `server_build_id`;
+- Platform: `--version`, admin system page, `portal_build_info` with the commit;
+- images: `org.opencontainers.image.version` beside the existing `revision` label.
+
+## 7. Work after the promotion
+
+1. Server lane: own server version, release id in the server, full build id in the audit rows.
+2. Client lane: own client version, update channel, release id and sequence in release builds.
+3. Platform lane: Platform release id, minimum client sequence per channel, manifest on the admin page.
+4. Content lane: read-only list of content changes between two commits, for release notes.
+5. Coordinator: image labels and client number in `full-stack-e2e.yml` and `merge-group-gate.yml`
+   (owner consent 2026-12-23), manifest in the installer, git tags `client-v…` and `server-v…`.
+6. One end-to-end test in which a too old client is refused with the update message.
