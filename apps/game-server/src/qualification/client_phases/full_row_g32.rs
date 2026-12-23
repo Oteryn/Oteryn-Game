@@ -7,9 +7,7 @@ use oteryn_protocol_oteryn::imbuement as imbue;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveOutcome};
 use oteryn_protocol_oteryn::player_report as wire;
 use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
-use oteryn_protocol_oteryn::world_object::{
-    self, MapUseTarget, UseIntent, UseTarget, WorldObjectTarget,
-};
+use oteryn_protocol_oteryn::world_object::{self, WorldObjectTarget};
 use serde_json::{Value, json};
 use sqlx::{Connection, types::Json};
 use std::num::NonZeroU32;
@@ -523,7 +521,7 @@ async fn use_shrine(
         })
         .ok_or("step=shrine-ineligible starter-rope-not-carried")?
         .handle;
-    let (status, reply, success) = item_on_shrine(client, &shrine, ineligible).await?;
+    let (status, reply, success) = query_item_at_shrine(client, ineligible).await?;
     if status != CommandStatus::Accepted
         || reply.result != imbue::ImbuementResult::NotAllowed
         || reply.window.is_some()
@@ -537,7 +535,7 @@ async fn use_shrine(
     }
 
     let item = carried_boots(client, boots)?;
-    let (status, reply, success) = item_on_shrine(client, &shrine, item).await?;
+    let (status, reply, success) = query_item_at_shrine(client, item).await?;
     let expected = imbue::ImbuementWindow {
         slot_count: 1,
         applied: Vec::new(),
@@ -560,22 +558,24 @@ async fn use_shrine(
         .ok_or("step=shrine-quote missing-window".into())
 }
 
-async fn item_on_shrine(
+/// The shrine's zero-slot picker names no item: the player then picks one and the client
+/// sends the imbuement command for it, as the shipped imbue panel does.
+async fn query_item_at_shrine(
     client: &mut oteryn_dev_client::DevClientSession,
-    shrine: &WorldObjectTarget,
     item: oteryn_dev_client::ItemHandle,
 ) -> TestResult<(CommandStatus, imbue::ImbuementReply, Vec<u8>)> {
-    let payload = world_object::encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(item),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(shrine.clone())),
-        use_with_position: None,
-    })
-    .map_err(|error| format!("step=shrine-quote encode={error:?}"))?;
-    let result = client.session_mut().world_context_use(&payload).await?;
-    let (reply, success) = imbue::decode_imbuement_reply_with_success(&result.payload)
-        .map_err(|error| format!("step=shrine-quote result={result:?} decode={error:?}"))?;
-    Ok((result.status, reply, success))
+    let response = oteryn_dev_client::client_runtime::imbue::send(
+        client.session_mut(),
+        &oteryn_dev_client::client_runtime::imbue::ImbueCommand(imbue::ImbuementRequest {
+            item,
+            action: imbue::ImbuementAction::Query,
+        }),
+    )
+    .await?;
+    let reply = response
+        .reply
+        .ok_or_else(|| format!("step=shrine-quote status={:?} no-reply", response.status))?;
+    Ok((response.status, reply, response.success))
 }
 
 async fn walk_to_shrine(
