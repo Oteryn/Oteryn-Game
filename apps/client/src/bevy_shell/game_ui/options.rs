@@ -205,12 +205,14 @@ fn reset_sections(
         draft.screenshots.clone_from(&defaults.screenshots);
     }
     if page == Page::GeneralHotkeys {
-        draft.keybindings.clone_from(&defaults.keybindings);
+        // The action bar keys have their own page and stay as they are.
+        draft
+            .keybindings
+            .retain(|id, _| keys::on_action_bar_page(id));
         draft
             .secondary_keybindings
-            .clone_from(&defaults.secondary_keybindings);
+            .retain(|id, _| keys::on_action_bar_page(id));
         draft.hotkey_contexts.clone_from(&defaults.hotkey_contexts);
-        draft.action_keys.clone_from(&defaults.action_keys);
     }
     if page == Page::ActionBarHotkeys {
         draft

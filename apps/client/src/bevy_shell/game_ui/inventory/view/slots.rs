@@ -68,12 +68,16 @@ pub(super) fn equipment_grid(
     // Three columns as in the reference client: the side columns start below the buttons in
     // the top corners and end in the Soul and Cap boxes.
     let row = commands
-        .spawn(Node {
-            width: px(EQUIPMENT.x),
-            column_gap: px(3.),
-            align_items: AlignItems::FlexStart,
-            ..default()
-        })
+        .spawn((
+            Node {
+                width: px(EQUIPMENT.x),
+                column_gap: px(3.),
+                align_items: AlignItems::FlexStart,
+                ..default()
+            },
+            // The row lies over the minimise button and must not take its clicks.
+            Pickable::IGNORE,
+        ))
         .id();
     commands.entity(area).add_child(row);
     type Column<'a> = (&'a [usize], Option<(&'a str, &'a str)>);
@@ -84,12 +88,15 @@ pub(super) fn equipment_grid(
     ];
     for (indices, stat) in columns {
         let column = commands
-            .spawn(Node {
-                width: px(34.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(2.),
-                ..default()
-            })
+            .spawn((
+                Node {
+                    width: px(34.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(2.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
             .id();
         commands.entity(row).add_child(column);
         if stat.is_some() {
