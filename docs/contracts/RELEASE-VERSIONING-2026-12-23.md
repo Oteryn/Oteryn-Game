@@ -34,9 +34,12 @@ their own PRs. A released number is never reused for another commit.
 
 ## 4. Compatibility is separate
 
-No component accepts or refuses another one by comparing `x.y.z`. The existing checks decide:
-protocol version and transport profile, `/internal/v1` contract versions, highest migration, World
-digest and catalogue schema.
+No component accepts or refuses another one by comparing `x.y.z`. Separate compatibility checks
+decide. These exist: capability negotiation between client and server, the `/internal/v1` contract
+versions, and the World file against the node configuration (`world_bundle_gate`). These are missing
+and belong to the work in section 7: the node does not check the highest migration of its database,
+does not compare the World file with the active epoch in the database, only skips on a different NPC
+catalogue digest, and does not compare a protocol version in the game handshake.
 
 A too old client is refused by its Downloads **release sequence** for its channel, never by the
 version text, and it must show the existing "Update required" message with the download address.
@@ -99,7 +102,10 @@ the earlier server accepts the database at its current migration.
 
 ## 7. Work after the promotion
 
-1. Server lane: own server version, release id in the server, full build id in the audit rows.
+1. Server lane: own server version, release id in the server, one full build id in all audit rows
+   (`npc_command.rs`, `admin_action_audit.rs`, `cast_audit.rs`, and `character_authority.rs`, which
+   has its own form today); a named refusal at boot when the database migration, the active World
+   epoch or the NPC catalogue does not match; a supported World change on an existing database.
 2. Client lane: own client version; Downloads id and channel derived from the release id; the
    updater compares Downloads ids in its own channel; the launcher's package
    check accepts the Downloads directory name; update and maintenance refusals are shown without a
