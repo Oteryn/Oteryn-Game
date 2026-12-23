@@ -19,7 +19,7 @@ RUN ln -s /opt/oteryn/client_check.py /usr/local/bin/client-check \
 
 ENV OTERYN_PLATFORM_URL=https://test.oteryn.com \
     OTERYN_GATEWAY_URL=https://test-gateway.oteryn.com \
-    OTERYN_OAUTH_CLIENT_ID=oteryn-game-client-staging \
+    OTERYN_OAUTH_CLIENT_ID=019a0000-0000-7000-8000-0000000c11e7 \
     OTERYN_DEV_ROOT=/usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt
 
 USER 10001:10001
