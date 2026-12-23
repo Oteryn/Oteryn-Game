@@ -464,6 +464,8 @@ impl DurabilityError {
     }
 
     pub fn from_commit_error(error: sqlx::Error) -> Self {
+        #[cfg(any(test, feature = "test-support"))]
+        diag_sqlx_error("commit", &error);
         // PostgreSQL's transaction_timeout terminates the session and rolls
         // back the transaction. Keep this distinct from a failed commit proof.
         if error
@@ -500,9 +502,22 @@ impl DurabilityError {
     }
 }
 
+/// Test builds keep the SQLSTATE and constraint that the error class drops.
+#[cfg(any(test, feature = "test-support"))]
+fn diag_sqlx_error(at: &'static str, error: &sqlx::Error) {
+    let database = error.as_database_error();
+    eprintln!(
+        "diag sqlx_error at={at} sqlstate={:?} constraint={:?} error={error}",
+        database.and_then(|database| database.code()),
+        database.and_then(|database| database.constraint()),
+    );
+}
+
 impl From<sqlx::Error> for DurabilityError {
     fn from(error: sqlx::Error) -> Self {
         let class = SqlxFailureClass::classify(&error);
+        #[cfg(any(test, feature = "test-support"))]
+        diag_sqlx_error("statement", &error);
         drop(error);
         Self::Database(class)
     }
