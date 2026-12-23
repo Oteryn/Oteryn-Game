@@ -166,7 +166,7 @@ fn closed_or_stale_options_controls_do_not_write_into_the_current_owner() -> Tes
 #[test]
 fn supported_field_ranges_round_trip_without_truncation_and_ids_are_unique() {
     let mut ids = std::collections::BTreeSet::new();
-    for page in Page::ADVANCED {
+    for &page in Page::CATEGORIES.into_iter().flatten() {
         for row in metadata::rows(page) {
             assert!(ids.insert(row.id), "duplicate editable field {}", row.id);
             let mut p = crate::play::ReferencePreferences::default();

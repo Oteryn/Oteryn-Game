@@ -1,4 +1,4 @@
-//! Row 149: General Hotkeys hotkey sets (select, add, rename, remove) and Chat On / Chat Off.
+//! Row 149: the hotkey pages' hotkey sets (select, add, rename, remove) and Chat On / Chat Off.
 use super::*;
 use bevy::{text::EditableText, ui_widgets::Activate};
 
@@ -86,7 +86,9 @@ pub(super) fn activate(
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
 ) {
-    if !section::editable(&owner, &state, &guard, event.entity, Page::GeneralHotkeys) {
+    if !state.page.edits_hotkey_set()
+        || !section::editable(&owner, &state, &guard, event.entity, state.page)
+    {
         return;
     }
     let Ok(action) = actions.get(event.entity) else {
