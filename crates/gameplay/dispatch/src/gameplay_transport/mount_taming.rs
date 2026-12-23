@@ -477,7 +477,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
         })
         .await
-        .map_err(|_| ())?;
+        // Nothing is written yet: a holder busy to the end repeats the command, any other
+        // failed read is an ordinary refusal.
+        .map_err(|error| {
+            if let crate::durability::item_use::ItemUseError::Unavailable(error) = error {
+                crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+            }
+        })?;
         drop(retry);
         let selected = inventory
             .backpack

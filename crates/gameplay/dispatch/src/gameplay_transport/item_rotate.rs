@@ -387,7 +387,11 @@ async fn rotate_house_instance(
     {
         Ok(Some(snapshot)) => snapshot,
         Ok(None) => return Some(Reply::Locked),
-        Err(_) => return None,
+        Err(error) => {
+            // Nothing is written yet: a busy holder parks the command and it runs again.
+            super::flag_checkout(error);
+            return None;
+        }
     };
     let Some(found) = snapshot
         .items

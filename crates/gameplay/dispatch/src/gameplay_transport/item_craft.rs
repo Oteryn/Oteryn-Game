@@ -167,10 +167,33 @@ fn write_disposition(
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static STALL_EVENT_CRAFT_COMMIT: std::cell::Cell<bool>;
+    /// Taken by the next event craft writer, which then finds this root's holder in use.
+    pub(super) static HOLD_EVENT_CRAFT_HOLDER: std::cell::RefCell<Option<crate::durability::DurabilityRoot>>;
 }
 
 #[cfg(test)]
 pub(super) async fn test_event_craft_writer<F: std::future::Future>(writer: F) -> F::Output {
+    if let Ok(Some(root)) = HOLD_EVENT_CRAFT_HOLDER.try_with(std::cell::RefCell::take) {
+        let held = loop {
+            match root.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => break Some(pass),
+                CheckoutOutcome::Busy(_) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                CheckoutOutcome::Failed(error) => {
+                    eprintln!("event craft holder was not held: {error:?}");
+                    break None;
+                }
+            }
+        };
+        let result = writer.await;
+        if let Some(held) = held {
+            let _ = held
+                .run(|_holder, _deadline| Box::pin(async { Ok(()) }))
+                .await;
+        }
+        return result;
+    }
     if STALL_EVENT_CRAFT_COMMIT.try_with(|_| ()).is_err() {
         return writer.await;
     }

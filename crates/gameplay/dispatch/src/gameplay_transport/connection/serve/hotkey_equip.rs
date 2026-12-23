@@ -93,6 +93,12 @@ where
         }
         if !previously_held
             && let Ok(envelope) = decode_wire_envelope(frame)
+            && session.liveness.answers_previous_scope(&envelope)
+        {
+            continue;
+        }
+        if !previously_held
+            && let Ok(envelope) = decode_wire_envelope(frame)
             && envelope.connection_generation() == session.generation
             && envelope.message_type() == MessageType::LivenessAck
         {

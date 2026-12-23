@@ -13,9 +13,23 @@ fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV
     ));
 }
 
-/// Retries only holder contention (`DurabilityError::RootNotReady` and
-/// `DurabilityError::HolderBusy(_)`). Startup callers use the bound from
-/// `AdmissionRetryBudget::for_initial_read`.
+/// A startup read that ended without an answer, and not because the answer is bad: a holder
+/// refusal, or a pass that ran out of its own deadline or lost its connection while the node was
+/// still busy starting. Such a read wrote nothing, so repeating it has no unknown commit.
+fn startup_read_unanswered(error: &DurabilityError) -> bool {
+    use crate::durability::SqlxFailureClass;
+    checkout_outcome(error).is_some()
+        || matches!(
+            error,
+            DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(
+                    SqlxFailureClass::RetryableStatement | SqlxFailureClass::Transport
+                )
+        )
+}
+
+/// Retries only a read-only step that got no answer ([`startup_read_unanswered`]); every other
+/// error stays fatal. Startup callers use the bound from `AdmissionRetryBudget::for_initial_read`.
 pub(super) async fn read_startup_owner<T>(
     budget: &AdmissionRetryBudget<'_>,
     mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
@@ -23,7 +37,7 @@ pub(super) async fn read_startup_owner<T>(
     loop {
         match read().await {
             Err(error)
-                if checkout_outcome(&error).is_some()
+                if startup_read_unanswered(&error)
                     && budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await => {}
@@ -68,6 +82,55 @@ fn startup_owner_read_retries_busy_but_preserves_permanent_errors()
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[test]
+fn startup_owner_read_repeats_a_read_that_ran_out_of_its_pass()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::SqlxFailureClass;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()?
+        .block_on(async {
+            for unanswered in [
+                || DurabilityError::RootPassDeadlineExceeded,
+                || DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+                || DurabilityError::Database(SqlxFailureClass::Transport),
+            ] {
+                let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+                let mut attempts = 0;
+                let result = read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    if attempts == 1 {
+                        Err(unanswered())
+                    } else {
+                        Ok(true)
+                    }
+                })
+                .await;
+                assert!(matches!(result, Ok(true)), "{:?}", unanswered());
+                assert_eq!(attempts, 2);
+            }
+            // An answer that is bad, and a commit nobody knows the end of, are never repeated.
+            for fatal in [
+                || DurabilityError::CommitOutcomeUnknown,
+                || DurabilityError::Database(SqlxFailureClass::Data),
+                || DurabilityError::Unavailable,
+            ] {
+                let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+                let mut attempts = 0;
+                let result = read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    Err::<(), _>(fatal())
+                })
+                .await;
+                assert!(result.is_err());
+                assert_eq!(attempts, 1, "{:?}", fatal());
+            }
+        });
+    Ok(())
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[test]
 fn startup_owner_read_returns_busy_when_budget_is_exhausted()
 -> Result<(), Box<dyn std::error::Error>> {
     tokio::runtime::Builder::new_current_thread()
@@ -93,6 +156,29 @@ fn startup_owner_read_returns_busy_when_budget_is_exhausted()
             assert_eq!(attempts, max_attempts);
             Ok(())
         })
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Set once the shared login data exists; the first admission must never build it.
+    pub(super) static SHARED_LOGIN_DATA_READY: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Builds the process-wide content that every login reads: the catalogues behind the
+    /// capability offer and the discovery roster of this map. They are built on first use,
+    /// which was the first login of a node: the build blocks this task and its time came out
+    /// of that login's join window.
+    async fn prepare_shared_login_data(&self) {
+        // Nothing is selected for an empty client set; only the offer itself is evaluated.
+        let _ = connection::fresh_capability_selection(self, &[]).await;
+        if let Some(map) = self.bundle_map() {
+            let _ = cyclopedia::discovery_roster(map);
+        }
+        #[cfg(test)]
+        let _ = SHARED_LOGIN_DATA_READY
+            .try_with(|ready| ready.store(true, std::sync::atomic::Ordering::Release));
+    }
 }
 
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
@@ -340,6 +426,7 @@ pub async fn serve_gameplay(
     // Recover retained boss awards before the listener and the other cadences
     // start competing for the durability holder.
     let _ = authority.reconcile_boss_achievement_queue().await;
+    authority.prepare_shared_login_data().await;
 
     // Retry deferred boss awards and QUEST-STATE-0 §5.4 obligations even in an empty Channel.
     let owner_retries = async {

@@ -52,6 +52,26 @@ pub(super) fn encounter_for_boss_key(key: &str) -> Option<Encounter> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// [`Self::endgame_boss_entry`], repeated within the command budget while its reads
+    /// find the durability holder busy.
+    pub(super) async fn endgame_boss_entry_retried(
+        &self,
+        admitted: AdmittedSession,
+        payload: &[u8],
+    ) -> Result<Result<(), EntryRefusal>, CharacterProgressionError> {
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match self.endgame_boss_entry(admitted, payload).await {
+                Err(CharacterProgressionError::Unavailable(cause))
+                    if super::transient_preparation(&cause)
+                        && retry
+                            .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                            .await => {}
+                result => return result,
+            }
+        }
+    }
+
     pub(super) async fn endgame_boss_entry(
         &self,
         admitted: AdmittedSession,
@@ -72,10 +92,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         {
             Ok(Some(fence)) => fence,
-            Err(error) if encounter.family() == QuestFamily::PrimalOrdeal => {
-                return Err(error.into());
-            }
-            _ => return Err(CharacterProgressionError::AuthorityRejected),
+            Ok(None) => return Err(CharacterProgressionError::AuthorityRejected),
+            // A read that did not run says nothing about authority.
+            Err(error) => return Err(error.into()),
         };
         if fence.connection_generation.get() != admitted.continuity.connection_generation
             || admitted.item_fence.is_none_or(|expected| {

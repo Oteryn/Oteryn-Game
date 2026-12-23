@@ -499,7 +499,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // and bounded thinks need only the current player actors, including new arrivals.
         #[cfg(test)]
         trace.set("ai_census");
-        let swing_pass = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
+        let swing_due = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
+        // While the holder serves a foreground owner (a join, a logout) the profile checkout
+        // below is refused, so the swing cannot finish and stays due. Take its census once per
+        // think interval then, for admission and wake-up, not on every retry: the retries share
+        // the serving task with the very join they wait for and used up its admission window.
+        let swing_pass = swing_due
+            && (self.root.background_holder_ready()
+                || now.get() >= states.monster_melee.next_refused_census_us);
+        if swing_pass {
+            states.monster_melee.next_refused_census_us = due;
+        }
         let mut census = if swing_pass {
             let Ok(census) = runtime.positioned_melee_census() else {
                 return Ok(());
@@ -526,12 +536,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let pending = census
                 .iter()
                 .filter(|(actor, position, session)| {
+                    // Sight first: it rules out almost every creature of the World, and each
+                    // table lookup computes the actor's digest.
                     session.is_none()
-                        && !states.encounter_phases.has_passive_actor(*actor)
-                        && states.monster_melee.creature_ai.state(*actor).is_none()
                         && players.iter().any(|player| {
                             crate::ai_think::targeting::sees_native(position.position(), *player)
                         })
+                        && !states.encounter_phases.has_passive_actor(*actor)
+                        && states.monster_melee.creature_ai.state(*actor).is_none()
                 })
                 .map(|(actor, ..)| *actor)
                 .collect::<Vec<_>>();
@@ -640,18 +652,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter_map(|(actor, _, session)| session.map(|session| (*actor, session)))
             .collect::<Vec<_>>();
         if swing_pass {
+            let ai = &mut states.monster_melee.creature_ai;
+            // An idle creature that died or despawned has no due think to remove it.
+            ai.forget_dead(&runtime);
             // A monster already admitted keeps its clocks; a source setType rebinds only its
             // qualified profile. Admission of new visible monsters happens above.
-            for (actor, ..) in &monsters {
-                if states.monster_melee.creature_ai.state(*actor).is_some() {
-                    let _ = states
-                        .monster_melee
-                        .creature_ai
-                        .refresh_current_native_creature(&runtime, content, *actor);
-                }
+            for actor in ai.admitted_actors() {
+                let _ = ai.refresh_current_native_creature(&runtime, content, actor);
             }
-            // An idle creature that died or despawned has no due think to remove it.
-            states.monster_melee.creature_ai.forget_dead(&runtime);
         }
         if states.monster_melee.creature_ai.is_empty()
             && !source_due
@@ -663,8 +671,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !states.spite_steps.creatures.is_pending()
             && !runtime.has_pending_source_creature_deaths()
         {
-            // An empty or entirely passive area still parks until the next cadence.
-            states.next_monster_ai_pass_us = due;
+            // An empty or entirely passive area still parks until the next cadence. A swing that
+            // is still due has not read this area yet, so it returns at its next refused census;
+            // with no creature to think or swing, an earlier free holder wakes nothing here.
+            states.next_monster_ai_pass_us = if swing_due && !swing_pass {
+                due.min(states.monster_melee.next_refused_census_us)
+            } else {
+                due
+            };
             if swing_pass {
                 states.monster_melee.next_swing_pass_us = due;
             }
@@ -923,16 +937,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // §2.1: only a monster whose think holds a target swings, in census order from the
         // cursor and at most `CREATUREAI0-RL-05` per pass. A creature that stepped swings from,
         // and is perceived at, its new cell.
-        let swinging = monsters
-            .iter()
-            .filter(|(actor, ..)| {
-                swing_pass
-                    && melee_owner
+        let targeting = if swing_pass {
+            melee_owner
+                .creature_ai
+                .admitted_actors()
+                .into_iter()
+                .filter(|actor| {
+                    melee_owner
                         .creature_ai
                         .state(*actor)
                         .and_then(|state| state.target())
                         .is_some()
-            })
+                })
+                .map(slot_key)
+                .collect::<std::collections::HashSet<_>>()
+        } else {
+            Default::default()
+        };
+        let swinging = monsters
+            .iter()
+            .filter(|(actor, ..)| targeting.contains(&slot_key(*actor)))
             .map(|(actor, position, _)| {
                 (
                     *actor,
@@ -1355,6 +1379,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trace.set("ai_complete");
         profile_busy.map_or(Ok(()), |busy| Err(KillDrainError::Busy(busy)))
     }
+}
+
+/// Names an actor inside one runtime scope and generation, for a set over the World census. The
+/// think table's own key is a digest, too dear to compute for every creature of the World.
+const fn slot_key(actor: ExactActorRef) -> (u32, u64) {
+    (actor.actor_local_id(), actor.actor_local_generation())
 }
 
 /// SPAWN-CEILINGS-1 (Codex 4243397472): read one position per supplied player.

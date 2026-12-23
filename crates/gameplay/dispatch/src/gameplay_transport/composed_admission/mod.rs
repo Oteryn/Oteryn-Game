@@ -54,6 +54,22 @@ tokio::task_local! {
     pub(super) static FAMILIAR_LOGIN_CHECKOUT: FamiliarLoginCheckoutProbe;
 }
 
+/// Monster casts that take the spell lane while first entry proves its loaded state.
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct FirstEntryLaneProbe {
+    pub(super) casts: usize,
+    /// Complete state loads started so far.
+    pub(super) loads: std::cell::Cell<u32>,
+    /// `loads` at each cast.
+    pub(super) interventions: std::cell::RefCell<Vec<u32>>,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static FIRST_ENTRY_LANE: FirstEntryLaneProbe;
+}
+
 mod achievements;
 mod admission;
 mod combat;

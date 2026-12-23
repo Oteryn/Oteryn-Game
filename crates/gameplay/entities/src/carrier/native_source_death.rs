@@ -172,17 +172,42 @@ impl ChannelRuntimeV1 {
     pub fn source_registered_creature_census(
         &self,
     ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
-        self.owner_fence()?;
-        self.carrier.validate_current_continuity(&self.continuity)?;
         let mut result = Vec::new();
         result
             .try_reserve(self.carrier.occupied.len())
             .map_err(|_| CarrierError::AllocationFailed)?;
+        self.collect_source_registered_creatures(|_| true, &mut result)?;
+        Ok(result)
+    }
+    /// The [`Self::source_registered_creature_census`] members that own a native health event.
+    /// Every AI and timer pass asks, so the others cost one identity comparison each.
+    pub fn native_health_event_census(
+        &self,
+    ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
+        let mut result = Vec::new();
+        self.collect_source_registered_creatures(
+            |identity| {
+                std::str::from_utf8(identity).is_ok_and(
+                    oteryn_gameplay_content::content::native_monster_callbacks::requires_native_health_event,
+                )
+            },
+            &mut result,
+        )?;
+        Ok(result)
+    }
+    fn collect_source_registered_creatures(
+        &self,
+        selected: impl Fn(&[u8]) -> bool,
+        result: &mut Vec<(ExactActorRef, MovementPositionSnapshot)>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.carrier.validate_current_continuity(&self.continuity)?;
         for &slot in &self.carrier.occupied {
             let index =
                 usize::try_from(slot).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;
             let Some(Slot::CreatureOccupied {
                 generation,
+                target_identity,
                 spell_combat,
                 companion: Some(_),
                 position: Some(_),
@@ -191,7 +216,7 @@ impl ChannelRuntimeV1 {
             else {
                 continue;
             };
-            if spell_combat.source_death_completed {
+            if spell_combat.source_death_completed || !selected(target_identity) {
                 continue;
             }
             let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
@@ -209,7 +234,7 @@ impl ChannelRuntimeV1 {
             }
             result.push((actor, position));
         }
-        Ok(result)
+        Ok(())
     }
     /// Scheduling hint only; no source mutation or authority follows from it.
     pub fn has_pending_source_creature_deaths(&self) -> bool {

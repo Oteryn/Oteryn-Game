@@ -815,6 +815,21 @@ impl LoopGroundCache {
         }
     }
 }
+/// [`projection_read`] for a player's view: background passes yield the holder to it while it
+/// waits, as they do for every other foreground owner.
+pub(super) async fn foreground_projection_read<T, E, F, Fut>(
+    root: &crate::durability::DurabilityRoot,
+    read: F,
+    busy: impl Fn(&E) -> Option<super::HolderBusy>,
+) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    let _foreground = root.foreground_demand().ok();
+    projection_read(read, busy).await
+}
+
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.

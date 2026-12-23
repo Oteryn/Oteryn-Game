@@ -55,6 +55,44 @@ async fn post_commit_followup_busy_cannot_replace_a_known_result() {
     assert!(preflight.is_err());
 }
 
+/// A lane attempt that a retry recovered from left its flag on the command, which then parked
+/// and ran a second time after its commit.
+#[tokio::test]
+async fn a_recovered_step_refusal_does_not_park_the_command() {
+    use super::{HolderBusy, detect_parked_command, observe_parking, park_command};
+
+    let result = detect_parked_command(async {
+        let ((), refused) = observe_parking(async { park_command(HolderBusy::for_test()) }).await;
+        assert!(refused.is_some());
+        let ((), recovered) = observe_parking(async {}).await;
+        assert!(recovered.is_none());
+        "committed"
+    })
+    .await;
+    assert_eq!(result, Ok("committed"));
+}
+
+#[test]
+fn only_a_step_the_holder_ended_refuses_a_cast() {
+    use super::actor_spell::native_combat_cast::is_cast_contention;
+    use crate::durability::{
+        DurabilityError, HolderBusy, character_authority::CharacterAuthorityError,
+    };
+    for (error, contended) in [
+        (DurabilityError::RootNotReady, true),
+        (DurabilityError::HolderBusy(HolderBusy::for_test()), true),
+        (DurabilityError::RootPassDeadlineExceeded, true),
+        (DurabilityError::Unavailable, false),
+        (DurabilityError::CommitOutcomeUnknown, false),
+        (DurabilityError::RootTaskFailed, false),
+        (DurabilityError::InvalidStoredState, false),
+    ] {
+        let token = super::durability_error_token(&error);
+        assert_eq!(is_cast_contention(&error.into()), contended, "{token}");
+    }
+    assert!(!is_cast_contention(&CharacterAuthorityError::Conflict));
+}
+
 #[test]
 fn n8_declining_probes_preserve_the_selected_production_writer()
 -> Result<(), Box<dyn std::error::Error>> {

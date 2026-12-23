@@ -847,26 +847,6 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let deadline = crate::gameplay_transport::operation_deadline(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-    );
-    crate::gameplay_transport::within_operation(
-        deadline,
-        Box::pin(chase_with_deadline(stream, authority, session)),
-    )
-    .await
-    .map_err(|_| ServeEnd::Disconnected)?
-}
-
-async fn chase_with_deadline<S, A>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
     // CHASE-1: a client step waiting in the buffer wins over the chase.
     session.chase_due = None;
     session.chase_yielded = false;
@@ -884,9 +864,20 @@ where
         session.chase_due = Some(due);
         return Ok(());
     }
-    let step = authority
-        .chase_step(session.actor, session.admitted.game_session_id)
-        .await;
+    // The window bounds the holder waits of the step, not the connection: a chase step that met
+    // a busy store takes no step, and the next combat tick asks again.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    let step = crate::durability::with_holder_deadline(
+        deadline,
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.chase_step(session.actor, session.admitted.game_session_id),
+        ),
+    )
+    .await
+    .map_err(|_| command::disconnected("refresh.chase.step_timeout", "elapsed"))?;
     let duration = step.as_ref().and_then(|(_, duration)| *duration);
     record_actor_step(
         &mut session.pacer,
@@ -907,6 +898,28 @@ where
         }
         return Ok(());
     };
+    // The answer has its own window: the step may have used all of the first one.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        Box::pin(publish_chase(stream, authority, session, outcome)),
+    )
+    .await
+    .map_err(|_| command::disconnected("refresh.chase.publish_timeout", "elapsed"))?
+}
+
+async fn publish_chase<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    outcome: StepOutcome,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
     if outcome.disposition == StepDisposition::Moved {
         authority
             .committed_paced_movement(session.admitted, outcome.moved_to)

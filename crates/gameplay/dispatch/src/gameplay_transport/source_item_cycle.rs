@@ -397,6 +397,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
+        // An initialized map needs no lane, so a busy lane cannot refuse the caller.
+        {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            if runtime.owner_fence().is_ok()
+                && source.source_digest() == runtime.content_pin().server_artifact_digest()
+                && states.source_map_initialized.is_some()
+                && crate::spell::source_map_initialization::CurrentNativeMapInitialization::qualify_current_binding(
+                    &runtime, room, source,
+                )
+                .is_ok_and(|binding| states.source_map_initialized.as_ref() == Some(&binding))
+            {
+                return true;
+            }
+        }
         // Lock order (§1.2): the lane before any Channel guard.
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;

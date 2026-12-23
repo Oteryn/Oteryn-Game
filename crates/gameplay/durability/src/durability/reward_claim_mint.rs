@@ -84,8 +84,8 @@ use super::character_authority::{
 };
 use super::character_progression::valid_revision;
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
-    lock_admission_relations,
+    FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
+    commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_mint::{TypedDefinitionRef, uuid_text};
 use super::item_mint_audit::{
@@ -703,12 +703,14 @@ impl DurabilityRoot {
 
     /// Durably charge one DUR03-RL-08 work unit to the reservation in its own
     /// committed transaction before the pass does any work.
+    /// The holder stays checked out for the one pass the unit pays for, so a queued
+    /// waiter cannot take it in between and leave the unit spent on nothing.
     async fn charge_reward_claim_mint_work_unit(
         &self,
         recovery: CharacterRecoveryFenceV1,
         candidate: &mut RewardClaimMintCandidate,
         retry_until: Option<tokio::time::Instant>,
-    ) -> Result<()> {
+    ) -> Result<FinalSemanticPass> {
         if candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX {
             return Err(RewardClaimMintError::CapacityExceeded);
         }
@@ -717,7 +719,7 @@ impl DurabilityRoot {
         let charged = self
             .reward_claim_pass(retry_until)
             .await?
-            .run(move |holder, deadline| {
+            .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -761,9 +763,9 @@ impl DurabilityRoot {
             })
             .await?;
         match charged {
-            Ok(used) => {
+            Ok((used, pass)) => {
                 candidate.work_units_used = used;
-                Ok(())
+                Ok(pass)
             }
             Err(RewardClaimMintError::CapacityExceeded) => {
                 candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
@@ -937,58 +939,57 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
-        self.charge_reward_claim_mint_work_unit(recovery.clone(), candidate, retry_until)
+        let pass = self
+            .charge_reward_claim_mint_work_unit(recovery.clone(), candidate, retry_until)
             .await?;
         let frozen = FrozenClaim::of(candidate);
         let node = node.clone();
         let mut weight_context = weights;
 
-        self.reward_claim_pass(retry_until)
-            .await?
-            .run_with_context(&mut weight_context, move |holder, deadline, weights| {
-                Box::pin(async move {
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    let command = frozen.request.command;
-                    lock_cause(&mut tx, command).await?;
+        pass.run_with_context(&mut weight_context, move |holder, deadline, weights| {
+            Box::pin(async move {
+                let mut tx = begin_type2_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                let command = frozen.request.command;
+                lock_cause(&mut tx, command).await?;
 
-                    if let Some(row) = load_receipt(&mut tx, command).await? {
-                        let stored: Vec<u8> = row.try_get("intent_binding")?;
-                        if stored != frozen.intent_binding {
-                            return Ok(Err(RewardClaimMintError::ConflictingCause));
-                        }
-                        let committed = decode_receipt(&row)?;
-                        tx.commit(deadline).await?;
-                        return Ok(Ok((
-                            RewardClaimMintOutcome::AlreadyCommitted(committed),
-                            GrantNotice::None,
-                        )));
-                    }
-
-                    let Some(row) = load_reservation(&mut tx, command).await? else {
-                        return Ok(Err(RewardClaimMintError::ConflictingCandidate));
-                    };
+                if let Some(row) = load_receipt(&mut tx, command).await? {
                     let stored: Vec<u8> = row.try_get("intent_binding")?;
                     if stored != frozen.intent_binding {
                         return Ok(Err(RewardClaimMintError::ConflictingCause));
                     }
-                    let reservation = decode_reservation(&row)?;
-                    if reservation.transaction_id != frozen.transaction_id
-                        || reservation.event_id != frozen.event_id
-                        || reservation.item_instance_id != frozen.item_instance_id
-                        || reservation.occurred_at_unix_ms != frozen.occurred_at_unix_ms
-                        || reservation.character_id != frozen.character_id
-                    {
-                        return Ok(Err(RewardClaimMintError::ConflictingCandidate));
-                    }
-                    if !contents::reservation_matches(&row, &frozen.request, &reservation)?
-                        || !additional::reservation_matches(&row, &frozen.request, &reservation)?
-                    {
-                        return Ok(Err(RewardClaimMintError::ConflictingCandidate));
-                    }
-                    let identity_reused: bool = sqlx::query_scalar(
-                        "SELECT EXISTS (SELECT 1 FROM game_reward_claim_mint_receipts \
+                    let committed = decode_receipt(&row)?;
+                    tx.commit(deadline).await?;
+                    return Ok(Ok((
+                        RewardClaimMintOutcome::AlreadyCommitted(committed),
+                        GrantNotice::None,
+                    )));
+                }
+
+                let Some(row) = load_reservation(&mut tx, command).await? else {
+                    return Ok(Err(RewardClaimMintError::ConflictingCandidate));
+                };
+                let stored: Vec<u8> = row.try_get("intent_binding")?;
+                if stored != frozen.intent_binding {
+                    return Ok(Err(RewardClaimMintError::ConflictingCause));
+                }
+                let reservation = decode_reservation(&row)?;
+                if reservation.transaction_id != frozen.transaction_id
+                    || reservation.event_id != frozen.event_id
+                    || reservation.item_instance_id != frozen.item_instance_id
+                    || reservation.occurred_at_unix_ms != frozen.occurred_at_unix_ms
+                    || reservation.character_id != frozen.character_id
+                {
+                    return Ok(Err(RewardClaimMintError::ConflictingCandidate));
+                }
+                if !contents::reservation_matches(&row, &frozen.request, &reservation)?
+                    || !additional::reservation_matches(&row, &frozen.request, &reservation)?
+                {
+                    return Ok(Err(RewardClaimMintError::ConflictingCandidate));
+                }
+                let identity_reused: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM game_reward_claim_mint_receipts \
                                          WHERE transaction_id = encode($1,'hex')::uuid \
                                             OR event_id = encode($2,'hex')::uuid \
                                             OR item_instance_id = encode($3,'hex')::uuid) \
@@ -998,99 +999,95 @@ impl DurabilityRoot {
                              OR EXISTS (SELECT 1 FROM game_item_instances \
                                          WHERE item_instance_id = encode($3,'hex')::uuid \
                                             OR minted_transaction_id = encode($1,'hex')::uuid)",
-                    )
-                    .bind(frozen.transaction_id.as_slice())
-                    .bind(frozen.event_id.as_slice())
-                    .bind(frozen.item_instance_id.as_slice())
-                    .fetch_one(&mut **tx)
-                    .await?;
-                    if identity_reused {
-                        return Ok(Err(RewardClaimMintError::ConflictingCandidate));
-                    }
+                )
+                .bind(frozen.transaction_id.as_slice())
+                .bind(frozen.event_id.as_slice())
+                .bind(frozen.item_instance_id.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+                if identity_reused {
+                    return Ok(Err(RewardClaimMintError::ConflictingCandidate));
+                }
 
-                    let (destination, granter) =
-                        match admit(&mut tx, &node, &fence, &frozen.request, &reservation).await? {
-                            Ok(admitted) => admitted,
-                            Err(error) => return Ok(Err(error)),
-                        };
-                    if let Some(weights) = *weights
-                        && let Err(error) = contents::check_capacity(
-                            &mut tx,
-                            fence.character_id,
-                            reservation.world_id,
-                            &frozen.request,
-                            weights,
-                        )
-                        .await?
-                    {
-                        return Ok(Err(error));
-                    }
-                    let message = claim_message(&frozen, &reservation, &fence, destination);
-                    let tuple = tx.tuple();
-                    let envelope = match audit::encode_reward_claim_mint_event(
-                        RewardClaimMintEventIdentity {
-                            event_id: frozen.event_id,
-                            transaction_id: frozen.transaction_id,
-                            occurred_at_unix_ms: frozen.occurred_at_unix_ms,
-                            channel_id: reservation.channel_id,
-                            server_build_id: SERVER_BUILD_ID,
-                        },
-                        message,
-                        tuple.tuple(),
-                    ) {
-                        Ok(envelope) => envelope,
-                        Err(error) => return Ok(Err(error.into())),
+                let (destination, granter) =
+                    match admit(&mut tx, &node, &fence, &frozen.request, &reservation).await? {
+                        Ok(admitted) => admitted,
+                        Err(error) => return Ok(Err(error)),
                     };
-                    // With the token `admit` minted after the fence and the
-                    // `character_root` row lock in this transaction; an error
-                    // drops the whole transaction.
-                    let mut notice = GrantNotice::None;
-                    if let Some(achievement) = &frozen.request.achievement {
-                        let grant = match achievement_grant(
-                            achievement,
-                            fence.character_id,
-                            &frozen.request.claim,
-                        ) {
-                            Ok(grant) => grant,
-                            Err(error) => return Ok(Err(error)),
-                        };
-                        match record_achievement_grant(&mut tx, granter, &grant).await? {
-                            Ok(AchievementGrantOutcome::Granted(fact)) => {
-                                if let Some(catalogue_len) = catalogue_len {
-                                    notice = granted_notice(
-                                        &mut tx,
-                                        fact.account_id,
-                                        grant,
-                                        catalogue_len,
-                                    )
-                                    .await?;
-                                }
+                if let Some(weights) = *weights
+                    && let Err(error) = contents::check_capacity(
+                        &mut tx,
+                        fence.character_id,
+                        reservation.world_id,
+                        &frozen.request,
+                        weights,
+                    )
+                    .await?
+                {
+                    return Ok(Err(error));
+                }
+                let message = claim_message(&frozen, &reservation, &fence, destination);
+                let tuple = tx.tuple();
+                let envelope = match audit::encode_reward_claim_mint_event(
+                    RewardClaimMintEventIdentity {
+                        event_id: frozen.event_id,
+                        transaction_id: frozen.transaction_id,
+                        occurred_at_unix_ms: frozen.occurred_at_unix_ms,
+                        channel_id: reservation.channel_id,
+                        server_build_id: SERVER_BUILD_ID,
+                    },
+                    message,
+                    tuple.tuple(),
+                ) {
+                    Ok(envelope) => envelope,
+                    Err(error) => return Ok(Err(error.into())),
+                };
+                // With the token `admit` minted after the fence and the
+                // `character_root` row lock in this transaction; an error
+                // drops the whole transaction.
+                let mut notice = GrantNotice::None;
+                if let Some(achievement) = &frozen.request.achievement {
+                    let grant = match achievement_grant(
+                        achievement,
+                        fence.character_id,
+                        &frozen.request.claim,
+                    ) {
+                        Ok(grant) => grant,
+                        Err(error) => return Ok(Err(error)),
+                    };
+                    match record_achievement_grant(&mut tx, granter, &grant).await? {
+                        Ok(AchievementGrantOutcome::Granted(fact)) => {
+                            if let Some(catalogue_len) = catalogue_len {
+                                notice =
+                                    granted_notice(&mut tx, fact.account_id, grant, catalogue_len)
+                                        .await?;
                             }
-                            Ok(_) => {}
-                            Err(error) => return Ok(Err(error.into())),
                         }
+                        Ok(_) => {}
+                        Err(error) => return Ok(Err(error.into())),
                     }
-                    let committed = apply_claim(
-                        &mut tx,
-                        &frozen,
-                        &reservation,
-                        destination,
-                        &envelope,
-                        tuple,
-                    )
-                    .await?;
-                    super::quest_state::collect_outcome::decide(
-                        &mut tx,
-                        &fence,
-                        frozen.request.command,
-                        super::quest_state::collect_outcome::CollectReceipt::RewardMint,
-                    )
-                    .await?;
-                    tx.commit(deadline).await?;
-                    Ok(Ok((RewardClaimMintOutcome::Committed(committed), notice)))
-                })
+                }
+                let committed = apply_claim(
+                    &mut tx,
+                    &frozen,
+                    &reservation,
+                    destination,
+                    &envelope,
+                    tuple,
+                )
+                .await?;
+                super::quest_state::collect_outcome::decide(
+                    &mut tx,
+                    &fence,
+                    frozen.request.command,
+                    super::quest_state::collect_outcome::CollectReceipt::RewardMint,
+                )
+                .await?;
+                tx.commit(deadline).await?;
+                Ok(Ok((RewardClaimMintOutcome::Committed(committed), notice)))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Resolve a retained reward USE without running the mint again. The caller
@@ -1156,31 +1153,30 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
-        self.charge_reward_claim_mint_work_unit(recovery.clone(), candidate, deadline)
+        let pass = self
+            .charge_reward_claim_mint_work_unit(recovery.clone(), candidate, deadline)
             .await?;
         let command = candidate.request.command;
         let binding = candidate.intent_binding;
-        self.reward_claim_pass(deadline)
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_cause(&mut tx, command).await?;
-                    let Some(row) = load_receipt(&mut tx, command).await? else {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(None));
-                    };
-                    let stored: Vec<u8> = row.try_get("intent_binding")?;
-                    if stored != binding {
-                        return Ok(Err(RewardClaimMintError::ConflictingCause));
-                    }
-                    let committed = decode_receipt(&row)?;
+        pass.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_cause(&mut tx, command).await?;
+                let Some(row) = load_receipt(&mut tx, command).await? else {
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(Some(committed)))
-                })
+                    return Ok(Ok(None));
+                };
+                let stored: Vec<u8> = row.try_get("intent_binding")?;
+                if stored != binding {
+                    return Ok(Err(RewardClaimMintError::ConflictingCause));
+                }
+                let committed = decode_receipt(&row)?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(Some(committed)))
             })
-            .await?
+        })
+        .await?
     }
 }
 

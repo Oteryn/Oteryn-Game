@@ -61,7 +61,9 @@ impl Queue {
         let logout = crate::gameplay_transport::logout::with_logout_command(
             ingress.admitted.continuity.connection_generation,
             command_id,
-            authority.logout(*ingress.admitted),
+            crate::gameplay_transport::logout::settled_logout_reply(
+                authority.logout(*ingress.admitted),
+            ),
         );
         #[cfg(feature = "qualification-clock")]
         let logout = step_clock_trace::observe_logout(logout);

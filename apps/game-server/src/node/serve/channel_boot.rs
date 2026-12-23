@@ -21,6 +21,7 @@ pub(super) struct PreparedChannel {
     pub(super) qualified_room: crate::content::QualifiedNativeEntryRoom,
     pub(super) movement_cells: crate::content::NativeEntryMovementCells,
     pub(super) bundle: Option<crate::map::boot::BundleWorld>,
+    pub(super) house_catalogue: Option<public_house_catalogue::HouseCatalogue>,
     pub(super) combat_room: Option<crate::content::QualifiedNativeEntryRoom>,
     pub(super) spells: crate::spell::SpellBook,
     pub(super) imported_charms: crate::content::charm_source::CanonicalCharmCatalogue,
@@ -183,6 +184,9 @@ pub(super) async fn prepare_channel(
             .collect::<std::collections::BTreeSet<_>>()
             .len()
     });
+    let house_catalogue = bundle
+        .as_ref()
+        .map(public_house_catalogue::HouseCatalogue::build);
     boot_report::loaded(Step::Houses, houses);
     // BUNDLE-COMBAT-ENABLE-1: player auto-attack and native combat casts read the qualified
     // room; a bundle World serves them the room's bundle view, whose identities are the bundle
@@ -545,6 +549,7 @@ pub(super) async fn prepare_channel(
         qualified_room,
         movement_cells,
         bundle,
+        house_catalogue,
         combat_room,
         spells,
         imported_charms,
