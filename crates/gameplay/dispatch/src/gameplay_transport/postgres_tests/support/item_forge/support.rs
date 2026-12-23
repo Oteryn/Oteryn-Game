@@ -146,6 +146,7 @@ pub(in super::super) enum Case {
     Nested,
     HistoryBound,
     RevisionChanged,
+    RevisionChangedAfterCommit,
     DustStageChanged,
     SqlGuards,
     LegacyBudget,
@@ -288,6 +289,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             || matches!(
                 case,
                 Case::RevisionChanged
+                    | Case::RevisionChangedAfterCommit
                     | Case::DustStageChanged
                     | Case::LegacyBudget
                     | Case::LegacyLogin
@@ -330,6 +332,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             }
             Case::RevisionChanged => {
                 super::revision_and_guards::revision_changed(&h, &owner, &deps, &mut admitted)
+                    .await?
+            }
+            Case::RevisionChangedAfterCommit => {
+                super::revision_and_guards::revision_changed_after_commit(&h, &owner, &mut admitted)
                     .await?
             }
             Case::DustStageChanged => {

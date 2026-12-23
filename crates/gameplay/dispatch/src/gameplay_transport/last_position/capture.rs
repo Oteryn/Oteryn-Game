@@ -444,27 +444,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         decided: &AdmissionPosition,
         left_house: Option<&HouseLastPosition>,
     ) -> Result<FirstEntryPosition, CarrierError> {
-        let pin = runtime.content_pin();
-        let pinned_digest = pin.server_artifact_digest();
-        let frame_digest = pin.frame_binding_digest();
+        let pinned_digest = runtime.content_pin().server_artifact_digest();
         let cells = self.movement_cells();
-        let predecessor = if matches!(decided, AdmissionPosition::Stored(stored)
-            if stored.record.world_id == self.world_id
-                && stored.record.coordinate_frame_digest != frame_digest)
-        {
-            let bundle_scope = self
-                .bundle_map()
-                .filter(|map| {
-                    map.overlay.channel_id() == Some(self.channel_id)
-                        && map.overlay.runtime_scope() == runtime.binding().runtime_scope()
-                })
-                .map(|_| cells.scope());
-            bundle_position_predecessor(pin, bundle_scope)
-        } else {
-            None
-        };
-        let input = first_entry_input(decided, self.world_id, frame_digest, predecessor, |cell| {
-            house_cell(cells, cell)
+        let input = first_entry_input(decided, self.world_id, |cell| {
+            saved_cell_refused(cells, cell)
         });
         let left_house = left_house.filter(|_| matches!(decided, AdmissionPosition::Stored(_)));
         let entrance = left_house.and_then(|left| self.house_entrance(left));

@@ -874,6 +874,33 @@
       "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
     },
     {
+      "event": "world_epoch_mismatch",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "world_id",
+        "reset_epoch",
+        "phase",
+        "field",
+        "expected_digest",
+        "configured_digest"
+      ],
+      "codes": [
+        "E2018"
+      ],
+      "note": "Boot refused: the World epoch names other content than this node serves. Field is the first differing part; the digests are its two values."
+    },
+    {
+      "event": "world_epoch_missing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "detail"
+      ],
+      "codes": [],
+      "note": "The World has no reset epoch and boots as epoch 0; detail names the operator command that writes one."
+    },
+    {
       "event": "world_reset_activated",
       "level": "info",
       "span": false,

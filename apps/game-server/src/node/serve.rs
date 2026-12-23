@@ -34,6 +34,7 @@ mod readiness_postgres_tests;
 mod recovery_locator;
 mod supervision;
 mod t94;
+pub mod world_cutover;
 mod world_reset;
 #[cfg(test)]
 pub(crate) use world_reset::recover_retiring;
@@ -166,6 +167,14 @@ pub enum BootError {
         bundle: String,
         loaded: String,
     },
+    /// The World's RETIRING reset or active epoch names other content than this node serves.
+    WorldEpochMismatch {
+        epoch: u64,
+        phase: &'static str,
+        field: &'static str,
+        expected: String,
+        configured: String,
+    },
 }
 
 oteryn_error_codes::error_kinds! {
@@ -185,6 +194,7 @@ oteryn_error_codes::error_kinds! {
         WorldBundleRefused = (2012, "BOOT_WORLD_BUNDLE_REFUSED", InvalidInput, Terminal),
         SchemaMismatch = (2016, "BOOT_SCHEMA_MISMATCH", Conflict, Terminal),
         NpcCatalogueMismatch = (2017, "BOOT_NPC_CATALOGUE_MISMATCH", Conflict, Terminal),
+        WorldEpochMismatch = (2018, "BOOT_WORLD_EPOCH_MISMATCH", Conflict, Terminal),
     }
 }
 
@@ -214,6 +224,7 @@ impl BootError {
             Self::ContentActivation(_) => BootErrorKind::ContentActivationRefused,
             Self::WorldBundle(_) => BootErrorKind::WorldBundleRefused,
             Self::NpcCatalogueMismatch { .. } => BootErrorKind::NpcCatalogueMismatch,
+            Self::WorldEpochMismatch { .. } => BootErrorKind::WorldEpochMismatch,
         }
     }
 
@@ -241,6 +252,7 @@ impl BootError {
             Self::WorldBundle(_) => 20,
             // 21 belonged to the retired BOOT_WORLD_BUNDLE_UNSERVED.
             Self::NpcCatalogueMismatch { .. } => 23,
+            Self::WorldEpochMismatch { .. } => 24,
         }
     }
 }
@@ -269,6 +281,18 @@ impl std::fmt::Display for BootError {
                 formatter,
                 "NPC catalogue mismatch: the world bundle was compiled against {bundle}, \
                  the loaded catalogue is {loaded}"
+            ),
+            Self::WorldEpochMismatch {
+                epoch,
+                phase,
+                field,
+                expected,
+                configured,
+            } => write!(
+                formatter,
+                "World epoch mismatch: the {phase} epoch {epoch} names {field} {expected}, this \
+                 server has {configured}; start the matching server release, or move the World to \
+                 this one with `oteryn-game-ops world-reset cutover`"
             ),
         }
     }
@@ -2821,11 +2845,7 @@ pub(super) async fn activate_content(
     reset_epoch: u64,
 ) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
     activate_content_with_gameplay_input(root, world, channel, || {
-        let manifest = (reset_epoch > 0)
-            .then(|| std::env::var_os("OTERYN_WORLD_RESET_TARGET_MANIFEST"))
-            .flatten()
-            .or_else(|| std::env::var_os("OTERYN_NATIVE_GAMEPLAY_MANIFEST"));
-        manifest
+        world_cutover::native_manifest(reset_epoch > 0)
             .map(|path| NativeGameplayInput::from_manifest(Path::new(&path)))
             .transpose()
             .map_err(|_| BootError::ContentActivation("native gameplay manifest"))
@@ -4849,6 +4869,17 @@ async fn boot_and_serve(
     });
     boot_report::ok(Step::Platform);
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
+    boot_report::start(Step::ResetRecord);
+    let Some(epoch) = first(
+        world_cutover::check_epoch(root, config, material.world, bundle.as_ref()),
+        signalled.cancelled(),
+    )
+    .await
+    else {
+        stopped_before_ready();
+        return Ok(());
+    };
+    boot_report::complete(Step::ResetRecord, epoch)?;
     // A check that refuses this server, its database or its World belongs above this line:
     // registration uses up the launch authorization and fences the serving node.
     boot_report::start(Step::Registration);
@@ -7812,6 +7843,17 @@ assignment_epoch = 1
                 23,
                 2017,
             ),
+            (
+                BootError::WorldEpochMismatch {
+                    epoch: 3,
+                    phase: "active",
+                    field: "world_bundle",
+                    expected: "a".into(),
+                    configured: "b".into(),
+                },
+                24,
+                2018,
+            ),
         ];
         for (error, exit, number) in cases {
             assert_eq!(error.exit_code(), exit);
@@ -7947,6 +7989,14 @@ assignment_epoch = 1
             BootError::NpcCatalogueMismatch {
                 bundle: "a".into(),
                 loaded: "b".into(),
+            }
+            .exit_code(),
+            BootError::WorldEpochMismatch {
+                epoch: 0,
+                phase: "active",
+                field: "world_bundle",
+                expected: "a".into(),
+                configured: "b".into(),
             }
             .exit_code(),
         ];
